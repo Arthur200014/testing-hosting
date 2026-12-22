@@ -3226,9 +3226,6 @@
     onScroll();
   </script>
   <script type="module">
-import { initializeApp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js";
-import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded, onChildChanged, onChildRemoved, onDisconnect, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js";
-
 (() => {
   "use strict";
 
@@ -3242,27 +3239,47 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
     appId: "1:177632223541:web:fbc532216359e34665ec7c",
     measurementId: "G-K9FZYGKPZS"
   };
-  const firebaseApp = initializeApp(firebaseConfig);
-  const database = getDatabase(firebaseApp);
-
-  const APP_ID = "ege-planimetry-61-guide-fixed-v3";
-  const SCHEMA_VERSION = 3;
-  let activeSessionId = "";
-  const activeSessionRef = () => ref(database,`${appRoot()}/activeSession`);
-  const appRoot = () => `sharedGuides/${APP_ID}`;
-  const lessonRoot = () => `${appRoot()}/sessions/${activeSessionId||'not-joined'}`;
-  const sessionRef = () => ref(database, lessonRoot());
-  const stateRef = () => ref(database, `${lessonRoot()}/state`);
-  const padsRef = () => ref(database, `${lessonRoot()}/pads`);
-  const interactionsRef = () => ref(database, `${lessonRoot()}/interactions`);
-  const membersRef = () => ref(database, `${lessonRoot()}/members`);
-  const messagesRef = () => ref(database, `${lessonRoot()}/messages`);
-  const strokesRef = (epoch=localState?.boardEpoch||0) => ref(database, `${lessonRoot()}/boards/${epoch}/strokes`);
-  const answersRef = (index) => ref(database,`${lessonRoot()}/answers/${index}/${me?.id||'unknown'}`);
-  const answerFieldRef = (index) => ref(database,`${lessonRoot()}/answerFields/${index}`);
-
-  const API_URL = "https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec";
-  const TEACHER_CODE = "A7K4P9";
+  const APP_ID = "ege-planimetry-61-guide-fixed-v3", SCHEMA_VERSION = 3;
+  const sharedBase=location.protocol==='file:'
+    ? 'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/'
+    : new URL('../../shared/interactive/v1/',location.href).href;
+  let activeSessionId='', data, identityStore, enteredCodeStore, createRuntime, appRealtime, transport, roomRuntime;
+  let dataPromise, appRuntimePromise, presence, ink, padTimer=0, boundPad=null, boundAnswer=null;
+  const activeSessionPath='activeSession', sessionPath=(room=activeSessionId)=>`sessions/${room||'not-joined'}`;
+  const statePath=()=>sessionPath()+'/state', interactionsPath=()=>sessionPath()+'/interactions';
+  const membersPath=()=>sessionPath()+'/members', messagesPath=()=>sessionPath()+'/messages';
+  const strokesPath=(epoch=localState?.boardEpoch||0)=>sessionPath()+`/boards/${epoch}/strokes`;
+  const answersPath=index=>sessionPath()+`/answers/${index}/${me?.id||'unknown'}`;
+  const answerFieldPath=index=>sessionPath()+`/answerFields/${index}`;
+  function prepareData(){
+    return dataPromise??=import(sharedBase+'platform-data.js').then(({createPlatformData})=>{
+      data=createPlatformData();
+      identityStore=data.createIdentity({key:STUDENT_SAVE_KEY,
+        decode:(raw,legacy)=>{
+          const realId=String(raw?.studentId||legacy.studentId||'').trim();
+          const name=cleanName(raw?.name||legacy.name||'');
+          const code=String(raw?.code||legacy.code||'').trim();
+          return realId&&name&&code&&!/^Ученик(?:\s+\d+)?$/i.test(name)
+            ? {studentId:code,verifiedStudentId:realId,name,code,verified:true}:null;
+        },
+        legacyProjection:value=>({egeStudentId:value.studentId,egeStudentName:value.name,egeStudentCode:value.code})
+      });
+      enteredCodeStore=data.createIdentity({decode:(_raw,legacy)=>legacy,
+        legacyProjection:code=>({egeStudentCode:code})});
+    }).catch(error=>{dataPromise=null;throw error});
+  }
+  function prepareRealtime(){
+    return appRuntimePromise??=import(sharedBase+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
+      createRuntime=createInteractiveLessonRuntime;
+      // The guide keeps its historical app-level active pointer and rotating lessons.
+      const runtime=createRuntime({ui:false,data:false,results:false,
+        realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:APP_ID,sessionId:''}});
+      appRealtime=runtime.realtime;transport=appRealtime.transport;
+      appRealtime.createTeacherCursor({listen:false,getRole:()=>mode,hasSession:canInteract,
+        makePayload:cursorPayload,publish:payload=>{if(payload){renderPointer(payload);return sendMessage(payload)}}});
+    }).catch(error=>{appRuntimePromise=null;throw error});
+  }
+  const internetRequired='Для совместного урока нужен интернет. Гайд можно открыть без подключения.';
   const HOST_SAVE_KEY = `${APP_ID}:host`;
   const STUDENT_SAVE_KEY = `${APP_ID}:student`;
   const TOOLBAR_POSITION_KEY = `${APP_ID}:toolbar`;
@@ -3278,9 +3295,9 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   let mode = "", me = null, joined = false, teacherAuthorized = false, joining = false;
   let localState = null, tool = "pointer", penColor = "#e53935", penWidth = 6;
   let drawing = null, eraseHover = null, erasingPointer=null, toolbarDrag = null, suppressUi = false, suppressFormula = false;
-  let toastTimer = 0, padReady = false, interactionsReady = false, lastCursorSent = 0;
+  let toastTimer = 0;
   let stateUnsub = null, membersUnsub = null, interactionsUnsub = null, messagesUnsub = null, connectionUnsub = null, waitingUnsub = null;
-  let memberNode = null, liveMembers = {}, lastWorldSceneSignature = "";
+  let liveMembers = {}, lastWorldSceneSignature = "";
   let verificationRun = 0, verificationStatus = "", lastProofRuns = {};
   let activeSessionUnsub=null, strokeUnsubs=[], strokeEpoch=-1, answerUnsub=null;
   let roomGeneration=0, revoked=false;
@@ -3302,42 +3319,30 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   function escapeHtml(value) { return String(value).replace(/[&<>\"]/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch])); }
   function participantKey(studentId) { return `student_${String(studentId || "").replace(/[.#$\[\]\/]/g, "_").slice(0, 80)}`; }
 
-  function storedIdentity() {
-    try {
-      const raw=JSON.parse(localStorage.getItem(STUDENT_SAVE_KEY)||"null"), realId=String(raw?.studentId||localStorage.getItem("egeStudentId")||"").trim(), name=cleanName(raw?.name||localStorage.getItem("egeStudentName")||""), code=String(raw?.code||localStorage.getItem("egeStudentCode")||"").trim();
-      if(realId&&name&&code&&!/^Ученик(?:\s+\d+)?$/i.test(name)) return {studentId:code,verifiedStudentId:realId,name,code,verified:true};
-    } catch(_) {}
-    const realId=String(localStorage.getItem("egeStudentId")||"").trim(), name=cleanName(localStorage.getItem("egeStudentName")||""), code=String(localStorage.getItem("egeStudentCode")||"").trim();
-    return realId&&name&&code&&!/^Ученик(?:\s+\d+)?$/i.test(name)?{studentId:code,verifiedStudentId:realId,name,code,verified:true}:null;
+  function storedIdentity(){return identityStore?.load()||null}
+  function saveIdentity(student){
+    const code=String(student?.code||'').trim(),realId=String(student?.verifiedStudentId||'').trim();
+    const name=cleanName(student?.name||'');
+    if(!code||!realId||!name||/^Ученик(?:\s+\d+)?$/i.test(name))return false;
+    identityStore.save({studentId:realId,name,code,savedAt:Date.now()});return true;
   }
-  function saveIdentity(student) {
-    const code=String(student?.code||"").trim(), realId=String(student?.verifiedStudentId||"").trim(), name=cleanName(student?.name||"");
-    if(!code||!realId||!name||/^Ученик(?:\s+\d+)?$/i.test(name)) return false;
-    localStorage.setItem("egeStudentId",realId);localStorage.setItem("egeStudentName",name);localStorage.setItem("egeStudentCode",code);
-    localStorage.setItem(STUDENT_SAVE_KEY,JSON.stringify({studentId:realId,name,code,savedAt:Date.now()}));return true;
+  function saveEnteredCode(code){
+    const old=enteredCodeStore.load().code;
+    if(old&&old.trim()!==code)identityStore.clear();
+    enteredCodeStore.save(code);
   }
-  function saveEnteredCode(code) {
-    code=String(code||"").trim();if(!code)return;
-    const old=String(localStorage.getItem("egeStudentCode")||"").trim();
-    if(old&&old!==code){localStorage.removeItem("egeStudentId");localStorage.removeItem("egeStudentName");localStorage.removeItem(STUDENT_SAVE_KEY);}
-    localStorage.setItem("egeStudentCode",code);
-  }
-  function clearIdentity() {["egeStudentId","egeStudentName","egeStudentCode",STUDENT_SAVE_KEY].forEach((key)=>localStorage.removeItem(key));}
+  function clearIdentity(){identityStore?.clear()}
   function parseValidatedStudent(data, code) {
     const source=(data&&(data.student||data.data))||data||{}, studentId=source.studentId||source.id||data?.studentId, name=source.studentName||source.name||source.fullName||data?.studentName||data?.name, active=source.active!==undefined?source.active:data?.active;
     const inactive=active===false||String(active).toLowerCase()==="false"||String(active)==="0", invalid=data&&(data.success===false||data.valid===false||data.ok===false);
     if(inactive){const e=Error("Код неактивен");e.terminal=true;throw e;}if(invalid||!studentId){const e=Error(data?.message||data?.error||"Личный код не найден.");e.terminal=true;throw e;}
     return {studentId:String(studentId),name:cleanName(name)||"Ученик",code:String(code)};
   }
-  function validateStudentCode(code) {
-    return new Promise((resolve,reject)=>{
-      const callback=`egePlanValidate_${Date.now()}_${Math.random().toString(36).slice(2)}`, script=document.createElement("script");let finished=false;
-      const cleanup=()=>{delete window[callback];script.remove();};
-      const timer=setTimeout(()=>{if(finished)return;finished=true;cleanup();const e=Error("Сервер не ответил");e.transient=true;reject(e);},60000);
-      window[callback]=(data)=>{if(finished)return;finished=true;clearTimeout(timer);cleanup();try{resolve(parseValidatedStudent(data,code));}catch(error){reject(error);}};
-      script.onerror=()=>{if(finished)return;finished=true;clearTimeout(timer);cleanup();const e=Error("Не удалось проверить имя");e.transient=true;reject(e);};
-      script.async=true;script.src=`${API_URL}?${new URLSearchParams({action:"validateStudent",code,callback,_:Date.now()})}`;document.head.appendChild(script);
-    });
+  function validateStudentCode(code){
+    return data.studentAuth({code,callbackNamePrefix:'egePlanValidate',
+      timeoutError:()=>Object.assign(Error('Сервер не ответил'),{transient:true}),
+      networkError:()=>Object.assign(Error('Не удалось проверить имя'),{transient:true}),
+      parseResponse:value=>parseValidatedStudent(value,code)});
   }
   function refreshIdentityStatus(){
     if(!joined||!me)return;
@@ -3472,7 +3477,12 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
       anchor.append(svg,pointers);
     }
   }
-  window.addEventListener('planimetry:prototype-rendered',()=>{setupDynamicAnchors();renderAllStrokes();});
+  window.addEventListener('planimetry:prototype-rendered',()=>{
+    setupDynamicAnchors();renderAllStrokes();
+    // Changing numbers replaces the workspace and the answer input even
+    // when the prototype index stays the same, including in the sender.
+    if(joined&&me){bindCurrentPad();bindCurrentAnswer();}
+  });
   function layerFor(anchorId) { return document.querySelector(`.cb-board-layer[data-anchor-id="${anchorId}"]`); }
   function anchorPoint(event, layer = event.currentTarget) {
     const rect = layer.getBoundingClientRect();
@@ -3495,15 +3505,15 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
     strokeUnsubs.splice(0).forEach((fn)=>fn());strokeEpoch=Number(epoch)||0;
     if(!joined||!localState)return;
     localState.strokes={};renderAllStrokes();const generation=roomGeneration,currentEpoch=strokeEpoch;
-    const node=strokesRef(currentEpoch);
+    const path=strokesPath(currentEpoch);ink=appRealtime.createDrawing({path});
     const accept=(snapshot)=>{
       if(!joined||generation!==roomGeneration||strokeEpoch!==currentEpoch)return;
       const record=snapshot.val();if(!record||Number(record.epoch)!==currentEpoch)return;
       const old=localState.strokes[record.id];if(old?.authorId===me?.id&&drawing?.id===record.id&&Number(old.rev)>=Number(record.rev))return;
       localState.strokes[record.id]=record;requestStrokeFrame(record.id);
     };
-    strokeUnsubs.push(onChildAdded(node,accept));strokeUnsubs.push(onChildChanged(node,accept));
-    strokeUnsubs.push(onChildRemoved(node,(snapshot)=>{delete localState?.strokes?.[snapshot.key];requestStrokeFrame(snapshot.key);}));
+    strokeUnsubs.push(appRealtime.subscribeChildAdded(path,accept));strokeUnsubs.push(appRealtime.subscribeChildChanged(path,accept));
+    strokeUnsubs.push(appRealtime.subscribeChildRemoved(path,(snapshot)=>{if(generation===roomGeneration&&strokeEpoch===currentEpoch){delete localState?.strokes?.[snapshot.key];requestStrokeFrame(snapshot.key);}}));
   }
   function renderStroke(stroke) {
     if (Number(stroke.epoch || 0) !== Number(localState?.boardEpoch || 0)) return;
@@ -3520,7 +3530,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   function canInteract() { return Boolean(me && joined && localState); }
   async function transactState(mutator) {
     const fallback = normalizeState(clone(localState || newGuideState()));
-    const result = await runTransaction(stateRef(), (current) => {
+    const result = await transport.transaction(statePath(), (current) => {
       const state = normalizeState(current || clone(fallback));
       const changed = mutator(state); if (changed === false) return;
       state.version += 1; state.updatedBy = me?.id || ""; state.updatedAt = Date.now(); return state;
@@ -3531,7 +3541,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   // Раздельные записи штрихов, без перезаписи всей доски при каждом движении.
   function persistStroke(stroke){
     if(!joined||Number(stroke.epoch)!==Number(localState?.boardEpoch))return;
-    const key=stroke.id,room=activeSessionId;
+    const key=stroke.id,room=activeSessionId,drawingTransport=ink;
     let writer=strokeWriters.get(key);
     if(!writer){writer={busy:false,pending:null,room,epoch:stroke.epoch};strokeWriters.set(key,writer);}
     if(writer.deleted)return;writer.pending=clone(stroke);if(writer.busy)return;
@@ -3540,7 +3550,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
       try{
         while(writer.pending&&joined&&activeSessionId===room){
           const batch=writer.pending;writer.pending=null;
-          await set(ref(database,`${appRoot()}/sessions/${room}/boards/${writer.epoch}/strokes/${key}`),batch);
+          await drawingTransport.set(key,batch);
         }
       }catch(_){setStatus('connecting','Рисунок не отправился. Проверьте сеть');}
       finally{writer.busy=false;if(writer.pending&&joined&&activeSessionId===room)drain();else strokeWriters.delete(key);}
@@ -3550,11 +3560,11 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   async function deleteSharedStroke(id,epoch){
     // Отложенная запись старого штриха не должна его восстановить после стирания.
     const writer=strokeWriters.get(id);if(writer){writer.pending=null;writer.deleted=true;}
-    const path=ref(database,`${lessonRoot()}/boards/${epoch}/strokes/${id}`);
+    const drawingTransport=Number(epoch)===strokeEpoch?ink:appRealtime.createDrawing({path:strokesPath(epoch)});
     if(writer?.busy){
       for(let tries=0;tries<20&&writer.busy;tries++)await new Promise(resolve=>setTimeout(resolve,35));
     }
-    await remove(path);
+    await drawingTransport.remove(id);
   }
   function boardPointerDown(event) {
     if (!canInteract()) return;
@@ -3567,7 +3577,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
     persistStroke(stroke);
   }
   function boardPointerMove(event) {
-    const point=anchorPoint(event);sendTeacherCursor(event.currentTarget.dataset.anchorId,point.x,point.y);
+    const point=anchorPoint(event);
     if(tool==='eraser'){if(erasingPointer===event.pointerId){event.preventDefault();eraseStrokeSweep(event);}return;}
     if(!drawing||event.pointerId!==drawing.pointerId)return;
     const stroke=localState.strokes[drawing.id];if(!stroke)return;
@@ -3647,14 +3657,16 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   }
   async function sendMessage(payload) {
     if (!joined) return;
-    const node = push(messagesRef());
-    await set(node,{senderId:browserClientId,clientAt:Date.now(),serverAt:serverTimestamp(),payload});
-    setTimeout(() => remove(node).catch(() => {}),120000);
+    const parent=messagesPath(),path=parent+'/'+transport.newKey(parent);
+    await transport.set(path,{senderId:browserClientId,clientAt:Date.now(),serverAt:transport.timestamp(),payload});
+    setTimeout(()=>transport.remove(path).catch(()=>{}),120000);
   }
-  function sendTeacherCursor(anchorId,x,y) {
-    if (mode !== "teacher" || !canInteract()) return;
-    const now = performance.now(); if (now-lastCursorSent < 75) return; lastCursorSent = now;
-    const payload = {type:"teacherCursor",userId:me.id,name:me.name,color:me.color,anchorId,x,y,at:Date.now()}; renderPointer(payload); sendMessage(payload).catch(() => {});
+  function cursorPayload(event){
+    if(tool!=='pointer'&&!event.target.closest?.('.cb-board-layer'))return null;
+    const anchor=event.target.closest?.('[data-board-anchor]');if(!anchor)return null;
+    const rect=anchor.getBoundingClientRect();if(!rect.width||!rect.height)return null;
+    return {type:'teacherCursor',userId:me.id,name:me.name,color:me.color,anchorId:anchor.dataset.boardAnchor,
+      x:clamp((event.clientX-rect.left)/rect.width,0,1),y:clamp((event.clientY-rect.top)/rect.height,0,1),at:Date.now()};
   }
 
   function selectionOffsetWithin(node) {
@@ -3667,13 +3679,19 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
     const range=document.createRange(),selection=window.getSelection();if(textNode)range.setStart(textNode,Math.min(remaining,textNode.nodeValue.length));else{range.selectNodeContents(node);range.collapse(false);}range.collapse(true);selection.removeAllRanges();selection.addRange(range);
   }
   function bindCurrentPad() {
-    clearTimeout(window.__planSharedPadTimer);padUnsubs.splice(0).forEach((unsubscribe)=>unsubscribe());
-    const pad=$("taskWorkspace");if(!pad||!joined||!me)return;const padId=String(pad.dataset.padId||"prototype-workspace").replace(/[.#$\[\]\/]/g,"-");const padNode=ref(database,`${lessonRoot()}/pads/${padId}`);let applying=false;
-    padUnsubs.push(onValue(padNode,(snapshot)=>{const data=snapshot.val(),text=typeof data==="string"?data:data?.text;if(data?.updatedBy===me.id&&document.activeElement===pad)return;const next=typeof text==="string"?text:"";if(pad.innerText===next)return;const caret=document.activeElement===pad?selectionOffsetWithin(pad):null;applying=true;pad.innerText=next;if(caret!==null)restoreSelectionOffset(pad,Math.min(caret,next.length));applying=false;},()=>setStatus("connecting","Рабочее поле восстановится после подключения")));
-    pad.addEventListener("input",()=>{if(applying)return;clearTimeout(window.__planSharedPadTimer);
+    const pad=$("taskWorkspace");
+    if(joined&&me&&boundPad===pad)return;
+    clearTimeout(padTimer);padUnsubs.splice(0).forEach((unsubscribe)=>unsubscribe());
+    boundPad=null;
+    if(!pad||!joined||!me)return;
+    boundPad=pad;
+    const padId=String(pad.dataset.padId||"prototype-workspace").replace(/[.#$\[\]\/]/g,"-");const padPath=sessionPath()+`/pads/${padId}`;let applying=false;
+    padUnsubs.push(appRealtime.subscribe(padPath,(snapshot)=>{const data=snapshot.val(),text=typeof data==="string"?data:data?.text;if(data?.updatedBy===me.id&&document.activeElement===pad)return;const next=typeof text==="string"?text:"";if(pad.innerText===next)return;const caret=document.activeElement===pad?selectionOffsetWithin(pad):null;applying=true;pad.innerText=next;if(caret!==null)restoreSelectionOffset(pad,Math.min(caret,next.length));applying=false;},()=>setStatus("connecting","Рабочее поле восстановится после подключения")));
+    const onInput=()=>{if(applying)return;clearTimeout(padTimer);
       const value=pad.innerText.slice(0,16000),room=activeSessionId;
-      window.__planSharedPadTimer=setTimeout(()=>{if(!joined||activeSessionId!==room)return;set(padNode,{text:value,updatedBy:me.id,updatedAt:serverTimestamp()}).catch(()=>setStatus("connecting","Запись не отправлена"));},180);
-    });
+      padTimer=setTimeout(()=>{if(!joined||activeSessionId!==room)return;transport.set(padPath,{text:value,updatedBy:me.id,updatedAt:transport.timestamp()}).catch(()=>setStatus("connecting","Запись не отправлена"));},180);
+    };
+    pad.addEventListener("input",onInput);padUnsubs.push(()=>pad.removeEventListener("input",onInput));
   }
   function applyPracticeOpen(values) {
     document.querySelectorAll(".practice-station").forEach((block) => { const button=block.querySelector(".practice-toggle"); block.classList.remove("open"); if(button){button.setAttribute("aria-expanded","false");button.textContent="Открыть поле в клетку";} });
@@ -3681,7 +3699,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   }
   function setupInteractions() {
     interactionsUnsub?.();
-    interactionsUnsub=onValue(interactionsRef(),(snapshot)=>{
+    interactionsUnsub=appRealtime.subscribe(interactionsPath(),(snapshot)=>{
       const value=snapshot.val()||{},completed=Array.isArray(value.completed)?value.completed:Object.values(value.completed||{}).map(Number);window.applySharedPlanCompletion?.(completed.filter(Number.isInteger));
       // Отсутствующие варианты относятся к базовой задаче — не наследуем числа от прошлого урока.
       for(let i=0;i<61;i++){
@@ -3694,14 +3712,14 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
       applyPracticeOpen(value.practiceOpen||{});
       const runs=value.proofRuns||{};for(const[id,rec]of Object.entries(runs)){const rev=Number(rec?.rev||0);if(!rev||rev<=Number(lastProofRuns[id]||0))continue;lastProofRuns[id]=rev;if(rec?.updatedBy!==me?.id)replayVisual(id);}
     },()=>setStatus("connecting","Интерактивы восстановятся после подключения"));
-    interactionsReady=true;if(document.documentElement.dataset.fixedPlanInteractionsBound)return;document.documentElement.dataset.fixedPlanInteractionsBound="1";
-    window.addEventListener("planimetry:completion-change",(event)=>{if(!joined||!me||suppressUi)return;set(ref(database,`${lessonRoot()}/interactions/completed`),event.detail?.completed||[]).catch(()=>setStatus("connecting","Отметка отправится после восстановления связи"));});
+    if(document.documentElement.dataset.fixedPlanInteractionsBound)return;document.documentElement.dataset.fixedPlanInteractionsBound="1";
+    window.addEventListener("planimetry:completion-change",(event)=>{if(!joined||!me||suppressUi)return;transport.set(interactionsPath()+"/completed",event.detail?.completed||[]).catch(()=>setStatus("connecting","Отметка отправится после восстановления связи"));});
     window.addEventListener('planimetry:variant-change',(event)=>{
       if(!joined||mode!=='teacher'||!me)return;
       const index=Number(event.detail?.index),serial=Number(event.detail?.serial);
       if(!Number.isInteger(index)||index<0||index>60||!Number.isInteger(serial)||serial<1)return;
       Promise.all([
-        set(ref(database,`${lessonRoot()}/interactions/variants/${index}`),{serial,updatedBy:me.id,at:serverTimestamp()}),
+        transport.set(interactionsPath()+`/variants/${index}`,{serial,updatedBy:me.id,at:transport.timestamp()}),
         transactState((state)=>{state.boardEpoch+=1;state.strokes={};state.ui.details[`task-solution-${index}`]=false;})
       ]).catch(()=>setStatus('connecting','Вариант не удалось синхронизировать'));
     });
@@ -3711,20 +3729,20 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
       if(!Number.isInteger(i)||i<0||i>60||i!==window.getPlanPrototypeIndex?.()||!result||result.serial!==window.getPlanVariantSerial?.(i))return;
       const checked=name==='planimetry:answer-checked'&&typeof result.correct==='boolean';
       const value=String(result.value??'').slice(0,40);
-      const packet={value,serial:result.serial,sender:browserClientId,at:serverTimestamp()};
+      const packet={value,serial:result.serial,sender:browserClientId,at:transport.timestamp()};
       if(checked){
         packet.correct=result.correct;
         packet.eventId=crypto.randomUUID?.()||`check-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         // Keep individual outcomes where earlier versions wrote them. Drafts never count as outcomes.
-        set(answersRef(i),{...result,value,updatedBy:me.id,at:serverTimestamp()}).catch(()=>{});
+        transport.set(answersPath(i),{...result,value,updatedBy:me.id,at:transport.timestamp()}).catch(()=>{});
       }
-      set(answerFieldRef(i),packet).catch(()=>setStatus('connecting','Ответ не синхронизирован'));
+      transport.set(answerFieldPath(i),packet).catch(()=>setStatus('connecting','Ответ не синхронизирован'));
     });
     document.addEventListener('click',(event)=>{
       const toggle=event.target.closest?.('.practice-toggle');if(!toggle||!joined||suppressUi)return;
       const block=toggle.closest('.practice-station');if(!block)return;
       const id=block.id||block.closest('[id]')?.id;if(!id)return;
-      queueMicrotask(()=>set(ref(database,`${lessonRoot()}/interactions/practiceOpen/${id}`),block.classList.contains('open')).catch(()=>{}));
+      queueMicrotask(()=>transport.set(interactionsPath()+`/practiceOpen/${id}`,block.classList.contains('open')).catch(()=>{}));
     });
   }
   function saveTeacherBackup() {
@@ -3736,8 +3754,10 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
 
   function connectRealtime() {
     const openedAt=Date.now(),generation=roomGeneration,room=activeSessionId;
-    memberNode=ref(database,`${lessonRoot()}/members/${browserClientId}`);
-    activeSessionUnsub?.();activeSessionUnsub=onValue(activeSessionRef(),(snapshot)=>{
+    roomRuntime??=createRuntime({ui:false,data:false,results:false,
+      realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:APP_ID+'/sessions',sessionId:room}});
+    presence??=roomRuntime.realtime.lifecycle.presence(browserClientId);
+    activeSessionUnsub?.();activeSessionUnsub=appRealtime.subscribe(activeSessionPath,(snapshot)=>{
       if(!joined||generation!==roomGeneration)return;
       if(String(snapshot.val()?.sessionId||'')!==room){
         revoked=true;verificationRun++;disconnect().then(()=>{
@@ -3748,8 +3768,8 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
       }
     });
     messagesUnsub?.();stateUnsub?.();membersUnsub?.();connectionUnsub?.();
-    messagesUnsub=onChildAdded(messagesRef(),(snapshot)=>{const envelope=snapshot.val();if(!envelope||envelope.senderId===browserClientId||Number(envelope.clientAt||0)<openedAt-5000)return;const payload=envelope.payload||{};if(payload.type==="teacherCursor"&&mode==="student")renderPointer(payload);});
-    stateUnsub=onValue(stateRef(),(snapshot)=>{
+    messagesUnsub=appRealtime.subscribeChildAdded(messagesPath(),(snapshot)=>{const envelope=snapshot.val();if(!envelope||envelope.senderId===browserClientId||Number(envelope.clientAt||0)<openedAt-5000)return;const payload=envelope.payload||{};if(payload.type==="teacherCursor"&&mode==="student")renderPointer(payload);});
+    stateUnsub=appRealtime.subscribe(statePath(),(snapshot)=>{
       if(!snapshot.exists()||generation!==roomGeneration||activeSessionId!==room)return;
       const previousPrototype=Number(localState?.ui?.currentPrototype??-1),previousDetails=JSON.stringify(localState?.ui?.details||{}),previousFormula=Boolean(localState?.ui?.modals?.formulas),prevEpoch=strokeEpoch;
       localState=normalizeState(snapshot.val());
@@ -3760,19 +3780,32 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
       if(prevEpoch!==Number(localState.boardEpoch))renderAllStrokes();
       if(mode==="teacher")saveTeacherBackup();setStatus("online");
     },()=>setStatus("connecting","Состояние восстановится после подключения"));
-    membersUnsub=onValue(membersRef(),(snapshot)=>{if(generation!==roomGeneration)return;liveMembers=snapshot.val()||{};renderMembers();});
+    membersUnsub=appRealtime.subscribe(membersPath(),(snapshot)=>{if(generation!==roomGeneration)return;liveMembers=snapshot.val()||{};renderMembers();});
     bindCurrentPad();setupInteractions();bindStrokes(localState.boardEpoch);bindCurrentAnswer();
-    connectionUnsub=onValue(ref(database,".info/connected"),(snapshot)=>{if(snapshot.val()===true)registerPresence().catch(()=>setStatus("connecting","Присутствие восстановится автоматически"));else if(joined)setStatus("connecting","Нет интернета — изменения отправятся после восстановления");},()=>setStatus("connecting","Подключение восстановится автоматически"));
+    connectionUnsub=transport.subscribeConnection((snapshot)=>{if(snapshot.val()===true)registerPresence().catch(()=>setStatus("connecting","Присутствие восстановится автоматически"));else if(joined)setStatus("connecting","Нет интернета — изменения отправятся после восстановления");},()=>setStatus("connecting","Подключение восстановится автоматически"));
   }
   async function registerPresence(){
-    if(!joined||!me||!memberNode)return;try{const dc=onDisconnect(memberNode);await dc.update({online:false,lastSeen:serverTimestamp()});await set(memberNode,{id:browserClientId,userId:me.id,studentId:mode==="student"?String(me.studentId||me.code||""):"",verifiedStudentId:mode==="student"?String(me.verifiedStudentId||""):"",name:me.name,role:mode,color:me.color,online:true,lastSeen:serverTimestamp()});}catch(_){}
+    if(!joined||!me||!presence)return;
+    const member=membersPath()+'/'+browserClientId,handle=presence,generation=roomGeneration;
+    try{
+      await handle.afterWrite();
+      if(joined&&generation===roomGeneration)
+        await transport.set(member,{id:browserClientId,userId:me.id,
+          studentId:mode==='student'?String(me.studentId||me.code||''):'',
+          verifiedStudentId:mode==='student'?String(me.verifiedStudentId||''):'',
+          name:me.name,role:mode,color:me.color,online:true,lastSeen:transport.timestamp()});
+    }catch{}
   }
 
   function bindCurrentAnswer(){
-    answerUnsub?.();answerUnsub=null;if(!joined||!me)return;
+    const input=$("planAnswerInput");
+    if(joined&&me&&boundAnswer===input)return;
+    answerUnsub?.();answerUnsub=null;boundAnswer=null;
+    if(!joined||!me||!input)return;
+    boundAnswer=input;
     const index=Number(window.getPlanPrototypeIndex?.()||0),generation=roomGeneration;
     let initial=true,lastCue='';
-    answerUnsub=onValue(answerFieldRef(index),(snapshot)=>{
+    answerUnsub=appRealtime.subscribe(answerFieldPath(index),(snapshot)=>{
       if(generation!==roomGeneration||index!==Number(window.getPlanPrototypeIndex?.()))return;
       const data=snapshot.val(),wasInitial=initial;initial=false;
       if(!data||data.serial!==window.getPlanVariantSerial?.(index))return;
@@ -3786,9 +3819,12 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
     roomGeneration++;activeSessionUnsub?.();activeSessionUnsub=null;answerUnsub?.();answerUnsub=null;
     strokeUnsubs.splice(0).forEach(u=>u());strokeEpoch=-1;strokeWriters.clear();
     waitingUnsub?.();waitingUnsub=null;stateUnsub?.();stateUnsub=null;membersUnsub?.();membersUnsub=null;interactionsUnsub?.();interactionsUnsub=null;messagesUnsub?.();messagesUnsub=null;connectionUnsub?.();connectionUnsub=null;
-    padUnsubs.splice(0).forEach((unsubscribe)=>unsubscribe());padReady=false;interactionsReady=false;liveMembers={};
-    if(memberNode){try{await remove(memberNode);}catch(_){}memberNode=null;}
-    joined=false;drawing=null;eraseHover=null;erasingPointer=null;activeSessionId='';pointerNodes.forEach((node)=>node.remove());pointerNodes.clear();
+    clearTimeout(padTimer);padUnsubs.splice(0).forEach((unsubscribe)=>unsubscribe());liveMembers={};boundAnswer=null;boundPad=null;
+    const member=presence?membersPath()+'/'+browserClientId:null,oldPresence=presence,oldRuntime=roomRuntime;
+    joined=false;presence=null;roomRuntime=null;ink=null;
+    if(oldPresence)await oldPresence.stop();
+    oldRuntime?.dispose();
+    if(member)await transport.remove(member).catch(()=>{});drawing=null;eraseHover=null;erasingPointer=null;activeSessionId='';pointerNodes.forEach((node)=>node.remove());pointerNodes.clear();
   }
   function prepareConnected() {
     document.body.dataset.guideRole=mode;
@@ -3797,10 +3833,10 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   }
   async function claimGuidePlace(identity) {
     const code=String(identity.code||identity.studentId||''),key=participantKey(code);
-    const pointer=await get(activeSessionRef());const room=String(pointer.val()?.sessionId||'');
+    const pointer=await transport.get(activeSessionPath);const room=String(pointer.val()?.sessionId||'');
     if(!room)return {committed:false,reason:'session-missing'};
     activeSessionId=room;
-    const stateSnap=await get(stateRef());
+    const stateSnap=await transport.get(statePath());
     if(!stateSnap.exists())return {committed:false,reason:'session-missing'};
     const state=normalizeState(stateSnap.val());
     // Ученические записи существуют вне общего state, поэтому нет блокирующего
@@ -3815,6 +3851,7 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   async function joinStudent(identity=storedIdentity(),automatic=false) {
     if(joining||joined)return;if(!identity){openStudentEntry();return;}joining=true;if($("cbJoin"))$("cbJoin").disabled=true;if(!automatic&&$("cbJoinMessage"))message("cbJoinMessage","Занимаем место…");
     try{
+      await prepareRealtime().catch(()=>{throw Error(internetRequired)});
       const claim=await claimGuidePlace(identity);
       if(!claim.committed){
         if(claim.reason==="session-missing"){
@@ -3830,40 +3867,48 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   }
   async function continueTeacher() {
     try{await disconnect();const backup=readTeacherBackup();mode="teacher";me={id:backup?.teacherId||`teacher-${randomId(14)}`,name:"Учитель",color:PLAYER_COLORS[0],role:"teacher"};
-      const active=await get(activeSessionRef());activeSessionId=String(active.val()?.sessionId||'');
+      const active=await transport.get(activeSessionPath);activeSessionId=String(active.val()?.sessionId||'');
       if(!activeSessionId)throw Error('Нет открытого урока. Начните новый.');
-      const snapshot=await get(stateRef());if(!snapshot.exists())throw Error('Предыдущее занятие не найдено. Начните новый урок.');
+      const snapshot=await transport.get(statePath());if(!snapshot.exists())throw Error('Предыдущее занятие не найдено. Начните новый урок.');
       localState=normalizeState(snapshot.val());joined=true;roomGeneration++;prepareConnected();setStatus("online");saveTeacherBackup();requestAnimationFrame(()=>setTimeout(connectRealtime,0));}
     catch(error){await disconnect();setGate("cbRestoreView");message("cbRestoreMessage",error.message||"Не удалось восстановить занятие.","error");}
   }
   async function startNewTeacher() {
     try{await disconnect();const backup=readTeacherBackup();mode="teacher";me={id:backup?.teacherId||`teacher-${randomId(14)}`,name:"Учитель",color:PLAYER_COLORS[0],role:"teacher"};
-      const previous=await get(activeSessionRef()).catch(()=>null);
+      const previous=await transport.get(activeSessionPath).catch(()=>null);
       const previousId=String(previous?.val()?.sessionId||'');
       const fresh=freshSession();activeSessionId=fresh.meta.sessionId;
-      await set(sessionRef(),fresh);
-      await set(activeSessionRef(),{sessionId:activeSessionId,createdAt:serverTimestamp(),createdBy:me.id});
+      await transport.set(sessionPath(),fresh);
+      await transport.set(activeSessionPath,{sessionId:activeSessionId,createdAt:transport.timestamp(),createdBy:me.id});
       if(previousId&&previousId!==activeSessionId){
         // Удаляем содержимое прошлого урока после публикации нового идентификатора.
-        setTimeout(()=>remove(ref(database,`${appRoot()}/sessions/${previousId}`)).catch(()=>{}),2000);
+        setTimeout(()=>transport.remove(sessionPath(previousId)).catch(()=>{}),2000);
       }
       localState=normalizeState(fresh.state);joined=true;roomGeneration++;revoked=false;
       window.resetPlanSession?.();prepareConnected();setStatus("online");saveTeacherBackup();requestAnimationFrame(()=>setTimeout(connectRealtime,0));}
     catch(error){await disconnect();setGate("cbRestoreView");message("cbRestoreMessage",error.message||"Не удалось начать занятие.","error");}
   }
-  function unlockTeacher() {
-    const button=$("cbTeacherUnlock"),code=String($("cbTeacherCode").value||"").trim().toUpperCase();if(!code){message("cbTeacherMessage","Введите код учителя.","error");return;}if(code!==TEACHER_CODE){message("cbTeacherMessage","Неверный код.","error");return;}teacherAuthorized=true;$("cbTeacherCode").value="";message("cbTeacherMessage","");setGate("cbRestoreView");message("cbRestoreMessage","");
+  async function unlockTeacher() {
+    const button=$("cbTeacherUnlock"),code=String($("cbTeacherCode").value||"").trim().toUpperCase();if(!code){message("cbTeacherMessage","Введите код учителя.","error");return;}try{await prepareData()}catch{message("cbTeacherMessage",internetRequired,"error");return;}
+    if(!await data.verifyTeacher(code)){message("cbTeacherMessage","Неверный код.","error");return;}
+    try{await prepareRealtime()}catch{message("cbTeacherMessage",internetRequired,"error");return;}
+    teacherAuthorized=true;$("cbTeacherCode").value="";message("cbTeacherMessage","");setGate("cbRestoreView");message("cbRestoreMessage","");
   }
   function showStudentJoin(identity=storedIdentity()){if(!identity){setGate("cbStudentAuthView");return;}$("cbJoinStudentName").textContent=identity.name;message("cbJoinMessage","");setGate("cbJoinView");}
-  function openStudentEntry(){const identity=storedIdentity();if(identity)showStudentJoin(identity);else{message("cbStudentAuthMessage","");setGate("cbStudentAuthView");setTimeout(()=>$("cbStudentCode").focus(),30);}}
+  async function openStudentEntry(){try{await prepareData()}catch{
+    setGate("cbStudentAuthView");message("cbStudentAuthMessage",internetRequired,"error");return;
+  }const identity=storedIdentity();if(identity)showStudentJoin(identity);else{message("cbStudentAuthMessage","");setGate("cbStudentAuthView");setTimeout(()=>$("cbStudentCode").focus(),30);}}
   async function validateStudentIdentity(){
-    const input=$("cbStudentCode"),button=$("cbStudentValidate"),code=String(input.value||"").trim().toUpperCase();if(!code){message("cbStudentAuthMessage","Введите личный код ученика.","error");return;}if(code===TEACHER_CODE){message("cbStudentAuthMessage","Это код учителя. Используйте личный код ученика.","error");return;}
+    const input=$("cbStudentCode"),button=$("cbStudentValidate"),code=String(input.value||"").trim().toUpperCase();if(!code){message("cbStudentAuthMessage","Введите личный код ученика.","error");return;}try{await prepareData()}catch{message("cbStudentAuthMessage",internetRequired,"error");return;}
+    if(await data.verifyTeacher(code)){message("cbStudentAuthMessage","Это код учителя. Используйте личный код ученика.","error");return;}
     saveEnteredCode(code);button.disabled=true;message("cbStudentAuthMessage","Занимаем место…");const temp={studentId:code,code,name:"Ученик",verified:false};try{await joinStudent(temp);}finally{button.disabled=false;}
   }
-  function switchConnectedStudent(){
-    if(mode!=="student")return;const oldKey=me?.id,oldCode=String(me?.studentId||me?.code||"");verificationRun++;clearIdentity();mode="";me=null;joined=false;verificationStatus="";document.body.classList.remove("cb-connected");$("cbToolbar").classList.add("cb-hidden");selectTool("pointer");$("cbStudentCode").value="";message("cbStudentAuthMessage","");setGate("cbStudentAuthView");setTimeout(()=>$("cbStudentCode").focus(),30);
-    if(memberNode)remove(memberNode).catch(()=>{});activeSessionUnsub?.();activeSessionUnsub=null;answerUnsub?.();answerUnsub=null;strokeUnsubs.splice(0).forEach(u=>u());strokeEpoch=-1;waitingUnsub?.();waitingUnsub=null;stateUnsub?.();stateUnsub=null;membersUnsub?.();membersUnsub=null;interactionsUnsub?.();interactionsUnsub=null;messagesUnsub?.();messagesUnsub=null;connectionUnsub?.();connectionUnsub=null;padUnsubs.splice(0).forEach(u=>u());memberNode=null;activeSessionId='';roomGeneration++;
-    // Удалена прежняя запись присутствия; других учеников не затрагиваем.
+  async function switchConnectedStudent(){
+    if(mode!=='student')return;
+    verificationRun++;clearIdentity();await disconnect();
+    mode='';me=null;verificationStatus='';document.body.classList.remove('cb-connected');delete document.body.dataset.guideRole;
+    $("cbToolbar").classList.add("cb-hidden");selectTool("pointer");$("cbStudentCode").value="";
+    message("cbStudentAuthMessage","");setGate("cbStudentAuthView");setTimeout(()=>$("cbStudentCode").focus(),30);
   }
 
   async function exitLesson() {
@@ -3883,11 +3928,10 @@ import { getDatabase, ref, get, set, update, remove, push, onValue, onChildAdded
   document.querySelectorAll("[data-cb-tool]").forEach((button)=>button.addEventListener("click",()=>selectTool(button.dataset.cbTool)));document.querySelectorAll(".cb-swatch").forEach((button)=>button.addEventListener("click",()=>setColor(button.dataset.color)));$("cbColor").addEventListener("input",(event)=>setColor(event.target.value));document.querySelectorAll("[data-pen-width]").forEach((button)=>button.addEventListener("click",()=>setPenWidth(button.dataset.penWidth)));
   $("cbClearAll").addEventListener("click",()=>{if(mode!=="teacher"||!confirm("Удалить все рисунки у всех участников?"))return;clearBoard(true).catch(()=>toast("Не удалось очистить доску"));});
   document.addEventListener("toggle",(event)=>{if(suppressUi||!canInteract()||event.target.tagName!=="DETAILS")return;updateSharedUi({kind:"details",id:event.target.id,open:event.target.open}).catch(()=>setStatus("connecting","Изменение отправится после восстановления связи"));},true);
-  document.addEventListener("click",(event)=>{const button=event.target.closest?.("[data-shared-replay]");if(!button||suppressUi||!canInteract())return;const id=button.dataset.sharedReplay,rec={rev:Date.now(),updatedBy:me.id,updatedAt:serverTimestamp()};lastProofRuns[id]=Number(rec.rev);set(ref(database,`${lessonRoot()}/interactions/proofRuns/${id}`),rec).catch(()=>setStatus("connecting","Повтор анимации отправится после восстановления связи"));});
+  document.addEventListener("click",(event)=>{const button=event.target.closest?.("[data-shared-replay]");if(!button||suppressUi||!canInteract())return;const id=button.dataset.sharedReplay,rec={rev:Date.now(),updatedBy:me.id,updatedAt:transport.timestamp()};lastProofRuns[id]=Number(rec.rev);transport.set(interactionsPath()+`/proofRuns/${id}`,rec).catch(()=>setStatus("connecting","Повтор анимации отправится после восстановления связи"));});
   window.addEventListener("planimetry:prototype-change",(event)=>{if(suppressUi||!canInteract())return;const index=Math.max(0,Math.min(60,Number(event.detail?.index)||0));if(localState&&index!==Number(localState.ui?.currentPrototype||0)){localState.ui.currentPrototype=index;localState.boardEpoch=Number(localState.boardEpoch||0)+1;localState.strokes={};drawing=null;renderAllStrokes();}bindCurrentPad();bindCurrentAnswer();applyDetails(localState?.ui?.details||{},true);updateSharedUi({kind:"prototype",index}).catch(()=>setStatus("connecting","Переход отправится после восстановления связи"));});
   $("openFormulas").addEventListener("click",()=>{if(!canInteract()||suppressFormula)return;setTimeout(()=>updateSharedUi({kind:"formulas",open:true}).catch(()=>setStatus("connecting","Атлас формул отправится после восстановления связи")),0);});
   $("formulaDialog").addEventListener("close",()=>{if(!canInteract()||suppressFormula)return;updateSharedUi({kind:"formulas",open:false}).catch(()=>setStatus("connecting","Атлас формул отправится после восстановления связи"));});
-  document.addEventListener("pointermove",(event)=>{if(!canInteract()||tool!=="pointer")return;const anchor=event.target.closest?.("[data-board-anchor]");if(!anchor)return;const rect=anchor.getBoundingClientRect();sendTeacherCursor(anchor.dataset.boardAnchor,clamp((event.clientX-rect.left)/rect.width,0,1),clamp((event.clientY-rect.top)/rect.height,0,1));},{passive:true});
   window.addEventListener("resize",()=>{const toolbar=$("cbToolbar");if(toolbar?.style.left){const rect=toolbar.getBoundingClientRect();applyToolbarPosition({left:rect.left,top:rect.top},true);}});
   window.addEventListener("offline",()=>{if(joined)setStatus("connecting","Нет интернета — изменения отправятся после восстановления");});
   window.addEventListener("online",()=>{if(joined)setStatus("connecting","Интернет появился — восстанавливаем состояние");});
