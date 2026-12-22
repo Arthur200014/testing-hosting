@@ -537,7 +537,6 @@ figure.art figcaption{font-size:12.5px;font-weight:500;text-align:center;padding
 <div class="sh-teacher-cursor" id="shTeacherCursor">☝️</div><div class="sh-answer-fx" id="shFx"><span></span></div>
 
 <script>
-const API_URL = "https://script.google.com/macros/s/AKfycbw6iYfojO8VgkHU63peD2vWLybGyDm9AsYZ6TaLA_EFD4j56nQlY5SqpRANPVeTwVsj/exec";
 const TEST_COMMON = {
   taskNumber: 8,
   topicId: "task-08",
@@ -559,27 +558,42 @@ const STUDENT_KEYS = {
   code: "egeStudentCode",
   queue: "egePendingTestResults"
 };
+const EGE8_CORE_BASE=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
+function EGE8_legacyRows(key){try{const rows=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(rows)?rows:[]}catch{return[]}}
+let personalPromise=null,personalData=null,personalQueue=null;
+function preparePersonal(){
+  if(!personalPromise){
+    personalPromise=import(EGE8_CORE_BASE+'platform-data.js').then(({createPlatformData})=>{
+      personalData=createPlatformData({identity:{
+        decode:(_, {studentId,name,code})=>studentId&&code?{id:studentId,name,code}:null,
+        legacyProjection:value=>({egeStudentCode:value.code,egeStudentId:value.id,egeStudentName:value.name||'Ученик'})
+      }});
+      const ids=new Set(Object.values(TEST_IDS)),belongs=value=>ids.has(value?.testId);
+      personalQueue=personalData.createResultQueue({key:STUDENT_KEYS.queue,format:'nested',
+        getItem:key=>JSON.stringify(EGE8_legacyRows(key).filter(belongs).map(payload=>({payload}))),
+        setItem:(key,value)=>localStorage.setItem(key,JSON.stringify([...EGE8_legacyRows(key).filter(item=>!belongs(item)),
+          ...JSON.parse(value).map(({payload})=>payload)]))
+      });
+    }).catch(()=>{personalPromise=null;throw Error('Не удалось подключиться. Проверьте интернет и обновите страницу.')});
+  }
+  return personalPromise;
+}
 let student = readStudent();
 let activeRun = null;
 let loginReturn = "home";
 
 function readStudent(){
+  if(personalData)return personalData.identity.load();
   const id=localStorage.getItem(STUDENT_KEYS.id)||"";
   const name=localStorage.getItem(STUDENT_KEYS.name)||"";
   const code=localStorage.getItem(STUDENT_KEYS.code)||"";
   return id&&code?{id,name,code}:null;
 }
-function saveStudent(s){
-  student=s;
-  localStorage.setItem(STUDENT_KEYS.id,s.id);
-  localStorage.setItem(STUDENT_KEYS.name,s.name||"Ученик");
-  localStorage.setItem(STUDENT_KEYS.code,s.code);
-  renderStudent();
-}
-function clearStudent(){
-  student=null;
-  [STUDENT_KEYS.id,STUDENT_KEYS.name,STUDENT_KEYS.code].forEach(k=>localStorage.removeItem(k));
-  renderStudent();
+function saveStudent(s){student=personalData.identity.save(s);renderStudent()}
+async function clearStudent(){
+  student=null;try{await preparePersonal();personalData.identity.clear()}catch{
+    [STUDENT_KEYS.id,STUDENT_KEYS.name,STUDENT_KEYS.code].forEach(k=>localStorage.removeItem(k));
+  }renderStudent();
 }
 function renderStudent(){
   const panel=document.getElementById("studentPanel");
@@ -590,9 +604,9 @@ function renderStudent(){
       <span class="muted">код ${escapeHTML(student.code)}</span>
       <button class="ghost" id="btnSwitchStudent">Сменить ученика</button>`;
     btn.textContent="👤 "+(student.name||"Ученик");
-    panel.querySelector("#btnSwitchStudent").onclick=()=>{
+    panel.querySelector("#btnSwitchStudent").onclick=async()=>{
       if(activeRun){ alert("Сначала завершите текущую контрольную игру."); return; }
-      clearStudent(); openLogin("home");
+      await clearStudent(); openLogin("home");
     };
   }else{
     panel.innerHTML=`<span><b>Итоговый марафон</b> сохраняет результат.</span>
@@ -605,23 +619,9 @@ function renderStudent(){
 function escapeHTML(value){
   return String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
 }
-function jsonp(params){
-  return new Promise((resolve,reject)=>{
-    const cb="pvzCb_"+Date.now()+"_"+Math.random().toString(36).slice(2);
-    const script=document.createElement("script");
-    const timeout=setTimeout(()=>finish(new Error("Сервер не ответил")),12000);
-    function finish(value){
-      clearTimeout(timeout); delete window[cb]; script.remove();
-      value instanceof Error?reject(value):resolve(value);
-    }
-    window[cb]=data=>finish(data);
-    script.onerror=()=>finish(new Error("Не удалось связаться с сервером"));
-    script.src=API_URL+"?"+new URLSearchParams({...params,callback:cb});
-    document.head.appendChild(script);
-  });
-}
 async function validateStudentCode(code){
-  const data=await jsonp({action:"validateStudent",code});
+  await preparePersonal();
+  const data=await personalData.studentAuth({code,timeout:12000,cacheBust:false,timeoutError:()=>Error("Сервер не ответил"),networkError:()=>Error("Не удалось связаться с сервером")});
   const src=data&&data.student?data.student:data;
   const id=src&&(src.studentId||src.id);
   const name=src&&(src.studentName||src.name);
@@ -640,39 +640,33 @@ function eventId(){
   return globalThis.crypto?.randomUUID?globalThis.crypto.randomUUID():
     "pvz-"+Date.now()+"-"+Math.random().toString(36).slice(2);
 }
-function readQueue(){
-  try{return JSON.parse(localStorage.getItem(STUDENT_KEYS.queue)||"[]")}catch(e){return[]}
-}
-function writeQueue(items){localStorage.setItem(STUDENT_KEYS.queue,JSON.stringify(items))}
-async function postResult(payload){
-  const response=await fetch(API_URL,{
-    method:"POST",
-    headers:{"Content-Type":"text/plain;charset=utf-8"},
-    body:JSON.stringify(payload)
-  });
-  if(!response.ok)throw new Error("Результат не отправлен");
-  const data=await response.json().catch(()=>({ok:true}));
-  if(data&&data.ok===false)throw new Error(data.message||"Результат не принят");
-  return data;
+async function personalPost(payload){
+  const receipt=await personalData.submitResult(payload);
+  if(receipt.eventId!=null&&receipt.eventId!==payload.eventId)throw Error('Сервер не подтвердил этот результат');
+  return receipt;
 }
 async function submitTestResult(payload){
-  try{
-    await postResult(payload);
-    return {ok:true};
-  }catch(e){
-    const queue=readQueue();
-    if(!queue.some(x=>x.eventId===payload.eventId))queue.push(payload);
-    writeQueue(queue);
-    return {ok:false,queued:true};
+  let loaded=false;
+  try{await preparePersonal();loaded=true;await personalPost(payload);return{ok:true}}
+  catch{
+    try{
+      if(loaded)personalQueue.queue(payload);
+      else{
+        // A downloaded worksheet can outlive a network connection. Preserve
+        // the unchanged old array until the common transport can load again.
+        const existing=EGE8_legacyRows(STUDENT_KEYS.queue);
+        if(!existing.some(item=>item?.eventId===payload.eventId))localStorage.setItem(STUDENT_KEYS.queue,JSON.stringify([...existing,payload]));
+      }
+      return{ok:false,queued:true};
+    }catch{return{ok:false,queued:false}}
   }
 }
-async function flushResultQueue(){
-  if(!navigator.onLine)return;
-  const queue=readQueue(),left=[];
-  for(const item of queue){
-    try{await postResult(item)}catch(e){left.push(item)}
-  }
-  writeQueue(left);
+let personalFlush=null;
+function flushResultQueue(){
+  if(personalFlush)return personalFlush;
+  if(!navigator.onLine||!localStorage.getItem(STUDENT_KEYS.queue))return;
+  personalFlush=preparePersonal().then(()=>personalQueue.flush({submit:personalPost})).catch(()=>{}).finally(()=>{personalFlush=null});
+  return personalFlush;
 }
 const H = 1e-5;
 const d1 = (f,x)=> (f(x+H)-f(x-H))/(2*H);
@@ -1349,7 +1343,7 @@ function finishGame(id,k,stars,ok,bad){
     submitTestResult(payload).then(state=>{
       const box=$('#submitState');if(!box)return;
       box.className='submit-state '+(state.ok?'ok':'wait');
-      box.textContent=state.ok?'Результат сохранён.':'Нет связи: результат сохранён в браузере и отправится автоматически.';
+      box.textContent=state.ok?'Результат сохранён.':state.queued?'Нет связи: результат сохранён в браузере и отправится автоматически.':'Не удалось подключиться к отправке. Проверь интернет.';
     });
   }
 }
@@ -2511,9 +2505,7 @@ if(codeFromUrl&&!student){
 const SH_APP_ID='EGE08-PVZ-MARATHON-SHARED-V3';
 const SH_SCHEMA_VERSION=3;
 const SH_TASKS_PER_STUDENT=15;
-const SH_TEACHER_CODE='A7K4P9';
 const SH_TEST_ID='EGE08-PVZ-MARATHON-SHARED-15';
-const SH_API=API_URL;
 const SH_FIREBASE_CONFIG={apiKey:'AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo',authDomain:'ega-mathematica.firebaseapp.com',databaseURL:'https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app',projectId:'ega-mathematica',storageBucket:'ega-mathematica.firebasestorage.app',messagingSenderId:'177632223541',appId:'1:177632223541:web:fbc532216359e34665ec7c',measurementId:'G-K9FZYGKPZS'};
 const SH_UUID=()=>globalThis.crypto?.randomUUID?.()||('id-'+Date.now()+'-'+Math.random().toString(36).slice(2));
 const SH_CLONE=o=>o==null?o:JSON.parse(JSON.stringify(o));
@@ -2521,14 +2513,31 @@ const SH_CLIENT_KEY=SH_APP_ID+':client';
 const SH_CLIENT_ID=sessionStorage.getItem(SH_CLIENT_KEY)||('client-'+SH_UUID());sessionStorage.setItem(SH_CLIENT_KEY,SH_CLIENT_ID);
 const SH_STUDENT_KEY=SH_APP_ID+':student';
 const SH_PENDING_KEY=SH_APP_ID+':pendingResults';
-const SH_root=()=>`sharedInteractives/${SH_APP_ID}/currentSession`;
-let SH_FB=null,SH_db=null,SH_game=null,SH_role='',SH_playerKey='',SH_student=null,SH_members={},SH_unsubs=[],SH_memberRef=null,SH_disconnectHandle=null,SH_waitUnsub=null,SH_joinRun=0,SH_verifyRun=0,SH_connected=false,SH_lastFx='',SH_attachedSessionId='';
+const SH_GAME='state/game',SH_MEMBERS='members',SH_CURSOR='messages/teacherCursor';
+let SH_lessonPromise=null,SH_data=null,SH_realtime=null,SH_transport=null,SH_ink=null,SH_results=null;
+let SH_game=null,SH_role='',SH_playerKey='',SH_student=null,SH_members={},SH_unsubs=[],SH_memberRef=null,SH_disconnectHandle=null,SH_waitUnsub=null,SH_joinRun=0,SH_verifyRun=0,SH_connected=false,SH_lastFx='',SH_attachedSessionId='';
 const SH_el=id=>document.getElementById(id);
 const SH_esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const SH_delay=ms=>new Promise(r=>setTimeout(r,ms));
 const SH_timeout=(p,ms=10000)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);
-async function SH_loadFirebase(){if(SH_FB)return SH_FB;const [a,d]=await SH_timeout(Promise.all([import('https://www.gstatic.com/firebasejs/12.18.0/firebase-app.js'),import('https://www.gstatic.com/firebasejs/12.18.0/firebase-database.js')]),12000);SH_db=d.getDatabase(a.initializeApp(SH_FIREBASE_CONFIG,SH_APP_ID));SH_FB=d;return d}
-function SH_gameRef(){return SH_FB.ref(SH_db,SH_root()+'/state/game')}function SH_stateRef(){return SH_FB.ref(SH_db,SH_root()+'/state')}
+function SH_prepareLesson(){
+  if(!SH_lessonPromise){
+    SH_lessonPromise=SH_timeout(import(EGE8_CORE_BASE+'interactive-lesson-runtime.js'),12000).then(({createInteractiveLessonRuntime})=>{
+      const lesson=createInteractiveLessonRuntime({ui:false,results:false,data:{identity:{
+        key:SH_STUDENT_KEY,
+        decode:(local,{studentId,name,code})=>code?{code:String(code).trim().toUpperCase(),name:String(name).trim(),verifiedStudentId:String(studentId).trim()}:local?.code?local:null,
+        legacyProjection:value=>({egeStudentCode:value.code,egeStudentId:value.verifiedStudentId,egeStudentName:value.name})
+      }},realtime:{config:SH_FIREBASE_CONFIG,namespace:'sharedInteractives',appId:SH_APP_ID,sessionId:'currentSession'}});
+      SH_data=lesson.data;SH_realtime=lesson.realtime;SH_transport=SH_realtime.transport;
+      SH_ink=SH_realtime.createDrawing({path:'state/strokes'});
+      SH_results=SH_data.createResultQueue({key:SH_PENDING_KEY,format:'nested',
+        getItem:key=>JSON.stringify(JSON.parse(localStorage.getItem(key)||'[]').map(payload=>({payload}))),
+        setItem:(key,value)=>localStorage.setItem(key,JSON.stringify(JSON.parse(value).map(({payload})=>payload)))
+      });
+    }).catch(error=>{SH_lessonPromise=null;throw error});
+  }
+  return SH_lessonPromise;
+}
 function SH_emptyStats(){return{completed:0,firstTryCorrect:0,wrong:0}}
 function SH_freshGame(limit=1){return{version:1,status:'lobby',studentLimit:Number(limit)===2?2:1,players:{},playerOrder:[],deck:[],index:0,turnKey:'',stats:{},attempts:{},feedback:null,sessionId:SH_UUID(),eventIds:{},submissions:{},startedAt:0,finishedAt:0,early:false}}
 function SH_normGame(g){if(!g)return null;g.version=Number(g.version)||1;g.status=g.status||'lobby';g.studentLimit=Number(g.studentLimit)===2?2:1;g.players=g.players||{};g.playerOrder=Array.isArray(g.playerOrder)?g.playerOrder:[];g.deck=Array.isArray(g.deck)?g.deck:[];g.index=Number(g.index)||0;g.turnKey=g.turnKey||'';g.stats=g.stats||{};g.attempts=g.attempts||{};g.eventIds=g.eventIds||{};g.submissions=g.submissions||{};g.feedback=g.feedback||null;g.startedAt=Number(g.startedAt)||0;g.finishedAt=Number(g.finishedAt)||0;g.early=!!g.early;for(const k of Object.keys(g.players)){g.stats[k]=Object.assign(SH_emptyStats(),g.stats[k]||{});g.attempts[k]=g.attempts[k]||{}}return g}
@@ -2543,13 +2552,20 @@ function SH_screen(id){document.querySelectorAll('.screen').forEach(s=>s.classLi
 function SH_modal(title,body,actions=[],status=''){SH_el('shModalTitle').textContent=title;SH_el('shModalBody').innerHTML=body;SH_el('shModalActions').innerHTML='';for(const a of actions){const b=document.createElement('button');b.textContent=a.label;b.className=a.ghost?'ghost':'';b.onclick=a.onClick;SH_el('shModalActions').appendChild(b)}SH_status(status);SH_el('shModal').classList.remove('hidden')}
 function SH_closeModal(){SH_el('shModal').classList.add('hidden');SH_status('')}function SH_status(t,bad=false){SH_el('shModalStatus').textContent=t||'';SH_el('shModalStatus').className='sh-status'+(bad?' bad':'')}
 function SH_roleChoice(){SH_modal('Совместная игра','<p>Выбери роль. Комнат и кодов комнат нет.</p>',[{label:'Учитель',onClick:SH_teacherLogin},{label:'Ученик',onClick:SH_studentLogin}])}
-function SH_teacherLogin(){SH_modal('Вход учителя','<div class="sh-field"><label>Код учителя</label><input id="shTeacherCode" type="password" autocomplete="off"></div>',[{label:'Продолжить',onClick:()=>{if((SH_el('shTeacherCode')?.value||'').trim().toUpperCase()!==SH_TEACHER_CODE)return SH_status('Неверный код.',true);SH_teacherChoice()}},{label:'Назад',ghost:true,onClick:SH_roleChoice}])}
+function SH_teacherLogin(){SH_modal('Вход учителя','<div class="sh-field"><label>Код учителя</label><input id="shTeacherCode" type="password" autocomplete="off"></div>',[{label:'Продолжить',onClick:SH_validateTeacher},{label:'Назад',ghost:true,onClick:SH_roleChoice}])}
+async function SH_validateTeacher(){
+  try{await preparePersonal();if(!await personalData.verifyTeacher((SH_el('shTeacherCode')?.value||'').trim().toUpperCase()))return SH_status('Неверный код.',true);SH_teacherChoice()}
+  catch(e){SH_status(e.message||'Не удалось проверить код учителя.',true)}
+}
 function SH_teacherChoice(){SH_modal('Что открыть?','<p>До этого выбора текущая игра из базы не читается.</p>',[{label:'Восстановить прошлую',onClick:SH_restoreTeacher},{label:'Начать новую',onClick:SH_teacherMode},{label:'Назад',ghost:true,onClick:SH_teacherLogin}])}
 function SH_teacherMode(){SH_modal('Новая игра','<p>Сколько учеников будет играть? Каждый получит по 15 задач. Новая игра создаёт пустое лобби: прошлые ученики подключаются заново.</p>',[{label:'1 ученик',onClick:()=>SH_createSession(1)},{label:'2 ученика',onClick:()=>SH_createSession(2)},{label:'Назад',ghost:true,onClick:SH_teacherChoice}])}
-async function SH_createSession(limit){SH_status('Открываем чистое лобби…');try{await SH_loadFirebase();const game=SH_freshGame(limit);await SH_timeout(SH_FB.set(SH_FB.ref(SH_db,SH_root()),{meta:{appId:SH_APP_ID,schemaVersion:SH_SCHEMA_VERSION,createdAt:Date.now()},state:{game,boardEpoch:0,strokes:{}},members:{},messages:{}}),9000);SH_game=game;SH_role='teacher';SH_playerKey='';SH_attach();SH_closeModal();SH_renderAll()}catch(e){SH_status(e.message==='timeout'?'Firebase долго не отвечает. Повтори запуск.':'Не удалось открыть игру: '+(e.message||e),true)}}
-async function SH_restoreTeacher(){SH_status('Восстанавливаем…');try{await SH_loadFirebase();const s=await SH_timeout(SH_FB.get(SH_gameRef()),9000);if(!s.exists())return SH_status('Прошлой игры нет. Начни новую.',true);SH_game=SH_normGame(s.val());SH_role='teacher';SH_attach();SH_closeModal();SH_renderAll()}catch(e){SH_status(e.message==='timeout'?'Firebase долго не отвечает.':'Не удалось восстановить игру.',true)}}
-function SH_cachedStudent(){const code=String(localStorage.getItem('egeStudentCode')||'').trim().toUpperCase(),name=String(localStorage.getItem('egeStudentName')||'').trim(),id=String(localStorage.getItem('egeStudentId')||'').trim();if(code)return{code,name,verifiedStudentId:id};try{const x=JSON.parse(localStorage.getItem(SH_STUDENT_KEY)||'null');if(x?.code)return x}catch{}return null}
-function SH_saveStudent(s){const code=String(s?.code||'').trim().toUpperCase(),name=String(s?.name||'').trim(),id=String(s?.verifiedStudentId||'').trim();if(!code)return;const x={code,name,verifiedStudentId:id};localStorage.setItem(SH_STUDENT_KEY,JSON.stringify(x));localStorage.setItem('egeStudentCode',code);if(name)localStorage.setItem('egeStudentName',name);else localStorage.removeItem('egeStudentName');if(id)localStorage.setItem('egeStudentId',id);else localStorage.removeItem('egeStudentId')}
+async function SH_createSession(limit){SH_status('Открываем чистое лобби…');try{await SH_prepareLesson();const game=SH_freshGame(limit);await SH_timeout(SH_transport.set("",{meta:{appId:SH_APP_ID,schemaVersion:SH_SCHEMA_VERSION,createdAt:Date.now()},state:{game,boardEpoch:0,strokes:{}},members:{},messages:{}}),9000);SH_game=game;SH_role='teacher';SH_playerKey='';SH_attach();SH_closeModal();SH_renderAll()}catch(e){SH_status(e.message==='timeout'?'Firebase долго не отвечает. Повтори запуск.':'Не удалось открыть игру: '+(e.message||e),true)}}
+async function SH_restoreTeacher(){SH_status('Восстанавливаем…');try{await SH_prepareLesson();const s=await SH_timeout(SH_transport.get(SH_GAME),9000);if(!s.exists())return SH_status('Прошлой игры нет. Начни новую.',true);SH_game=SH_normGame(s.val());SH_role='teacher';SH_attach();SH_closeModal();SH_renderAll()}catch(e){SH_status(e.message==='timeout'?'Firebase долго не отвечает.':'Не удалось восстановить игру.',true)}}
+function SH_cachedStudent(){if(SH_data)return SH_data.identity.load();const code=String(localStorage.getItem('egeStudentCode')||'').trim().toUpperCase(),name=String(localStorage.getItem('egeStudentName')||'').trim(),id=String(localStorage.getItem('egeStudentId')||'').trim();if(code)return{code,name,verifiedStudentId:id};try{const x=JSON.parse(localStorage.getItem(SH_STUDENT_KEY)||'null');if(x?.code)return x}catch{}return null}
+function SH_saveStudent(value){
+  const code=String(value?.code||'').trim().toUpperCase();if(!code)return;
+  SH_data.identity.save({code,name:String(value?.name||'').trim(),verifiedStudentId:String(value?.verifiedStudentId||'').trim()});
+}
 function SH_studentLogin(){const c=SH_cachedStudent();SH_modal('Вход ученика',`<div class="sh-field"><label>Личный код</label><input id="shStudentCode" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${SH_esc(c?.code||'')}"></div>`,[{label:'Подключиться',onClick:SH_joinStudent},{label:'Назад',ghost:true,onClick:SH_roleChoice}])}
 function SH_stopWait(){if(SH_waitUnsub){try{SH_waitUnsub()}catch{}SH_waitUnsub=null}}
 async function SH_joinStudent(){
@@ -2558,12 +2574,13 @@ async function SH_joinStudent(){
   if(!code)return SH_status('Введите личный код.',true);
   const cached=SH_cachedStudent(),same=String(cached?.code||'').toUpperCase()===code;
   SH_student={code,name:same?(cached?.name||''):'',verifiedStudentId:same?(cached?.verifiedStudentId||''):''};
-  SH_saveStudent(SH_student);SH_status('Подключаем к игре…');SH_stopWait();
+  SH_status('Подключаем к игре…');SH_stopWait();
   try{
-    await SH_loadFirebase();
+    await SH_prepareLesson();SH_saveStudent(SH_student);
     await SH_claimFromServer(run,code);
   }catch(e){
     if(run!==SH_joinRun)return;
+    if(!SH_transport){SH_status('Не удалось подключиться. Проверь интернет и обнови страницу.',true);return}
     // Ошибка первоначального чтения Firebase не выбрасывает ученика: повторяем автоматически.
     SH_status('Связь с игрой устанавливается… повторяем подключение.');
     await SH_delay(900);
@@ -2572,11 +2589,11 @@ async function SH_joinStudent(){
 }
 async function SH_claimFromServer(run,code){
   if(run!==SH_joinRun)return;
-  const gr=SH_gameRef();
+  const gr=SH_GAME;
   let snap;
   try{
     // Читаем только state/game: это тот же лёгкий путь, который используется в рабочих играх.
-    snap=await SH_timeout(SH_FB.get(gr),15000);
+    snap=await SH_timeout(SH_transport.get(gr),15000);
   }catch(e){
     if(run!==SH_joinRun)return;
     SH_status('Связь с игрой устанавливается… повторяем.');
@@ -2589,7 +2606,7 @@ async function SH_claimFromServer(run,code){
     SH_modal('Ожидание учителя','<p>Учитель ещё не открыл новую игру. Код сохранён. Как только игра появится, можно будет подключиться.</p>',[
       {label:'Отмена',ghost:true,onClick:()=>{SH_stopWait();++SH_joinRun;++SH_verifyRun;SH_roleChoice()}}
     ],'Ждём новую игру…');
-    SH_waitUnsub=SH_FB.onValue(gr,s=>{
+    SH_waitUnsub=SH_realtime.subscribe(gr,s=>{
       if(run!==SH_joinRun||!s.exists())return;
       const g=SH_normGame(s.val());
       if(!g||g.status!=='lobby')return;
@@ -2605,7 +2622,7 @@ async function SH_claimFromServer(run,code){
     SH_modal('Ожидание новой игры','<p>Предыдущий марафон завершён. Когда учитель создаст новую игру, подключение станет доступно.</p>',[
       {label:'Отмена',ghost:true,onClick:()=>{SH_stopWait();++SH_joinRun;++SH_verifyRun;SH_roleChoice()}}
     ],'Ждём новую игру…');
-    SH_waitUnsub=SH_FB.onValue(gr,s=>{
+    SH_waitUnsub=SH_realtime.subscribe(gr,s=>{
       const g=s.exists()?SH_normGame(s.val()):null;
       if(run!==SH_joinRun||!g||g.sessionId===old||g.status!=='lobby')return;
       SH_stopWait();setTimeout(()=>SH_claimFromServer(run,code),0);
@@ -2618,7 +2635,7 @@ async function SH_claimFromServer(run,code){
   const id=SH_student?.verifiedStudentId||'';
   let tx;
   try{
-    tx=await SH_timeout(SH_FB.runTransaction(gr,current=>{
+    tx=await SH_timeout(SH_transport.transaction(gr,current=>{
       // Firebase может первым вызвать callback с null. Берём уже прочитанное серверное состояние как fallback.
       const g=SH_normGame(current||SH_CLONE(serverGame));
       if(!g)return;
@@ -2644,7 +2661,7 @@ async function SH_claimFromServer(run,code){
   }
   if(run!==SH_joinRun)return;
   if(!tx.committed||!claimed){
-    const again=await SH_FB.get(gr).catch(()=>null),g=again?.exists()?SH_normGame(again.val()):null;
+    const again=await SH_transport.get(gr).catch(()=>null),g=again?.exists()?SH_normGame(again.val()):null;
     const existing=g&&Object.keys(g.players).find(k=>String(g.players[k]?.studentCode||'').toUpperCase()===code||(id&&g.players[k]?.verifiedStudentId===id));
     if(existing)claimed=existing;
     else if(g?.status!=='lobby')return SH_status('Игра уже началась; новый ученик сейчас присоединиться не может.',true);
@@ -2661,10 +2678,55 @@ async function SH_claimFromServer(run,code){
   SH_attach();SH_closeModal();SH_renderAll();
   if(!SH_student?.verifiedStudentId)setTimeout(()=>SH_validateLoop(code,claimed,run),0);
 }
-function SH_jsonp(params,timeout=60000){return new Promise((resolve,reject)=>{const cb='shcb_'+Date.now()+'_'+Math.random().toString(36).slice(2),sc=document.createElement('script');let done=false;const tm=setTimeout(()=>finish(new Error('timeout')),timeout);function finish(v){if(done)return;done=true;clearTimeout(tm);try{delete window[cb]}catch{}sc.remove();v instanceof Error?reject(v):resolve(v)}window[cb]=d=>finish(d);sc.onerror=()=>finish(new Error('network'));sc.src=SH_API+'?'+new URLSearchParams({...params,callback:cb,requestId:Date.now()});document.head.appendChild(sc)})}
-async function SH_validateLoop(code,key,joinRun){const run=++SH_verifyRun;let attempt=1;while(run===SH_verifyRun&&joinRun===SH_joinRun&&SH_role==='student'&&SH_playerKey===key){await SH_updateVerify(key,{verificationStatus:'checking',verificationAttempt:attempt});try{const d=await SH_jsonp({action:'validateStudent',code},60000);if(run!==SH_verifyRun)return;if(d?.ok===false||!d?.studentId){const msg=String(d?.error||d?.message||'').toLowerCase();if(msg.includes('не найден')||msg.includes('код')){await SH_updateVerify(key,{verified:false,verificationStatus:'invalid',verificationAttempt:attempt});return}throw new Error('retry')}SH_student={code,name:String(d.studentName||'Ученик'),verifiedStudentId:String(d.studentId)};SH_saveStudent(SH_student);await SH_updateVerify(key,{name:SH_student.name,verifiedStudentId:SH_student.verifiedStudentId,verified:true,verificationStatus:'verified',verificationAttempt:attempt});return}catch(e){if(run!==SH_verifyRun)return;await SH_updateVerify(key,{verificationStatus:'retry',verificationAttempt:attempt});attempt++;await SH_delay(1800)}}}
-async function SH_updateVerify(key,patch){if(!SH_FB||!SH_game)return;await SH_FB.update(SH_FB.ref(SH_db,SH_root()+`/state/game/players/${key}`),patch).catch(()=>{});if(SH_memberRef)SH_FB.update(SH_memberRef,{name:patch.name||SH_game?.players?.[key]?.name||'Ученик',studentId:patch.verifiedStudentId||''}).catch(()=>{})}
+function SH_jsonp(params,timeout=60000){
+  const {code,...rest}=params;
+  return SH_data.studentAuth({code,params:{...rest,requestId:Date.now()},timeout,cacheBust:false,timeoutError:()=>Error('timeout'),networkError:()=>Error('network')});
+}
+async function SH_validateLoop(code,key,joinRun){
+  const run=++SH_verifyRun,sid=SH_game?.sessionId,eventId=SH_game?.eventIds?.[key];let attempt=1,verified=null;
+  const active=()=>run===SH_verifyRun&&joinRun===SH_joinRun&&SH_role==='student'&&SH_playerKey===key&&SH_game?.sessionId===sid;
+  while(active()){
+    await SH_updateVerify(key,sid,eventId,code,{verificationStatus:'checking',verificationAttempt:attempt});
+    try{
+      if(!verified){
+        const d=await SH_jsonp({action:'validateStudent',code},60000);
+        if(!active())return;
+        if(d?.ok===false||!d?.studentId){
+          const msg=String(d?.error||d?.message||'').toLowerCase();
+          if(msg.includes('не найден')||msg.includes('код')){
+            await SH_updateVerify(key,sid,eventId,code,{verified:false,verificationStatus:'invalid',verificationAttempt:attempt});return;
+          }
+          throw Error('retry');
+        }
+        verified={code,name:String(d.studentName||'Ученик'),verifiedStudentId:String(d.studentId)};
+      }
+      const applied=await SH_updateVerify(key,sid,eventId,code,{name:verified.name,verifiedStudentId:verified.verifiedStudentId,verified:true,verificationStatus:'verified',verificationAttempt:attempt});
+      if(!active())return;
+      if(!applied)throw Error('retry');
+      SH_student=verified;SH_saveStudent(verified);return;
+    }catch{
+      if(!active())return;
+      await SH_updateVerify(key,sid,eventId,code,{verificationStatus:'retry',verificationAttempt:attempt});
+      attempt++;await SH_delay(1800);
+    }
+  }
+}
+async function SH_updateVerify(key,sid,eventId,code,patch){
+  const tx=await SH_transport.transaction(SH_GAME,current=>{
+    const p=current?.players?.[key];
+    if(current?.sessionId!==sid||current?.eventIds?.[key]!==eventId||p?.studentCode!==code)return;
+    Object.assign(p,patch);return current;
+  },{applyLocally:false}).catch(()=>null);
+  if(tx?.committed&&patch.verifiedStudentId&&SH_memberRef&&SH_game?.sessionId===sid&&SH_playerKey===key)
+    SH_transport.update(SH_memberRef,{name:patch.name,studentId:patch.verifiedStudentId}).catch(()=>{});
+  return !!tx?.committed;
+}
 function SH_verifyText(p){if(!p)return'';if(p.verified||p.verificationStatus==='verified')return'✓ подтверждён';if(p.verificationStatus==='invalid')return'код не найден · игра продолжается';if(p.verificationStatus==='retry')return'сервер не ответил · повторяем';if(p.verificationStatus==='checking')return'проверяем имя…';return''}
+function SH_setConn(online){
+  SH_connected=!!online;
+  const badge=SH_el('shConn');badge.classList.toggle('ok',SH_connected);
+  badge.textContent=SH_connected?'онлайн':'нет связи';
+}
 function SH_clearSubs(){for(const u of SH_unsubs){try{u()}catch{}}SH_unsubs=[]}
 function SH_cancelDisconnect(){if(SH_disconnectHandle){try{const p=SH_disconnectHandle.cancel();p?.catch?.(()=>{})}catch{}SH_disconnectHandle=null}}
 function SH_kickForNewSession(nextGame){
@@ -2682,30 +2744,30 @@ function SH_kickForNewSession(nextGame){
 function SH_attach(){
   SH_clearSubs();SH_cancelDisconnect();SH_attachedSessionId=SH_game?.sessionId||'';
   SH_el('shSessionBar').classList.add('on');SH_el('shBoardToolbar').classList.add('on');SH_el('shRole').textContent=SH_role==='teacher'?'УЧИТЕЛЬ':'УЧЕНИК';SH_el('shNewBtn').style.display=SH_role==='teacher'?'inline-block':'none';SH_el('shFinishBtn').style.display=SH_role==='teacher'?'inline-block':'none';SH_el('shSwitchBtn').style.display=SH_role==='student'?'inline-block':'none';
-  SH_unsubs.push(SH_FB.onValue(SH_gameRef(),s=>{
+  SH_unsubs.push(SH_realtime.subscribe(SH_GAME,s=>{
     const next=s.exists()?SH_normGame(s.val()):null;
     if(SH_role==='student'&&next&&SH_attachedSessionId&&next.sessionId!==SH_attachedSessionId){SH_kickForNewSession(next);return}
     // Для подключённого ученика краткий null во время атомарной замены сессии не сбрасывает экран.
     if(SH_role==='student'&&!next&&SH_attachedSessionId)return;
     SH_game=next;if(next)SH_attachedSessionId=next.sessionId||SH_attachedSessionId;SH_renderAll();if(SH_game?.status==='finished')SH_deliverResults();
   }));
-  SH_unsubs.push(SH_FB.onValue(SH_FB.ref(SH_db,SH_root()+'/members'),s=>{SH_members=s.val()||{};SH_renderPeople()}));
-  SH_unsubs.push(SH_FB.onValue(SH_FB.ref(SH_db,SH_root()+'/state/strokes'),s=>{SH_boardSnapshot=s.val()||{};SH_reconcileBoard();SH_renderBoard()}));
-  SH_unsubs.push(SH_FB.onValue(SH_FB.ref(SH_db,SH_root()+'/state/boardEpoch'),s=>{const ep=Number(s.val())||0;if(ep!==SH_boardEpoch){SH_drawing=null;SH_lastErase=null;SH_localStrokes.clear();SH_erased.clear()}SH_boardEpoch=ep;SH_renderBoard()}));
-  SH_unsubs.push(SH_FB.onValue(SH_FB.ref(SH_db,SH_root()+'/messages/teacherCursor'),s=>SH_renderCursor(s.val())));
-  SH_unsubs.push(SH_FB.onValue(SH_FB.ref(SH_db,'.info/connected'),s=>SH_setConn(!!s.val())));
+  SH_unsubs.push(SH_realtime.subscribe(SH_MEMBERS,s=>{SH_members=s.val()||{};SH_renderPeople()}));
+  SH_unsubs.push(SH_ink.subscribeSnapshot(s=>{SH_boardSnapshot=s.val()||{};SH_reconcileBoard();SH_renderBoard()}));
+  SH_unsubs.push(SH_realtime.subscribe('state/boardEpoch',s=>{const ep=Number(s.val())||0;if(ep!==SH_boardEpoch){SH_drawing=null;SH_lastErase=null;SH_localStrokes.clear();SH_erased.clear()}SH_boardEpoch=ep;SH_renderBoard()}));
+  SH_unsubs.push(SH_realtime.subscribe(SH_CURSOR,s=>SH_renderCursor(s.val())));
+  SH_unsubs.push(SH_transport.subscribeConnection(s=>SH_setConn(!!s.val())));
   const nm=SH_role==='teacher'?'Учитель':(SH_game?.players?.[SH_playerKey]?.name||SH_student?.name||'Ученик');
-  SH_memberRef=SH_FB.ref(SH_db,SH_root()+`/members/${SH_CLIENT_ID}`);
+  SH_memberRef=`members/${SH_CLIENT_ID}`;
   const sid=SH_game?.sessionId||'';
-  SH_FB.set(SH_memberRef,{name:nm,role:SH_role,playerKey:SH_playerKey||'',sessionId:sid,online:true,at:Date.now()}).catch(()=>{});
-  try{SH_disconnectHandle=SH_FB.onDisconnect(SH_memberRef);SH_disconnectHandle.update({online:false,sessionId:sid,at:Date.now()}).catch(()=>{})}catch{}
+  SH_transport.set(SH_memberRef,{name:nm,role:SH_role,playerKey:SH_playerKey||'',sessionId:sid,online:true,at:Date.now()}).catch(()=>{});
+  try{SH_disconnectHandle=SH_transport.onDisconnect(SH_memberRef);SH_disconnectHandle.update({online:false,sessionId:sid,at:Date.now()}).catch(()=>{})}catch{}
   SH_flushQueue();SH_renderAll();
 }
 function SH_renderPeople(){const sid=SH_game?.sessionId||'';const online=Object.values(SH_members||{}).filter(m=>m?.online&&(!sid||m.sessionId===sid));const names=[...new Set(online.map(m=>m.name).filter(Boolean))];SH_el('shPeople').textContent=names.length?'В игре: '+names.join(' · '):'Участники подключаются…'}
 function SH_renderAll(){SH_renderPeople();if(!SH_game){SH_renderIdle();return}if(SH_game.status==='lobby')SH_renderLobby();else if(SH_game.status==='playing')SH_renderQuestion();else if(SH_game.status==='finished')SH_renderResult()}
 function SH_renderIdle(){SH_screen('home');document.querySelector('#screen-home .hero h1').textContent='Итоговый марафон';document.querySelector('#screen-home .hero .sub').textContent='Все прототипы задания 8. Совместная игра: по 15 задач на ученика.';SH_el('lawn').innerHTML='<div class="sh-lobby"><h2>Итоговый марафон</h2><p>Нажми «Совместная игра» в верхней панели, чтобы начать.</p></div>';SH_el('studentPanel').style.display='none'}
 function SH_renderLobby(){SH_screen('home');SH_el('studentPanel').style.display='none';const slots=[];for(let i=1;i<=SH_game.studentLimit;i++){const k='p'+i,p=SH_game.players[k];slots.push(`<div class="sh-slot ${p?'filled':''}"><b>${p?SH_esc(p.name):'Место '+i}</b><span>${p?'готов':'ожидаем ученика'}</span>${p?`<div class="sh-vstatus">${SH_esc(SH_verifyText(p))}</div>`:''}</div>`)}const ready=Object.keys(SH_game.players).length>=SH_game.studentLimit;SH_el('lawn').innerHTML=`<div class="sh-lobby"><h2>🌱 Подготовка к марафону</h2><p>Каждый ученик получит <b>15 задач</b>. ${SH_game.studentLimit===2?'Ходы будут строго чередоваться.':'Игра пройдёт в одном потоке.'}</p><div class="sh-slots">${slots.join('')}</div>${SH_role==='teacher'?`<div class="controls"><button class="bigbtn" id="shStartGame" ${ready?'':'disabled'}>▶ Начать марафон</button></div>`:'<p><b>Ждём запуска учителем…</b></p>'}</div>`;if(SH_role==='teacher'&&SH_el('shStartGame'))SH_el('shStartGame').onclick=SH_startGame}
-async function SH_startGame(){if(SH_role!=='teacher'||!SH_game)return;const base=SH_CLONE(SH_game);if(Object.keys(base.players).length<base.studentLimit)return alert('Сначала должны подключиться все ученики.');const deck=SH_buildDeck(base);try{await SH_FB.runTransaction(SH_gameRef(),cur=>{const g=SH_normGame(cur||SH_CLONE(base));if(!g||g.status!=='lobby'||Object.keys(g.players).length<g.studentLimit)return;g.deck=deck;g.index=0;g.turnKey=deck[0]?.ownerKey||'';g.feedback=null;g.status='playing';g.startedAt=Date.now();g.finishedAt=0;g.early=false;for(const k of Object.keys(g.players)){g.stats[k]=SH_emptyStats();g.attempts[k]={};g.eventIds[k]=g.eventIds[k]||SH_UUID();g.submissions[k]={status:'',eventId:g.eventIds[k]}}g.version++;return g})}catch(e){alert('Не удалось запустить игру. Повтори.') }}
+async function SH_startGame(){if(SH_role!=='teacher'||!SH_game)return;const base=SH_CLONE(SH_game);if(Object.keys(base.players).length<base.studentLimit)return alert('Сначала должны подключиться все ученики.');const deck=SH_buildDeck(base);try{await SH_transport.transaction(SH_GAME,cur=>{const g=SH_normGame(cur||SH_CLONE(base));if(!g||g.status!=='lobby'||Object.keys(g.players).length<g.studentLimit)return;g.deck=deck;g.index=0;g.turnKey=deck[0]?.ownerKey||'';g.feedback=null;g.status='playing';g.startedAt=Date.now();g.finishedAt=0;g.early=false;for(const k of Object.keys(g.players)){g.stats[k]=SH_emptyStats();g.attempts[k]={};g.eventIds[k]=g.eventIds[k]||SH_UUID();g.submissions[k]={status:'',eventId:g.eventIds[k]}}g.version++;return g})}catch(e){alert('Не удалось запустить игру. Повтори.') }}
 function SH_renderQuestion(){
   SH_screen('station');
   const spec=SH_currentSpec(),task=SH_currentTask(),owner=spec&&SH_game.players[spec.ownerKey];
@@ -2730,18 +2792,18 @@ function SH_renderQuestion(){
   if(SH_el('shNext'))SH_el('shNext').onclick=SH_advance;
   if(fb){const key=spec.id+':'+fb.type+':'+String(fb.selectedIndex);if(key!==SH_lastFx){SH_lastFx=key;SH_fx(fb.type==='correct'?'good':'bad')}}
 }
-async function SH_chooseAnswer(index){if(SH_role!=='student'||!SH_game)return;const base=SH_CLONE(SH_game);await SH_FB.runTransaction(SH_gameRef(),cur=>{const g=SH_normGame(cur||SH_CLONE(base));if(!g||g.status!=='playing')return;const spec=g.deck[g.index];if(!spec||spec.ownerKey!==SH_playerKey||g.turnKey!==SH_playerKey||g.feedback?.solved)return;const task=SH_materialize(spec),att=g.attempts[SH_playerKey][spec.id]||{wrongIndexes:[],attempts:0,solved:false};att.wrongIndexes=Array.isArray(att.wrongIndexes)?att.wrongIndexes:[];if(att.wrongIndexes.includes(index))return;const val=task.opts[index],good=Math.abs(Number(val)-Number(task.ans))<1e-8;if(!good){att.wrongIndexes.push(index);att.attempts=(Number(att.attempts)||0)+1;g.stats[SH_playerKey].wrong=(Number(g.stats[SH_playerKey].wrong)||0)+1;g.attempts[SH_playerKey][spec.id]=att;g.feedback={taskId:spec.id,playerKey:SH_playerKey,type:'wrong',selectedIndex:index,solved:false,at:Date.now()};g.version++;return g}att.solved=true;att.selectedIndex=index;const firstTry=(Number(att.attempts)||0)===0;g.attempts[SH_playerKey][spec.id]=att;g.stats[SH_playerKey].completed=(Number(g.stats[SH_playerKey].completed)||0)+1;if(firstTry)g.stats[SH_playerKey].firstTryCorrect=(Number(g.stats[SH_playerKey].firstTryCorrect)||0)+1;g.feedback={taskId:spec.id,playerKey:SH_playerKey,type:'correct',selectedIndex:index,solved:true,firstTry,at:Date.now()};g.version++;return g})}
+async function SH_chooseAnswer(index){if(SH_role!=='student'||!SH_game)return;const base=SH_CLONE(SH_game);await SH_transport.transaction(SH_GAME,cur=>{const g=SH_normGame(cur||SH_CLONE(base));if(!g||g.status!=='playing')return;const spec=g.deck[g.index];if(!spec||spec.ownerKey!==SH_playerKey||g.turnKey!==SH_playerKey||g.feedback?.solved)return;const task=SH_materialize(spec),att=g.attempts[SH_playerKey][spec.id]||{wrongIndexes:[],attempts:0,solved:false};att.wrongIndexes=Array.isArray(att.wrongIndexes)?att.wrongIndexes:[];if(att.wrongIndexes.includes(index))return;const val=task.opts[index],good=Math.abs(Number(val)-Number(task.ans))<1e-8;if(!good){att.wrongIndexes.push(index);att.attempts=(Number(att.attempts)||0)+1;g.stats[SH_playerKey].wrong=(Number(g.stats[SH_playerKey].wrong)||0)+1;g.attempts[SH_playerKey][spec.id]=att;g.feedback={taskId:spec.id,playerKey:SH_playerKey,type:'wrong',selectedIndex:index,solved:false,at:Date.now()};g.version++;return g}att.solved=true;att.selectedIndex=index;const firstTry=(Number(att.attempts)||0)===0;g.attempts[SH_playerKey][spec.id]=att;g.stats[SH_playerKey].completed=(Number(g.stats[SH_playerKey].completed)||0)+1;if(firstTry)g.stats[SH_playerKey].firstTryCorrect=(Number(g.stats[SH_playerKey].firstTryCorrect)||0)+1;g.feedback={taskId:spec.id,playerKey:SH_playerKey,type:'correct',selectedIndex:index,solved:true,firstTry,at:Date.now()};g.version++;return g})}
 async function SH_advance(){
   if(!SH_game?.feedback?.solved)return;
   const spec=SH_currentSpec();if(SH_role!=='teacher'&&spec?.ownerKey!==SH_playerKey)return;
   const base=SH_CLONE(SH_game);
   try{
-    const tx=await SH_FB.runTransaction(SH_gameRef(),cur=>{
-      const g=SH_normGame(cur||SH_CLONE(base));if(!g||!g.feedback?.solved)return;
+    const tx=await SH_transport.transaction(SH_GAME,cur=>{
+      const g=SH_normGame(cur);if(!g||g.sessionId!==base.sessionId||!g.feedback?.solved||g.deck[g.index]?.id!==spec?.id)return;
       if(g.index>=g.deck.length-1){g.status='finished';g.finishedAt=Date.now();g.turnKey='';g.version++;return g}
       g.index++;g.turnKey=g.deck[g.index].ownerKey;g.feedback=null;g.version++;return g
     });
-    if(tx?.committed)await SH_autoClearBoard();
+    if(tx?.committed)await SH_autoClearBoard(base.sessionId);
   }catch(e){console.warn('advance failed',e)}
 }
 function SH_stars(score,total){if(!total)return 0;const p=score/total;return p>=.9?3:p>=.7?2:p>=.4?1:0}
@@ -2752,18 +2814,107 @@ function SH_renderResult(){
   if(SH_el('shResultNew'))SH_el('shResultNew').onclick=SH_teacherMode;SH_deliverResults()
 }
 function SH_fx(kind){const x=SH_el('shFx');x.className='sh-answer-fx '+kind;x.querySelector('span').textContent=kind==='good'?'✓ ВЕРНО':'✕ НЕВЕРНО';setTimeout(()=>x.className='sh-answer-fx',700);try{sfx(kind==='good'?'shot':'zombie')}catch{}}
-async function SH_finishEarly(){if(SH_role!=='teacher'||!SH_game||SH_game.status==='finished')return;if(!confirm('Завершить занятие сейчас? Результат посчитается только по уже решённым задачам.'))return;await SH_FB.update(SH_gameRef(),{status:'finished',finishedAt:Date.now(),early:true,turnKey:''}).catch(()=>alert('Не удалось завершить игру.'))}
+async function SH_finishEarly(){
+  if(SH_role!=='teacher'||!SH_game||SH_game.status==='finished')return;
+  if(!confirm('Завершить занятие сейчас? Результат посчитается только по уже решённым задачам.'))return;
+  const sid=SH_game.sessionId;
+  await SH_transport.transaction(SH_GAME,current=>{
+    if(current?.sessionId!==sid||current.status==='finished')return;
+    return {...current,status:'finished',finishedAt:Date.now(),early:true,turnKey:''};
+  },{applyLocally:false}).catch(()=>alert('Не удалось завершить игру.'));
+}
 async function SH_newGame(){if(SH_role==='teacher')SH_teacherMode()}
-async function SH_switchStudent(){if(SH_role!=='student')return;if(SH_game?.status==='playing')return alert('Сменить ученика можно после завершения текущего марафона.');const old=SH_playerKey,base=SH_CLONE(SH_game);++SH_joinRun;++SH_verifyRun;SH_stopWait();if(old&&SH_FB&&base?.status==='lobby'){await SH_FB.runTransaction(SH_gameRef(),cur=>{const g=SH_normGame(cur||SH_CLONE(base));if(!g||g.status!=='lobby'||!g.players?.[old])return g;delete g.players[old];delete g.stats[old];delete g.attempts[old];delete g.eventIds[old];delete g.submissions[old];g.playerOrder=g.playerOrder.filter(k=>k!==old);g.version++;return g}).catch(()=>{})}localStorage.removeItem(SH_STUDENT_KEY);localStorage.removeItem('egeStudentCode');localStorage.removeItem('egeStudentName');localStorage.removeItem('egeStudentId');SH_leave(false);setTimeout(SH_studentLogin,50)}
-function SH_leave(showChoice=true){++SH_joinRun;++SH_verifyRun;SH_stopWait();SH_cancelDisconnect();if(SH_memberRef)SH_FB?.update(SH_memberRef,{online:false,sessionId:SH_attachedSessionId||'',at:Date.now()}).catch(()=>{});SH_clearSubs();SH_game=null;SH_role='';SH_playerKey='';SH_student=null;SH_memberRef=null;SH_members={};SH_attachedSessionId='';SH_el('shSessionBar').classList.remove('on');SH_el('shBoardToolbar').classList.remove('on');document.body.classList.remove('sh-board-active');SH_setConn(false);SH_renderIdle();if(showChoice)setTimeout(SH_roleChoice,30)}
+async function SH_switchStudent(){if(SH_role!=='student')return;if(SH_game?.status==='playing')return alert('Сменить ученика можно после завершения текущего марафона.');const old=SH_playerKey,base=SH_CLONE(SH_game);++SH_joinRun;++SH_verifyRun;SH_stopWait();if(old&&SH_transport&&base?.status==='lobby'){await SH_transport.transaction(SH_GAME,cur=>{const g=SH_normGame(cur||SH_CLONE(base));if(!g||g.status!=='lobby'||!g.players?.[old])return g;delete g.players[old];delete g.stats[old];delete g.attempts[old];delete g.eventIds[old];delete g.submissions[old];g.playerOrder=g.playerOrder.filter(k=>k!==old);g.version++;return g}).catch(()=>{})}SH_data.identity.clear();SH_leave(false);setTimeout(SH_studentLogin,50)}
+function SH_leave(showChoice=true){++SH_joinRun;++SH_verifyRun;SH_stopWait();SH_cancelDisconnect();if(SH_memberRef)SH_transport?.update(SH_memberRef,{online:false,sessionId:SH_attachedSessionId||'',at:Date.now()}).catch(()=>{});SH_clearSubs();SH_game=null;SH_role='';SH_playerKey='';SH_student=null;SH_memberRef=null;SH_members={};SH_attachedSessionId='';SH_el('shSessionBar').classList.remove('on');SH_el('shBoardToolbar').classList.remove('on');document.body.classList.remove('sh-board-active');SH_setConn(false);SH_renderIdle();if(showChoice)setTimeout(SH_roleChoice,30)}
 /* ---------------- РЕЗУЛЬТАТЫ ---------------- */
-function SH_readQueue(){try{return JSON.parse(localStorage.getItem(SH_PENDING_KEY)||'[]')}catch{return[]}}function SH_writeQueue(q){localStorage.setItem(SH_PENDING_KEY,JSON.stringify(q))}function SH_queue(p){const q=SH_readQueue();if(!q.some(x=>x.eventId===p.eventId))q.push(p);SH_writeQueue(q)}function SH_dequeue(id){SH_writeQueue(SH_readQueue().filter(x=>x.eventId!==id))}
 function SH_date(ts){const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function SH_payload(g,k){const p=g.players[k],s=g.stats[k]||SH_emptyStats(),done=Number(s.completed)||0,total=g.early?done:SH_TASKS_PER_STUDENT,score=Number(s.firstTryCorrect)||0,percent=total?Math.round(score/total*100):0,end=g.finishedAt||Date.now(),start=g.startedAt||end,dur=Math.max(1,Math.round((end-start)/1000));return{action:'submitTest',eventId:g.eventIds[k],studentId:p.verifiedStudentId||p.studentCode,studentCode:p.studentCode,studentName:p.name,testId:SH_TEST_ID,testName:'ЕГЭ №8 · Итоговый марафон',testDate:SH_date(end),topicId:'task-08',topicName:'Производная и первообразная',taskNumber:8,score,maxScore:total,percent,scorePercent:percent,correctCount:score,totalCount:total,durationSeconds:dur,schemaVersion:1,programId:'EGE_MATH'}}
-async function SH_confirm(p){try{const d=await SH_jsonp({action:'checkTestSubmission',eventId:p.eventId,studentId:p.studentId,studentCode:p.studentCode,testId:p.testId,testDate:p.testDate,scorePercent:p.scorePercent,durationSeconds:p.durationSeconds},9000);return !!(d?.ok&&d?.confirmed)}catch{return false}}
-async function SH_post(p){let direct=null;try{const r=await fetch(SH_API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p)});try{direct=await r.json()}catch{}if(r.ok&&direct?.ok)return direct}catch{}for(const ms of [350,900,1800]){await SH_delay(ms);if(await SH_confirm(p))return{ok:true,confirmed:true}}try{await fetch(SH_API,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p)})}catch{}await SH_delay(900);if(await SH_confirm(p))return{ok:true,confirmed:true};throw new Error('not confirmed')}
-async function SH_deliverResults(){if(!SH_game||SH_game.status!=='finished')return;for(const k of Object.keys(SH_game.players||{})){if(SH_game.submissions?.[k]?.status==='saved')continue;if(SH_role!=='teacher'&&k!==SH_playerKey)continue;const p=SH_payload(SH_game,k);try{await SH_post(p);SH_dequeue(p.eventId);await SH_FB.update(SH_FB.ref(SH_db,SH_root()+`/state/game/submissions/${k}`),{status:'saved',eventId:p.eventId,at:Date.now()})}catch{SH_queue(p);await SH_FB.update(SH_FB.ref(SH_db,SH_root()+`/state/game/submissions/${k}`),{status:'queued',eventId:p.eventId,at:Date.now()}).catch(()=>{})}}}
-async function SH_flushQueue(){if(!navigator.onLine)return;const q=SH_readQueue(),left=[];for(const p of q){try{await SH_post(p);SH_dequeue(p.eventId)}catch{left.push(p)}}SH_writeQueue(left)}setInterval(SH_flushQueue,60000);addEventListener('online',SH_flushQueue);
+async function SH_confirm(p){
+  try{
+    const d=await SH_jsonp({action:'checkTestSubmission',eventId:p.eventId,studentId:p.studentId,studentCode:p.studentCode,testId:p.testId,testDate:p.testDate,scorePercent:p.scorePercent,durationSeconds:p.durationSeconds},9000);
+    return !!(d?.ok&&d?.confirmed&&(d.eventId==null||d.eventId===p.eventId));
+  }catch{return false}
+}
+async function SH_post(p){
+  try{
+    const direct=await SH_data.submitResult(p);
+    if(direct.eventId==null||direct.eventId===p.eventId)return direct;
+  }catch{}
+  for(const ms of [350,900,1800]){await SH_delay(ms);if(await SH_confirm(p))return{ok:true,confirmed:true}}
+  try{SH_data.sendResultOnExit(p)}catch{}
+  await SH_delay(900);if(await SH_confirm(p))return{ok:true,confirmed:true};throw Error('not confirmed');
+}
+const SH_sending=new Set(),SH_retries=new Map();
+function SH_resultGame(g,k,sid,eventId){
+  return g?.status==='finished'&&g.sessionId===sid&&g.eventIds?.[k]===eventId&&g.players?.[k]?.verifiedStudentId?g:null;
+}
+async function SH_claimResult(k,sid,eventId){
+  const tx=await SH_transport.transaction(SH_GAME,current=>{
+    const g=SH_resultGame(current,k,sid,eventId),now=Date.now();if(!g)return;
+    const sub=g.submissions?.[k];
+    if(sub?.status==='saved'||(sub?.status==='sending'&&now-Number(sub.at||0)<12000))return;
+    g.submissions??={};g.submissions[k]={status:'sending',eventId,at:now};return g;
+  },{applyLocally:false});
+  return tx.committed;
+}
+async function SH_markResult(k,sid,eventId,status){
+  await SH_transport.transaction(SH_GAME,current=>{
+    const g=SH_resultGame(current,k,sid,eventId);
+    if(!g||g.submissions?.[k]?.status==='saved')return;
+    g.submissions??={};g.submissions[k]={status,eventId,at:Date.now()};return g;
+  },{applyLocally:false}).catch(()=>{});
+}
+async function SH_sendResult(k,sid,eventId){
+  if(!eventId||SH_sending.has(eventId)||!SH_resultGame(SH_game,k,sid,eventId)||!SH_role)return;
+  if(SH_role!=='teacher'&&k!==SH_playerKey)return;
+  const p=SH_payload(SH_game,k);SH_sending.add(eventId);
+  try{
+    if(!await SH_claimResult(k,sid,eventId))return;
+    try{await SH_post(p)}
+    catch{SH_results.queue(p);await SH_markResult(k,sid,eventId,'queued');return}
+    SH_results.remove(eventId);await SH_markResult(k,sid,eventId,'saved');
+  }finally{SH_sending.delete(eventId)}
+}
+function SH_deliverResults(){
+  const g=SH_game;if(!g||g.status!=='finished')return;
+  for(const k of Object.keys(g.players||{})){
+    if(SH_role!=='teacher'&&k!==SH_playerKey)continue;
+    const id=g.eventIds[k],sub=g.submissions?.[k];if(!id||!g.players[k]?.verifiedStudentId||sub?.status==='saved'||sub?.status==='queued')continue;
+    if(sub?.status==='sending'){
+      if(SH_role==='teacher'&&!SH_sending.has(id)&&!SH_retries.has(id)){
+        const delay=Math.max(150,12150-(Date.now()-Number(sub.at||0)));
+        SH_retries.set(id,setTimeout(()=>{SH_retries.delete(id);void SH_sendResult(k,g.sessionId,id).catch(()=>{})},delay));
+      }
+    }else void SH_sendResult(k,g.sessionId,id).catch(()=>{});
+  }
+}
+let SH_flushInFlight=null;
+function SH_markReplay(payload){
+  const match=g=>Object.keys(g?.eventIds||{}).find(k=>g.eventIds[k]===payload.eventId);
+  const apply=g=>{const key=match(g);return key?SH_markResult(key,g.sessionId,payload.eventId,'saved'):Promise.resolve()};
+  if(SH_game)return apply(SH_game);
+  return new Promise(resolve=>{
+    let unsubscribe,started=false;
+    const close=()=>{clearTimeout(timer);unsubscribe?.();resolve()};
+    const timer=setTimeout(close,4000);
+    unsubscribe=SH_realtime.subscribe(SH_GAME,snapshot=>{
+      if(started)return;started=true;clearTimeout(timer);void apply(snapshot.val()).finally(close);
+    },close);
+  });
+}
+function SH_flushQueue(){
+  if(SH_flushInFlight)return SH_flushInFlight;
+  if(!navigator.onLine||!localStorage.getItem(SH_PENDING_KEY))return;
+  SH_flushInFlight=SH_prepareLesson().then(()=>SH_results.flush({
+    submit:async payload=>{
+      if(!payload?.eventId||SH_sending.has(payload.eventId))throw Error('Результат ещё отправляется');
+      SH_sending.add(payload.eventId);try{return await SH_post(payload)}finally{SH_sending.delete(payload.eventId)}
+    },
+    onSaved:({payload})=>SH_markReplay(payload)
+  })).catch(()=>{}).finally(()=>{SH_flushInFlight=null});
+  return SH_flushInFlight;
+}
+setInterval(SH_flushQueue,60000);addEventListener('online',SH_flushQueue);
 /* ---------------- ОБЩАЯ ДОСКА · СЕМАНТИЧЕСКАЯ СИНХРОНИЗАЦИЯ ---------------- */
 let SH_boardTool='cursor',SH_drawing=null,SH_boardEpoch=0,SH_boardSnapshot={},SH_localStrokes=new Map(),SH_erased=new Set(),SH_boardTick=0,SH_lastErase=null;const SH_board=SH_el('shBoard');
 const SH_INK_SELECTOR='.stage,.qtext,.opts,.field,.sh-player-strip,.sh-turn,.marwrap,.station-head,#stationBody';
@@ -2777,22 +2928,40 @@ function SH_resolvePoint(p,fallback=''){if(!p)return null;if(p.a||fallback){let 
 function SH_points(pts,fallback=''){return(pts||[]).map(p=>SH_resolvePoint(p,fallback)).filter(Boolean).map(p=>`${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
 function SH_reconcileBoard(){for(const [id,st] of SH_localStrokes){const server=SH_boardSnapshot[id];if(server&&Number(server.rev)>=Number(st.rev))SH_localStrokes.delete(id)}for(const id of [...SH_erased])if(!SH_boardSnapshot[id])SH_erased.delete(id)}
 function SH_renderBoard(){SH_refreshAnchors();SH_board.setAttribute('viewBox',`0 0 ${Math.max(1,innerWidth)} ${Math.max(1,innerHeight)}`);const all={...SH_boardSnapshot};for(const [id,st] of SH_localStrokes)all[id]=st;SH_board.innerHTML=Object.values(all).filter(st=>st&&Number(st.epoch)===SH_boardEpoch&&!SH_erased.has(st.id)).map(st=>`<polyline fill="none" stroke="${SH_esc(st.color||'#1769aa')}" stroke-width="${Number(st.width)||5}" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" points="${SH_points(st.points,st.anchorId)}"></polyline>`).join('')}
-async function SH_writeStroke(done){if(!SH_drawing)return;SH_drawing.done=!!done;SH_drawing.rev=(Number(SH_drawing.rev)||0)+1;SH_drawing.updatedAt=Date.now();SH_localStrokes.set(SH_drawing.id,SH_CLONE(SH_drawing));SH_renderBoard();SH_FB.set(SH_FB.ref(SH_db,SH_root()+`/state/strokes/${SH_drawing.id}`),SH_drawing).catch(()=>{})}
+async function SH_writeStroke(done){if(!SH_drawing)return;SH_drawing.done=!!done;SH_drawing.rev=(Number(SH_drawing.rev)||0)+1;SH_drawing.updatedAt=Date.now();SH_localStrokes.set(SH_drawing.id,SH_CLONE(SH_drawing));SH_renderBoard();SH_ink.set(SH_drawing.id,SH_drawing).catch(()=>{})}
 function SH_distPxPointSeg(p,a,b){const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;let t=l?((p.x-a.x)*dx+(p.y-a.y)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy))}
 function SH_segDistPx(a,b,c,d){return Math.min(SH_distPxPointSeg(a,c,d),SH_distPxPointSeg(b,c,d),SH_distPxPointSeg(c,a,b),SH_distPxPointSeg(d,a,b))}
-async function SH_erase(a,b){const A=SH_resolvePoint(a),B=SH_resolvePoint(b);if(!A||!B)return;const all={...SH_boardSnapshot};for(const [id,st] of SH_localStrokes)all[id]=st;const ids=[];for(const [id,st] of Object.entries(all)){if(!st||Number(st.epoch)!==SH_boardEpoch||SH_erased.has(id))continue;const pts=(st.points||[]).map(p=>SH_resolvePoint(p,st.anchorId)).filter(Boolean),rad=12+(Number(st.width)||5);if(pts.length===1){if(SH_distPxPointSeg(pts[0],A,B)<=rad)ids.push(id);continue}for(let i=1;i<pts.length;i++){if(SH_segDistPx(A,B,pts[i-1],pts[i])<=rad){ids.push(id);break}}}if(!ids.length)return;ids.forEach(id=>SH_erased.add(id));SH_renderBoard();try{await SH_FB.update(SH_FB.ref(SH_db,SH_root()+'/state/strokes'),Object.fromEntries(ids.map(id=>[id,null])));ids.forEach(id=>SH_localStrokes.delete(id))}catch{ids.forEach(id=>SH_erased.delete(id));SH_renderBoard()}}
-SH_board.addEventListener('pointerdown',e=>{if(!SH_FB||!SH_role||SH_boardTool==='cursor')return;SH_board.setPointerCapture?.(e.pointerId);const p=SH_bp(e);if(SH_boardTool==='pencil'){const author=SH_role==='teacher'?'teacher':SH_playerKey;SH_drawing={id:'s-'+SH_UUID(),coordVersion:2,anchorId:p.a||'',authorId:author,authorName:SH_role==='teacher'?'Учитель':(SH_game?.players?.[SH_playerKey]?.name||'Ученик'),color:SH_el('shBoardColor').value,width:Number(SH_el('shBoardWidth').value)||5,points:[p],done:false,epoch:SH_boardEpoch,rev:0,createdAt:Date.now(),updatedAt:Date.now()};SH_writeStroke(false)}else{SH_lastErase=p;SH_erase(p,p)}});
+async function SH_erase(a,b){const A=SH_resolvePoint(a),B=SH_resolvePoint(b);if(!A||!B)return;const all={...SH_boardSnapshot};for(const [id,st] of SH_localStrokes)all[id]=st;const ids=[];for(const [id,st] of Object.entries(all)){if(!st||Number(st.epoch)!==SH_boardEpoch||SH_erased.has(id))continue;const pts=(st.points||[]).map(p=>SH_resolvePoint(p,st.anchorId)).filter(Boolean),rad=12+(Number(st.width)||5);if(pts.length===1){if(SH_distPxPointSeg(pts[0],A,B)<=rad)ids.push(id);continue}for(let i=1;i<pts.length;i++){if(SH_segDistPx(A,B,pts[i-1],pts[i])<=rad){ids.push(id);break}}}if(!ids.length)return;ids.forEach(id=>SH_erased.add(id));SH_renderBoard();try{await SH_ink.updateMany(Object.fromEntries(ids.map(id=>[id,null])));ids.forEach(id=>SH_localStrokes.delete(id))}catch{ids.forEach(id=>SH_erased.delete(id));SH_renderBoard()}}
+SH_board.addEventListener('pointerdown',e=>{if(!SH_transport||!SH_role||SH_boardTool==='cursor')return;SH_board.setPointerCapture?.(e.pointerId);const p=SH_bp(e);if(SH_boardTool==='pencil'){const author=SH_role==='teacher'?'teacher':SH_playerKey;SH_drawing={id:'s-'+SH_UUID(),coordVersion:2,anchorId:p.a||'',authorId:author,authorName:SH_role==='teacher'?'Учитель':(SH_game?.players?.[SH_playerKey]?.name||'Ученик'),color:SH_el('shBoardColor').value,width:Number(SH_el('shBoardWidth').value)||5,points:[p],done:false,epoch:SH_boardEpoch,rev:0,createdAt:Date.now(),updatedAt:Date.now()};SH_writeStroke(false)}else{SH_lastErase=p;SH_erase(p,p)}});
 SH_board.addEventListener('pointermove',e=>{const p=SH_bp(e);if(SH_drawing){const last=SH_drawing.points.at(-1),L=last?SH_resolvePoint(last,SH_drawing.anchorId):null,P=SH_resolvePoint(p,SH_drawing.anchorId);if(!L||!P||Math.hypot(P.x-L.x,P.y-L.y)>=1){SH_drawing.points.push(p)}if(Date.now()-SH_boardTick>45){SH_boardTick=Date.now();SH_writeStroke(false)}}else if(SH_boardTool==='eraser'&&e.buttons){const a=SH_lastErase||p;SH_lastErase=p;SH_erase(a,p)}});
 addEventListener('pointerup',()=>{if(SH_drawing){SH_writeStroke(true);SH_drawing=null}SH_lastErase=null});
-async function SH_undo(){if(!SH_FB||!SH_role)return;const author=SH_role==='teacher'?'teacher':SH_playerKey,all={...SH_boardSnapshot};for(const [id,st] of SH_localStrokes)all[id]=st;const a=Object.values(all).filter(st=>st&&Number(st.epoch)===SH_boardEpoch&&st.authorId===author&&!SH_erased.has(st.id)).sort((x,y)=>(Number(y.createdAt)||0)-(Number(x.createdAt)||0))[0];if(a)await SH_FB.remove(SH_FB.ref(SH_db,SH_root()+`/state/strokes/${a.id}`)).catch(()=>{})}
+async function SH_undo(){if(!SH_transport||!SH_role)return;const author=SH_role==='teacher'?'teacher':SH_playerKey,all={...SH_boardSnapshot};for(const [id,st] of SH_localStrokes)all[id]=st;const a=Object.values(all).filter(st=>st&&Number(st.epoch)===SH_boardEpoch&&st.authorId===author&&!SH_erased.has(st.id)).sort((x,y)=>(Number(y.createdAt)||0)-(Number(x.createdAt)||0))[0];if(a)await SH_ink.remove(a.id).catch(()=>{})}
 function SH_resetBoardLocal(nextEpoch=SH_boardEpoch){SH_drawing=null;SH_lastErase=null;SH_localStrokes.clear();SH_erased.clear();SH_boardSnapshot={};SH_boardEpoch=Number(nextEpoch)||0;SH_renderBoard()}
-async function SH_autoClearBoard(){if(!SH_FB||!SH_role)return;SH_resetBoardLocal(SH_boardEpoch+1);try{const tx=await SH_FB.runTransaction(SH_FB.ref(SH_db,SH_root()+'/state/boardEpoch'),v=>(Number(v)||0)+1);const ep=Number(tx?.snapshot?.val())||SH_boardEpoch;SH_resetBoardLocal(ep);await SH_FB.set(SH_FB.ref(SH_db,SH_root()+'/state/strokes'),null)}catch(e){console.warn('board auto-clear failed',e)}}
+async function SH_autoClearBoard(sid=SH_game?.sessionId){
+  if(!SH_transport||!SH_role||!sid)return;
+  SH_resetBoardLocal(SH_boardEpoch+1);
+  await new Promise(resolve=>{
+    let unsubscribe,started=false;
+    const close=()=>{clearTimeout(timer);unsubscribe?.();resolve()};
+    const timer=setTimeout(close,4000);
+    unsubscribe=SH_realtime.subscribe('state',snapshot=>{
+      if(started)return;started=true;clearTimeout(timer);
+      if(snapshot.val()?.game?.sessionId!==sid){close();return}
+      SH_transport.transaction('state',state=>{
+        if(state?.game?.sessionId!==sid)return;
+        state.boardEpoch=(Number(state.boardEpoch)||0)+1;state.strokes=null;return state;
+      },{applyLocally:false}).then(tx=>{
+        if(tx.committed)SH_resetBoardLocal(Number(tx.snapshot.val()?.boardEpoch)||SH_boardEpoch);
+      }).catch(e=>console.warn('board auto-clear failed',e)).finally(close);
+    },close);
+  });
+}
 async function SH_clearBoard(){if(SH_role!=='teacher')return alert('Очистить общую доску может учитель.');await SH_autoClearBoard()}
 document.querySelectorAll('[data-sh-tool]').forEach(b=>b.onclick=()=>{SH_boardTool=b.dataset.shTool;document.querySelectorAll('[data-sh-tool]').forEach(x=>x.classList.toggle('active',x===b));document.body.classList.toggle('sh-board-active',SH_boardTool!=='cursor')});SH_el('shUndo').onclick=SH_undo;SH_el('shClear').onclick=SH_clearBoard;addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&SH_role){const tag=document.activeElement?.tagName||'';if(!/INPUT|TEXTAREA|SELECT/.test(tag)){e.preventDefault();SH_undo()}}});
 let SH_dragBar=null;SH_el('shBoardHead').addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const tb=SH_el('shBoardToolbar'),r=tb.getBoundingClientRect();SH_dragBar={dx:e.clientX-r.left,dy:e.clientY-r.top};tb.style.left=r.left+'px';tb.style.top=r.top+'px';tb.style.transform='none'});addEventListener('pointermove',e=>{if(!SH_dragBar)return;const tb=SH_el('shBoardToolbar');tb.style.left=Math.max(0,Math.min(innerWidth-tb.offsetWidth,e.clientX-SH_dragBar.dx))+'px';tb.style.top=Math.max(0,Math.min(innerHeight-tb.offsetHeight,e.clientY-SH_dragBar.dy))+'px';tb.style.bottom='auto'});addEventListener('pointerup',()=>SH_dragBar=null);SH_el('shBoardCollapse').onclick=()=>{const t=SH_el('shBoardTools'),hide=t.style.display!=='none';t.style.display=hide?'none':'flex';SH_el('shBoardCollapse').textContent=hide?'+':'−'};
 addEventListener('resize',SH_renderBoard,{passive:true});addEventListener('scroll',SH_renderBoard,{passive:true});
 /* ---------------- КУРСОР УЧИТЕЛЯ ---------------- */
-let SH_cursorTick=0;addEventListener('pointermove',e=>{if(SH_role!=='teacher'||!SH_FB||Date.now()-SH_cursorTick<75)return;SH_cursorTick=Date.now();SH_FB.set(SH_FB.ref(SH_db,SH_root()+'/messages/teacherCursor'),{x:e.clientX/innerWidth,y:e.clientY/innerHeight,at:Date.now()}).catch(()=>{})});function SH_renderCursor(c){const el=SH_el('shTeacherCursor');if(SH_role==='teacher'||!c||Date.now()-(Number(c.at)||0)>5000){el.style.display='none';return}el.style.display='block';el.style.left=(Number(c.x)*innerWidth)+'px';el.style.top=(Number(c.y)*innerHeight)+'px'}
+let SH_cursorTick=0;addEventListener('pointermove',e=>{if(SH_role!=='teacher'||!SH_transport||Date.now()-SH_cursorTick<75)return;SH_cursorTick=Date.now();SH_transport.set(SH_CURSOR,{x:e.clientX/innerWidth,y:e.clientY/innerHeight,at:Date.now()}).catch(()=>{})});function SH_renderCursor(c){const el=SH_el('shTeacherCursor');if(SH_role==='teacher'||!c||Date.now()-(Number(c.at)||0)>5000){el.style.display='none';return}el.style.display='block';el.style.left=(Number(c.x)*innerWidth)+'px';el.style.top=(Number(c.y)*innerHeight)+'px'}
 /* ---------------- КНОПКИ / СТАРТ ---------------- */
 SH_el('btnStudent').textContent='🤝 Совместная игра';SH_el('btnStudent').style.display='inline-block';SH_el('btnStudent').onclick=SH_roleChoice;document.querySelector('.brand')?.removeAttribute('data-go');document.querySelector('.brand').onclick=()=>{};SH_el('shNewBtn').onclick=SH_newGame;SH_el('shFinishBtn').onclick=SH_finishEarly;SH_el('shSwitchBtn').onclick=SH_switchStudent;SH_el('shLeaveBtn').onclick=()=>SH_leave(true);SH_el('btnReset').style.display='none';SH_renderIdle();SH_flushQueue();
 </script>
