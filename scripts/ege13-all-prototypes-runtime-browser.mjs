@@ -155,7 +155,10 @@ try{
     const error=a.locator('#studentMessage.error');
     if(await error.count())throw Error('Synthetic first pupil: '+await error.textContent());
     if(errors.length)throw Error('Synthetic page error: '+errors.join('; '));
-    return /Фикстура Альфа.*подтверждён/.test(await text(a,'sessionStatus'));
+    const g=await game(),members=await db(app+'/members');
+    return /Фикстура Альфа.*подтверждён/.test(await text(a,'sessionStatus'))&&
+      g?.players?.player1?.name===pupils.SYNTHETICA.name&&g.players.player1.verifiedStudentId===pupils.SYNTHETICA.studentId&&
+      Object.values(members||{}).some(m=>m.studentId===pupils.SYNTHETICA.studentId&&m.name===pupils.SYNTHETICA.name);
   },'waiting first pupil verifies').catch(async error=>{
     const gameState=await game(),members=await db(app+'/members');
     console.error(JSON.stringify({msg:await text(a,'studentMessage'),status:await text(a,'sessionStatus'),
