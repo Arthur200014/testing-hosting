@@ -205,10 +205,21 @@ try{
   await stroke(b).waitFor({state:'detached'});
   assert.equal(await db(room+'/pads/boardEpoch'),1);
   await teacher.locator('#toolOff').click();
-  await teacher.locator('#model-linear').scrollIntoViewIfNeeded();
-  const xy=await teacher.locator('#model-linear').boundingBox();
-  assert(xy&&xy.y+xy.height>20&&xy.y<800);
-  await teacher.mouse.move(xy.x+xy.width/2,Math.max(20,xy.y+30));
+  const model=teacher.locator('#model-linear');
+  await model.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  const ownedPoint=()=>{
+    const r=document.querySelector('[data-board-anchor="model-linear"]').getBoundingClientRect();
+    for(const dy of [.4,.5,.6,.7,.3])for(const dx of [.5,.4,.6,.3,.7]){
+      const x=Math.round(r.left+r.width*dx),y=Math.round(r.top+r.height*dy);
+      if(document.elementFromPoint(x,y)?.closest('[data-board-anchor]')?.dataset.boardAnchor==='model-linear')return{x,y};
+    }
+    return null;
+  };
+  await teacher.waitForFunction(ownedPoint);
+  const hits=await teacher.evaluate(ownedPoint);
+  assert(hits,'the pointer lands on the actual model, not the fixed toolbar, sticky bar or page overlay');
+  await teacher.mouse.move(110,40);await sleep(75);await teacher.mouse.move(hits.x,hits.y);
+  await until(async()=> (await db(room+'/messages/teacherCursor'))?.anchorId==='model-linear','cursor published for model');
   await b.locator('[data-board-anchor="model-linear"] .teacher-cursor:not(.hidden)').waitFor({state:'attached'});
 
   const disk=await visit({disk:true});
