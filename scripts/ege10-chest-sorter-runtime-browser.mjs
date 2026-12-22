@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -9,7 +10,10 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 const {chromium}=createRequire(import.meta.url)('playwright');
-const deps=process.argv[2],origin='http://127.0.0.1:8787',port=19059,base='http://127.0.0.1:'+port;
+const deps=process.argv[2],port=19059,base='http://127.0.0.1:'+port;
+const resultServer=createServer();
+await new Promise((resolve,reject)=>resultServer.once('error',reject).listen(0,'127.0.0.1',resolve));
+const origin='http://127.0.0.1:'+resultServer.address().port;
 const project='demo-ega10-chest-'+randomUUID().slice(0,8),file='EGA/10/верно15.html',prefix='/testing-hosting/';
 const appId='ege10-minecraft-chest-sorter-part1-v1',room=`sharedInteractives/${appId}/currentSession`,queueKey=appId+':pendingTestResults';
 const testId='EGE-10-CHEST-SORTER-PROTOTYPES-1-5',teacherCode='CHEST-FIXTURE-'+randomUUID().toUpperCase();
@@ -35,6 +39,21 @@ const old={eventId:'legacy-chest-result',studentId:'fixture-old',studentCode:'FI
   percent:50,durationSec:5,correctCount:1,totalCount:2,schemaVersion:1,studentMode:1,_playerKey:'p_FIXTUREOLD'};
 const profiles={PUPILA:{studentId:'fixture-a',studentName:'Ученица Альфа'},PUPILB:{id:'fixture-b',name:'Ученик Бета'},
   PUPILS:{userId:'fixture-s',name:'Ученик Соло'},PUPILP:{studentId:'fixture-p',name:'Ученик Частично'}};
+resultServer.on('request',async(req,res)=>{
+  if(req.method==='GET'&&req.url==='/departure'){res.writeHead(200,{'Content-Type':'text/html'}).end('<!doctype html><title>Fixture exit</title>');return}
+  if(req.method!=='POST'||req.url!=='/result'){res.writeHead(404).end();return}
+  try{
+    const chunks=[];for await(const chunk of req)chunks.push(chunk);
+    const p=JSON.parse(Buffer.concat(chunks).toString());posts.push({p});
+    assert.equal(p.action,'submitTest');assert.equal(p.testId,testId);assert.equal(p.schemaVersion,1);
+    assert.equal(p.taskNumber,10);assert.equal(p.topicId,'task-10');assert.equal(p.programId,'EGE_MATH');
+    assert.equal(p.topicName,'Текстовые задачи');assert(!Object.hasOwn(p,'_playerKey'));
+    assert(Number(p.durationSeconds)>=1);assert.match(p.testDate,/^\d{4}-\d{2}-\d{2}$/);
+    const wrong=p.eventId===rejectId,duplicate=accepted.has(p.eventId);
+    if(!wrong&&!duplicate)accepted.set(p.eventId,p);
+    res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({ok:true,eventId:wrong?'wrong-receipt':p.eventId,saved:true,duplicate}));
+  }catch(e){errors.push(e.message);res.writeHead(400).end(JSON.stringify({ok:false}));}
+});
 async function readDb(path=''){
   const r=await fetch(base+'/'+room+path+'.json?ns='+project,{signal:AbortSignal.timeout(3000)});
   assert.equal(r.status,200);return r.json();
@@ -61,7 +80,7 @@ try{
     await c.route('**/*',async r=>{
       const req=r.request(),u=new URL(req.url()),name=decodeURIComponent(u.pathname.slice(prefix.length));
       const js=body=>r.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body});
-      if(u.protocol==='file:'||u.origin===base)return r.continue();
+      if(u.protocol==='file:'||u.origin===base||u.origin===origin&&u.pathname==='/departure')return r.continue();
       if(u.origin===origin&&name===file)return r.fulfill({contentType:'text/html',body:fixture});
       if((u.origin===origin||disk&&u.hostname==='arthur200014.github.io')&&/^shared\/interactive\/v1\/[a-z0-9-]+\.m?js$/.test(name)){
         requests.push({client,name});if(name==='shared/interactive/v1/platform-api.js')return js(api);
@@ -73,16 +92,7 @@ try{
         assert(Object.hasOwn(profiles,code));auth.push(code);
         return js(callback+'('+JSON.stringify({ok:true,...profiles[code]})+');');
       }
-      if(u.origin===origin&&u.pathname==='/result'&&req.method()==='POST'){
-        const p=req.postDataJSON();posts.push({client,p});
-        assert.equal(p.action,'submitTest');assert.equal(p.testId,testId);assert.equal(p.schemaVersion,1);
-        assert.equal(p.taskNumber,10);assert.equal(p.topicId,'task-10');assert.equal(p.programId,'EGE_MATH');
-        assert.equal(p.topicName,'Текстовые задачи');assert(!Object.hasOwn(p,'_playerKey'));
-        assert(Number(p.durationSeconds)>=1);assert.match(p.testDate,/^\d{4}-\d{2}-\d{2}$/);
-        if(p.eventId===rejectId)return r.fulfill({json:{ok:true,eventId:'wrong-receipt'}});
-        const duplicate=accepted.has(p.eventId);if(!duplicate)accepted.set(p.eventId,p);
-        return r.fulfill({json:{ok:true,eventId:p.eventId,saved:true,duplicate}});
-      }
+      if(u.origin===origin&&u.pathname==='/result'&&req.method()==='POST')return r.continue();
       if(/^https:\/\/www\.gstatic\.com\/firebasejs\/12\.18\.0\/firebase-(app|database)\.js$/.test(u.href))
         return js(await readFile(join(deps,u.pathname.split('/').pop())));
       if(u.hostname==='fonts.googleapis.com')return r.fulfill({contentType:'text/css',body:''});
@@ -200,7 +210,7 @@ try{
   const partial=await visit('partial');await learner(partial,'PUPILP');const kp='p_PUPILP';
   await until(async()=> (await game())?.players?.[kp]?.studentId==='fixture-p','partial pupil verified');
   await start(teacher);await play(partial,kp);const partialId=(await game()).eventIds[kp];
-  await partial.goto('about:blank');await until(()=>accepted.has(partialId),'partial result sent on actual page exit');
+  await partial.goto(origin+'/departure');await until(()=>accepted.has(partialId),'partial result sent on actual same-origin navigation');
   assert.equal(posts.filter(({p})=>p.eventId===partialId).length,1);assert.equal(accepted.get(partialId).totalCount,1);
 
   const disk=await visit('disk',{disk:true});await disk.getByRole('heading',{name:/СУНДУКИ\s*ЧАСТЬ 1/}).waitFor();
@@ -208,4 +218,4 @@ try{
   assert(requests.every(x=>x.client!=='disk'),'idle local download makes no core request');
   assert.deepEqual(new Set(auth),new Set(Object.keys(profiles)));assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);
   console.log('EGE 10 Chest Sorter Chromium PASS: 15 cards per player, drag and diagnosis, turn, pointer/ink, restore, exact legacy and partial scores, solo 15, and local download.');
-} finally {await browser?.close();emulator.kill();await rm(temp,{recursive:true,force:true});}
+} finally {await browser?.close();emulator.kill();resultServer.closeAllConnections();resultServer.close();await rm(temp,{recursive:true,force:true});}
