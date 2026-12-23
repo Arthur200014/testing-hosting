@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState,type MouseEvent,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useId,useRef,useState,type MouseEvent,type ReactNode} from 'react';
 import './shell.css';
 
 const icons = {
@@ -51,6 +51,14 @@ function nearbyHref(value:string|undefined){
     return url.pathname+url.search+url.hash;
   }catch{return undefined}
 }
+// Preserve each controller's route order and permissions; separators distinguish teaching,
+// workflow and administration without duplicating destinations.
+function navGroup(id:string){
+  if(['home','overview','students','lessons','boards'].includes(id))return 'day';
+  if(['homework','library','results'].includes(id))return 'teaching';
+  if(['report','invoices','subscriptions'].includes(id))return 'finance';
+  return 'account';
+}
 function nameInitials(displayName:string){
   return displayName.trim().split(/\s+/u).slice(0,2).map(p=>Array.from(p)[0]??'').join('').toLocaleUpperCase('ru-RU');
 }
@@ -68,6 +76,27 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
       focusAfterRoute.current=false;
     }
   },[currentRoute]);
+  // The committed route is the only dependency: a refetch, theme change or typing
+  // cannot replay entrance. No transforms on the shell/main (would rebase fixed layers).
+  useLayoutEffect(()=>{
+    const main=content.current;
+    if(!main||typeof main.animate!=='function')return;
+    const appearance=main.closest('[data-tas-appearance]');
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+    const canAnimate=()=>!reduced.matches&&(!appearance||appearance.getAttribute('data-motion-effective')==='on');
+    if(!canAnimate())return;
+    const options={duration:180,easing:'cubic-bezier(.2,.7,.25,1)'};
+    // Keep content readable even on the first frame; only the heading and breadcrumb move.
+    const animations=[main.animate([{opacity:.90},{opacity:1}],options)];
+    const headings=[main.querySelector('.tas-cab-crumb'),main.querySelector('h1')];
+    for(const node of headings)if(node)animations.push(node.animate([{transform:'translateY(5px)'},{transform:'translateY(0px)'}],options));
+    const cancel=()=>{for(const animation of animations)animation.cancel();};
+    const check=()=>{if(!canAnimate())cancel();};
+    reduced.addEventListener('change',check);
+    const observer=appearance?new MutationObserver(check):null;
+    if(appearance)observer?.observe(appearance,{attributes:true,attributeFilter:['data-motion-effective']});
+    return ()=>{cancel();observer?.disconnect();reduced.removeEventListener('change',check);};
+  },[currentRoute]);
   const choose=(target:string,keyboard=false)=>{
     setExpanded(false);
     if(target!==currentRoute){focusAfterRoute.current=keyboard;navigate(target);}
@@ -83,13 +112,14 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
       </div>
       <div id={navId} className="tas-cab-sidebar-body">
         <nav className="tas-cab-nav" aria-label="Основное меню">
-          {items.map(item=>{
+          {items.map((item,index)=>{
             const href=nearbyHref(item.href);
             const current=item.id===currentRoute?'page':undefined;
+            const groupStart=role==='teacher'&&index>0&&navGroup(items[index-1].id)!==navGroup(item.id);
             const label=<><CabinetIcon name={item.icon}/><span>{item.label}</span>{Number.isInteger(item.badge)&&item.badge!>0&&<small>{item.badge}</small>}</>;
             return !item.disabled&&href?
-              <a key={item.id} href={href} data-cabinet-nav={item.id} aria-current={current} onClick={e=>reactNavigation(e,()=>choose(item.id,e.detail===0))}>{label}</a>:
-              <button key={item.id} type="button" data-cabinet-nav={item.id} disabled={item.disabled} title={item.disabled?item.unavailable:undefined} aria-current={current} onClick={e=>choose(item.id,e.detail===0)}>{label}</button>;
+              <a key={item.id} href={href} data-cabinet-nav={item.id} data-group-start={groupStart||undefined} aria-current={current} onClick={e=>reactNavigation(e,()=>choose(item.id,e.detail===0))}>{label}</a>:
+              <button key={item.id} type="button" data-cabinet-nav={item.id} data-group-start={groupStart||undefined} disabled={item.disabled} title={item.disabled?item.unavailable:undefined} aria-current={current} onClick={e=>choose(item.id,e.detail===0)}>{label}</button>;
           })}
         </nav>
         <div className="tas-cab-sidebar-foot">

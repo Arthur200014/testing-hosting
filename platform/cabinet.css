@@ -16,17 +16,17 @@
 }
 
 body { background: var(--canvas); color: var(--ink); font-family: var(--cabinet-font); }
-body :is(a, button, input, select, textarea, summary):focus-visible {
+body :is(a, button, input, select, textarea, summary):where(:not([data-tas-appearance] *)):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-body :is(input, select, textarea) {
+body :is(input, select, textarea):where(:not([data-tas-appearance] *)) {
   color: var(--ink);
   background: var(--surface);
   border-color: var(--line);
 }
-body :is(input, select, textarea):focus { border-color: var(--accent); box-shadow: none; }
-body :is(.muted, .subtitle, .metric-note, label, label > span, .item small) { color: var(--muted-ink); }
+body :is(input, select, textarea):where(:not([data-tas-appearance] *)):focus { border-color: var(--accent); box-shadow: none; }
+body :is(.muted, .subtitle, .metric-note, label, label > span, .item small):where(:not([data-tas-appearance] *)) { color: var(--muted-ink); }
 body :is(.card, .item, .empty, .class-card) {
   color: var(--ink);
   border-color: var(--line);
@@ -45,12 +45,12 @@ body :is(.primary, .secondary, .danger) {
   border-radius: 11px;
   transition: background-color var(--tas-motion-state) var(--tas-ease-out), border-color var(--tas-motion-state) var(--tas-ease-out), scale var(--tas-motion-press) var(--tas-ease-out);
 }
-body .primary, .student-cabinet button {
+body .primary, .student-cabinet button:where(:not([data-tas-appearance] *)) {
   color: #fff;
   border-color: var(--accent);
   background: var(--accent);
 }
-body .primary:not(:disabled):hover, .student-cabinet button:not(:disabled):hover { background: var(--accent-hover); }
+body .primary:not(:disabled):hover, .student-cabinet button:where(:not([data-tas-appearance] *)):not(:disabled):hover { background: var(--accent-hover); }
 body .secondary, .teacher-cabinet .side-foot .secondary {
   color: var(--ink);
   border-color: var(--line);
@@ -120,7 +120,7 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 }
 .teacher-cabinet .today-count { background: var(--canvas); }
 .teacher-cabinet .today-plan { min-height: 56px; padding: 10px 12px; }
-.teacher-cabinet :is(.class-create, .calendar-day, .learning-modal, .lesson-detail-hero, dialog) {
+.teacher-cabinet :is(.class-create, .calendar-day, .learning-modal, .lesson-detail-hero, dialog):where(:not([data-tas-appearance] *)) {
   color: var(--ink);
   background: var(--surface);
   border-color: var(--line);
@@ -332,8 +332,8 @@ body a, .teacher-cabinet :is(.class-open, .class-action button, .today-title but
 
 /* Unified control geometry and semantic states across teacher/student screens. */
 body :is(.primary, .secondary, .danger, .student-account-actions button) { min-height: var(--tas-target); border-radius: var(--tas-radius-control); font-weight: 600; }
-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea) { border-radius: var(--tas-radius-control); }
-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select) { min-height: var(--tas-target); }
+body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select, textarea):where(:not([data-tas-appearance] *)) { border-radius: var(--tas-radius-control); }
+body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]), select):where(:not([data-tas-appearance] *)) { min-height: var(--tas-target); }
 .teacher-cabinet #content :is(.card, .class-card), .student-cabinet .card { border-radius: var(--tas-radius-panel); }
 .teacher-cabinet #content > :is(.grid,.stack) { gap: var(--tas-space-4); }
 .teacher-cabinet .section-head { gap: var(--tas-space-3); margin-bottom: var(--tas-space-4); }
@@ -396,7 +396,7 @@ body:is(.teacher-cabinet,.student-cabinet) { font-family: var(--tas-font); line-
 .teacher-cabinet .class-ref-section .class-count { color:var(--muted-ink); }
 .teacher-cabinet :is(.class-detail-tabs button.active,.class-detail-tabs button[aria-selected="true"]) { color:var(--accent); border-color:var(--accent); }
 .teacher-cabinet .class-ref-section .class-switch input:checked { background:var(--accent); }
-.teacher-cabinet :is(input[type="checkbox"],input[type="radio"]) { accent-color:var(--accent); }
+.teacher-cabinet :is(input[type="checkbox"],input[type="radio"]):where(:not([data-tas-appearance] *)) { accent-color:var(--accent); }
 .teacher-cabinet :is(.class-section-label,.class-detail,.group-settings,.class-stats-type select,.lesson-topic-choice span) { color:var(--ink); }
 .teacher-cabinet :is(.calendar-add-day,.class-back,.class-foot-links button:hover,.lesson-history-event small) { color:var(--accent); }
 .teacher-cabinet :is(.class-foot-mark,.calendar-month-date button[aria-current="date"],.lesson-detail-status) { background:var(--accent); color:#fff; }
@@ -501,11 +501,11 @@ body:is(.teacher-cabinet,.student-cabinet) :is(.primary,button[type="submit"].pr
 body:is(.teacher-cabinet,.student-cabinet) .primary:not(:disabled):hover{background:#383838;border-color:#383838}
 body:is(.teacher-cabinet,.student-cabinet) :is(.secondary,.student-account-actions button){background:#fff;border-color:#d6d6d6;color:#222;border-radius:999px;font-weight:600}
 body:is(.teacher-cabinet,.student-cabinet) .secondary:not(:disabled):hover{background:#f4f6f7}
-.student-cabinet button:not(.secondary):not([data-refresh-files]):not([data-refresh-recordings]):not([data-refresh-student-boards]){background:#222;color:#fff;border-color:#222}
-.student-cabinet button:not(.secondary):not([data-refresh-files]):not([data-refresh-recordings]):not([data-refresh-student-boards]):not(:disabled):hover{background:#383838}
-body:is(.teacher-cabinet,.student-cabinet) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea){background:#fff;border-color:#d6d6d6;color:#222;font-family:var(--tas-font);border-radius:10px}
-body:is(.teacher-cabinet,.student-cabinet) :is(input,textarea)::placeholder{color:#929292}
-body:is(.teacher-cabinet,.student-cabinet) :is(input,select,textarea):focus{border-color:#7957d5}
+.student-cabinet button:not(.secondary):not([data-refresh-files]):not([data-refresh-recordings]):not([data-refresh-student-boards]):where(:not([data-tas-appearance] *)){background:#222;color:#fff;border-color:#222}
+.student-cabinet button:not(.secondary):not([data-refresh-files]):not([data-refresh-recordings]):not([data-refresh-student-boards]):where(:not([data-tas-appearance] *)):not(:disabled):hover{background:#383838}
+body:is(.teacher-cabinet,.student-cabinet) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea):where(:not([data-tas-appearance] *)){background:#fff;border-color:#d6d6d6;color:#222;font-family:var(--tas-font);border-radius:10px}
+body:is(.teacher-cabinet,.student-cabinet) :is(input,textarea):where(:not([data-tas-appearance] *))::placeholder{color:#929292}
+body:is(.teacher-cabinet,.student-cabinet) :is(input,select,textarea):where(:not([data-tas-appearance] *)):focus{border-color:#7957d5}
 .teacher-cabinet #content :is(.card,.class-card):not(.home-journey-card){border-color:#e6e6e6;border-radius:24px;box-shadow:none;background:#fff}
 .teacher-cabinet #content :is(.card,.class-card):not(.home-journey-card) :is(h1,h2,h3){letter-spacing:normal;color:#222}
 .teacher-cabinet #content :is(.class-tabs,.calendar-modes,.homework-tabs,.class-detail-tabs){border-radius:999px;background:#fff;border-color:#e6e6e6}

@@ -1,0 +1,43 @@
+/* React cabinet field/dialog contract. The 12 appearance palettes remain the
+   source of truth; these semantic pairs are intentionally opaque for text.
+   Layout, native widgets and the route controllers retain their ownership. */
+[data-tas-appearance][data-theme-id] {
+  --tas-control-background:var(--tas-dialog);
+  --tas-control-foreground:var(--tas-ink);
+  --tas-control-placeholder:var(--tas-muted);
+  --tas-control-border:color-mix(in srgb,var(--tas-ink) 45%,var(--tas-dialog));
+  --tas-control-ring:var(--tas-focus);
+  --tas-control-invalid:var(--tas-late);
+  --tas-dialog-background:var(--tas-dialog);
+  --tas-dialog-foreground:var(--tas-ink);
+  --tas-choice-background:var(--tas-primary);
+  --tas-choice-foreground:var(--tas-primary-ink);
+}
+/* The appearance frame is the boundary, so legacy/fallback pages, body-level
+   board/media engine portals, file pickers and range/color inputs are untouched. */
+[data-tas-appearance][data-theme-id] :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),select,textarea) {
+  color:var(--tas-control-foreground);
+  background:var(--tas-control-background);
+  border-color:var(--tas-control-border);
+  border-radius:var(--tas-radius-control);
+  font-family:var(--tas-font);
+  box-sizing:border-box;
+}
+[data-tas-appearance][data-theme-id] :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),select) {min-height:var(--tas-target)}
+[data-tas-appearance][data-theme-id] :is(label,legend,label>span) {color:var(--tas-control-foreground)}
+[data-tas-appearance][data-theme-id] label>small {color:var(--tas-control-placeholder)}
+[data-tas-appearance][data-theme-id] :is(input,textarea)::placeholder {color:var(--tas-control-placeholder);opacity:1}
+[data-tas-appearance][data-theme-id] :is(select optgroup,select option) {color:var(--tas-control-foreground);background:var(--tas-control-background)}
+[data-tas-appearance][data-theme-id] :is(input[type=checkbox],input[type=radio]) {accent-color:var(--tas-primary);width:20px;height:20px;min-width:20px;min-height:20px;flex:none;margin:0;padding:0}
+[data-tas-appearance][data-theme-id] :is(input,select,textarea):focus-visible {border-color:var(--tas-control-ring);outline:2px solid var(--tas-control-ring);outline-offset:3px}
+[data-tas-appearance][data-theme-id] :is(input,select,textarea):is([aria-invalid=true],:user-invalid) {border-color:var(--tas-control-invalid);box-shadow:0 0 0 1px var(--tas-control-invalid)}
+[data-tas-appearance][data-theme-id] dialog {color:var(--tas-dialog-foreground);background:var(--tas-dialog-background);border-color:var(--tas-control-border);font-family:var(--tas-font)}
+[data-tas-appearance][data-theme-id] dialog::backdrop {background:var(--tas-overlay)}
+[data-tas-appearance][data-theme-id] dialog :is(button[aria-pressed=true],[role=tab][aria-selected=true]) {color:var(--tas-choice-foreground);background:var(--tas-choice-background);border-color:var(--tas-choice-background)}
+
+/* Native dialogs remain modal and focusable from the first frame; animate only
+   their opacity when the shared appearance engine allows motion. */
+@media (prefers-reduced-motion:no-preference) {
+  [data-tas-appearance][data-motion-effective=on] dialog[open] {animation:tas-dialog-enter 160ms ease-out both}
+}
+@keyframes tas-dialog-enter {from{opacity:.92}to{opacity:1}}

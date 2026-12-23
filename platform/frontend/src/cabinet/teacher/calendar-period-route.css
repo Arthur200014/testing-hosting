@@ -42,3 +42,29 @@
 .tas-period-route .tas-period-preview{display:grid;text-align:left;min-width:0;max-width:100%;overflow:hidden}
 .tas-period-weekday{text-align:center;color:var(--tas-muted);padding:8px}
 @media(max-width:1100px){.tas-period-layout{grid-template-columns:minmax(0,1fr)}}
+
+/* Seven equal weekday columns on wide teacher desktops. Keep horizontal
+   scrolling only on narrow screens so the touch targets remain usable. */
+.tas-period-week-head,.tas-period-week-grid{grid-template-columns:52px repeat(7,minmax(0,1fr));min-width:770px}
+.tas-period-week-head>div{min-width:0;gap:2px}
+.tas-period-week-head>div>button{padding-inline:6px}
+.tas-period-week-head>span,.tas-period-axis{position:sticky;left:0;z-index:2;background:var(--tas-surface)}
+.tas-period-week-head>span{z-index:4}
+.tas-period-route .tas-period-event{min-width:0}
+.tas-period-layout{align-items:start}
+.tas-period-side{min-height:0}
+.tas-period-month-cell>div{align-items:center}
+.tas-period-month-cell .tas-period-month-add{opacity:0}
+.tas-period-month-cell:hover .tas-period-month-add,
+.tas-period-month-cell:focus-within .tas-period-month-add,
+.tas-period-month-cell.is-selected .tas-period-month-add{opacity:1}
+.tas-period-month-cell .tas-period-preview strong{white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+.tas-period-month-grid{grid-template-columns:repeat(7,minmax(100px,1fr));min-width:720px}
+@media(hover:none){.tas-period-month-cell:not(.is-selected) .tas-period-month-add{visibility:hidden}}
+@media(max-width:600px){.tas-period-week-scroll{max-height:68dvh}.tas-period-side{padding:10px}.tas-period-month-cell{min-height:100px}}
+.tas-period-week-head,.tas-period-week-head>span,.tas-period-axis{background:var(--tas-dialog,var(--tas-surface))}
+.tas-period-week-head>div>button{white-space:nowrap;font-size:.81rem}
+.tas-period-route .tas-period-event{background:linear-gradient(var(--tas-selected),var(--tas-selected)),var(--tas-dialog,var(--tas-surface))}
+.tas-period-route .tas-period-event.is-rule{background:var(--tas-dialog,var(--tas-surface))}
+.tas-period-scroll-hint{display:none;margin:0 0 8px;font-size:.8rem}
+@media(max-width:1100px){.tas-period-scroll-hint{display:block}}

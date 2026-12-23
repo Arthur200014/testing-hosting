@@ -19,6 +19,19 @@ export function calendarOccurrences(model:CalendarModel):CalendarOccurrence[]{
   top:(r.hour+r.offset/100)*100/24,fraction:r.hours*100/24,lane:r.lane,lanes:r.lanes,classId:r.item?.id,classKind:r.item?.kind
  }));
 }
+// Use the same Moscow clock/calendar as the canonical projection, never the device zone.
+export function calendarNow(now=Date.now()):{day:string;minute:number}{
+ const [hour,minute]=String(calendarTime(now)).split(':').map(Number);
+ return {day:calendarDay(now),minute:hour*60+minute};
+}
+export function calendarInitialMinute(day:string,rows:readonly CalendarOccurrence[],now=Date.now()):number{
+ const current=calendarNow(now),ordered=[...rows].sort((a,b)=>a.start-b.start);
+ const target=day===current.day?ordered.find(e=>e.end>now)??ordered[0]:ordered[0];
+ // Leave an hour of context above the next occurrence. Today's empty/finished
+ // calendar uses the current time, other empty days open at 08:00 Moscow.
+ const minute=target?Math.floor(target.top*24*60/100+0.001)-60:day===current.day?current.minute-60:480;
+ return Math.max(0,minute);
+}
 export type CalendarPlanSeed={day:string;minute:number;classId?:string;classKind?:'individual'|'group';durationMinutes?:number;memberIds?:readonly string[]};
 export function occurrenceSeed(e:CalendarOccurrence):CalendarPlanSeed{
  const [hour,minute]=String(calendarTime(e.start)).split(':').map(Number);

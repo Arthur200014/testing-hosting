@@ -53,7 +53,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
   const cards=useMemo(()=>buildClasses(merged,now,policy.includeLegacy),[merged,now,policy.includeLegacy]);
   const row=modal&&'key' in modal?cards.find(x=>x.key===modal.key)??null:null;
   const filtered=filterClasses(cards,filters.archived?{...filters,sort:'name'}:filters,now);
-  const programs=[...new Set(cards.flatMap(x=>x.programs))].sort((a,b)=>a.localeCompare(b,'ru-RU'));
+  const programs=[...new Set(cards.filter(x=>x.archived===filters.archived).flatMap(x=>x.programs))].sort((a,b)=>a.localeCompare(b,'ru-RU'));
   const close=()=>setModal(null);
   const canCreate=policy.create&&!!commands;
   const canInvite=policy.invite&&!!commands;
@@ -61,7 +61,8 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
   const setFilter=<K extends keyof ClassesFilters>(key:K,value:ClassesFilters[K])=>{
     setFilters(current=>({...current,[key]:value}));setVisible({});
   };
-  const filterActive=filters.query||filters.format!=='all'||filters.program||filters.schedule!=='all';
+  const filterActive=filters.query||filters.format!=='all'||filters.program||filters.schedule!=='all'||(!filters.archived&&filters.sort!=='nearest');
+  const resetFilters=()=>{setFilters({...defaultFilters,archived:filters.archived});setVisible({});};
   const switchTab=(archived:boolean)=>{
     setStatsOpen(false);
     setFilters({...defaultFilters,archived,query:filters.query});
@@ -123,8 +124,9 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       {!filters.archived?<label>Занятия<select value={filters.schedule} onChange={e=>setFilter('schedule',e.currentTarget.value as ClassesFilters['schedule'])}><option value="all">Любые даты</option><option value="today">Сегодня</option><option value="none">Не запланированы</option></select></label>:null}
       <label>Порядок<select value={filters.archived&&filters.sort==='nearest'?'name':filters.sort} onChange={e=>setFilter('sort',e.currentTarget.value as ClassesFilters['sort'])}>{!filters.archived?<option value="nearest">Ближайшие</option>:null}<option value="name">По названию</option></select></label>
     </div>
+    <div className="tas-classes-filter-status"><p role="status">{plural(filtered.length,'класс','класса','классов')}{filterActive?' по фильтрам':''}</p>{filterActive&&<button type="button" onClick={resetFilters}>Сбросить фильтры</button>}</div>
     {!filtered.length?<div className="tas-classes-state" data-tas-surface=""><strong>{filterActive?'Классы не найдены':filters.archived?'Архив пуст':'Активных классов пока нет'}</strong>
-      {filterActive?<button type="button" onClick={()=>{switchTab(filters.archived);setFilter('query','');}}>Сбросить фильтры</button>:!filters.archived&&canCreate?<button type="button" onClick={()=>setModal({type:'choose'})}>Создать первый класс</button>:null}
+      {!filterActive&&!filters.archived&&canCreate?<button type="button" onClick={()=>setModal({type:'choose'})}>Создать первый класс</button>:null}
     </div>:null}
     {CLASS_FORMATS.map(format=>{
       const list=filtered.filter(x=>x.format===format), limit=visible[format]??pageSize;
@@ -134,8 +136,8 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
           <div className="tas-class-card-title"><span className="tas-class-avatar" aria-hidden="true" data-cover={item.coverStyle}>{initials(item.title)}</span>
             <div><h3 title={item.title}>{item.title}</h3>{subtitle(item)?<p title={subtitle(item)}>{subtitle(item)}</p>:null}</div>
           </div>
-          <div className="tas-class-card-bottom"><div><span className="tas-class-muted">{item.archived?'Статус':item.target?'Ближайшее':'Без оформленного класса'}</span>
-            <strong>{item.archived?'В архиве':classDate(item,now)}</strong></div>
+          <div className="tas-class-card-bottom"><div><span className="tas-class-muted">{item.archived?'Статус':!item.target?'Без оформленного класса':item.nearest?'Ближайшее занятие':'Расписание'}</span>
+            <strong>{item.archived?'В архиве':item.nearest?classDate(item,now):'Не запланировано'}</strong></div>
             <button type="button" aria-label={'Открыть: '+item.title} onClick={()=>setModal({type:'detail',key:item.key})}>Открыть <span aria-hidden="true">↗</span></button>
           </div>
         </article>)}</div>

@@ -36,3 +36,38 @@
 .tas-day-member small{display:block;color:var(--tas-muted)}
 .tas-day-dialog footer{justify-content:flex-end}
 @media(max-width:600px){.tas-day-surface{padding:8px}.tas-day-timeline{grid-template-columns:43px minmax(0,1fr)}.tas-day-route .tas-day-event{padding-inline:6px}.tas-day-fields{grid-template-columns:1fr 1fr}.tas-day-fields label:first-child{grid-column:1/-1}.tas-day-dialog{padding:16px}}
+
+/* Continuous timeline; explicit today jump doesn't change the quarter-hour grid. */
+.tas-day-route .tas-day-controls [role=group],.tas-period-controls [role=group]{display:flex;flex-wrap:wrap;gap:4px}
+.tas-day-now{position:absolute;height:2px;inset-inline:0;background:var(--tas-accent);pointer-events:none;z-index:2}
+.tas-day-now span{position:absolute;right:4px;bottom:2px;padding:2px 6px;border-radius:6px;color:var(--tas-ink);background:var(--tas-surface);font-size:.75rem}
+.tas-day-dialog[open]{display:flex;flex-direction:column;max-height:min(90dvh,900px);overflow:hidden;padding:0;box-sizing:border-box}
+.tas-day-dialog>header{flex:0 0 auto;padding:18px 24px;border-bottom:1px solid var(--tas-line)}
+.tas-day-dialog>form{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:0;margin:0;padding:0}
+.tas-day-form-scroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 24px}
+.tas-day-dialog .tas-day-member{display:grid;grid-template-columns:20px minmax(0,1fr);justify-content:start;align-items:center;gap:12px;padding:6px 10px;border:1px solid var(--tas-line);border-radius:12px;cursor:pointer}
+.tas-day-dialog .tas-day-member input[type=checkbox]{width:18px;height:18px;min-width:0;min-height:0;margin:0;padding:0;justify-self:start;accent-color:var(--tas-accent)}
+.tas-day-dialog .tas-day-member span{min-width:0;text-align:left}
+.tas-day-dialog .tas-day-members{gap:6px}
+.tas-day-dialog .tas-day-time-readout{font-size:.75rem;color:var(--tas-muted)}
+.tas-day-dialog footer{flex:0 0 auto;padding:14px 24px;border-top:1px solid var(--tas-line)}
+.tas-day-dialog form>p[role=alert]{padding:4px 24px;margin:0;flex:0 0 auto}
+@media(max-width:600px){
+ .tas-day-dialog>header,.tas-day-dialog footer{padding:12px 16px}
+ .tas-day-form-scroll{padding:16px}
+ .tas-day-scroll{height:min(68dvh,720px)}
+}
+.tas-day-route .tas-day-event{background:linear-gradient(var(--tas-selected),var(--tas-selected)),var(--tas-dialog,var(--tas-surface))}
+.tas-day-route .tas-day-rule{background:var(--tas-dialog,var(--tas-surface))}
+.tas-day-form-scroll>fieldset{gap:12px}
+.tas-day-fields{align-items:start}
+.tas-day-fields>label{grid-template-rows:auto 44px auto;align-content:start}
+.tas-day-dialog .tas-day-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.tas-day-dialog .tas-day-presets button{padding-inline:6px}
+.tas-day-dialog .tas-day-durations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.tas-day-dialog .tas-day-durations button{padding-inline:4px;min-width:0}
+/* Coarse pointers and narrow layouts get taller quarter-hour targets while
+   preserving the continuous 24-hour scale and all proportional event lanes. */
+@media(max-width:900px),(pointer:coarse){
+ .tas-day-timeline{height:2688px}
+}

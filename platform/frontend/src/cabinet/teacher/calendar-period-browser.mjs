@@ -39,8 +39,8 @@ try{
  await page.locator('[data-period-cell="18"]').focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
  const dialog=page.getByRole('dialog',{name:'Добавить занятие'});
  await dialog.waitFor();
- assert.equal(await dialog.getByLabel('Дата').inputValue(),'2030-05-27');
- assert.equal(await dialog.getByLabel('Начало').inputValue(),'09:30');
+ assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-05-27');
+ assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'09:30');
  await dialog.getByRole('button',{name:'Отменить'}).click();await dialog.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.sends.length),0);
  await page.getByRole('button',{name:'Следующий месяц мини-календаря'}).click();
@@ -48,6 +48,13 @@ try{
  await page.getByRole('button',{name:'Месяц',exact:true}).click();
  await page.locator('[data-tas-react-calendar-period=month]').waitFor();
  assert.equal(await page.locator('[data-month-day]').count(),42);
+ const selected=page.locator('[data-month-day="2030-06-02"]');
+ assert.equal(await selected.locator('.tas-period-month-add').evaluate(e=>getComputedStyle(e).opacity),'1');
+ const other=page.locator('[data-month-day="2030-06-03"] .tas-period-month-add');
+ assert.equal(await other.evaluate(e=>getComputedStyle(e).opacity),'0');
+ await selected.locator('.tas-period-month-add').click();await dialog.waitFor();
+ assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-06-02');
+ await dialog.getByRole('button',{name:'Отменить'}).click();await dialog.waitFor({state:'hidden'});
  await page.locator('[data-month-day="2030-06-02"]').getByRole('button',{name:'Ещё 1'}).click();
  assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'mode',mode:'day',day:'2030-06-02'});
  await page.getByRole('button',{name:'Следующий период'}).click();

@@ -10,8 +10,8 @@ import {nativeHomeworkDeadlineStatus} from '../../../../../homework-deadline.mjs
 import {loadTeacherKey, invalidateTeacherData, invalidateTeacherKeys} from '../../../../../teacher-data.mjs';
 
 export const stages = [
-  {id:'review', name:'На проверке', description:'Сдано, но ещё не оценено'},
   {id:'waiting', name:'Назначено', description:'Ожидает сдачи'},
+  {id:'review', name:'Сдано к проверке', description:'Сдано, но ещё не оценено'},
   {id:'checked', name:'Проверено', description:'Оценённые работы и внешние сдачи'},
 ] as const;
 export type Stage = typeof stages[number]['id'];

@@ -2,6 +2,7 @@ import {createRoot,type Root} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {useSyncExternalStore,type ReactNode} from 'react';
 import {CabinetShell,type CabinetNavItem} from './shell';
+import './controls.css';
 
 // Authentication and the domain route controllers remain the sole owners of
 // sessions, request cancellation, histories and mutations. Do not copy tokens,

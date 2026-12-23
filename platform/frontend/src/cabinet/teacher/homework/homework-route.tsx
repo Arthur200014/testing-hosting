@@ -1,7 +1,7 @@
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import type {FormEvent,ReactNode} from 'react';
 import {audiences, draftRecipient,gradeValue,lessonAudience,localDate,newDraft,stages} from './homework-data';
-import type {AdminDraft,Card,Draft,HomeworkRouteIntent,RecipientKind,Scope,TeacherHomeworkController,WorkRow} from './homework-data';
+import type {AdminDraft,Card,Draft,HomeworkRouteIntent,RecipientKind,Scope,Stage,TeacherHomeworkController,WorkRow} from './homework-data';
 import './homework-route.css';
 
 const rowStates:Record<WorkRow['status'],string>={
@@ -42,6 +42,7 @@ export function TeacherHomeworkRoute(props:Props){
 function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:Props) {
   const {data,status,cards,unavailable}=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
   const [scope,setScope]=useState<Scope>('all'),[query,setQuery]=useState(''),[onlyLate,setOnlyLate]=useState(false);
+  const [stage,setStage]=useState<Stage>('review');
   const [pages,setPages]=useState<Record<string,number>>({});
   const [adminExpanded,setAdminExpanded]=useState(false);
   const [dialog,setDialog]=useState<DialogChoice|null>(null);
@@ -100,10 +101,14 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
     if(dialog?.kind==='compose'&&!controller.abandon(dialog.draft.id,unconfirmed))return;
     const key=dialog?.kind==='detail'?dialog.key:null;
     setDialog(null);setError('');setDirty(false);
-    if(key)requestAnimationFrame(()=>{
+    if(key){
+      const refreshed=cards.find(card=>card.key===key);
+      if(refreshed&&scope==='all')setStage(refreshed.stage);
+      requestAnimationFrame(()=>{
       const target=root.current?.querySelector<HTMLButtonElement>('[data-tas-homework-card="'+CSS.escape(key)+'"] button');
-      (target||mainAction.current)?.focus({preventScroll:true});
-    });
+      (target||root.current?.querySelector<HTMLButtonElement>('.tas-dz-stage-tabs button[aria-pressed=true]')||mainAction.current)?.focus({preventScroll:true});
+      });
+    }
   };
   const write=async(task:()=>Promise<void>,success:string,after:()=>void)=>{
     if(busyRef.current)return;
@@ -124,7 +129,18 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
   const selectScope=(next:Scope)=>{setScope(next);setOnlyLate(false);setQuery('');setPages({});};
   const filter=query.trim().toLocaleLowerCase('ru');
   const searchHit=(...values:string[])=>!filter||values.some(v=>v.toLocaleLowerCase('ru').includes(filter));
-  const shown=cards.filter(c=> searchHit(c.title,c.label,...c.rows.map(r=>r.name))&&(!onlyLate||c.late>0));
+  const matching=cards.filter(c=>searchHit(c.title,c.label,...c.rows.map(r=>r.name)));
+  const shown=matching.filter(c=>!onlyLate||c.late>0);
+  const currentStage=stages.find(s=>s.id===stage)!;
+  const stageItems=shown.filter(c=>c.stage===stage);
+  const toggleLate=()=>{
+    const next=!onlyLate;
+    setOnlyLate(next);setPages({});
+    if(next&&!matching.some(c=>c.stage===stage&&c.late>0)){
+      const first=stages.find(s=>matching.some(c=>c.stage===s.id&&c.late>0));
+      if(first)setStage(first.id);
+    }
+  };
   const detail=dialog?.kind==='detail'?cards.find(c=>c.key===dialog.key):undefined;
   const selected=detail?.rows.find(r=>r.id===memberId)||detail?.rows.find(r=>r.status==='review')||detail?.rows[0];
   const editDraft=(changes:Partial<Draft>)=>{
@@ -139,10 +155,19 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
   };
   const renderCard=(c:Card)=><li key={c.key} data-tas-homework-card={c.key}>
     <button className="tas-dz-card" type="button" onClick={()=>{start({kind:'detail',key:c.key});setMemberId('');}}>
-      <span className="tas-dz-card-owner">{c.label}{c.source==='external'&&<small>{c.stage==='checked'?'Внешняя сдача':'Внешнее ДЗ'}</small>}</span>
-      <strong>{c.title}</strong>
-      <span className="tas-dz-card-foot"><span>{c.rows.length>1?`Сдано ${c.submitted} из ${c.rows.length}`:c.stage==='waiting'?`До ${date(c.date)}`:date(c.date)}</span>
-        {c.late>0?<span className="tas-dz-late">{c.rows.length>1?`Просрочено: ${c.late}`:'Просрочено'}</span>:c.stage==='review'&&c.rows.length>1?<span>Проверить: {c.review}</span>:null}</span>
+      <span className="tas-dz-card-identity"><strong>{c.label}</strong>
+        <span className="tas-dz-card-owner">{c.rows.length>1?`Участников: ${c.rows.length}`:c.source==='external'?(c.stage==='checked'?'Внешняя сдача':'Внешнее ДЗ'):null}</span>
+      </span>
+      <span className="tas-dz-card-task"><strong>{c.title}</strong>
+        {c.rows[0]?.source==='native'&&c.rows[0].prompt&&<span className="tas-dz-card-prompt">{c.rows[0].prompt.slice(0,220)}{c.rows[0].prompt.length>220?'…':''}</span>}
+      </span>
+      <span className="tas-dz-card-foot">
+        <span>{c.rows.length>1?`Сдано ${c.submitted} из ${c.rows.length}`:c.stage==='waiting'?`До ${date(c.date)}`:date(c.date)}</span>
+        {c.late>0&&<span className="tas-dz-late">{c.rows.length>1?`Просрочено: ${c.late}`:'Просрочено'}</span>}
+        {c.stage==='review'&&c.rows.length>1&&<span>Проверить: {c.review}</span>}
+        {c.stage==='checked'&&c.rows.length===1&&c.rows[0].scorePercent!=null&&<span className="tas-dz-row-result">{c.rows[0].scorePercent}%</span>}
+      </span>
+      <span className="tas-dz-row-action">{c.stage==='review'&&!readonly?'Проверить':c.stage==='checked'?'Результат':'Открыть'} <span aria-hidden="true">›</span></span>
     </button>
   </li>;
   const checklist=scope==='all'||stages.some(s=>s.id===scope);
@@ -156,8 +181,13 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
       {!readonly&&<button ref={mainAction} className="tas-dz-primary" type="button" disabled={status==='loading'} onClick={()=>begin()}>+ Добавить ДЗ</button>}</header>
     <nav className="tas-dz-tabs" aria-label="Разделы домашних заданий">{tabs.filter(t=>(!nested||t.id==='all'||t.id==='templates')&&!(controller.restricted&&t.id==='external')).map(t=>
       <button type="button" key={t.id} aria-pressed={t.id===scope||t.id==='all'&&checklist} onClick={()=>selectScope(t.id)}>{t.label}</button>)}</nav>
+    {status==='ready'&&checklist&&<nav className="tas-dz-stage-tabs" aria-label="Этапы сдачи">
+        {stages.map(s=><button type="button" key={s.id} aria-pressed={stage===s.id} aria-controls="tas-dz-current-stage" onClick={()=>setStage(s.id)}>
+          <span>{s.name}</span><span className="tas-dz-stage-count" aria-label={`Заданий: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
+        </button>)}
+      </nav>}
     <div className="tas-dz-toolbar"><label><span>Поиск</span><input type="search" value={query} placeholder={checklist?'Ученик или название задания':'Название или ученик'} onChange={e=>{setQuery(e.currentTarget.value);setPages({});}}/></label>
-      {checklist&&<button type="button" aria-pressed={onlyLate} onClick={()=>{setOnlyLate(value=>!value);setPages({});}}>Только просроченные</button>}</div>
+      {checklist&&<button type="button" aria-pressed={onlyLate} onClick={toggleLate}>Только просроченные{status==='ready'&&<span className="tas-dz-filter-count" aria-hidden="true"> {matching.filter(c=>c.late>0).length}</span>}</button>}</div>
     {status==='ready'&&!nested&&!controller.restricted&&scope==='all'&&<details className="tas-dz-secondary-actions" open={adminExpanded} onToggle={e=>setAdminExpanded(e.currentTarget.open)}><summary>Дополнительные действия</summary>
       <div className="tas-dz-form-actions"><button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>
       <button type="button" onClick={()=>beginAdmin('native-bulk')}>Назначить встроенное ДЗ ученикам</button>
@@ -165,15 +195,15 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
     {notice&&<p role="status" className="tas-dz-message">{notice}</p>}
     {status==='loading'&&<p role="status" className="tas-dz-message">Загружаем задания…</p>}
     {status==='error'&&<p role="alert" className="tas-dz-message">Не удалось загрузить задания. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>}
-    {status==='ready'&&checklist&&<><div className="tas-dz-stages">
-      {stages.filter(s=>scope==='all'||s.id===scope).map(s=>{
-        const items=shown.filter(c=>c.stage===s.id);
-        return <section key={s.id} data-tas-surface className="tas-dz-stage" data-stage={s.id} aria-labelledby={'tas-dz-stage-'+s.id}>
-          <div className="tas-dz-stage-head"><h2 id={'tas-dz-stage-'+s.id}>{s.name}</h2><span aria-label={`Заданий: ${items.length}`}>{items.length}</span></div>
-          <p>{s.description}</p>
-          {items.length?<ul>{pageOf(items,s.id).map(renderCard)}</ul>:<p className="tas-dz-empty">Здесь пока нет заданий.</p>}
-          {pager(items.length,s.id)}</section>;
-      })}</div><p className="tas-dz-limits">Из последних назначений. У групп внутри задания видны статусы отдельных учеников.</p></>}
+    {status==='ready'&&checklist&&<>
+      <section id="tas-dz-current-stage" data-tas-surface className="tas-dz-stage" data-stage={stage} aria-labelledby="tas-dz-stage-title">
+        <div className="tas-dz-stage-head"><div><h2 id="tas-dz-stage-title">{currentStage.name}</h2><p>{currentStage.description}</p></div></div>
+        {stageItems.length?<ul>{pageOf(stageItems,stage).map(renderCard)}</ul>:
+          <p className="tas-dz-empty">{filter||onlyLate?'Нет заданий по выбранным фильтрам':stage==='review'?'Нет работ, ожидающих проверки':stage==='waiting'?'Нет назначений, ожидающих сдачи':'Проверенных работ пока нет'}</p>}
+        {pager(stageItems.length,stage)}
+      </section>
+      <p className="tas-dz-limits">Из последних назначений. У групп внутри задания видны статусы отдельных учеников.</p>
+    </>}
     {status==='ready'&&scope==='templates'&&<section data-tas-surface className="tas-dz-list">
       <div className="tas-dz-stage-head"><h2>Шаблоны заданий</h2>{!nested&&!controller.restricted&&<button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>}</div>{loadError(['nativeTasks'])}
       {pageOf(templateRows,'templates').map(r=><article key={r.id}><div><strong>{r.title}</strong><p>{r.prompt.slice(0,160)}{r.prompt.length>160?'…':''}</p></div>{!readonly&&<button type="button" onClick={()=>begin(r.id)}>Назначить</button>}</article>)}
@@ -220,7 +250,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
       {error&&<p role="alert" className="tas-dz-message">{error}</p>}
       {loadError(['students','groups','classes','nativeTasks','catalog'])}
       <Compose draft={dialog.draft} controller={controller} disabled={busy||locked} busy={busy} retry={locked} edit={editDraft}
-        submit={e=>{e.preventDefault();void write(()=>controller.dispatch(dialog.draft),'ДЗ назначено.',()=>{setDialog(null);selectScope('all');requestAnimationFrame(()=>mainAction.current?.focus());});}}/>
+        submit={e=>{e.preventDefault();void write(()=>controller.dispatch(dialog.draft),'ДЗ назначено.',()=>{setDialog(null);selectScope('all');setStage('waiting');requestAnimationFrame(()=>mainAction.current?.focus());});}}/>
     </Drawer>}
     {dialog?.kind==='admin'&&!controller.restricted&&<Drawer close={close} busy={busy} label={adminTitles[dialog.draft.kind]}>
       {error&&<p role="alert" className="tas-dz-message">{error}</p>}

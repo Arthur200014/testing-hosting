@@ -7,7 +7,7 @@ import {dirname} from 'node:path';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
-import React from 'react';import {createRoot} from 'react-dom/client';
+import React,{useEffect,useState} from 'react';import {createRoot} from 'react-dom/client';
 import {TeacherCalendarDay} from './calendar-route';
 import {performTeacherMutation} from '../../../../teacher-mutation.mjs';
 window.actions=[];window.sends=[];window.refreshes=0;
@@ -15,9 +15,10 @@ const state={pending:{}};let fails=true;
 const model={day:'2030-06-02',status:'ready',restricted:false,
 students:[{membershipId:'a',studentName:'Анна',programId:'p1',programName:'ЕГЭ'}],
 classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:90}],
-lessons:[{id:'saved',lessonAt:'2030-06-02T06:00:00Z',title:'Не показывать',participants:[{membershipId:'a',durationMinutes:60}],individualClassId:'one'}],rules:[],nativeTasks:[]};
+lessons:[{id:'saved',lessonAt:'2030-06-02T06:00:00Z',title:'Не показывать',participants:[{membershipId:'a',durationMinutes:60}],individualClassId:'one'},{id:'overlap',lessonAt:'2030-06-02T06:15:00Z',title:'Не показывать',participants:[{membershipId:'a',durationMinutes:60}],individualClassId:'one'}],rules:[],nativeTasks:[]};
 const save=command=>performTeacherMutation(state,command.kind,()=>command.candidate,async payload=>{window.sends.push({path:command.path,payload});if(fails){fails=false;throw Error('network');}return {id:'created'};},()=> 'test-idempotency-key');
-createRoot(document.getElementById('root')).render(<TeacherCalendarDay model={model} onAction={a=>window.actions.push(a)} save={save} refresh={async()=>{window.refreshes++;}}/>);
+function App(){const [status,setStatus]=useState('loading'),[tick,setTick]=useState(0);window.setCalendarStatus=setStatus;window.touchModel=()=>setTick(v=>v+1);useEffect(()=>setStatus('ready'),[]);return <TeacherCalendarDay model={{...model,status,tick}} onAction={a=>window.actions.push(a)} save={save} refresh={async()=>{window.refreshes++;}}/>;}
+createRoot(document.getElementById('root')).render(<App/>);
 `},bundle:true,format:'iife',outdir:'fixture',write:false,logLevel:'silent'});
 const js=bundled.outputFiles.find(f=>f.path.endsWith('.js')).text;
 const css=bundled.outputFiles.find(f=>f.path.endsWith('.css')).text;
@@ -32,23 +33,33 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  const errs=[];page.on('pageerror',e=>errs.push(String(e)));
  await page.goto('http://127.0.0.1:'+server.address().port);
+ const scroll=page.locator('.tas-day-scroll');await scroll.waitFor();
+ assert.equal(await scroll.evaluate(el=>el.scrollTop),640,'First ready load starts an hour before the first lesson');
+ await scroll.evaluate(el=>el.scrollTop=800);await page.waitForTimeout(100);
+ await page.evaluate(()=>window.touchModel());await page.waitForTimeout(100);
+ assert.equal(await scroll.evaluate(el=>el.scrollTop),800,'Manual position survives model refresh');
+ await page.evaluate(()=>window.setCalendarStatus('loading'));await scroll.waitFor({state:'detached'});
+ await page.evaluate(()=>window.setCalendarStatus('ready'));await scroll.waitFor();
+ assert.equal(await scroll.evaluate(el=>el.scrollTop),800,'Manual position survives same-day loading transition');
  await page.locator('[data-calendar-occurrence=saved]').click();
  assert.deepEqual(await page.evaluate(()=>window.actions),[{kind:'lesson',id:'saved'}]);
  assert.equal(await page.getByText('Не показывать',{exact:true}).count(),0);
  await page.locator('[data-slot-minute="75"]').click();
  const dialog=page.getByRole('dialog',{name:'Добавить занятие'});
  await dialog.waitFor();
- assert.equal(await dialog.getByLabel('Начало').inputValue(),'01:15');
+ assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
+ assert.equal(await dialog.locator('.tas-day-time-readout').nth(1).textContent(),'01:15 МСК');
+ assert.equal(await dialog.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom),true);
  await dialog.getByLabel('Название').fill('Отмена');
  page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'Отменить'}).click();
  await dialog.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.sends.length),0);
  await page.locator('[data-slot-minute="945"]').click();
  await dialog.waitFor();
- assert.equal(await dialog.getByLabel('Начало').inputValue(),'15:45');
+ assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'15:45');
  await dialog.getByRole('button',{name:'Занятие класса',exact:true}).click();
  await dialog.getByRole('combobox').selectOption('individual:one');
- assert.equal(await dialog.getByLabel('Окончание').inputValue(),'17:15');
+ assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'17:15');
  await dialog.getByRole('button',{name:'Запланировать'}).click();
  await dialog.getByRole('alert').waitFor();
  assert.ok(await dialog.getByLabel('Название').isDisabled());
@@ -61,6 +72,25 @@ try{
  assert.equal(sends[0].payload.lessonAt,'2030-06-02T12:45:00.000Z');
  await page.setViewportSize({width:320,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ for(const width of [320,390,768]){
+  const touch=await browser.newPage({viewport:{width,height:844},hasTouch:true,isMobile:true});
+  await touch.goto('http://127.0.0.1:'+server.address().port);
+  const surface=touch.locator('.tas-day-scroll');await surface.waitFor();
+  const geometry=await surface.evaluate(el=>{
+   const grid=el.querySelector('.tas-day-grid'),slots=[...grid.querySelectorAll('.tas-day-slot')],event=grid.querySelector('[data-calendar-occurrence=saved]');
+   const slot=slots[36].getBoundingClientRect(),end=slots[39].getBoundingClientRect(),box=event.getBoundingClientRect(),other=grid.querySelector('[data-calendar-occurrence=overlap]').getBoundingClientRect();
+   return {slots:slots.length,height:slots[0].getBoundingClientRect().height,alignment:Math.abs(slot.top-box.top),endAlignment:Math.abs(end.bottom-box.bottom),otherAlignment:Math.abs(slots[37].getBoundingClientRect().top-other.top),sideBySide:box.right<=other.left||other.right<=box.left,overflow:document.documentElement.scrollWidth>innerWidth};
+  });
+  assert.equal(geometry.slots,96);assert.ok(geometry.height>=27.9,'Quarter target too small: '+JSON.stringify(geometry));
+  assert.ok(geometry.alignment<=1&&geometry.endAlignment<=1,'Lesson must stay proportional to the quarter grid: '+JSON.stringify(geometry));
+  assert.ok(geometry.otherAlignment<=1&&geometry.sideBySide,'Overlap lanes must remain aligned and separate: '+JSON.stringify(geometry));
+  assert.equal(geometry.overflow,false);
+  await touch.locator('[data-slot-minute="75"]').tap();
+  const planner=touch.getByRole('dialog',{name:'Добавить занятие'});
+  assert.equal(await planner.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
+  await planner.getByRole('button',{name:'Отменить'}).tap();await planner.waitFor({state:'hidden'});
+  assert.equal(await touch.evaluate(()=>window.sends.length),0);await touch.close();
+ }
  assert.deepEqual(errs,[]);
- console.log('PASS: continuous 15-min calendar click 01:15/15:45, existing lesson delegate, cancel without mutation, actual existing performTeacherMutation request-ID retry, authoritative refresh once, 320px layout.');
+ console.log('PASS: initial ready-load scroll and manual position preservation, visible planner footer, canonical 24h readout, continuous 15-min calendar click 01:15/15:45, existing lesson delegate, cancel without mutation, actual existing performTeacherMutation request-ID retry, authoritative refresh once, 320px layout, 320/390/768 synthetic touch: 28px quarters, precise event alignment and 01:15 tap.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

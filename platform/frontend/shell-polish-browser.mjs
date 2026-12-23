@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {makeIntegrationFixture,teacherPassword} from './react-integration-fixture.mjs';
+
+const require=createRequire(import.meta.url),{chromium}=require(process.env.TAS_PLAYWRIGHT||'playwright');
+const fixture=await makeIntegrationFixture({classStatistics:true,legacyPupil:true});
+const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1440,height:900},reducedMotion:'reduce',hasTouch:true,serviceWorkers:'block'});
+const screenshots=process.env.TAS_POLISH_SCREENSHOTS;
+if(screenshots)await mkdir(screenshots,{recursive:true});
+const external=[];
+await ctx.route('**/*',r=>new URL(r.request().url()).origin===fixture.origin?r.continue():(external.push(r.request().url()),r.abort('blockedbyclient')));
+const p=await ctx.newPage();p.setDefaultTimeout(7000);
+await p.addInitScript(()=>{
+ window.shellEntrances=[];
+ const original=Element.prototype.animate;
+ Element.prototype.animate=function(frames,options){
+   if(this.matches('.tas-cab-main,.tas-cab-crumb,.tas-cab-main h1'))window.shellEntrances.push({target:this.matches('.tas-cab-main')?'main':this.tagName,frames,options,route:this.closest('[data-tas-react-shell]')?.getAttribute('data-cabinet-route')});
+   return original.call(this,frames,options);
+ };
+});
+const grab=async name=>{if(screenshots)await p.screenshot({path:join(screenshots,name+'.png')});};
+const aside=p.locator('.tas-cab-sidebar'),nav=p.locator('.tas-cab-nav');
+const canvas=p.locator('[data-tas-liquid]'),root=p.locator('[data-tas-appearance]');
+const ids=['home','overview','students','lessons','boards','homework','library','results','report','invoices','subscriptions','profile','workspaceAccess'];
+function contrast([a,b]) {
+ const parse=x=>{const h=x.trim().slice(1);return [0,2,4,6].map((k,i)=>i===3&&h.length<8?1:parseInt(h.slice(k,k+2),16)/(i===3?255:1));};
+ const mix=(fg,bg)=>fg.slice(0,3).map((v,i)=>v*fg[3]+bg[i]*(1-fg[3]));
+ const lum=x=>x.map(n=>n/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+ const l1=lum(parse(a).slice(0,3)),l2=lum(b);
+ return (Math.max(l1,l2)+.05)/(Math.min(l1,l2)+.05);
+}
+const geom=()=>p.locator('.tas-cab-frame').evaluate(el=>{
+ const sidebar=el.querySelector('.tas-cab-sidebar'), main=el.querySelector('.tas-cab-main'),nav=el.querySelector('.tas-cab-nav'),r=e=>e.getBoundingClientRect().toJSON();
+ return {viewport:innerWidth,sidebar:r(sidebar),main:r(main),nav:r(nav),navScroll:nav.scrollHeight,navClient:nav.clientHeight,overflow:document.documentElement.scrollWidth>innerWidth+1,rows:[...nav.querySelectorAll('[data-cabinet-nav]')].map(e=>({id:e.getAttribute('data-cabinet-nav'),height:r(e).height,bottom:r(e).bottom})),position:getComputedStyle(sidebar).position,background:getComputedStyle(sidebar).backgroundImage,canvas:document.querySelector('[data-tas-liquid]').dataset.engine};
+});
+try{
+ await p.goto(fixture.url+'teacher.html');
+ await p.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();
+ await p.getByRole('button',{name:'Повторить',exact:true}).click();
+ await p.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');
+ await p.getByLabel('Пароль',{exact:true}).fill(teacherPassword);
+ await p.getByRole('button',{name:'Войти',exact:true}).click();
+ await p.getByRole('combobox',{name:'Выберите кабинет'}).selectOption('north');
+ await p.getByRole('button',{name:'Войти',exact:true}).click();
+ await p.getByRole('heading',{name:'День учителя'}).waitFor();
+ await p.waitForFunction(()=>['webgl','fallback'].includes(document.querySelector('[data-tas-liquid]')?.dataset.engine));
+ assert.equal(await canvas.getAttribute('data-running'),'false');
+ for(const width of [1024,1440,2047]){
+  await p.setViewportSize({width,height:900});const g=await geom();
+  assert(g.sidebar.width>=220&&g.sidebar.width<=228&&g.sidebar.right<g.main.left&&!g.overflow);
+  assert.deepEqual(g.rows.map(x=>x.id),ids);
+  assert(g.rows.every(row=>row.height>=44));
+  assert(g.position==='sticky'&&g.background.includes('linear-gradient'));
+  // All entries fit at normal desktop height or remain reachable within a bounded scroll area.
+  for(const id of ids){const b=nav.locator('[data-cabinet-nav="'+id+'"]');await b.scrollIntoViewIfNeeded();assert(await b.isVisible());}
+  await nav.evaluate(el=>el.scrollTop=0);
+  console.log('desktop '+width,JSON.stringify({sidebar:g.sidebar,main:g.main,navHeight:g.navClient,navScroll:g.navScroll,rows:g.rows.length,engine:g.canvas}));
+  await grab('desktop-'+width);
+ }
+ for(const width of [768,390,320]){
+  await p.setViewportSize({width,height:844});assert.equal(await aside.locator('.tas-cab-sidebar-body').isVisible(),false);
+  await p.getByRole('button',{name:'Открыть меню',exact:true}).tap();
+  const g=await geom();assert(!g.overflow&&g.position==='sticky');assert.deepEqual(g.rows.map(x=>x.id),ids);
+  assert(g.rows.every(row=>row.height>=44));
+  for(const id of ids){const b=nav.locator('[data-cabinet-nav="'+id+'"]');await b.scrollIntoViewIfNeeded();const box=await b.boundingBox();assert(box&&box.y>=0&&box.y+box.height<=844+1,id+' inaccessible in mobile nav');}
+  await nav.evaluate(el=>el.scrollTop=0);await grab('menu-'+width);
+  await p.keyboard.press('Escape');assert.equal(await aside.locator('.tas-cab-sidebar-body').isVisible(),false);
+  assert.equal(await p.getByRole('button',{name:'Открыть меню',exact:true}).evaluate(e=>e===document.activeElement),true);
+  await p.evaluate(()=>scrollTo(0,300));const top=await aside.evaluate(e=>e.getBoundingClientRect().top);assert(top>=0&&top<=12);
+  await p.evaluate(()=>scrollTo(0,0));await grab('mobile-'+width);
+  console.log('mobile '+width,JSON.stringify({sidebar:g.sidebar,main:g.main,navHeight:g.navClient,navScroll:g.navScroll,rows:g.rows.length,stickyTop:top}));
+ }
+ await p.setViewportSize({width:1440,height:900});
+ const control=p.getByRole('button',{name:'Оформление',exact:true});
+ await control.click();const d=p.getByRole('dialog',{name:'Оформление'});
+ const theme=d.getByRole('combobox',{name:'Цветовая тема'});
+ const fonts=d.getByRole('combobox',{name:'Шрифты'});assert.equal(await fonts.locator('option').count(),13);
+ const themes=await theme.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value));assert.equal(themes.length,12);
+ const ratios=[];
+ for(const id of themes){
+   await theme.selectOption(id);assert.equal(await root.getAttribute('data-theme-id'),id);
+   const textMismatch=await aside.evaluate(el=>{
+      const expected=getComputedStyle(el).color;
+      return [...el.querySelectorAll('.tas-cab-brand b,.tas-cab-profile b,.tas-cab-nav [data-cabinet-nav]')].filter(e=>getComputedStyle(e).color!==expected).map(e=>[e.textContent,getComputedStyle(e).color,expected]);
+    });assert.deepEqual(textMismatch,[],id+' incorrect nav text color');
+   let [ink,muted,rail,base]=await root.evaluate(e=>['--tas-ink','--tas-muted','--tas-rail','--tas-canvas'].map(x=>getComputedStyle(e).getPropertyValue(x).trim()));
+   // Conservative approximate rail composite from theme tokens over canvas (not a pixel/FPS benchmark).
+   const rgb=x=>{const h=x.slice(1);return [0,2,4].map(k=>parseInt(h.slice(k,k+2),16));};
+   const a=rail.length===9?parseInt(rail.slice(7,9),16)/255:1;
+   const composite=rgb(rail).map((v,i)=>v*a*.91+rgb(base)[i]*(1-a*.91));
+   const ratio=contrast([ink,composite]),secondary=contrast([muted,composite]);assert(ratio>=4.5,id+' rail primary contrast '+ratio);assert(secondary>=4.5,id+' rail secondary contrast '+secondary);
+   ratios.push({id,primary:ratio.toFixed(2),muted:secondary.toFixed(2)});
+ }
+ console.log('approximate token contrast',JSON.stringify(ratios));
+ await theme.selectOption('copper');await fonts.selectOption('tall');await d.getByRole('combobox',{name:'Отделка'}).selectOption('marble');
+ await d.getByRole('button',{name:'Готово'}).click();await grab('copper-marble');
+ assert.equal(await root.getAttribute('data-finish'),'marble');
+ assert.equal(await root.getAttribute('data-font-pair-id'),'tall');
+ assert.equal(await canvas.getAttribute('data-running'),'false');
+ await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForSelector('[data-motion-effective="on"]');
+ if(await canvas.getAttribute('data-engine')==='webgl')await p.waitForSelector('[data-tas-liquid][data-running="true"]');
+ else console.log('WebGL unavailable in this browser: only CSS fallback and effective motion state verified');
+ await p.mouse.click(1000,190);await grab('animated-copper');
+ // Only a committed change of route triggers the bounded entrance under enabled motion.
+ const entries=()=>p.evaluate(()=>window.shellEntrances.filter(x=>x.target==='main'));
+ assert.equal((await entries()).length,0,'reduced-motion initial login unexpectedly animated');
+ await nav.locator('[data-cabinet-nav=overview]').press('Enter');
+ await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
+ assert.equal((await entries()).length,1);assert.equal((await entries())[0].options.duration,180);
+ assert.deepEqual((await entries())[0].frames,[{opacity:.9},{opacity:1}]);
+ const transforms=await p.evaluate(()=>window.shellEntrances.filter(x=>x.target!=='main').map(x=>x.frames));
+ assert(transforms.length>0&&transforms.every(f=>f[0].transform==='translateY(5px)'&&f[1].transform==='translateY(0px)'));
+ assert.equal(await p.locator('.tas-cab-main').evaluate(e=>e===document.activeElement),true,'keyboard route focus not immediate');
+ await p.getByRole('button',{name:'Обновить данные',exact:true}).click();
+ await p.waitForTimeout(300);assert.equal((await entries()).length,1,'data refresh replayed entrance');
+ await p.emulateMedia({reducedMotion:'reduce'});
+ await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
+ assert.equal((await entries()).length,1,'reduced-motion route animated');
+ await p.emulateMedia({reducedMotion:'no-preference'});
+ await control.click();await d.getByRole('combobox',{name:'Фон'}).selectOption('paused');await d.getByRole('button',{name:'Готово'}).click();
+ await nav.locator('[data-cabinet-nav=overview]').click();
+ await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,1,'paused theme route animated');
+ await p.emulateMedia({reducedMotion:'reduce'});
+ await p.waitForSelector('[data-tas-liquid][data-running="false"]');
+ assert.deepEqual(external,[]);
+ console.log('PASS shell polish: 13 routes; desk 1024/1440/2047; sticky compact nav 320/390/768 via touch; 180ms route entrance/no refresh replay; 44px, Escape/focus, all themes contrast tokens, marble/font, motion on/off.');
+}finally{await ctx.close();await browser.close();await fixture.close();}

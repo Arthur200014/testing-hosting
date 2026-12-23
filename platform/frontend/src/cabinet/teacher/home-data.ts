@@ -21,7 +21,7 @@ export type HomeSection<T>={status:ReadStatus; value:T|null};
 export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number};
 export type HomeAssignment={key:string; id:string; title:string; name:string; deadline:string|null; submitted:string|null; overdue:boolean};
 export type TeacherHomeSnapshot={
- day:string; today:string; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
+ day:string; today:string; now:number; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
 };
 export type TeacherHomeReader={
  getSnapshot:()=>TeacherHomeSnapshot; subscribe:(fn:()=>void)=>()=>void;
@@ -72,7 +72,7 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
    pending.sort((a,b)=>Number(b.overdue)-Number(a.overdue)||(Date.parse(a.deadline??'')||Infinity)-(Date.parse(b.deadline??'')||Infinity));
    return {review,pending};
   });
-  return {day,today:calendarDay(now()),lessons,homework,debts:finance?section([homeDebtKey(day)],()=>cache.data[homeDebtKey(day)] as DashboardDebts):null};
+  return {day,today:calendarDay(now()),now:now().getTime(),lessons,homework,debts:finance?section([homeDebtKey(day)],()=>cache.data[homeDebtKey(day)] as DashboardDebts):null};
  };
  let snapshot=project();
  const emit=()=>{if(disposed)return;snapshot=project();listeners.forEach(f=>f());};

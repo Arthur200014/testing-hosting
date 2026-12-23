@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 const cwd=dirname(fileURLToPath(import.meta.url));
 const result=await build({entryPoints:[join(cwd,'calendar-data.ts')],bundle:true,format:'esm',platform:'node',write:false});
-const {calendarOccurrences,occurrenceSeed,newPlan,selectPlanClass,setPlanDuration,planCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+const {calendarOccurrences,calendarInitialMinute,calendarNow,occurrenceSeed,newPlan,selectPlanClass,setPlanDuration,planCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 const student=(membershipId,programId)=>({membershipId,programId,studentName:membershipId,programName:programId});
 const model={day:'2030-06-02',status:'ready',restricted:false,students:[student('a','p1'),student('b','p2'),student('c','p1')],
 classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:90},{id:'group',kind:'group',title:'Группа',isArchived:false,durationMinutes:60,members:[{membershipId:'a',isApproved:true},{membershipId:'c',isApproved:true},{membershipId:'b',isApproved:false}]},{id:'archived',kind:'individual',studentMembershipId:'b',title:'Архив',isArchived:true}],
@@ -12,6 +12,10 @@ lessons:[{id:'saved',lessonAt:'2030-06-01T22:15:00Z',title:'Не показыв�
 rules:[{id:'rule',classId:'group',classKind:'group',daysMask:64,startMinute:75,durationMinutes:60,timeZoneId:'Europe/Moscow',isActive:true}],nativeTasks:[{id:'task',title:'ДЗ',programId:'p1'}]};
 const rows=calendarOccurrences(model);
 assert.equal(rows.length,2);
+assert.deepEqual(calendarNow(Date.parse('2030-06-01T22:00:00Z')),{day:'2030-06-02',minute:60});
+assert.equal(calendarInitialMinute(model.day,rows,Date.parse('2030-06-01T21:15:00Z')),15);
+assert.equal(calendarInitialMinute(model.day,[],Date.parse('2030-06-03T02:00:00Z')),480);
+assert.equal(calendarInitialMinute(model.day,[],Date.parse('2030-06-02T09:00:00Z')),660);
 assert.equal(rows.find(r=>r.id==='saved').name,'Класс Анны');
 assert.equal(rows.find(r=>r.id==='saved').top,75*100/1440);
 assert.equal(rows[0].lanes,2);

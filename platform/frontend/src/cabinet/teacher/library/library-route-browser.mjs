@@ -34,7 +34,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.getByRole('button',{name:/Контрольная/}).click();
  await page.getByRole('button',{name:'Скачать файл'}).click();
- const aside=page.getByRole('complementary',{name:'Предпросмотр'});
+ const aside=page.getByRole('complementary',{name:'Сведения о материале'});
  await aside.getByText('Управление материалом').click();
  await aside.getByRole('button',{name:'Переименовать'}).click();
  const modal=page.getByRole('dialog',{name:'Переименовать материал'});

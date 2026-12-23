@@ -79,11 +79,26 @@ try {
   await page.addScriptTag({content:js});
   await page.getByRole('heading',{name:'Домашние задания',exact:true}).waitFor();
   await page.locator('[data-tas-homework-card]').first().waitFor();
-  assert.equal(await page.locator('[data-tas-homework-card]').count(),3);
+  const stages=page.getByRole('navigation',{name:'Этапы сдачи'});
+  const waiting=stages.getByRole('button',{name:/Назначено/}),review=stages.getByRole('button',{name:/Сдано к проверке/}),checked=stages.getByRole('button',{name:/Проверено/});
+  assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
+  assert.equal(await page.locator('.tas-dz-stage').count(),1);
+  assert.equal(await page.locator('.tas-dz-card-prompt').getByText('Постройте график и обоснуйте ответ.',{exact:true}).count(),1,'preview uses actual native condition');
+  assert.equal(await waiting.getByLabel('Заданий: 1').count(),1);
+  assert.equal(await review.getByLabel('Заданий: 1').count(),1);
+  assert.equal(await checked.getByLabel('Заданий: 1').count(),1);
+  assert.equal(await review.getAttribute('aria-pressed'),'true');
   if(process.env.TAS_BROWSER_ARTIFACTS){await mkdir(process.env.TAS_BROWSER_ARTIFACTS,{recursive:true});await page.screenshot({path:process.env.TAS_BROWSER_ARTIFACTS+'/desktop.png'});}
-  await page.getByRole('searchbox').fill('дроби');assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
+  await page.getByRole('searchbox').fill('дроби');assert.equal(await page.locator('[data-tas-homework-card]').count(),0);
+  await page.getByText('Нет заданий по выбранным фильтрам',{exact:true}).waitFor();
+  assert.equal(await checked.getByLabel('Заданий: 1').count(),1);
+  await checked.focus();await page.keyboard.press('Enter');
+  assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
+  assert.equal(await page.locator('[data-tas-homework-card]').getByText('0%',{exact:true}).count(),1);
   await page.getByRole('searchbox').clear();
   await page.getByRole('button',{name:'Только просроченные'}).click();assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
+  assert.equal(await review.getAttribute('aria-pressed'),'true','mixed review group containing overdue pupil remains discoverable');
+  assert.equal(await waiting.getByLabel('Заданий: 0').count(),1);
   await page.getByRole('button',{name:'Только просроченные'}).click();
   const opener=page.getByRole('button',{name:/Графики параметров/});
   await opener.focus();await page.keyboard.press('Enter');
@@ -98,6 +113,8 @@ try {
   await page.keyboard.press('Escape');
   await dialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.activeElement?.closest('[data-tas-homework-card]')?.getAttribute('data-tas-homework-card')==='native:g1:batch');
+  assert.equal(await waiting.getAttribute('aria-pressed'),'true','graded group moves to waiting due to remaining unsent pupil');
+  assert.equal(await review.getByLabel('Заданий: 0').count(),1);
   await page.getByRole('button',{name:'+ Добавить ДЗ'}).click();
   const compose=page.getByRole('dialog',{name:'Назначить ДЗ'});
   await compose.getByLabel('Тип получателя').selectOption('group');
@@ -166,6 +183,12 @@ try {
   assert.deepEqual(adminWrites[2].payload.membershipIds,['one','two']);
   assert.equal(adminWrites[3].payload.deadlineHours,72);
   assert.equal(adminWrites[3].payload.assignedAt,await page.evaluate(()=>new Date('2026-12-22T13:30').toISOString()));
+  for(const theme of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
+    await page.evaluate(id=>document.documentElement.dataset.themeId=id,theme);
+    assert.equal(await page.locator('.tas-dz-stage-tabs button[aria-pressed=true]').count(),1);
+    assert.equal(await page.locator('.tas-dz-stage').count(),1);
+  }
+  await page.evaluate(()=>document.documentElement.dataset.themeId='mirror');
   for(const width of [1440,768,390,320]) {
     await page.setViewportSize({width,height:844});
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Horizontal layout overflow at ${width}`);

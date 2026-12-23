@@ -15,13 +15,14 @@ function ReadState<T>({section,retry,children}:{section:HomeSection<T>;retry:()=
 type Props={reader:TeacherHomeReader;onAction:(action:TeacherHomeAction)=>void|Promise<void>};
 export function TeacherHomeRoute({reader,onAction}:Props){
  const snapshot=useSyncExternalStore(reader.subscribe,reader.getSnapshot,reader.getSnapshot);
- const {day,today,lessons,homework,debts}=snapshot;
+ const {day,today,now,lessons,homework,debts}=snapshot;
  const [selection,setSelection]=useState<{day:string;id:string}|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{reader.start();},[reader]);
  useEffect(()=>{setSelection(null);setError('');},[reader]);
  const rows=lessons.value??[];
- const selected=(selection?.day===day?rows.find(l=>l.id===selection.id):undefined)??rows.find(l=>!l.completed)??rows[0];
+ const next=rows.find(l=>!l.completed&&l.startsAt>=now)??rows.find(l=>!l.completed);
+ const selected=(selection?.day===day?rows.find(l=>l.id===selection.id):undefined)??next??rows[0];
  const complete=rows.filter(l=>l.completed).length;
  const invoke=async(action:TeacherHomeAction)=>{
   if(busy)return;
@@ -30,31 +31,34 @@ export function TeacherHomeRoute({reader,onAction}:Props){
  };
  const button=(label:string,action:TeacherHomeAction,primary=false)=><button type="button" disabled={busy} className={primary?'tas-home-primary':'tas-home-secondary'} data-home-action={action.kind} {...(action.kind==='lesson'?{'data-home-lesson':action.id}:{})} onClick={()=>void invoke(action)}>{label}</button>;
  const retry=()=>void reader.refresh();
- const assignmentRows=(rows:HomeAssignment[],kind:'review'|'pending')=>rows.length?
-  <ul className="tas-home-work-list">{rows.slice(0,3).map(row=><li key={row.id}><div className="tas-home-work-label"><strong>{row.name}</strong><span>{row.title}</span><small>{kind==='review'?'Сдано '+formatDate(row.submitted):row.overdue?'Просрочено · '+formatDate(row.deadline):formatDate(row.deadline)}</small></div>{button(kind==='review'?'Проверить':'Открыть',{kind:'review',key:row.key,assignmentId:row.id})}</li>)}</ul>:
-  <p className="tas-home-message">{kind==='review'?'Нет работ на проверку среди последних назначений.':'Нет ожидающих сдачи работ среди последних назначений.'}</p>;
+ const assignmentRows=(rows:HomeAssignment[],kind:'review'|'pending')=>
+  <ul className="tas-home-work-list">{rows.slice(0,3).map(row=><li key={row.id}><div className="tas-home-work-label"><strong>{row.name}</strong><span>{row.title}</span><small>{kind==='review'?'Сдано '+formatDate(row.submitted):row.overdue?'Срок прошёл · '+formatDate(row.deadline):row.deadline?'Срок · '+formatDate(row.deadline):'Срок не указан'}</small></div>{button(kind==='review'?'Проверить':'Открыть',{kind:'review',key:row.key,assignmentId:row.id})}</li>)}</ul>;
+ const review=homework.value?.review??[], pending=homework.value?.pending??[];
+ const overdue=pending.filter(row=>row.overdue), awaiting=pending.filter(row=>!row.overdue);
+ const count=(n:number,label:string)=><span className="tas-home-count" aria-label={label+': '+n}>{n}</span>;
  return <div data-tas-react-teacher-home className="tas-home-route">
   <header className="tas-home-hero">
    <div><p className="tas-home-kicker">{formatDay(today)}</p><h1>День учителя</h1><p className="tas-home-hero-note">Занятия, сроки сдачи и работы на проверку.</p></div>
-   <div className="tas-home-actions">{button('Создать ДЗ',{kind:'add-homework'})}{button('Запланировать урок',{kind:'add-lesson',day},true)}</div>
+   <div className="tas-home-actions">{button('Создать ДЗ',{kind:'add-homework'})}{button('Запланировать урок',{kind:'add-lesson',day},!selected)}</div>
   </header>
   {error&&<p role="alert" className="tas-home-error">{error}</p>}
-  <div className="tas-home-agenda-grid">
+  <div className="tas-home-agenda-grid" data-has-selection={Boolean(selected)}>
    <section data-tas-surface className="tas-home-panel tas-home-agenda" aria-label="Расписание">
     <header className="tas-home-panel-head"><div><p className="tas-home-kicker">Расписание</p><h2>{day===today?'Сегодня':formatDay(day)}</h2></div><div className="tas-home-day-nav"><button type="button" aria-label="Предыдущий день" onClick={()=>reader.moveDay(-1)}>‹</button><button type="button" onClick={reader.setToday} disabled={day===today}>Сегодня</button><button type="button" aria-label="Следующий день" onClick={()=>reader.moveDay(1)}>›</button></div></header>
     <ReadState section={lessons} retry={retry}>{items=><>
-     {items.length>0?<><div className="tas-home-progress-label"><span>Проведено занятий</span><strong>{complete} из {items.length}</strong></div><progress aria-label="Проведено занятий" value={complete} max={items.length}/><ul className="tas-home-timeline">{items.map(row=><li key={row.id}><button className="tas-home-lesson-row" type="button" aria-pressed={selected?.id===row.id} data-home-select={row.id} onClick={()=>setSelection({day,id:row.id})}><span className="tas-home-time">{row.time}</span><span className="tas-home-line-dot" aria-hidden="true"/><span className="tas-home-lesson-label"><strong>{row.name}</strong><small>{row.completed?'Проведено':'Запланировано'}</small></span><span className="tas-home-arrow" aria-hidden="true">›</span></button></li>)}</ul></>:<p className="tas-home-message">На этот день занятий пока нет.</p>}
+     {items.length>0?<><div className="tas-home-progress-label"><span>Проведено занятий</span><strong>{complete} из {items.length}</strong></div><progress aria-label="Проведено занятий" value={complete} max={items.length}/><ul className="tas-home-timeline">{items.map(row=><li key={row.id}><button className="tas-home-lesson-row" type="button" aria-pressed={selected?.id===row.id} data-home-select={row.id} onClick={()=>setSelection({day,id:row.id})}><span className="tas-home-time">{row.time}</span><span className="tas-home-line-dot" aria-hidden="true"/><span className="tas-home-lesson-label"><strong>{row.name}</strong><small>{row.completed?'Проведено':'Запланировано'}</small></span><span className="tas-home-arrow" aria-hidden="true">›</span></button></li>)}</ul></>:<div className="tas-home-empty"><strong>Свободный день</strong><p className="tas-home-message">На этот день занятий пока нет.</p></div>}
     </>}</ReadState>
     <footer>{button('В расписание',{kind:'calendar',day})}</footer>
    </section>
-   <section data-tas-surface className="tas-home-panel tas-home-focus" aria-label="Выбранное занятие">
-    <p className="tas-home-kicker">Выбранное занятие</p>
-    <ReadState section={lessons} retry={retry}>{()=>selected?<><div className="tas-home-focus-time">{selected.time}</div><h2>{selected.name}</h2><p>{selected.completed?'Проведено':'Запланировано'}</p><p className="tas-home-focus-caption">{formatDay(day)} · {selected.participantCount} участн.</p><div className="tas-home-focus-action">{button('Открыть занятие',{kind:'lesson',id:selected.id,day},true)}</div></>:<><h2>Свободное время</h2><p>Запланируйте следующее занятие.</p>{button('Добавить занятие',{kind:'add-lesson',day},true)}</>}</ReadState>
-   </section>
+   {selected&&<section data-tas-surface className="tas-home-panel tas-home-focus" aria-label="Выбранное занятие">
+    <p className="tas-home-kicker">{selected===next&&day===today&&selected.startsAt>=now?'Ближайшее занятие':'Выбранное занятие'}</p>
+    <div className="tas-home-focus-time">{selected.time}</div><h2>{selected.name}</h2><p>{selected.completed?'Проведено':'Запланировано'}</p><p className="tas-home-focus-caption">{formatDay(day)} · {selected.participantCount} участн.</p><div className="tas-home-focus-action">{button('Открыть занятие',{kind:'lesson',id:selected.id,day},true)}</div>
+   </section>}
   </div>
+  <div className="tas-home-work-heading"><h2>Домашние задания</h2>{button('Все ДЗ',{kind:'homework'})}</div>
   <div className="tas-home-work-grid">
-   <section data-tas-surface className="tas-home-panel" aria-label="Работы на проверку"><header className="tas-home-panel-head"><div><p className="tas-home-kicker">Домашние задания</p><h2>Проверить ДЗ</h2></div></header><ReadState section={homework} retry={retry}>{value=>assignmentRows(value.review,'review')}</ReadState><footer>{button('Все ДЗ',{kind:'homework'})}<span className="tas-home-caption">Из последних назначений</span></footer></section>
-   <section data-tas-surface className="tas-home-panel" aria-label="Сроки сдачи"><header className="tas-home-panel-head"><div><p className="tas-home-kicker">Домашние задания</p><h2>Ожидают сдачи</h2></div></header><ReadState section={homework} retry={retry}>{value=>assignmentRows(value.pending,'pending')}</ReadState><footer>{button('Все ДЗ',{kind:'homework'})}<span className="tas-home-caption">Из последних назначений</span></footer></section>
+   <section data-tas-surface className="tas-home-panel" aria-label="Работы на проверку"><header className="tas-home-panel-head"><h2>Проверить ДЗ</h2>{homework.status==='ready'&&count(review.length,'На проверке')}</header><ReadState section={homework} retry={retry}>{()=>review.length?assignmentRows(review,'review'):<p className="tas-home-message">Нет работ на проверку среди последних назначений.</p>}</ReadState><footer><span className="tas-home-caption">{review.length>3?'Первые 3 из '+review.length:'Из последних назначений'}</span></footer></section>
+   <section data-tas-surface className="tas-home-panel" aria-label="Сроки сдачи"><header className="tas-home-panel-head"><h2>Ожидают сдачи</h2>{homework.status==='ready'&&count(pending.length,'Не сданы')}</header><ReadState section={homework} retry={retry}>{()=>pending.length?<>{overdue.length>0&&<div className="tas-home-due-group"><h3 className="tas-home-due-title tas-home-overdue">Просрочено <span>{overdue.length}</span></h3>{assignmentRows(overdue,'pending')}{overdue.length>3&&<span className="tas-home-caption">Первые 3 из {overdue.length}</span>}</div>}{awaiting.length>0&&<div className="tas-home-due-group"><h3 className="tas-home-due-title">Ожидается <span>{awaiting.length}</span></h3>{assignmentRows(awaiting,'pending')}{awaiting.length>3&&<span className="tas-home-caption">Первые 3 из {awaiting.length}</span>}</div>}</>:<p className="tas-home-message">Нет ожидающих сдачи работ среди последних назначений.</p>}</ReadState><footer><span className="tas-home-caption">Из последних назначений</span></footer></section>
   </div>
   <div className="tas-home-more">{button('Ученики',{kind:'students'})}{debts&&<ReadState section={debts} retry={retry}>{value=><><span>Просроченные оплаты: {value.total}</span>{value.items.map(d=><span key={d.membershipId}>{d.name}: {money(d.amount)}</span>)}{button('Оплаты',{kind:'invoices'})}{value.total>0&&button('Просроченные',{kind:'overdue'})}</>}</ReadState>}</div>
  </div>;

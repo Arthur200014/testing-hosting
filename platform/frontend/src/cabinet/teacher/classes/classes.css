@@ -93,3 +93,15 @@
 @media(max-width:1110px){.tas-classes-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tas-classes-filter{grid-template-columns:repeat(4,minmax(0,1fr))}.tas-classes-query{grid-column:1/-1}}
 @media(max-width:690px){.tas-classes-grid{grid-template-columns:1fr}.tas-classes-filter{grid-template-columns:repeat(2,minmax(0,1fr))}.tas-class-card{min-height:156px}.tas-class-card-title h3{font-size:20px}}
 @media(max-width:400px){.tas-classes-hero{align-items:flex-start;flex-direction:column}.tas-class-sheet{padding:14px}.tas-class-next,.tas-class-roster li{flex-wrap:wrap}.tas-classes-filter label{font-size:12px}.tas-classes-filter :is(input,select){padding-inline:7px}}
+/* Operate: preserve the 166px classroom card, with less redundant metadata. */
+.tas-classes-filter-status{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-block:8px 0;color:var(--tas-muted);min-height:44px}
+.tas-classes-filter-status button{background:transparent}
+.tas-classes-filter label{color:var(--tas-ink);font-weight:600}
+.tas-classes-lane{margin-block:14px 28px}
+.tas-classes-lane h2 span{border-radius:6px;padding:3px 8px;background:var(--tas-selected);color:var(--tas-ink)}
+.tas-class-card-title h3{white-space:normal;overflow-wrap:anywhere;line-height:1.2}
+.tas-class-card-title p{white-space:normal;overflow-wrap:anywhere}
+.tas-class-card-title>div{flex:1}
+.tas-class-card-bottom button{flex:none}
+@media(max-width:690px){.tas-classes{font-size:16px}.tas-classes-filter label :is(input,select){font-size:16px}.tas-class-card{min-height:166px}.tas-classes-filter-status{font-size:.875rem}}
+@media(max-width:400px){.tas-class-card-bottom{gap:8px}.tas-class-card-bottom button{padding-inline:10px}.tas-class-card-title{gap:10px}}

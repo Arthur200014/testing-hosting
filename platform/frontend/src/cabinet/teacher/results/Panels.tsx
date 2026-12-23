@@ -61,25 +61,25 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen}:
  </section>;
 }
 export function NumberPanel({marks,onOpen,error}:{marks:readonly NumberMark[];onOpen:(mark:NumberMark)=>void;error:boolean}) {
- const [filter,set]=useState<'all'|'graded'|'none'>('all'),[extended,setExtended]=useState(false);
+ const [filter,set]=useState<'all'|'graded'|'none'>('all');
  const has=marks.filter(x=>x.score!==null).length;
  const rows=marks.filter(x=>filter==='all'||(filter==='graded'?x.score!==null:x.score===null));
  return <section className="tas-results-panel tas-results-numbers" data-tas-surface="" id="results-numbers" aria-labelledby="results-numbers-heading">
-  <header className="tas-results-section-heading"><div><h2 id="results-numbers-heading">Результаты по номерам</h2><p>Лучший оценённый тест по каждому номеру</p></div>
-    {marks.length?<label>Показать<select value={filter} onChange={e=>{set(e.currentTarget.value as typeof filter);setExtended(false);}}>
+  <header className="tas-results-section-heading"><div><h2 id="results-numbers-heading">Результаты по номерам</h2><p>Лучший оценённый тест по каждому номеру за выбранный период</p></div>
+    {marks.length?<label>Показать<select value={filter} onChange={e=>{set(e.currentTarget.value as typeof filter);}}>
       <option value="all">Все номера</option><option value="graded">Есть результат</option><option value="none">Нет данных</option>
     </select></label>:null}
   </header>
   {error?<p className="tas-results-muted" role="status">Часть результатов тестов недоступна.</p>:null}
-  {marks.length?<div className="tas-results-number-axis"><span>{has} с результатом</span><span>0%</span><span>100%</span></div>:null}
-  {rows.length?<div className="tas-results-number-rows">{rows.slice(0,extended?rows.length:8).map(x=>
+  {marks.length?<><p className="tas-results-number-summary"><strong>{has} из {marks.length}</strong> номеров в списке с результатом · 0% — оценённый тест, «—» — нет оценённого теста</p><div className="tas-results-number-axis" aria-hidden="true"><span>Номер и тема</span><span className="tas-results-scale"><span>0%</span><span>50%</span><span>100%</span></span><span>Итог</span></div></>:null}
+  {rows.length?<div className="tas-results-number-rows">{rows.map(x=>
     <button type="button" className="tas-results-number" key={x.number} onClick={()=>onOpen(x)}
       aria-label={'Задание №'+x.number+(x.label?', '+x.label:'')+', '+(x.score===null?'нет оценки':x.score+'%, попыток: '+x.count)}>
       <span className="tas-results-number-label"><b>№ {x.number}</b>{x.label?<span>{x.label}</span>:null}</span>
-      <span className="tas-results-number-track" aria-hidden="true">{x.score===null?null:x.score===0?<em/>:<i style={{width:x.score+'%'}}/>}</span>
+      <span className="tas-results-number-track" data-missing={x.score===null} aria-hidden="true">{x.score===null?null:x.score===0?<em/>:<i style={{width:x.score+'%'}}/>}</span>
       <strong>{x.score===null?<span aria-label="Нет результата">—</span>:x.score+'%'}</strong>
     </button>)}</div>:<p className="tas-results-empty">Нет номеров по выбранным условиям.</p>}
-  {rows.length>8?<button type="button" className="tas-results-more" aria-expanded={extended} onClick={()=>setExtended(x=>!x)}>{extended?'Свернуть':'Все номера · '+rows.length}</button>:null}
+
  </section>;
 }
 export function Journal({rows,names,busy,partial,practiceStatus,practiceEnabled,practiceTruncated,onOpen}:

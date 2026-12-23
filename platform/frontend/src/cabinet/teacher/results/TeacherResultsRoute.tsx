@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {Chart} from './Chart.js';
 import {MockTasks} from './MockTasks.js';
 import type {MockTasksReader} from './MockTasks.js';
@@ -36,6 +36,8 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
  const [selected,setSelected]=useState(initialMembershipId),[classId,setClassId]=useState(''),[period,setPeriod]=useState<Period>('all');
  const [monthly,setMonthly]=useState(true),[revision,setRevision]=useState(0),[details,setDetail]=useState<Detail|null>(null);
  const [rosterPage,setRosterPage]=useState(0);
+ const pupilSelect=useRef<HTMLSelectElement>(null);
+ function focusPupil(){const el=pupilSelect.current;if(!el)return;el.focus();try{el.showPicker?.();}catch{/* Focus remains on native selector. */}}
  useEffect(()=>{setSelected(initialMembershipId);setDetail(null);},[initialMembershipId]);
  const filters=useMemo(()=>classChoices(data),[data]);
  const activeClass=filters.find(x=>x.key===classId);
@@ -82,7 +84,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     {filters.length?<label>Класс<select value={activeClass?.key??''} onChange={e=>{setClassId(e.currentTarget.value);changePupil('');}}>
       <option value="">Все классы</option>{filters.map(x=><option key={x.key} value={x.key}>{x.title}</option>)}
     </select></label>:null}
-    <label>Ученик<select value={member?.membershipId??''} onChange={e=>changePupil(e.currentTarget.value)}>
+    <label>Ученик<select ref={pupilSelect} value={member?.membershipId??''} onChange={e=>changePupil(e.currentTarget.value)}>
       <option value="">Все ученики</option>{roster.map(x=><option key={x.membershipId} value={x.membershipId}>{x.studentName} · {x.programName}</option>)}
     </select></label>
     <label>Период<select value={period} onChange={e=>{setPeriod(e.currentTarget.value as Period);setDetail(null);}}>
@@ -93,6 +95,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
   {failed.length?<div className="tas-results-warning" role="status"><span>Часть источников пока недоступна.</span>
     <button type="button" onClick={()=>setRevision(n=>n+1)}>Обновить</button></div>:null}
   {member?<div className="tas-results-sections">
+    <header className="tas-results-member"><div><p>Индивидуальные результаты</p><h2>{member.studentName}</h2><p>{member.programName} · {periods[period]}</p></div><nav aria-label="Разделы результатов"><a href="#results-mock-heading">Пробники</a><a href="#results-tests-heading">Тесты</a><a href="#results-numbers">По номерам</a><a href="#results-homework">ДЗ</a></nav></header>
     <section className="tas-results-panel tas-results-mock" data-tas-surface="" aria-labelledby="results-mock-heading">
       <header className="tas-results-section-heading"><div><h2 id="results-mock-heading">Пробники</h2><p>Первичные баллы по одной шкале</p></div>
         <a href="#results-numbers">По номерам ↓</a></header>
@@ -119,10 +122,10 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
         max={100} kind="test" busy={inFlight('tests')||inFlight('live')} error={testsError} monthly={monthly}
         onSelect={monthly?undefined:p=>setDetail({type:'record',id:p.id})}/></div>
     </section>
+    <NumberPanel key={scopePrefix+'-numbers'} marks={markList} error={testsError} onOpen={mark=>setDetail({type:'number',number:mark.number})}/>
     <HomeworkPanel key={scopePrefix+'-homework'} rows={tasks} pending={inFlight('native')||inFlight('imported')}
       error={hwError} canOpen={navigation.canOpenHomework} truncated={sources.native.value?.truncated??false} onOpen={navigation.homework?row=>navigation.homework?.({id:row.id,source:row.source,membershipId:row.membershipId}):undefined}/>
-    <NumberPanel key={scopePrefix+'-numbers'} marks={markList} error={testsError} onOpen={mark=>setDetail({type:'number',number:mark.number})}/>
-  </div>:<p className="tas-results-overview-hint">Выберите ученика, чтобы увидеть его графики, домашние задания и результаты по номерам.</p>}
+  </div>:<section className="tas-results-select-pupil" aria-label="Индивидуальные результаты"><div><h2>Прогресс ученика</h2><p>{roster.length?'Выберите ученика, чтобы увидеть динамику пробников, тесты, результаты по номерам и домашние задания.':'В выбранном классе нет доступных учеников.'}</p></div>{roster.length>0&&<button type="button" className="tas-results-primary" onClick={focusPupil}>Выбрать ученика</button>}</section>}
   <Journal key={scopePrefix+'-journal'} rows={rows} names={names} busy={pending} partial={readError('tests','live','mocks','sessions','practice')}
     practiceStatus={sources.practice.status} practiceEnabled={sources.practice.value?.enabled??false} practiceTruncated={sources.practice.value?.truncated??false}
     onOpen={row=>setDetail({type:'record',id:row.id})}/>
