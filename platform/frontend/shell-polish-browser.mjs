@@ -18,7 +18,7 @@ await p.addInitScript(()=>{
  window.shellEntrances=[];
  const original=Element.prototype.animate;
  Element.prototype.animate=function(frames,options){
-   if(this.matches('.tas-cab-main,.tas-cab-crumb,.tas-cab-main h1'))window.shellEntrances.push({target:this.matches('.tas-cab-main')?'main':this.tagName,frames,options,route:this.closest('[data-tas-react-shell]')?.getAttribute('data-cabinet-route')});
+   if(Array.isArray(frames)&&frames[0]?.opacity===.42)window.shellEntrances.push({target:this.matches('.tas-cab-main')?'main':this.tagName,cls:this.className,frames,options,route:this.closest('[data-tas-react-shell]')?.getAttribute('data-cabinet-route')});
    return original.call(this,frames,options);
  };
 });
@@ -126,7 +126,7 @@ try{
  if(await canvas.getAttribute('data-engine')==='webgl')await p.waitForSelector('[data-tas-liquid][data-running="true"]');
  else console.log('WebGL unavailable in this browser: only CSS fallback and effective motion state verified');
  await p.mouse.click(1000,190);await grab('animated-copper');
- // The new content and focus are immediate. Only a pointer route selection animates its heading.
+ // The new content and focus are immediate. Only a pointer route selection reveals its safe content together.
  const entries=()=>p.evaluate(()=>window.shellEntrances);
  assert.equal((await entries()).length,0,'reduced-motion initial login unexpectedly animated');
  await nav.locator('[data-cabinet-nav=overview]').press('Enter');
@@ -134,23 +134,23 @@ try{
  assert.equal((await entries()).length,0,'keyboard route must not animate');
  assert.equal(await p.locator('.tas-cab-main').evaluate(e=>e===document.activeElement),true,'keyboard route focus not immediate');
  await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
- assert.equal((await entries()).length,1);const [entrance]=await entries();
- assert.equal(entrance.target,'H1');assert.equal(entrance.options.duration,160);
- assert.deepEqual(entrance.frames,[{opacity:.94,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0px)'}]);
+ const homeEntries=await entries();assert(homeEntries.length>=2,'whole content and breadcrumb must enter together');
+ assert(homeEntries.some(x=>String(x.cls).includes('tas-home-route')||String(x.cls).includes('tas-home-agenda-grid')));
+ for(const entrance of homeEntries){assert.notEqual(entrance.target,'main');assert.equal(entrance.options.duration,240);assert.deepEqual(entrance.frames,[{opacity:.42},{opacity:1}]);}
  await nav.locator('[data-cabinet-nav=overview]').click();
  await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
- assert.equal((await entries()).length,2);
+ const total=(await entries()).length;assert(total>homeEntries.length);
  await p.getByRole('button',{name:'Обновить данные',exact:true}).click();
- await p.waitForTimeout(300);assert.equal((await entries()).length,2,'data refresh replayed entrance');
+ await p.waitForTimeout(300);assert.equal((await entries()).length,total,'data refresh replayed entrance');
  await p.emulateMedia({reducedMotion:'reduce'});
  await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
- assert.equal((await entries()).length,2,'reduced-motion route animated');
+ assert.equal((await entries()).length,total,'reduced-motion route animated');
  await p.emulateMedia({reducedMotion:'no-preference'});
  await control.click();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();
  await nav.locator('[data-cabinet-nav=overview]').click();
- await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,2,'paused theme route animated');
+ await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,total,'paused theme route animated');
  await p.emulateMedia({reducedMotion:'reduce'});
  await p.waitForSelector('[data-tas-liquid][data-running="false"]');
  assert.deepEqual(external,[]);
- console.log('PASS shell polish: 13 routes; desk 1024/1440/2047; sticky compact nav 320/390/768 via touch; 160ms pointer heading / keyboard and refresh static; 44px, Escape/focus, all themes contrast tokens, marble/font, motion on/off.');
+ console.log('PASS shell polish: 13 routes; desk 1024/1440/2047; sticky compact nav 320/390/768 via touch; 240ms simultaneous content / keyboard and refresh static; 44px, Escape/focus, all themes contrast tokens, marble/font, motion on/off.');
 }finally{await ctx.close();await browser.close();await fixture.close();}

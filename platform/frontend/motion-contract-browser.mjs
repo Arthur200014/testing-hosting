@@ -40,16 +40,16 @@ try{
  const calls=()=>page.evaluate(()=>window.calls);
  assert.equal((await calls()).length,0,'mount starts motion');
  await click('Second');await page.getByRole('heading',{name:'second'}).waitFor();
- assert.equal((await calls()).length,1);assert.equal((await calls())[0].name,'H1');assert.equal((await calls())[0].id,'actual');assert.equal((await calls())[0].opts.duration,160);
+ assert.equal((await calls()).length,1);assert.equal((await calls())[0].name,'H1');assert.equal((await calls())[0].id,'actual');assert.equal((await calls())[0].opts.duration,240);
  await click('First');await page.getByRole('heading',{name:'first'}).waitFor();
  assert.equal((await calls()).length,2);assert(await page.evaluate(()=>window.cancelled>=1),'rapid A-B-A failed to cancel previous animation');
  await page.getByRole('button',{name:'Second'}).press('Enter');await page.getByRole('heading',{name:'second'}).waitFor();
  assert.equal((await calls()).length,2,'keyboard navigation animated');
- await click('Two');assert.equal((await calls()).length,3);assert.equal((await calls())[2].id,'panel');assert.deepEqual((await calls())[2].frames,[{opacity:.94},{opacity:1}]);
+ await click('Two');assert.equal((await calls()).length,3);assert.equal((await calls())[2].id,'panel');assert.deepEqual((await calls())[2].frames,[{opacity:.42},{opacity:1}]);
  await click('Two');await click('Refresh');assert.equal((await calls()).length,3,'same selection or refresh replayed animation');
  await click('Pause');await click('One');assert.equal((await calls()).length,3,'paused UI animated');
  await click('Resume');await page.emulateMedia({reducedMotion:'reduce'});await click('Two');assert.equal((await calls()).length,3,'system reduced motion animated');
  await page.emulateMedia({reducedMotion:'no-preference'});await page.getByRole('button',{name:'One'}).tap();assert.equal((await calls()).length,4,'touch choice did not animate its panel');
  assert.equal(await page.locator('main').evaluate(e=>e.getAnimations().length),0,'main layout animated');
- console.log('PASS common motion: explicit pointer/touch, UI motion independent of decorative backdrop, 160ms heading/panel, rapid cancellation, keyboard and reduced/pause/refresh static; no main layout transform.');
+ console.log('PASS common motion: explicit pointer/touch, UI motion independent of decorative backdrop, 240ms heading/panel, rapid cancellation, keyboard and reduced/pause/refresh static; no main layout transform.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

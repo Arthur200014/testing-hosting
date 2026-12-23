@@ -4,7 +4,24 @@ import {useLayoutEffect,useRef,type RefObject} from 'react';
  * semantic selection; loading, keyboard, mounting and background work do not. */
 type Owner={frame:Element;reduced:MediaQueryList;lastClick:number;serial:number;active:Map<HTMLElement,Animation>};
 const owners=new WeakMap<Document,Owner>();
-const ease='cubic-bezier(.22,1,.36,1)';
+const ease='cubic-bezier(.22,.62,.36,1)';
+export const contentFrames:Keyframe[]=[{opacity:.42},{opacity:1}];
+export const contentTiming:KeyframeAnimationOptions={duration:240,easing:ease};
+const protectedContent='dialog,canvas,iframe,video,audio,.tas-react-lesson-shell,.tas-react-lesson-dialog,.tas-student-video-host,.tas-student-interactive-host,.tas-lesson-video-dock,[data-tas-react-media],.tas-board-workspace,.tas-select-popup,.tas-action-tooltip';
+const visible=(node:HTMLElement)=>node.isConnected&&node.getClientRects().length>0&&!node.closest('[hidden]');
+/** Animate visible document groups together, never the main, shell, or an
+ * ancestor of an engine surface, native dialog, or fixed floating control. */
+export function safeContentTargets(scope:HTMLElement,route=false):HTMLElement[]{
+ const result:HTMLElement[]=[];
+ const visit=(node:HTMLElement)=>{
+  if(!visible(node)||node.matches(protectedContent)||node.closest(protectedContent))return;
+  if(node.matches('.tas-cab-main,[data-tas-react-shell],[data-tas-route-outlet],.tas-student-cabinet-route')||node.querySelector(protectedContent)){
+   for(const child of node.children)if(child instanceof HTMLElement)visit(child);
+  }else if(typeof node.animate==='function')result.push(node);
+ };
+ if(route){for(const child of scope.children)if(child instanceof HTMLElement)visit(child);}else visit(scope);
+ return result;
+}
 const allowed=(owner:Owner)=>!owner.reduced.matches&&owner.frame.isConnected&&
  (owner.frame.getAttribute('data-ui-motion-effective')??owner.frame.getAttribute('data-motion-effective'))==='on';
 function cancel(owner:Owner,node:HTMLElement){
@@ -45,7 +62,7 @@ export function useMotionOwner(ref:RefObject<HTMLElement>){
   };
  },[ref]);
 }
-export type SectionMotionOptions=Readonly<{kind?:'heading'|'panel'}>;
+export type SectionMotionOptions=Readonly<{kind?:'heading'|'panel'|'route'}>;
 
 export function useSectionMotion(key:string|number,ref:RefObject<HTMLElement>,options:SectionMotionOptions={}){
  const previous=useRef(key),seen=useRef(0);
@@ -57,22 +74,19 @@ export function useSectionMotion(key:string|number,ref:RefObject<HTMLElement>,op
   if(!scope||!view||!owner||!allowed(owner)||owner.serial===seen.current||
    view.performance.now()-owner.lastClick>750)return;
   seen.current=owner.serial;
-  const heading=options.kind==='heading';
-  const visible=(node:HTMLElement)=>node.getClientRects().length>0;
-  const node=heading?(scope.matches('h1,h2,h3')?scope:
-   [...scope.querySelectorAll<HTMLElement>('h1'),...scope.querySelectorAll<HTMLElement>('h2,h3')].find(visible)):scope;
-  // Never create a containing block on the shell, dialog, drawing or video layer.
-  if(!node||!node.isConnected||!visible(node)||typeof node.animate!=='function'||
-   node.matches('.tas-cab-main,[data-tas-react-shell],dialog,canvas,iframe')||
-   node.closest('.tas-react-lesson-shell,.tas-react-lesson-dialog'))return;
-  cancel(owner,node);
-  const frames:Keyframe[]=heading?
-   [{opacity:.94,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0px)'}]:
-   [{opacity:.94},{opacity:1}];
-  const animation=node.animate(frames,{duration:160,easing:ease});
-  owner.active.set(node,animation);
-  const clear=()=>{if(owner.active.get(node)===animation)owner.active.delete(node);};
-  animation.finished.then(clear,clear);
-  return ()=>{if(owner.active.get(node)===animation)cancel(owner,node);};
+  const heading=options.kind==='heading',route=options.kind==='route';
+  if(route&&['boards','lesson','interactives','formula17'].includes(String(key)))return;
+  const title=heading?(scope.matches('h1,h2,h3')?scope:
+   [...scope.querySelectorAll<HTMLElement>('h1'),...scope.querySelectorAll<HTMLElement>('h2,h3')].find(visible)):null;
+  const targets=heading?(title?safeContentTargets(title):[]):safeContentTargets(scope,route);
+  const started:Array<[HTMLElement,Animation]>=[];
+  for(const node of targets){
+   cancel(owner,node);
+   const animation=node.animate(contentFrames,contentTiming);
+   owner.active.set(node,animation);started.push([node,animation]);
+   const clear=()=>{if(owner.active.get(node)===animation)owner.active.delete(node);};
+   animation.finished.then(clear,clear);
+  }
+  return ()=>{for(const [node,animation] of started)if(owner.active.get(node)===animation)cancel(owner,node);};
  },[key]);
 }

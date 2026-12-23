@@ -73,9 +73,9 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
       focusAfterRoute.current=false;
     }
   },[currentRoute]);
-  // The stable route key owns only the heading entrance, never the main layout.
+  // The stable route key reveals safe visible content together, never the main layout.
   useMotionOwner(content);
-  useSectionMotion(currentRoute,content,{kind:'heading'});
+  useSectionMotion(currentRoute,content,{kind:'route'});
   const closeMenu=()=>{setExpanded(false);menuToggle.current?.focus({preventScroll:true});};
   const choose=(target:string,keyboard=false)=>{
     if(modalMenu)closeMenu();else setExpanded(false);

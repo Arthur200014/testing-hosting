@@ -159,8 +159,8 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 
 /* Shared timing vocabulary: existing theme roles and contrast stay authoritative. */
 [data-tas-appearance]{
- --tas-motion-fast:120ms;--tas-motion-state:160ms;--tas-motion-dialog:180ms;--tas-motion-drawer:220ms;
- --tas-motion-ease:cubic-bezier(.22,1,.36,1);
+ --tas-motion-fast:120ms;--tas-motion-state:160ms;--tas-motion-dialog:240ms;--tas-motion-drawer:240ms;
+ --tas-motion-ease:cubic-bezier(.22,.62,.36,1);
 }
 /* Stable hit geometry, immediate static states. Only the glyph changes scale. */
 @media(prefers-reduced-motion:no-preference){
@@ -203,10 +203,10 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
   [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=loading]::before,
   [data-tas-appearance]:not([data-ui-motion-effective])[data-motion-effective=on] [data-tas-read-state=loading]::before {animation:tas-read-marker 1.2s ease-in-out infinite alternate}
   [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=success],
-  [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=error] {animation:tas-read-message var(--tas-motion-state,160ms) ease-out both}
+  [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=error] {animation:tas-read-message var(--tas-motion-dialog,240ms) var(--tas-motion-ease,ease-out) both}
 }
 @keyframes tas-read-marker {from{opacity:.64}to{opacity:1}}
-@keyframes tas-read-message {from{opacity:.92}to{opacity:1}}
+@keyframes tas-read-message {from{opacity:.48}to{opacity:1}}
 
 .tas-data-number{position:relative;display:inline-block;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}.tas-data-number-visual{display:none;position:absolute;inset:0;text-align:end;pointer-events:none}.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:0}.tas-data-number[data-motion-running]>.tas-data-number-visual{display:block}.tas-data-progress{position:relative;display:block;width:100%;height:8px}.tas-data-progress>progress{position:absolute;inset:0;width:100%;height:100%;opacity:0}.tas-data-progress-track{display:block;width:100%;height:100%;border-radius:999px;overflow:hidden;background:var(--tas-line)}.tas-data-progress-track>i{height:100%;display:block;background:var(--tas-accent);border-radius:inherit}
 @media (prefers-reduced-motion:reduce){.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1}.tas-data-number[data-motion-running]>.tas-data-number-visual{display:none}}
@@ -218,22 +218,22 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 .tas-filter-anchor[data-floating=true]{position:relative}
 [data-floating=true]>.tas-filter-float{position:absolute;inset-inline:0;top:calc(100% + 6px);z-index:4;max-height:min(65dvh,420px);overflow:auto;overscroll-behavior:contain;padding:12px;background:var(--tas-dialog);border:1px solid var(--tas-control-border);border-radius:var(--tas-radius-panel);box-shadow:0 8px 24px var(--tas-shadow)}
 @media(prefers-reduced-motion:no-preference){
- :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) [data-floating=true]>.tas-filter-float{animation:tas-filter-enter var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1))}
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) [data-floating=true]>.tas-filter-float{animation:tas-filter-enter var(--tas-motion-dialog,240ms) var(--tas-motion-ease,ease-out)}
 }
-@keyframes tas-filter-enter{from{opacity:.86}to{opacity:1}}
+@keyframes tas-filter-enter{from{opacity:.42}to{opacity:1}}
 
 /* Motion permission flows from the appearance frame to portals. No transform
    on a native dialog: its fixed select/tooltip geometry must remain stable. */
 @media(prefers-reduced-motion:no-preference){
  [data-tas-appearance]:is([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])){
-  --cabinet-overlay-in:tas-overlay-enter var(--tas-motion-dialog,180ms) var(--tas-motion-ease,ease-out) both;
-  --cabinet-backdrop-in:tas-overlay-enter var(--tas-motion-state,160ms) ease-out both;
-  --cabinet-popup-in:tas-popup-enter var(--tas-motion-fast,120ms) ease-out both;--cabinet-popup-out:tas-popup-exit 90ms ease-in both;
-  --cabinet-appearance-in:var(--tas-motion-dialog,180ms);--cabinet-appearance-out:120ms;--cabinet-appearance-start:0;
+  --cabinet-overlay-in:tas-overlay-enter var(--tas-motion-dialog,240ms) var(--tas-motion-ease,ease-out) both;
+  --cabinet-backdrop-in:tas-backdrop-enter var(--tas-motion-state,160ms) ease-out both;
+  --cabinet-popup-in:tas-popup-enter 220ms var(--tas-motion-ease,ease-out) both;--cabinet-popup-out:tas-popup-exit 90ms ease-in both;
+  --cabinet-appearance-in:var(--tas-motion-dialog,240ms);--cabinet-appearance-out:120ms;--cabinet-appearance-start:0;
  }
 }
 [data-tas-appearance] dialog[open]{animation:var(--cabinet-overlay-in,none)}
-[data-tas-appearance] :is(.tas-day-dialog,.tas-dz-drawer)[open]{animation-duration:var(--tas-motion-drawer,220ms)}
+[data-tas-appearance] :is(.tas-day-dialog,.tas-dz-drawer)[open]{animation-duration:var(--tas-motion-drawer,240ms)}
 [data-tas-appearance] dialog[open]::backdrop{animation:var(--cabinet-backdrop-in,none)}
 /* Persistent native appearance dialog can transition out with overlay/display.
    Conditional route dialogs are removed immediately: native close owns focus. */
@@ -252,7 +252,8 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 .tas-action-tooltip[data-visual-state=open]{animation:var(--cabinet-popup-in,none)}
 .tas-dialog-backdrop-exit,.tas-action-tooltip[data-visual-state=closing]{animation:var(--cabinet-popup-out,none);pointer-events:none}
 .tas-dialog-backdrop-exit{position:fixed;inset:0;z-index:9999;background:var(--tas-overlay)}
-@keyframes tas-overlay-enter{from{opacity:.86}to{opacity:1}}
+@keyframes tas-overlay-enter{from{opacity:.42}to{opacity:1}}
+@keyframes tas-backdrop-enter{from{opacity:.78}to{opacity:1}}
 @keyframes tas-popup-enter{from{opacity:0}to{opacity:1}}
 @keyframes tas-popup-exit{from{opacity:1}to{opacity:0}}
 
