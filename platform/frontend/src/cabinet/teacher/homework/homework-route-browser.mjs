@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {createRequire} from 'node:module';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {readFile,mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
+const local=fileURLToPath(new URL('.',import.meta.url));
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const compil=await build({stdin:{contents:`
+import {createRoot} from 'react-dom/client';
+import {createTeacherHomeworkController} from './homework-data';
+import {TeacherHomeworkRoute} from './homework-route';
+import {performTeacherMutation} from '../../../../../teacher-mutation.mjs';
+const date='2026-12-22T20:45:00Z';
+const pupils=[
+  {membershipId:'one',studentName:'Анна Семёнова',programId:'ege'},
+  {membershipId:'two',studentName:'Пётр Кононов',programId:'ege'},
+  {membershipId:'three',studentName:'Мария Громова',programId:'oge'},
+];
+const pair={id:'g1',title:'Парное занятие · Целые параметры',members:pupils.slice(0,2).map(s=>({membershipId:s.membershipId,isApproved:true}))};
+const assignment=(id,title,member,submittedAt,scorePercent,groupClassId=null,assignmentBatchId=null)=>({id,title,membershipId:member,deadlineAt:'2026-12-22T20:40:00Z',submittedAt,scorePercent,groupClassId,assignmentBatchId,prompt:'Постройте график и обоснуйте ответ.',answer:'Мой график.'});
+const data={students:pupils,groups:[pair],
+  classes:[{id:'one-class',title:'Анна · ЕГЭ',studentMembershipId:'one'}],
+  programs:[{id:'ege',displayName:'ЕГЭ'}],
+  'homework/native/assignments':[
+    assignment('review','Графики параметров','one','2026-12-22T19:00:00Z',null,'g1','batch'),
+    assignment('pending','Графики параметров','two',null,null,'g1','batch'),
+    assignment('zero','Рациональные дроби','two','2026-12-22T19:50:00Z',0),
+  ],
+  'homework/native/tasks':[{id:'template',title:'Окружности',prompt:'Постройте окружность.',programId:'ege'}],
+  'homework/assignments':[{id:'external',membershipId:'one',name:'Внешнее задание',url:'https://example.invalid/',deadlineAt:'2026-12-23T20:40:00Z',submittedAt:null,scorePercent:null}],
+  'homework/submissions':[], 'homework/catalog':[]};
+const state={pending:{}};
+window.records=[];window.requests=[];window.failAssignment=true;window.failRead=false;
+let counter=0;
+const controller=createTeacherHomeworkController({scopeId:'t1',restricted:false,now:()=>Date.parse(date),
+  request:async(path)=>{
+    window.requests.push(path);
+    if(window.failRead&&path==='homework/native/assignments')throw Error('offline');
+    return structuredClone(data[path]||[]);
+  },
+  mutate:(kind,path,create)=>performTeacherMutation(state,kind,create,async payload=>{
+    window.records.push({path,payload});
+    if(path.endsWith('/grades')) {
+      const row=data['homework/native/assignments'].find(r=>r.id===payload.assignmentId); row.scorePercent=payload.scorePercent;row.teacherFeedback=payload.feedback;return row;
+    }
+    if(path.endsWith('/tasks')) {
+      if(kind.startsWith('hwAdmin:')) data['homework/native/tasks'].push({...payload,id:'standalone-template'});
+      return {id:'created-template'};
+    }
+    if(path==='homework/catalog') { data[path].push({...payload,id:'catalog-entry',isActive:true});return {id:'catalog-entry'}; }
+    if(path==='homework/native/assignments'||path==='homework/assignments')return {};
+
+    if(window.failAssignment){window.failAssignment=false;throw Error('lost response');}
+    return {};
+  },()=> 'request-'+ ++counter),
+});
+window.refresh=controller.refresh;
+createRoot(document.getElementById('root')).render(<TeacherHomeworkRoute controller={controller}/>);
+`,resolveDir:local,loader:'tsx'},bundle:true,jsx:'automatic',write:false,outfile:'fixture.js',format:'iife',platform:'browser',define:{'process.env.NODE_ENV':'"production"'}});
+const js=compil.outputFiles.find(x=>x.path.endsWith('.js')).text;
+const css=compil.outputFiles.find(x=>x.path.endsWith('.css')).text;
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+const errors=[];
+const offline=await mkdtemp(join(tmpdir(),'tas-dz-offline-'));
+try {
+  const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+  page.on('pageerror',error=>errors.push(String(error)));
+  await page.route(/^https?:/,route=>route.abort());
+  const file=join(offline,'index.html');
+  await writeFile(file,'<!doctype html><html lang="ru" data-tas-appearance data-theme-id="mirror"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="background:#0d1624;margin:0;padding:16px"><main id="root"></main>');
+  await page.goto(pathToFileURL(file).href);
+  assert.equal(await page.evaluate(()=>typeof crypto.randomUUID),'function');
+  page.setDefaultTimeout(5000);
+  if(process.env.TAS_APPEARANCE_CSS)await page.addStyleTag({content:await readFile(process.env.TAS_APPEARANCE_CSS,'utf8')});
+  await page.addStyleTag({content:css});
+  await page.addScriptTag({content:js});
+  await page.getByRole('heading',{name:'Домашние задания',exact:true}).waitFor();
+  await page.locator('[data-tas-homework-card]').first().waitFor();
+  assert.equal(await page.locator('[data-tas-homework-card]').count(),3);
+  if(process.env.TAS_BROWSER_ARTIFACTS){await mkdir(process.env.TAS_BROWSER_ARTIFACTS,{recursive:true});await page.screenshot({path:process.env.TAS_BROWSER_ARTIFACTS+'/desktop.png'});}
+  await page.getByRole('searchbox').fill('дроби');assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
+  await page.getByRole('searchbox').clear();
+  await page.getByRole('button',{name:'Только просроченные'}).click();assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
+  await page.getByRole('button',{name:'Только просроченные'}).click();
+  const opener=page.getByRole('button',{name:/Графики параметров/});
+  await opener.focus();await page.keyboard.press('Enter');
+  const dialog=page.getByRole('dialog',{name:'Домашнее задание'});await dialog.waitFor();
+  await dialog.getByLabel('Ученик').selectOption('pending');
+  assert.equal(await dialog.getByLabel('Оценка, %').count(),0);
+  await dialog.getByLabel('Ученик').selectOption('review');
+  await dialog.getByLabel('Оценка, %').fill('0');await dialog.getByLabel('Комментарий').fill('Проверьте график.');
+  await dialog.getByRole('button',{name:'Сохранить оценку'}).click();
+  await dialog.getByText('Оценка сохранена.',{exact:true}).waitFor();
+  assert.equal(await dialog.getByText('0%',{exact:true}).count(),1);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.activeElement?.closest('[data-tas-homework-card]')?.getAttribute('data-tas-homework-card')==='native:g1:batch');
+  await page.getByRole('button',{name:'+ Добавить ДЗ'}).click();
+  const compose=page.getByRole('dialog',{name:'Назначить ДЗ'});
+  await compose.getByLabel('Тип получателя').selectOption('group');
+  await compose.getByLabel('Получатель',{exact:true}).selectOption('g1');
+  await compose.getByLabel('Название задания').fill('Тригонометрия');
+  await compose.getByLabel('Условие',{exact:true}).fill('Укажите корни.');
+  await compose.getByLabel('Срок сдачи').selectOption('48');
+  await compose.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+  await compose.getByRole('alert').filter({hasText:/Сервер не подтвердил/}).waitFor();
+  assert.equal(await compose.getByLabel('Название задания').isDisabled(),true);
+  await compose.getByRole('button',{name:'Повторить отправку'}).click();
+  await compose.waitFor({state:'hidden'});
+  await page.getByRole('status').filter({hasText:'ДЗ назначено.'}).waitFor();
+  await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='+ Добавить ДЗ');
+  const trail=await page.evaluate(()=>window.records);
+  assert.deepEqual(trail.map(r=>r.path),['homework/native/grades','homework/native/tasks','homework/native/context-assignments','homework/native/context-assignments']);
+  assert.deepEqual(trail[2].payload,trail[3].payload);
+  assert.deepEqual(trail[2].payload.membershipIds,['one','two']);
+  await page.getByRole('button',{name:'Шаблоны',exact:true}).click();await page.getByText('Окружности',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Назначить',exact:true}).click();
+  await compose.getByLabel('Получатель',{exact:true}).selectOption('one');
+  assert.equal(await compose.getByLabel('Источник задания').inputValue(),'template');
+  assert.equal(await compose.getByLabel('Шаблон',{exact:true}).inputValue(),'template');
+  page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});
+  await page.evaluate(async()=>{window.failRead=true;await window.refresh();});
+  await page.getByRole('alert').filter({hasText:/Не удалось загрузить задания/}).waitFor();
+  await page.evaluate(()=>{window.failRead=false;});
+  await page.getByRole('button',{name:'Повторить',exact:true}).click();
+  await page.getByText('Окружности',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'По этапам',exact:true}).click();
+  await page.getByText('Дополнительные действия',{exact:true}).click();
+  await page.getByRole('button',{name:'Создать шаблон',exact:true}).click();
+  const tmpl=page.getByRole('dialog',{name:'Создать шаблон'});
+  await tmpl.getByLabel('Программа',{exact:true}).selectOption('ege');
+  await tmpl.getByLabel('Название',{exact:true}).fill('Прямые и плоскости');
+  await tmpl.getByLabel('Условие задания').fill('Докажите утверждение.');
+  await tmpl.getByRole('button',{name:'Создать шаблон',exact:true}).click();await tmpl.waitFor({state:'hidden'});
+  await page.getByText('Прямые и плоскости',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Внешний каталог'}).click();
+  await page.getByRole('button',{name:'Добавить внешнюю работу'}).click();
+  const cat=page.getByRole('dialog',{name:'Добавить внешнюю работу'});
+  await cat.getByLabel('Программа',{exact:true}).selectOption('ege');
+  await cat.getByLabel('Номер задания').fill('14');
+  await cat.getByLabel('Название',{exact:true}).fill('Внешняя стереометрия');
+  await cat.getByLabel(/Ссылка на готовую работу/).fill('https://example.invalid/geometry');
+  await cat.getByRole('button',{name:'Добавить в каталог'}).click();await cat.waitFor({state:'hidden'});
+  await page.getByText('Внешняя стереометрия',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'По этапам',exact:true}).click();
+  const alwaysOpen=page.getByText('Дополнительные действия',{exact:true});
+  for(const kind of ['встроенное','внешнее']){
+    if(!(await alwaysOpen.evaluate(node=>node.closest('details').open)))await alwaysOpen.click();
+    const label='Назначить '+kind+' ДЗ ученикам';
+    await page.getByRole('button',{name:label}).click();
+    const admin=page.getByRole('dialog',{name:label});
+    await admin.getByLabel('Задание',{exact:true}).selectOption(kind==='встроенное'?'standalone-template':'catalog-entry');
+    assert.equal(await admin.getByRole('checkbox',{name:'Мария Громова'}).count(),0);
+    await admin.getByRole('checkbox',{name:'Анна Семёнова'}).check();
+    await admin.getByRole('checkbox',{name:'Пётр Кононов'}).check();
+    await admin.getByLabel('Срок сдачи').selectOption('72');
+    if(kind==='внешнее')await admin.getByLabel('Дата назначения (местное время)').fill('2026-12-22T13:30');
+    await admin.getByRole('button',{name:'Назначить выбранным'}).click();
+    await admin.waitFor({state:'hidden'});
+  }
+  const adminWrites=(await page.evaluate(()=>window.records)).slice(4);
+  assert.deepEqual(adminWrites.map(x=>x.path),['homework/native/tasks','homework/catalog','homework/native/assignments','homework/assignments']);
+  assert.deepEqual(adminWrites[2].payload.membershipIds,['one','two']);
+  assert.equal(adminWrites[3].payload.deadlineHours,72);
+  assert.equal(adminWrites[3].payload.assignedAt,await page.evaluate(()=>new Date('2026-12-22T13:30').toISOString()));
+  for(const width of [1440,768,390,320]) {
+    await page.setViewportSize({width,height:844});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`Horizontal layout overflow at ${width}`);
+  }
+  await page.setViewportSize({width:390,height:844});
+  if(process.env.TAS_BROWSER_ARTIFACTS)await page.screenshot({path:process.env.TAS_BROWSER_ARTIFACTS+'/mobile.png'});
+  assert.deepEqual(errors,[]);
+  console.log('PASS: offline Chromium, 1440/768/390/320; filter, scoped modal, 0% grade, idempotent retry, templates, Escape/focus, read recovery; create-only, catalogue and two bulk modes.');
+} finally { await browser.close(); await rm(offline,{recursive:true}); }

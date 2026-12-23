@@ -1,0 +1,21 @@
+.tas-teacher-entry{box-sizing:border-box;min-height:100dvh;display:grid;align-content:center;justify-items:center;min-width:0;padding:clamp(14px,5vw,56px);background:var(--tas-canvas,#12283a);color:var(--tas-ink,#f4f8fc);font-family:var(--tas-font,system-ui,sans-serif)}
+.tae-panel{box-sizing:border-box;display:grid;width:min(100%,520px);gap:14px;min-width:0;padding:clamp(18px,4vw,36px);background:var(--tas-surface,#203952);border:1px solid var(--tas-line,#c3ddff3e);border-radius:var(--tas-radius-panel,24px)}
+.tae-panel h1,.tae-panel p{margin:0;overflow-wrap:anywhere}
+.tae-panel h1{font:700 clamp(26px,5vw,42px)/1.14 var(--tas-font-heading,system-ui,sans-serif)}
+.tae-brand{display:flex;flex-wrap:wrap;gap:.45em 1em;color:var(--tas-accent,#d1ebfa);font-weight:700;font-size:.9rem}
+.tae-brand span,.tae-muted,.tae-footer{color:var(--tas-muted,#bad0e0)}
+.tae-panel p,.tae-panel label{line-height:1.55}
+.tae-panel fieldset{display:grid;min-width:0;gap:12px;padding:0;margin:0;border:0}
+.tae-panel label{display:grid;gap:4px;min-width:0}
+.tae-panel :is(button,input,select){min-height:44px;max-width:100%;box-sizing:border-box;padding:8px 12px;border:1px solid var(--tas-line,#c3ddff3e);border-radius:var(--tas-radius-control,12px);background:var(--tas-field,#132940);color:inherit;font:inherit}
+.tae-panel select option{background:var(--tas-dialog,#20364c);color:var(--tas-ink,#f4f8fc)}
+.tae-panel button{cursor:pointer;font-weight:650;overflow-wrap:anywhere}
+.tae-panel button:hover:not(:disabled){background:var(--tas-selected,#bbdbf33e)}
+.tae-panel button.tae-primary{background:var(--tas-primary,#e8f4ff);color:var(--tas-primary-ink,#152f43)}
+.tae-panel button.tae-primary:hover:not(:disabled){background:var(--tas-primary-active,#b4d2e8)}
+.tae-panel :disabled{opacity:.6;cursor:default}
+.tae-panel :is(button,input,select,a):focus-visible,.tae-notice[role=alert]:focus-visible{outline:2px solid var(--tas-focus,#c8f1ff);outline-offset:3px}
+.tae-nav,.tae-footer{display:flex;flex-wrap:wrap;gap:6px 12px}
+.tae-nav button{background:transparent}
+.tae-footer a{color:inherit;min-height:44px;display:inline-flex;align-items:center;text-decoration:underline}
+.tae-notice{border-inline-start:3px solid var(--tas-accent,#d1ebfa);padding:3px 10px}

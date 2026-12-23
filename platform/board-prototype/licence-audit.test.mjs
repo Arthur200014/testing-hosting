@@ -5,9 +5,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 async function fixture(t){
- const dir=await mkdtemp(join(tmpdir(),'tas-license-'));
- t.after(()=>rm(dir,{recursive:true,force:true}));
- for(const p of ['audit-licenses.mjs','audit-fonts.mjs','package.json','package-lock.json','licence-review-lock.json','licence-overrides.json','font-review.json','FONT_NOTICES.txt','THIRD_PARTY_NOTICES.txt','licences'])await cp(p,join(dir,p),{recursive:true});
+ const root=await mkdtemp(join(tmpdir(),'tas-license-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const dir=join(root,'board-prototype'), chromeAssets=join(root,'frontend/src/assets');
+ await mkdir(dir);
+ await mkdir(chromeAssets,{recursive:true});
+ for(const p of ['audit-licenses.mjs','audit-fonts.mjs','package.json','package-lock.json','licence-review-lock.json','licence-overrides.json','font-review.json','board-chrome-fonts.json','FONT_NOTICES.txt','THIRD_PARTY_NOTICES.txt','licences'])await cp(p,join(dir,p),{recursive:true});
+ await cp('../frontend/src/assets/fonts',join(chromeAssets,'fonts'),{recursive:true});
  await symlink(resolve('node_modules'),join(dir,'node_modules'),'dir');
  return {dir,run:(script,args=[])=>spawnSync(process.execPath,[script,...args],{cwd:dir,encoding:'utf8'})};
 }

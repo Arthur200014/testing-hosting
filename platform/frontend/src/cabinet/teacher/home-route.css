@@ -1,0 +1,44 @@
+.tas-home-route{color:var(--tas-ink);font-family:var(--tas-font);max-inline-size:1440px;margin-inline:auto;display:grid;gap:24px;min-width:0}
+.tas-home-route *{box-sizing:border-box}
+.tas-home-route h1,.tas-home-route h2{font-family:var(--tas-font-heading);font-weight:600;line-height:1.15;letter-spacing:-.025em;margin:0;overflow-wrap:anywhere}
+.tas-home-route h1{font-size:clamp(2rem,4vw,3rem)}
+.tas-home-route h2{font-size:clamp(1.25rem,2vw,1.65rem)}
+.tas-home-hero,.tas-home-panel-head,.tas-home-more{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.tas-home-hero-note,.tas-home-focus p,.tas-home-message{color:var(--tas-muted);line-height:1.5;margin:8px 0}
+.tas-home-kicker{color:var(--tas-muted);font-size:.875rem;line-height:1.4;margin:0 0 6px}
+.tas-home-actions,.tas-home-day-nav,.tas-home-panel footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tas-home-route button{font:inherit;min-height:44px;border-radius:var(--tas-radius-md,14px);border:1px solid var(--tas-line);color:var(--tas-ink);background:var(--tas-surface-soft);padding:10px 16px;cursor:pointer;line-height:1.2}
+.tas-home-route button:hover:not(:disabled){background:var(--tas-selected)}
+.tas-home-route button:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-home-route button:disabled{opacity:.55;cursor:not-allowed}
+.tas-home-route button.tas-home-primary{background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent;font-weight:600}
+.tas-home-route button.tas-home-primary:hover:not(:disabled){filter:brightness(.94)}
+.tas-home-route .tas-home-link{background:none;border:0;text-decoration:underline;padding-inline:4px}
+.tas-home-agenda-grid,.tas-home-work-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:stretch}
+.tas-home-work-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tas-home-panel{min-width:0;padding:24px;background:var(--tas-surface);border:1px solid var(--tas-surface-edge);border-radius:var(--tas-radius-xl,24px);display:flex;flex-direction:column;gap:18px}
+.tas-home-panel footer{margin-block-start:auto}
+.tas-home-day-nav button{padding:10px 12px;min-width:44px}
+.tas-home-progress-label{display:flex;justify-content:space-between;gap:16px;color:var(--tas-muted);font-size:.875rem}
+.tas-home-route progress{width:100%;height:7px;accent-color:var(--tas-accent);margin-top:-10px}
+.tas-home-timeline,.tas-home-work-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.tas-home-route .tas-home-lesson-row{width:100%;display:grid;grid-template-columns:7rem 12px minmax(0,1fr) 12px;gap:14px;align-items:center;text-align:left;background:transparent;border-color:transparent;padding:14px 12px;min-height:68px}
+.tas-home-lesson-row[aria-pressed=true]{background:var(--tas-selected);border-color:var(--tas-line)}
+.tas-home-time{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.tas-home-line-dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--tas-accent)}
+.tas-home-lesson-row[aria-pressed=true] .tas-home-line-dot{background:var(--tas-accent)}
+.tas-home-lesson-label,.tas-home-work-label{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.tas-home-route strong{font-weight:600}
+.tas-home-route small,.tas-home-caption{color:var(--tas-muted);font-size:.82rem;line-height:1.4}
+.tas-home-arrow{font-size:1.4rem;color:var(--tas-muted)}
+.tas-home-focus{justify-content:center;align-items:flex-start}
+.tas-home-focus-time{font-size:clamp(1.8rem,4vw,3rem);font-family:var(--tas-font-heading);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.tas-home-focus p{margin:0}
+.tas-home-focus-action{margin-top:12px}
+.tas-home-work-list li{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:12px;border-bottom:1px solid var(--tas-line)}
+.tas-home-work-list li:last-child{border:0}
+.tas-home-work-list .tas-home-work-label span{color:var(--tas-muted)}
+.tas-home-more{justify-content:flex-start;font-size:.875rem;color:var(--tas-muted)}
+.tas-home-error{border:1px solid var(--tas-line);border-radius:14px;padding:12px}
+@media(max-width:980px){.tas-home-agenda-grid,.tas-home-work-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.tas-home-route{gap:16px}.tas-home-panel{padding:16px;gap:14px}.tas-home-route .tas-home-lesson-row{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) 12px;gap:8px;padding:10px 6px}.tas-home-line-dot{display:none}.tas-home-time{white-space:normal}.tas-home-work-list li{flex-wrap:wrap}.tas-home-actions{width:100%}.tas-home-actions button{flex:1 1 130px}}

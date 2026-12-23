@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {build} from 'esbuild';
+import {createServer} from 'node:http';
+import {fileURLToPath} from 'node:url';
+import {dirname} from 'node:path';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const cwd=dirname(fileURLToPath(import.meta.url));
+const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
+import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+import {TeacherFinanceRoute} from './index';import {performTeacherMutation} from '../../../../../teacher-mutation.mjs';
+window.calls=[];window.actions=[];const m={pending:{}};
+const today='2030-06-02',now=new Date(today+'T12:00:00+03:00');
+const learner={membershipId:'a',studentName:'Учебный пример'};
+const invoice={id:'i',membershipId:'a',studentName:learner.studentName,description:'Синтетический счёт',amount:1000,paid:0,dueOn:'2030-06-01',cancelledAt:null};
+function App(){const [route,setRoute]=useState('analytics'),[data,setData]=useState({students:[learner],invoices:[invoice],subscriptions:[{membershipId:'a',packageSize:8,lessonPrice:1200,baseLessonCount:1,updatedAt:'observed'}],lessons:[],groups:[]}),[initialInvoiceId,setInvoice]=useState(''),[createInvoice,setCreate]=useState(false);
+ const [state,setState]=useState({tab:'analytics',period:'month',date:today,weekDate:today,chartYear:'2030',from:'2030-06-01',to:today,historyFrom:'2030-06-01',historyTo:today});
+ const send=async(c,payload)=>{window.calls.push({path:c.path,payload,mode:c.mode});if(c.path==='tuition-invoices'){const newInvoice={...invoice,id:'new',description:payload.description,amount:payload.amount,dueOn:payload.dueOn};setData(d=>({...d,invoices:[...d.invoices,newInvoice]}));return {id:'new'};}if(c.path.endsWith('/cancel'))setData(d=>({...d,invoices:d.invoices.map(i=>i.id==='i'?{...i,cancelledAt:today}:i)}));if(c.path.startsWith('subscriptions/'))setData(d=>({...d,subscriptions:[{membershipId:'a',...payload,updatedAt:'new-revision'}]}));return {ok:true};};
+ const write=c=>c.mode==='mutation'?performTeacherMutation(m,c.kind,()=>c.body,payload=>send(c,payload),()=> 'synthetic-request-id'):send(c,c.body);
+ return <TeacherFinanceRoute data={data} route={route} state={state} today={today} now={now} read={true} writeAllowed={true} restricted={false} status="ready" paymentsLoading={false} paymentsError={false} initialInvoiceId={initialInvoiceId} createInvoice={createInvoice} onAction={a=>{window.actions.push(a);if(a.kind==='route'){setRoute(a.route);setInvoice(a.invoiceId??'');setCreate(!!a.create);}if(a.kind==='period')setState(s=>({...s,...a.patch}));if(a.kind==='invoice')setData(d=>({...d,['invoicePayments:'+a.id]:[]}));}} write={write} refresh={async()=>{}}/>;
+}
+createRoot(document.getElementById('root')).render(<App/>);
+`},bundle:true,format:'iife',outdir:'fixture',write:false,logLevel:'silent'});
+const js=bundled.outputFiles.find(f=>f.path.endsWith('.js')).text;
+const css=bundled.outputFiles.find(f=>f.path.endsWith('.css')).text;
+const server=createServer((req,res)=>{
+ if(req.url==='/route.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);}
+ else if(req.url==='/route.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css);}
+ else {res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/route.css"><div id="root"></div><script src="/route.js"></script></html>');}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
+try{
+ browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
+ const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ await page.goto('http://127.0.0.1:'+server.address().port);
+ await page.getByRole('button',{name:'Кошельки',exact:true}).click();
+ await page.getByText('Кошельки и банковские остатки не учитываются.',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Доходы и расходы'}).click();await page.getByRole('button',{name:'Добавить доход'}).click();
+ const income=page.getByRole('dialog',{name:'Добавить доход'});
+ await income.getByRole('button',{name:/Синтетический счёт/}).click();await income.waitFor({state:'hidden'});
+ assert.deepEqual((await page.evaluate(()=>window.actions.at(-1))),{kind:'route',route:'invoices',invoiceId:'i'});
+ await page.getByRole('button',{name:'Отменить счёт'}).click();
+ const cancel=page.getByRole('dialog',{name:'Отменить счёт'});
+ page.once('dialog',d=>d.dismiss());await cancel.getByRole('button',{name:'Отменить счёт'}).click();assert.equal(await page.evaluate(()=>window.calls.length),0);
+ page.once('dialog',d=>d.accept());await cancel.getByRole('button',{name:'Отменить счёт'}).click();await cancel.waitFor({state:'hidden'});
+ assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'tuition-invoices/i/cancel');
+ await page.getByRole('button',{name:'Новый счёт'}).click();
+ const create=page.getByRole('dialog',{name:'Новый счёт'});
+ await create.getByRole('combobox').selectOption('a');await create.getByLabel('Назначение').fill('Новый синтетический счёт');await create.getByLabel('Сумма, ₽').fill('123.45');
+ await create.getByRole('button',{name:'Сохранить'}).click();await create.waitFor({state:'hidden'});
+ const newCall=await page.evaluate(()=>window.calls.at(-1));assert.equal(newCall.path,'tuition-invoices');assert.equal(newCall.payload.amount,123.45);
+ await page.getByRole('button',{name:'Абонементы',exact:true}).click();await page.getByRole('button',{name:'Настроить',exact:true}).click();
+ const sub=page.getByRole('dialog',{name:'Настроить абонемент'});
+ await sub.getByLabel('Размер пакета').fill('10');await sub.getByLabel('Цена урока, ₽').fill('0');await sub.getByRole('button',{name:'Сохранить'}).click();await sub.waitFor({state:'hidden'});
+ const subCall=await page.evaluate(()=>window.calls.at(-1));assert.equal(subCall.path,'subscriptions/a');assert.equal(subCall.mode,'direct');assert.equal(subCall.payload.expectedUpdatedAt,'observed');assert.equal(subCall.payload.lessonPrice,0);assert.equal(subCall.payload.packageSize,10);
+ assert.deepEqual(errors,[]);
+ console.log('PASS: existing wallet limitations/income invoice route, synthetic invoice cancel decline→confirm, create invoice exact amount, subscription update expected revision and zero price; in-memory only, no payment or external account.');
+}finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -1,0 +1,277 @@
+import type {
+  NativeAssignmentView, NativeTaskView, TeacherClassView, TeacherGroupClassView, TeacherStudentView,
+  TeacherHomeworkAssignmentView, TeacherHomeworkCatalogView, TeacherHomeworkSubmissionView, ProgramLookup,
+} from '../../../../../contracts/teacher-read.generated';
+// @ts-expect-error Reuse the current grouping, assignment and deadline contracts.
+import {homeworkCards, homeworkAudienceOptions, homeworkPrompt} from '../../../../../teacher-homework.mjs';
+// @ts-expect-error Reuse the current deadline classification.
+import {nativeHomeworkDeadlineStatus} from '../../../../../homework-deadline.mjs';
+// @ts-expect-error Reuse current teacher resource/cache semantics.
+import {loadTeacherKey, invalidateTeacherData, invalidateTeacherKeys} from '../../../../../teacher-data.mjs';
+
+export const stages = [
+  {id:'review', name:'На проверке', description:'Сдано, но ещё не оценено'},
+  {id:'waiting', name:'Назначено', description:'Ожидает сдачи'},
+  {id:'checked', name:'Проверено', description:'Оценённые работы и внешние сдачи'},
+] as const;
+export type Stage = typeof stages[number]['id'];
+export type Scope = TeacherHomeworkStageTab | 'templates' | 'external' | 'history';
+type TeacherHomeworkStageTab = 'all' | Stage;
+export type Intent = {key:string;kind:'open';memberId?:string;eventId?:string} | {key:string;kind:'compose';recipientId?:string;recipientKind?:RecipientKind;templateId?:string};
+export type HomeworkRouteIntent=Intent|{key:string;kind:'create-template'};
+export type RecipientKind = 'student'|'individual'|'group';
+export type HomeworkLessonScope={lessonId:string;classId:string|null;classKind:'individual'|'group'|null;memberIds:readonly string[];writable:boolean};
+export type Audience = {id:string;label:string;memberIds:string[];programId:string;disabled:boolean;reason?:string};
+export type HomeworkData = {
+  students:TeacherStudentView[]; classes:TeacherClassView[]; groups:TeacherGroupClassView[];
+  nativeAssignments:NativeAssignmentView[]; nativeTasks:NativeTaskView[];
+  assignments:TeacherHomeworkAssignmentView[]; catalog:TeacherHomeworkCatalogView[]; submissions:TeacherHomeworkSubmissionView[]; programs:ProgramLookup[];
+};
+type NativeRow = NativeAssignmentView & {source:'native';key:string};
+type ExternalRow = TeacherHomeworkAssignmentView & {source:'external';key:string;title:string};
+export type WorkRow = (NativeRow|ExternalRow) & {name:string;status:'late'|'working'|'waiting'|'review'|'checked'|'external-complete';completedLate:boolean};
+export type Card = {key:string;title:string;label:string;source:'native'|'external';rows:WorkRow[];late:number;submitted:number;review:number;stage:Stage;date:string};
+export type TaskBlock = {prompt:string;links:string[]};
+export type Draft = {
+  id:string; recipientKind:RecipientKind; recipientId:string; mode:'new'|'template'|'external'; title:string; tasks:TaskBlock[];
+  selectedId:string; deadlineHours:24|48|72; lessonMemberIds?:string[];
+};
+export type AdminDraft =
+  | {id:string;kind:'catalog';programId:string;taskNumber:string;name:string;url:string}
+  | {id:string;kind:'template';programId:string;title:string;prompt:string}
+  | {id:string;kind:'native-bulk'|'external-bulk';taskId:string;membershipIds:string[];deadlineHours:number;assignedAt:string};
+type AdminOperation={path:string;body:Record<string,unknown>;affected:string[]};
+export function adminOperation(data:HomeworkData,draft:AdminDraft,restricted:boolean):AdminOperation {
+  if(restricted)throw Error('Дополнительные назначения доступны только в полном кабинете преподавателя.');
+  if(draft.kind==='catalog'||draft.kind==='template'){
+    if(!data.programs.some(program=>program.id===draft.programId))throw Error('Выберите доступную программу.');
+    if(draft.kind==='template'){
+      const title=draft.title.trim(), prompt=draft.prompt.trim();
+      if(!title||title.length>200||!prompt||prompt.length>10000)throw Error('Заполните название (до 200) и условие (до 10 000 символов).');
+      return {path:'homework/native/tasks',body:{programId:draft.programId,title,prompt},affected:['nativeTasks']};
+    }
+    const taskNumber=Number(draft.taskNumber), name=draft.name.trim(), url=draft.url.trim();
+    if(!/^\d{1,4}$/.test(draft.taskNumber)||!Number.isInteger(taskNumber)||taskNumber<1||taskNumber>1000||!name||name.length>200)
+      throw Error('Укажите номер задания от 1 до 1000 и название до 200 символов.');
+    let link:URL;
+    try{link=new URL(url);}catch{throw Error('Укажите полный адрес HTTPS.');}
+    if(link.protocol!=='https:'||link.username||link.password||url.length>2048)throw Error('Укажите полный адрес HTTPS без пароля, не длиннее 2 048 символов.');
+    return {path:'homework/catalog',body:{programId:draft.programId,taskNumber,name,url},affected:['catalog']};
+  }
+  const external=draft.kind==='external-bulk';
+  const work=external?data.catalog.find(t=>t.id===draft.taskId&&t.isActive):data.nativeTasks.find(t=>t.id===draft.taskId);
+  const membershipIds=[...new Set(draft.membershipIds)].sort();
+  if(!work||!membershipIds.length||membershipIds.length>100||membershipIds.length!==draft.membershipIds.length||
+     membershipIds.some(id=>!data.students.some(s=>s.membershipId===id&&s.programId===work.programId)))
+    throw Error('Выберите от 1 до 100 учеников той же программы, что и задание.');
+  if(![24,48,72].includes(draft.deadlineHours))throw Error('Выберите срок сдачи.');
+  const body:Record<string,unknown>={membershipIds,deadlineHours:draft.deadlineHours};
+  if(external){
+    const stamp=Date.parse(draft.assignedAt);
+    if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.assignedAt)||!Number.isFinite(stamp)||localDate(new Date(stamp))!==draft.assignedAt)
+      throw Error('Укажите дату и время назначения.');
+    return {path:'homework/assignments',body:{...body,catalogItemId:draft.taskId,assignedAt:new Date(stamp).toISOString()},affected:['assignments']};
+  }
+  return {path:'homework/native/assignments',body:{...body,taskId:draft.taskId},affected:['nativeAssignments']};
+}
+export function localDate(value=new Date()) {
+  return new Date(value.getTime()-value.getTimezoneOffset()*60_000).toISOString().slice(0,16);
+}
+type Interrupted = Error & {retrySameRequest?:boolean;status?:number};
+type PendingCompose = {conflicting:boolean; createdTaskId?:string; assignedAt?:string; draftFingerprint:string; memberIds:string[]; confirmationMissing?:boolean};
+type ReaderState={restrictedPilot:boolean;data:Record<string,unknown>;loadedAt:Record<string,number>;inflight:Record<string,Promise<void>>;generation:number;keyVersions:Record<string,number>;loadErrors:Record<string,unknown>};
+export type HomeworkSnapshot={data:HomeworkData;status:'loading'|'ready'|'error';unavailable:string[];cards:Card[]};
+type Mutation=(kind:string,path:string,build:()=>Record<string,unknown>)=>Promise<unknown>;
+type Options={
+  scopeId:string;restricted:boolean;request:(path:string)=>Promise<unknown>;mutate:Mutation;
+  invalidate?:(keys:string[])=>void;now?:()=>number;lesson?:HomeworkLessonScope;
+};
+
+export function projectCards(data:HomeworkData, now=Date.now()):Card[] {
+  const pupils = new Map(data.students.map(s=>[s.membershipId,s.studentName]));
+  const raw = homeworkCards(data,now) as (Omit<Card,'rows'|'stage'|'late'|'review'|'date'> & {rows:(NativeRow|ExternalRow)[]})[];
+  return raw.map(card => {
+    const rows = card.rows.map((row):WorkRow=>{
+      const deadline=nativeHomeworkDeadlineStatus(row,now);
+      const status = row.submittedAt ? row.source==='external' ? 'external-complete' : row.scorePercent==null ? 'review' : 'checked' :
+        deadline.key==='overdue' ? 'late' : row.source==='external' && row.status==='in_progress' ? 'working' : 'waiting';
+      return {...row,name:pupils.get(row.membershipId)||'Ученик',status,completedLate:deadline.key==='submitted-late'};
+    });
+    const review=rows.filter(r=>r.status==='review').length;
+    const pending=rows.filter(r=>!r.submittedAt);
+    const date= pending.map(r=>r.deadlineAt).sort()[0]||rows.map(r=>r.submittedAt||r.assignedAt).sort().at(-1)||'';
+    const stage:Stage = review ? 'review' : pending.length ? 'waiting' : 'checked';
+    return {...card, rows,review, stage,date,late:rows.filter(r=>r.status==='late').length};
+  }).sort((a,b)=>a.stage==='waiting'&&b.stage==='waiting'
+      ? Number(Boolean(b.late))-Number(Boolean(a.late)) || a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
+}
+export function audiences(data:HomeworkData, kind:RecipientKind):Audience[] { return homeworkAudienceOptions(data,kind) as Audience[]; }
+export function lessonAudience(data:HomeworkData,scope:HomeworkLessonScope):TeacherStudentView[] {
+  const members=scope.classKind==='group'?(data.groups.find(g=>g.id===scope.classId&&!g.isArchived)?.members??[]).filter(m=>m.isApproved).map(m=>m.membershipId):
+    data.classes.filter(c=>c.id===scope.classId&&!c.isArchived).map(c=>c.studentMembershipId);
+  return data.students.filter(p=>scope.memberIds.includes(p.membershipId)&&members.includes(p.membershipId));
+}
+export function draftRecipient(data:HomeworkData,draft:Draft,lesson?:HomeworkLessonScope):Audience|undefined {
+  if(!lesson)return audiences(data,draft.recipientKind).find(r=>r.id===draft.recipientId);
+  const known=lessonAudience(data,lesson), chosen=draft.lessonMemberIds??[];
+  const eligible=chosen.map(id=>known.find(p=>p.membershipId===id));
+  const programId=eligible[0]?.programId??'';
+  if(!lesson.writable||!lesson.classId||!lesson.classKind||draft.recipientId!==lesson.classId||draft.recipientKind!==lesson.classKind||
+      chosen.length<1||chosen.length>100||new Set(chosen).size!==chosen.length||!programId||eligible.some(p=>p?.programId!==programId))return undefined;
+  const label=lesson.classKind==='group'?data.groups.find(g=>g.id===lesson.classId)?.title:data.classes.find(c=>c.id===lesson.classId)?.title;
+  return {id:lesson.classId,label:label??'Класс',memberIds:chosen,programId,disabled:false};
+}
+export function draftFingerprint(draft:Draft) {
+  return JSON.stringify([draft.recipientKind,draft.recipientId,draft.mode,draft.title,draft.tasks,draft.selectedId,draft.deadlineHours,draft.lessonMemberIds]);
+}
+export function newDraft(initial?:Partial<Pick<Draft,'recipientId'|'recipientKind'|'selectedId'>>):Draft {
+  return {id:crypto.randomUUID(),recipientKind:initial?.recipientKind||'student',recipientId:initial?.recipientId||'',
+    mode:initial?.selectedId?'template':'new',title:'',tasks:[{prompt:'',links:['']}],selectedId:initial?.selectedId||'',deadlineHours:24};
+}
+export function gradeValue(raw:string,feedback:string) {
+  if(!/^(?:0|[1-9][0-9]?|100)$/.test(raw.trim())) throw Error('Введите целую оценку от 0 до 100%.');
+  if(feedback.length>2000) throw Error('Комментарий не должен быть длиннее 2 000 символов.');
+  return {scorePercent:Number(raw),feedback:feedback.trim()||null};
+}
+const baseKeys=['students','classes','groups','nativeTasks','nativeAssignments','assignments','submissions','programs'] as const;
+const isValidRow=(row:unknown)=>row!==null && typeof row==='object';
+const blank=():HomeworkData=>({students:[],classes:[],groups:[],nativeTasks:[],nativeAssignments:[],assignments:[],catalog:[],submissions:[],programs:[]});
+
+export type TeacherHomeworkController = ReturnType<typeof createTeacherHomeworkController>;
+export function createTeacherHomeworkController(options:Options) {
+  if(!options.scopeId) throw Error('Authenticated teacher scope is required');
+  const now=options.now??Date.now;
+  const keys=options.lesson?(['students','classes','groups','nativeTasks','nativeAssignments'] as const):[...baseKeys,...(!options.restricted?['catalog' as const]:[])];
+  const required=new Set(options.lesson?['students','nativeAssignments']:['students','groups','assignments','nativeAssignments']);
+  const cache:ReaderState={restrictedPilot:options.restricted,data:{},loadedAt:{},inflight:{},generation:0,keyVersions:{},loadErrors:{}};
+  const listeners=new Set<()=>void>();
+  const interrupted=new Map<string,PendingCompose>();
+  let disposed=false, started=false, activeWrite=false;
+  const project=():HomeworkSnapshot=>{
+    const data=blank();
+    Object.assign(data,Object.fromEntries(keys.filter(k=>Array.isArray(cache.data[k])).map(k=>[k,cache.data[k]])));
+    const unavailable=keys.filter(k=>Boolean(cache.loadErrors[k]));
+    const status=unavailable.some(k=>required.has(k))?'error':
+      keys.some(k=>required.has(k) && !Array.isArray(cache.data[k]))?'loading':'ready';
+    return {data,status,unavailable,cards:status==='ready'?projectCards(data,now()):[]};
+  };
+  let snapshot=project();
+  const emit=()=>{if(disposed)return;snapshot=project();listeners.forEach(f=>f());};
+  const listRead=async(path:string)=>{
+    const rows=await options.request(options.lesson&&path==='homework/native/assignments'?'lessons/'+encodeURIComponent(options.lesson.lessonId)+'/homework':path);
+    if(!Array.isArray(rows)||!rows.every(isValidRow))throw Error('Недопустимый ответ списка.');
+    return options.lesson&&path==='homework/native/assignments'?rows.filter(row=>{const value=row as Partial<NativeAssignmentView>;return value.lessonId===options.lesson!.lessonId&&typeof value.membershipId==='string'&&options.lesson!.memberIds.includes(value.membershipId);}):rows;
+  };
+  const load=async(selected:readonly string[],force=false)=>{
+    if(disposed)return;
+    const jobs=selected.map(k=>loadTeacherKey(cache,k,listRead,emit,force,now) as Promise<void>);
+    // Projection also handles late/due changes from the current clock on refresh.
+    emit();
+    await Promise.allSettled(jobs);
+    emit();
+  };
+  const checkedWrite=async<T>(run:()=>Promise<T>)=>{
+    if(disposed||activeWrite)throw Error('Дождитесь завершения предыдущего действия.');
+    activeWrite=true;
+    try{return await run();}
+    finally{activeWrite=false;}
+  };
+  const refreshAfter=async(affected:string[])=>{
+    if(disposed)return;
+    options.invalidate?.(affected);
+    invalidateTeacherKeys(cache,affected);
+    await load(affected.filter(k=>keys.some(key=>key===k)));
+  };
+  return {
+    restricted:options.restricted, scopeId:options.scopeId,lesson:options.lesson,
+    start(){if(!started&&!disposed){started=true;void load(keys);}},
+    getSnapshot:()=>snapshot,
+    subscribe(fn:()=>void){if(disposed)return ()=>{};listeners.add(fn);return ()=>listeners.delete(fn);},
+    refresh:()=>load(keys,true),
+    dispose(){disposed=true;invalidateTeacherData(cache);listeners.clear();interrupted.clear();snapshot=project();},
+    runAdmin: (draft:AdminDraft)=>checkedWrite(async()=>{
+      const operation=adminOperation(snapshot.data,draft,options.restricted||Boolean(options.lesson));
+      await options.mutate('hwAdmin:'+draft.id,operation.path,()=>operation.body);
+      await refreshAfter(operation.affected);
+    }),
+    grade: (assignmentId:string,score:string,feedback:string)=>checkedWrite(async()=>{
+      if(options.lesson&&!options.lesson.writable)throw Error('Домашнее задание доступно только для просмотра.');
+      const row=snapshot.data.nativeAssignments.find(x=>x.id===assignmentId);
+      if(!row?.submittedAt||row.scorePercent!=null)throw Error('Этот ответ недоступен для проверки. Обновите список.');
+      const values=gradeValue(score,feedback);
+      await options.mutate('nativeGrade:'+assignmentId,'homework/native/grades',()=>({assignmentId,...values}));
+      await refreshAfter(['nativeAssignments']);
+    }),
+    abandon(draftId:string, acknowledged=false) {
+      // Only a task that was successfully created, with no pending retry, may be left behind.
+      if(interrupted.get(draftId)?.conflicting&&!acknowledged)return false;
+      interrupted.delete(draftId); return true;
+    },
+    dispatch:(draft:Draft)=>checkedWrite(async()=>{
+      const data=snapshot.data;
+      if((options.restricted||options.lesson) && (draft.recipientKind==='student'||draft.mode==='external'))
+        throw Error('Выберите назначенный вам класс.');
+      const recipient=draftRecipient(data,draft,options.lesson);
+      if(!recipient?.programId||recipient.disabled)throw Error('Получатель недоступен.');
+      if(![24,48,72].includes(draft.deadlineHours))throw Error('Выберите срок сдачи.');
+      const fingerprint=draftFingerprint(draft);
+      const previous=interrupted.get(draft.id);
+      if(previous&&previous.draftFingerprint!==fingerprint)throw Error('Для повтора используйте прежние данные.');
+      const pending=previous??{draftFingerprint:fingerprint,conflicting:false,memberIds:[...recipient.memberIds]};
+      if(pending.confirmationMissing)throw Object.assign(Error('Проверьте раздел «Шаблоны»: сервер не вернул идентификатор. Повторять создание нельзя.'),{locked:true});
+      if(pending.conflicting&&pending.memberIds.slice().sort().join()!==recipient.memberIds.slice().sort().join())
+        throw Object.assign(Error('Состав группы изменился. Проверьте уже назначенные работы перед повтором.'),{locked:true,canAbandon:true});
+      let title='', prompt='', taskId = draft.selectedId;
+      if(draft.mode==='new'){
+        title=draft.title.trim();
+        if(!title||title.length>200||draft.tasks.length<1||draft.tasks.length>20||
+          draft.tasks.some(t=>!t.prompt.trim()||t.links.length>10||t.links.some(l=>l.length>2048)))
+          throw Error('Введите название и условие каждого задания.');
+        prompt=homeworkPrompt(draft);
+        if(!prompt||prompt.length>10000)throw Error('Общий текст со ссылками должен занимать не больше 10 000 символов.');
+        taskId=pending.createdTaskId||'';
+      }else if(draft.mode==='template'){
+        if(!data.nativeTasks.some(t=>t.id===taskId&&t.programId===recipient.programId))throw Error('Выберите шаблон для программы получателя.');
+      }else if(!data.catalog.some(t=>t.id===taskId&&t.programId===recipient.programId&&t.isActive)){
+        throw Error('Выберите работу из каталога для программы получателя.');
+      }
+      interrupted.set(draft.id,pending);
+      try {
+        if(draft.mode==='external'){
+          pending.assignedAt??=new Date(now()).toISOString();
+          await options.mutate('hwAssign:'+draft.id,'homework/assignments',()=>({
+            catalogItemId:taskId, assignedAt:pending.assignedAt, deadlineHours:draft.deadlineHours, membershipIds:pending.memberIds,
+          }));
+        } else {
+          if(!taskId){
+            const saved=await options.mutate('hwTask:'+draft.id,'homework/native/tasks',()=>({programId:recipient.programId,title,prompt})) as {id?:string}|null;
+            if(disposed) return;
+            if(!saved || typeof saved.id!=='string' || !saved.id){
+              pending.confirmationMissing=true;
+              throw Error('Сервер не вернул идентификатор шаблона.');
+            }
+            taskId=saved.id;
+            pending.createdTaskId=taskId;
+          }
+          if(disposed)return;
+          const context=draft.recipientKind==='group'?{groupClassId:recipient.id}:draft.recipientKind==='individual'?{individualClassId:recipient.id}:{};
+          await options.mutate('hwAssign:'+draft.id,draft.recipientKind==='student'?'homework/native/assignments':'homework/native/context-assignments',
+            ()=>({taskId,membershipIds:pending.memberIds,deadlineHours:draft.deadlineHours,...context,...(options.lesson?{lessonId:options.lesson.lessonId}:{})}));
+        }
+      } catch (reason) {
+        const error=reason as Interrupted;
+        pending.conflicting=Boolean(error.retrySameRequest);
+        const locked=pending.conflicting||Boolean(pending.createdTaskId)||Boolean(pending.confirmationMissing);
+        if(!locked)interrupted.delete(draft.id);
+        else if(pending.createdTaskId||pending.confirmationMissing)await refreshAfter(['nativeTasks']);
+        throw Object.assign(new Error(pending.confirmationMissing ?
+          'Проверьте раздел «Шаблоны»: сервер не вернул идентификатор. Повторять создание нельзя.' : pending.conflicting ?
+          'Сервер не подтвердил отправку. Повторите с прежними данными.' : pending.createdTaskId ?
+          'Шаблон сохранён, но задание не назначено. Повторите отправку или закройте форму.' :
+          'Не удалось назначить ДЗ. Проверьте данные и повторите.'),{locked, retrySameRequest:pending.conflicting});
+      }
+      interrupted.delete(draft.id);
+      await refreshAfter(draft.mode==='external'?['assignments']:['nativeTasks','nativeAssignments']);
+    }),
+  };
+}

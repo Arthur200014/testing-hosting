@@ -1,0 +1,31 @@
+.tas-account-route{min-width:0;color:var(--tas-ink);font-family:var(--tas-font);display:grid;gap:18px}
+.tap-heading h1,.tap-panel h2,.tap-dialog h2{color:inherit;font-family:var(--tas-font-heading);margin:0;line-height:1.2}
+.tap-heading h1{font-size:clamp(29px,4vw,47px);overflow-wrap:anywhere}
+.tap-heading p,.tap-panel p,.tap-status{margin:0;line-height:1.55;overflow-wrap:anywhere}
+.tap-heading p,.tap-muted,.tap-list span{color:var(--tas-muted)}
+.tap-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:18px;align-items:start}
+.tap-work,.tap-context,.tap-form fieldset{display:grid;gap:14px;min-width:0}
+.tap-panel,.tap-dialog{display:grid;gap:14px;padding:clamp(15px,3vw,26px);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);background:var(--tas-surface);overflow-wrap:anywhere}
+.tap-panel h2,.tap-dialog h2{font-size:clamp(19px,2.4vw,25px)}
+.tap-nav,.tap-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tas-account-route button,.tas-account-route a{min-height:44px;border-radius:var(--tas-radius-control);padding:8px 13px;color:var(--tas-ink);background:var(--tas-surface-soft);border:1px solid var(--tas-line);font:inherit;font-weight:600;max-width:100%;overflow-wrap:anywhere}
+.tas-account-route a{display:inline-flex;align-items:center;justify-self:start;text-decoration:underline}
+.tas-account-route button:not(:disabled):hover,.tas-account-route a:hover,.tap-nav button[aria-current=page]{background:var(--tas-selected)}
+.tas-account-route button:disabled{opacity:.55}
+.tas-account-route .tap-primary:not(:disabled){background:var(--tas-primary);color:var(--tas-primary-ink)}
+.tas-account-route :is(button,input,a):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tap-form fieldset{padding:0;margin:0;border:0}
+.tap-form label,.tap-panel label{display:grid;gap:6px;min-width:0}
+.tas-account-route input:not([type=checkbox]){background:var(--tas-field);color:var(--tas-ink);border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);font:inherit;padding:9px 12px;width:100%;min-height:44px;min-width:0;box-sizing:border-box}
+.tap-form .tap-choice{display:flex;align-items:center;gap:9px;min-height:44px}
+.tap-choice input{width:20px;height:20px;accent-color:var(--tas-primary);flex-shrink:0}
+.tap-status{padding:9px 12px;border:1px solid var(--tas-line);background:var(--tas-surface-soft);border-radius:var(--tas-radius-control)}
+.tap-error{border-width:2px}
+.tap-list{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.tap-list li{border-top:1px solid var(--tas-line);padding:10px 0 0;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.tap-list li div{display:grid;gap:3px;min-width:0}
+.tap-dialog{background:var(--tas-dialog);color:var(--tas-ink);max-width:min(420px,calc(100% - 24px))}
+.tap-dialog:not([open]){display:none}
+.tap-dialog::backdrop{background:var(--tas-overlay)}
+@media(max-width:720px){.tap-layout{grid-template-columns:minmax(0,1fr)}.tap-nav button{flex:1 0 auto}}
+@media print{.tap-nav,.tap-context,.tas-account-route form,.tas-account-route dialog{display:none!important}}

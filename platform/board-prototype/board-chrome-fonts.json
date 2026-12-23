@@ -1,0 +1,66 @@
+{
+  "source": "../frontend/src/assets/fonts/PROVENANCE.md",
+  "noticeSha256": "7c35caebde60597c2fda484e1be827f2fc98115af837252865723715fd4642eb",
+  "files": [
+    {
+      "name": "manrope-400.woff2",
+      "sha256": "fb00ec0b079620bd35480ef39d4cf401ac60844cf3c1c833cce8d11b1a58a84a"
+    },
+    {
+      "name": "manrope-700.woff2",
+      "sha256": "4faeb4c3f1c947c030838af8f59f5abf69cbd1c8050bef18d15aab0980bc5100"
+    },
+    {
+      "name": "ibm-plex-sans-400.woff2",
+      "sha256": "5de5fd1f2c52def58d02766dbc1004b662104b38c30bc3de6b9d2c15a8367574"
+    },
+    {
+      "name": "ibm-plex-sans-700.woff2",
+      "sha256": "782d710a81c040582aa025755d751621b66e760a1536f7ce1bc5eb88a5b84e4e"
+    },
+    {
+      "name": "cormorant-garamond-700.woff2",
+      "sha256": "16b909acb1889aef2cd26364f7bddedcc434ba97548b559e88e593515a74c076"
+    },
+    {
+      "name": "lora-700.woff2",
+      "sha256": "4a42ef45a1dd33f55d11b866b770c38d7326a12e474ce53be3cfdbc99f5b84db"
+    },
+    {
+      "name": "oswald-700.woff2",
+      "sha256": "1910f6e6e54964aa64913c3f3d69b112233c787342487c2cb6d4352028a525bc"
+    },
+    {
+      "name": "caveat-700.woff2",
+      "sha256": "c154f80a9bc9b496cd5ce702a329e501a8bf9d64b7a6f189a1e4b84e5bbcf979"
+    },
+    {
+      "name": "jost-700.woff2",
+      "sha256": "39fa5289e754813ab5460db1195aa6717fb7c5d9fe38c2325fedd19e066ecff5"
+    },
+    {
+      "name": "jost-400.woff2",
+      "sha256": "c8b6fc1335ee1f38baa5faeef52c4687e3376f8de7e0dea91a739e5f679931b1"
+    },
+    {
+      "name": "playfair-display-700.woff2",
+      "sha256": "15b658dab77dc494d719396ad65775cc000d0a7dc4775b66d8f97fe926b25ccf"
+    },
+    {
+      "name": "montserrat-700.woff2",
+      "sha256": "ca56cbd329cf4bf33ca9aa30afba445ef97ff0d6e46f02094f807a11f49b6a0d"
+    },
+    {
+      "name": "raleway-700.woff2",
+      "sha256": "423f2639972b4365c530b3a13d51b52d0319a70886dd1d6bf87439ecd80063a2"
+    },
+    {
+      "name": "nunito-400.woff2",
+      "sha256": "579ff6d3c1bdd9e067e25e1c76badcb3a613794093c0b7003523e4f8ed2f2740"
+    },
+    {
+      "name": "nunito-700.woff2",
+      "sha256": "c10c62f31bd145d054bded29775f0e57c1f66da85d07d9a2d5d4673a04e4776d"
+    }
+  ]
+}

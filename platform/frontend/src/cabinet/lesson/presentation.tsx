@@ -1,0 +1,37 @@
+import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';import {useState,type MutableRefObject} from 'react';import './presentation.css';
+import {bindBoardChromeTheme} from './board-theme';
+export type LessonView='room'|'board'|'materials'|'tasks';
+export type LessonWorkspaceHandle=Readonly<{select:(view:LessonView)=>void;dispose:()=>void}>;
+/** The already authenticated board controller owns the dialog, iframe, permissions, token, keyboard/cancel, confirmation and final close. */
+export type ExistingLessonPresentation=Readonly<{
+ dialog:HTMLDialogElement;
+ frame:HTMLIFrameElement;
+ backLabel:string;
+ contextTitle:string;
+ contextKind:string;
+ requestClose:()=>boolean;
+ mountCompanion?:(slot:HTMLElement,footer:HTMLElement)=>()=>void;
+ mountWorkspace?:(host:HTMLElement)=>LessonWorkspaceHandle|null;
+}>;
+type Slots={back:HTMLButtonElement|null;frame:HTMLDivElement|null;companion:HTMLDivElement|null;content:HTMLDivElement|null;footer:HTMLElement|null};
+const labels:Record<LessonView,string>={room:'Комната',board:'Доска',materials:'Материалы',tasks:'Задания'};
+const controls:Record<LessonView,string>={room:'tas-lesson-workspace-call',board:'tas-lesson-workspace-board',materials:'tas-lesson-workspace-content',tasks:'tas-lesson-workspace-content'};
+function LessonShell({input,hasWorkspace,slots,changeView}:{input:ExistingLessonPresentation;hasWorkspace:boolean;slots:MutableRefObject<Slots>;changeView:(view:LessonView)=>void}){const combined=!!input.mountCompanion,[view,setView]=useState<LessonView>('board'),[collapsed,setCollapsed]=useState(false);const title=input.contextTitle||input.contextKind;const tabs:readonly LessonView[]=combined?(hasWorkspace?['room','board','materials','tasks']:['room','board']):['board'];function choose(next:LessonView){if(next===view||!tabs.includes(next))return;changeView(next);setView(next);}
+ return <div className="tas-react-lesson-shell" data-lesson-combined={combined} data-header-collapsed={!combined&&collapsed}><header className="tas-board-header tas-react-lesson-header"><button ref={node=>{slots.current.back=node;}} className="secondary tas-react-lesson-back" type="button" data-board-back aria-label={input.backLabel} title={input.backLabel} aria-keyshortcuts="Alt+Shift+ArrowUp" onClick={()=>input.requestClose()}><span className="tas-board-back-full">{input.backLabel}</span><span className="tas-board-back-short" aria-hidden="true">Назад</span></button>{combined?<div className="tas-board-workspace-views" role="group" aria-label="Вид занятия">{tabs.map(tab=><button type="button" className="secondary" key={tab} aria-controls={controls[tab]} aria-pressed={tab===view} onClick={()=>choose(tab)}>{labels[tab]}</button>)}</div>:<span className="tas-board-header-tab" hidden={collapsed}>Доска</span>}<span data-testid="board-context-title" className="tas-board-header-context" title={input.contextTitle?input.contextKind+' · '+input.contextTitle:input.contextKind} hidden={!combined&&collapsed}>{title}</span>{!combined&&<><kbd className="tas-board-header-shortcut" aria-hidden="true" hidden={collapsed}>Alt+Shift+↑</kbd><button className="secondary tas-react-lesson-collapse" type="button" aria-label={collapsed?'Развернуть верхнюю полосу':'Свернуть верхнюю полосу'} title={collapsed?'Развернуть верхнюю полосу':'Свернуть верхнюю полосу'} aria-expanded={!collapsed} onClick={()=>setCollapsed(value=>!value)}><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" aria-hidden="true"><path d={collapsed?'m6 9 6 6 6-6':'m6 15 6-6 6 6'}/></svg></button></>}</header><div className="tas-board-work-area tas-react-lesson-area" data-workspace-view={view}><div className="tas-react-lesson-frame-host" ref={node=>{slots.current.frame=node;}} hidden={view!=='board'}/>{combined&&<><div id="tas-lesson-workspace-call" className="tas-board-companion" ref={node=>{slots.current.companion=node;}}/><div id="tas-lesson-workspace-content" className="tas-board-workspace-content" hidden={view!=='materials'&&view!=='tasks'} ref={node=>{slots.current.content=node;}}/></>}</div>{combined&&<footer className="tas-board-workspace-footer" aria-label="Управление звонком" ref={node=>{slots.current.footer=node;}}/>}</div>;
+}
+const presentations=new WeakSet<HTMLDialogElement>();
+/**
+ * A presenter for the *one* existing board host, not a second board/session.
+ * `frame` has already been created and security/load listeners attached by the
+ * caller, but must be disconnected. The caller appends the dialog, invokes
+ * showModal(), then calls activate(). The caller still owns `requestClose`,
+ * its unsaved confirmation, Escape/shortcut listeners and focus restoration.
+ * On close: presenter.dispose() first, then native dialog close/remove.
+ */
+export function mountLessonPresentation(input:ExistingLessonPresentation){if(presentations.has(input.dialog)||input.dialog.childNodes.length||input.frame.isConnected)throw Error('Lesson host must have one presentation owner.');if(input.frame.ownerDocument!==input.dialog.ownerDocument)throw Error('Lesson frame belongs to another document.');presentations.add(input.dialog);const root=createRoot(input.dialog);const slots:MutableRefObject<Slots>={current:{back:null,frame:null,companion:null,content:null,footer:null}};let unbindTheme:()=>void=()=>{};let workspace:LessonWorkspaceHandle|null=null,releaseCompanion:(()=>void)|null=null,disposed=false,activated=false,view:LessonView='board';
+ const adjust=(next:LessonView)=>{if(disposed||next===view)return;view=next;input.frame.hidden=next!=='board';workspace?.select(next);};
+ const render=(hasWorkspace:boolean)=>flushSync(()=>root.render(<LessonShell input={input} hasWorkspace={hasWorkspace} slots={slots} changeView={adjust}/>));
+ input.dialog.classList.add('tas-react-lesson-dialog');if(input.mountCompanion)input.dialog.classList.add('tas-board-with-companion');
+ try{render(false);const {frame,content,companion,footer}=slots.current;if(!frame)throw Error('Lesson frame slot missing.');input.frame.hidden=false;input.frame.style.width='100%';input.frame.style.height='100%';input.frame.style.border='0';if(input.mountCompanion){input.frame.id='tas-lesson-workspace-board';if(!content||!companion||!footer)throw Error('Lesson companion slots missing.');companion.hidden=true;footer.hidden=true;}unbindTheme=bindBoardChromeTheme(input.frame);frame.append(input.frame);if(input.mountCompanion&&content&&input.mountWorkspace){workspace=input.mountWorkspace(content);if(workspace){render(true);workspace.select('board');}}}catch(error){unbindTheme();workspace?.dispose();root.unmount();presentations.delete(input.dialog);input.dialog.classList.remove('tas-react-lesson-dialog','tas-board-with-companion');throw error;}
+ return {activate(){if(disposed||activated)return;if(!input.dialog.open)throw Error('Lesson dialog must be open before activating its media owner.');activated=true;if(input.mountCompanion){const {companion,footer}=slots.current;if(!companion||!footer)throw Error('Lesson companion slots missing.');releaseCompanion=input.mountCompanion(companion,footer);}slots.current.back?.focus();},dispose(){if(disposed)return;disposed=true;unbindTheme();const release=releaseCompanion;releaseCompanion=null;const content=workspace;workspace=null;try{release?.();}finally{try{content?.dispose();}finally{root.unmount();presentations.delete(input.dialog);input.dialog.classList.remove('tas-react-lesson-dialog','tas-board-with-companion');}}}};
+}

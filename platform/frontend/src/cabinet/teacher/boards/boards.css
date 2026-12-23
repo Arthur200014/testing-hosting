@@ -1,0 +1,26 @@
+.tas-board-index{display:grid;gap:18px;min-width:0;color:var(--tas-ink);font-family:var(--tas-font)}
+.tas-board-index h1,.tas-board-index h2,.tas-board-index p{margin:0;overflow-wrap:anywhere}
+.tas-board-index h1{font:700 clamp(29px,4vw,47px)/1.16 var(--tas-font-heading)}
+.tas-board-index h2{font:700 clamp(19px,2.4vw,25px)/1.25 var(--tas-font-heading)}
+.tbc-header,.tbc-filters,.tbc-pager{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px}
+.tbc-header p,.tbc-detail p,.tbc-label,.tbc-pager p{color:var(--tas-muted);line-height:1.55}
+.tbc-filters{justify-content:start}
+.tbc-filters label{display:grid;gap:6px;min-width:min(100%,165px);max-width:100%;flex:1}
+.tas-board-index :is(button,input,select){min-height:44px;max-width:100%;box-sizing:border-box;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);color:var(--tas-ink);font:inherit;padding:8px 13px;background:var(--tas-field)}
+.tas-board-index select option{background:var(--tas-dialog);color:var(--tas-ink)}
+.tas-board-index button{font-weight:600;background:var(--tas-surface-soft)}
+.tas-board-index button:not(:disabled):hover{background:var(--tas-selected)}
+.tas-board-index button:disabled{opacity:.55}
+.tas-board-index :is(button,input,select):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-board-index .tbc-primary:not(:disabled){background:var(--tas-primary);color:var(--tas-primary-ink)}
+.tbc-message,.tbc-card{padding:clamp(14px,2.3vw,24px);background:var(--tas-surface);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);overflow-wrap:anywhere}
+.tbc-message button{margin-inline-start:.35em}
+.tbc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;padding:0;margin:0}
+.tbc-card{display:flex;min-width:0;min-height:175px;flex-direction:column;align-items:start;gap:12px}
+.tbc-card .tbc-primary{margin-block-start:auto}
+.tbc-label{display:flex;align-items:center;gap:8px}
+.tbc-label svg{color:var(--tas-accent);flex-shrink:0}
+.tbc-pager{justify-content:end;align-items:center}
+.tbc-pager p{margin-inline-end:auto}
+@media(max-width:1100px){.tbc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:630px){.tbc-grid{grid-template-columns:minmax(0,1fr)}.tbc-card{min-height:0}}

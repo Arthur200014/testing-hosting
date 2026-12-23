@@ -1,0 +1,453 @@
+/* Palette values derived from the approved B14 Gallery. Scoped to one React cabinet frame. */
+[data-tas-appearance] {
+  --tas-canvas:#111e30;
+  --tas-ink:#f4f8fc;--tas-soft:#dae8f3;--tas-muted:#bad0e0;--tas-accent:#d1ebfa;--tas-focus:#c8f1ff;
+  --tas-line:#c3ddff3e;--tas-surface-edge:#b4d2eb6b;--tas-glass:#203952bb;--tas-surface:#203952bb;
+  --tas-surface-soft:#284259da;--tas-rail:#1d344c;--tas-shadow:#07102164;--tas-field:#132940d1;
+  --tas-field-hover:#395c78;--tas-dialog:#20364c;--tas-overlay:#091729a5;--tas-selected:#bbdbf33e;
+  --tas-primary:#e8f4ff;--tas-primary-active:#b4d2e8;--tas-primary-ink:#152f43;--tas-glint:#57758a66;
+  --tas-ok:#d1f4dd;--tas-ok-bg:#2b574e;--tas-wait:#f0e2b9;--tas-wait-bg:#514b3c;
+  --tas-late:#ffdfd2;--tas-late-bg:#593c48;--tas-review:#d8edfd;--tas-review-bg:#345874;
+  --tas-space-1:4px;--tas-space-2:8px;--tas-space-3:12px;--tas-space-4:16px;--tas-space-5:24px;--tas-space-6:32px;
+  --tas-radius-control:12px;--tas-radius-panel:24px;--tas-radius-action:999px;--tas-target:44px;
+  --tas-font:'TAS IBM Plex Sans',system-ui,sans-serif;
+  --tas-font-heading:'TAS Manrope',system-ui,sans-serif;
+  --tas-surface-texture:none;
+  color-scheme:dark;
+  position:relative;isolation:isolate;min-width:0;min-height:100dvh;
+  background:var(--tas-canvas);color:var(--tas-ink);
+  font-family:var(--tas-font);font-variant-numeric:tabular-nums;
+}
+[data-tas-appearance][data-theme-id="copper"] {
+  color-scheme:light;
+  --tas-canvas:#d8b099;
+  --tas-ink:#33231f;
+  --tas-muted:#64483e;
+  --tas-accent:#8d492e;
+  --tas-focus:#7d3e2d;
+  --tas-glass:#fff4e6ac;
+  --tas-rail:#faebd9ce;
+  --tas-line:#8a553647;
+  --tas-surface-edge:#6f4a365c;
+  --tas-selected:#ffead9aa;
+  --tas-field:#fff4e86e;
+  --tas-field-hover:#fffaf0a6;
+  --tas-dialog:#f6e8da;
+  --tas-overlay:#2e1e16a4;
+  --tas-shadow:#61372137;
+  --tas-primary:#925438;
+  --tas-primary-active:#7b412b;
+  --tas-primary-ink:#fff5e9;
+  --tas-ok:#174f3a;
+  --tas-ok-bg:#badeca;
+  --tas-wait:#544840;
+  --tas-wait-bg:#e9d8c8;
+  --tas-late:#7b3025;
+  --tas-late-bg:#f2c4b5;
+  --tas-surface-soft:#a9704a15;
+  --tas-glint:#f1d3be;
+  --tas-surface:#fff4e6ac;
+  --tas-soft:#33231f;
+  --tas-review:#33231f;
+  --tas-review-bg:#ffead9aa;
+}
+[data-tas-appearance][data-theme-id="pearl"] {
+  color-scheme:light;
+  --tas-canvas:#dbe4e9;
+  --tas-ink:#1d333e;
+  --tas-muted:#415963;
+  --tas-accent:#2d5a70;
+  --tas-focus:#275671;
+  --tas-glass:#f7fbf9a6;
+  --tas-rail:#eff5f4c9;
+  --tas-line:#66869449;
+  --tas-surface-edge:#365c7650;
+  --tas-selected:#d9ecf1b3;
+  --tas-field:#f5fcfc91;
+  --tas-field-hover:#fcfffed4;
+  --tas-dialog:#f1f7f6;
+  --tas-overlay:#182e38a4;
+  --tas-shadow:#364e6834;
+  --tas-primary:#386575;
+  --tas-primary-active:#285262;
+  --tas-primary-ink:#f6fcf9;
+  --tas-ok:#175143;
+  --tas-ok-bg:#c0e0d2;
+  --tas-wait:#384f5c;
+  --tas-wait-bg:#dbe6eb;
+  --tas-late:#7a3428;
+  --tas-late-bg:#f4d5c9;
+  --tas-surface-soft:#69869f16;
+  --tas-glint:#dcebf1;
+  --tas-surface:#f7fbf9a6;
+  --tas-soft:#1d333e;
+  --tas-review:#1d333e;
+  --tas-review-bg:#d9ecf1b3;
+}
+[data-tas-appearance][data-theme-id="jade"] {
+  color-scheme:dark;
+  --tas-canvas:#142d26;
+  --tas-ink:#eef8e9;
+  --tas-muted:#becebf;
+  --tas-accent:#b4d9b8;
+  --tas-focus:#d6edd5;
+  --tas-glass:#162d2377;
+  --tas-rail:#142d25a4;
+  --tas-line:#a9d8b845;
+  --tas-surface-edge:#b2d8ab50;
+  --tas-selected:#9eccae3e;
+  --tas-field:#c3e1ba20;
+  --tas-field-hover:#d9f3c83c;
+  --tas-dialog:#223e32;
+  --tas-overlay:#091b13ba;
+  --tas-shadow:#061a13a2;
+  --tas-primary:#daeed4;
+  --tas-primary-active:#b6d7b0;
+  --tas-primary-ink:#183c2b;
+  --tas-ok:#d0f9dd;
+  --tas-ok-bg:#3885555e;
+  --tas-wait:#eaecdb;
+  --tas-wait-bg:#6e836760;
+  --tas-late:#ffdfca;
+  --tas-late-bg:#a45d4d70;
+  --tas-surface-soft:#c4e7b918;
+  --tas-glint:#2c483e;
+  --tas-surface:#162d2377;
+  --tas-soft:#eef8e9;
+  --tas-review:#eef8e9;
+  --tas-review-bg:#9eccae3e;
+}
+[data-tas-appearance][data-theme-id="rose"] {
+  color-scheme:light;
+  --tas-canvas:#d6a6bb;
+  --tas-ink:#4a2636;
+  --tas-muted:#694553;
+  --tas-accent:#854368;
+  --tas-focus:#80325b;
+  --tas-glass:#fff2f8c5;
+  --tas-rail:#fae7f2dc;
+  --tas-line:#9a567848;
+  --tas-surface-edge:#8040635a;
+  --tas-selected:#fad9eab7;
+  --tas-field:#fff5fb84;
+  --tas-field-hover:#fff9fdcb;
+  --tas-dialog:#fff0f8;
+  --tas-overlay:#3f2134a0;
+  --tas-shadow:#6d325337;
+  --tas-primary:#965575;
+  --tas-primary-active:#7b3b5f;
+  --tas-primary-ink:#fff4fb;
+  --tas-ok:#174f3a;
+  --tas-ok-bg:#bee2ce;
+  --tas-wait:#5a4554;
+  --tas-wait-bg:#f0d7e5;
+  --tas-late:#7b3025;
+  --tas-late-bg:#f2c4b5;
+  --tas-surface:#fff0f8c9;
+  --tas-surface-soft:#a2578318;
+  --tas-glint:#f4d2e3;
+  --tas-soft:#4a2636;
+  --tas-review:#4a2636;
+  --tas-review-bg:#fad9eab7;
+}
+[data-tas-appearance][data-theme-id="lavender"] {
+  color-scheme:light;
+  --tas-canvas:#ada2d1;
+  --tas-ink:#2f2749;
+  --tas-muted:#54496f;
+  --tas-accent:#5d4692;
+  --tas-focus:#4a3189;
+  --tas-glass:#f5efffc9;
+  --tas-rail:#efe7fbdc;
+  --tas-line:#745d9c4a;
+  --tas-surface-edge:#604a8462;
+  --tas-selected:#e0d2f3cb;
+  --tas-field:#fbf6ff90;
+  --tas-field-hover:#fffaffd5;
+  --tas-dialog:#f7effc;
+  --tas-overlay:#26203fa3;
+  --tas-shadow:#4e356445;
+  --tas-primary:#6c529b;
+  --tas-primary-active:#583d87;
+  --tas-primary-ink:#fff5fa;
+  --tas-ok:#194d37;
+  --tas-ok-bg:#c9e6d7;
+  --tas-wait:#51445f;
+  --tas-wait-bg:#e7daee;
+  --tas-late:#753427;
+  --tas-late-bg:#f7d1ce;
+  --tas-surface:#f7f0ffce;
+  --tas-surface-soft:#78619619;
+  --tas-glint:#e3ddf8;
+  --tas-soft:#2f2749;
+  --tas-review:#2f2749;
+  --tas-review-bg:#e0d2f3cb;
+}
+[data-tas-appearance][data-theme-id="wine"] {
+  color-scheme:dark;
+  --tas-canvas:#2d1724;
+  --tas-ink:#fff1f3;
+  --tas-muted:#e3c2ca;
+  --tas-accent:#f1bac9;
+  --tas-focus:#ffd3e0;
+  --tas-glass:#3918278e;
+  --tas-rail:#361623c1;
+  --tas-line:#e4a8ba48;
+  --tas-surface-edge:#dd99ab55;
+  --tas-selected:#d09cac46;
+  --tas-field:#f0bbc225;
+  --tas-field-hover:#efb3bf4e;
+  --tas-dialog:#502938;
+  --tas-overlay:#1e0f1ac7;
+  --tas-shadow:#1e0711b7;
+  --tas-primary:#f0cbd3;
+  --tas-primary-active:#e0adb9;
+  --tas-primary-ink:#442334;
+  --tas-ok:#d0f9dd;
+  --tas-ok-bg:#47846d68;
+  --tas-wait:#fae5d7;
+  --tas-wait-bg:#97666e62;
+  --tas-late:#ffdeda;
+  --tas-late-bg:#ab5a5d78;
+  --tas-surface:#361825a1;
+  --tas-surface-soft:#eac1c219;
+  --tas-glint:#653745;
+  --tas-soft:#fff1f3;
+  --tas-review:#fff1f3;
+  --tas-review-bg:#d09cac46;
+}
+[data-tas-appearance][data-theme-id="frost"] {
+  color-scheme:light;
+  --tas-canvas:#add9ee;
+  --tas-ink:#183448;
+  --tas-muted:#3e586c;
+  --tas-accent:#246587;
+  --tas-focus:#174e74;
+  --tas-glass:#e5f7ffbc;
+  --tas-rail:#daeefdde;
+  --tas-line:#648da45b;
+  --tas-surface-edge:#47718e60;
+  --tas-selected:#c9e8f8c7;
+  --tas-field:#ebf9ff9a;
+  --tas-field-hover:#f7fcffe4;
+  --tas-dialog:#e9f7fe;
+  --tas-overlay:#20344b9f;
+  --tas-shadow:#33557643;
+  --tas-primary:#2f719a;
+  --tas-primary-active:#245678;
+  --tas-primary-ink:#f5fcff;
+  --tas-ok:#194d37;
+  --tas-ok-bg:#c9e6d7;
+  --tas-wait:#49443b;
+  --tas-wait-bg:#e9dfc9;
+  --tas-late:#753427;
+  --tas-late-bg:#f7d1ce;
+  --tas-surface:#e4f6ffc9;
+  --tas-surface-soft:#456e9a1a;
+  --tas-glint:#d0eeff;
+  --tas-soft:#183448;
+  --tas-review:#183448;
+  --tas-review-bg:#c9e8f8c7;
+}
+[data-tas-appearance][data-theme-id="ocean"] {
+  color-scheme:dark;
+  --tas-canvas:#103e48;
+  --tas-ink:#dbfbf5;
+  --tas-muted:#b5e3e1;
+  --tas-accent:#7ee2d6;
+  --tas-focus:#b5f7ed;
+  --tas-glass:#123c46a5;
+  --tas-rail:#0f3540d5;
+  --tas-line:#81ddd248;
+  --tas-surface-edge:#83dbc75b;
+  --tas-selected:#9ce9d247;
+  --tas-field:#acf8ef22;
+  --tas-field-hover:#c2fff147;
+  --tas-dialog:#164451;
+  --tas-overlay:#081d2bca;
+  --tas-shadow:#03272fa3;
+  --tas-primary:#c7f7ef;
+  --tas-primary-active:#a0e3db;
+  --tas-primary-ink:#16414d;
+  --tas-ok:#d0f9dd;
+  --tas-ok-bg:#47846d68;
+  --tas-wait:#faedce;
+  --tas-wait-bg:#93845750;
+  --tas-late:#ffdeda;
+  --tas-late-bg:#ab5a5d78;
+  --tas-surface:#123c48b5;
+  --tas-surface-soft:#b6f2e419;
+  --tas-glint:#29616a;
+  --tas-soft:#dbfbf5;
+  --tas-review:#dbfbf5;
+  --tas-review-bg:#9ce9d247;
+}
+[data-tas-appearance][data-theme-id="sage"] {
+  color-scheme:light;
+  --tas-canvas:#bac9a1;
+  --tas-ink:#263827;
+  --tas-muted:#435c42;
+  --tas-accent:#476446;
+  --tas-focus:#365a40;
+  --tas-glass:#f2f7e4c4;
+  --tas-rail:#e7efdbde;
+  --tas-line:#66856b53;
+  --tas-surface-edge:#52705860;
+  --tas-selected:#dcebcabd;
+  --tas-field:#f1fae893;
+  --tas-field-hover:#fefff5d4;
+  --tas-dialog:#eff6e8;
+  --tas-overlay:#233121a4;
+  --tas-shadow:#37543343;
+  --tas-primary:#56754f;
+  --tas-primary-active:#405e40;
+  --tas-primary-ink:#fffdf3;
+  --tas-ok:#194d37;
+  --tas-ok-bg:#c9e6d7;
+  --tas-wait:#49443b;
+  --tas-wait-bg:#e9dfc9;
+  --tas-late:#753427;
+  --tas-late-bg:#f7d1ce;
+  --tas-surface:#f3f8e6d3;
+  --tas-surface-soft:#6d845320;
+  --tas-glint:#dbe9c7;
+  --tas-soft:#263827;
+  --tas-review:#263827;
+  --tas-review-bg:#dcebcabd;
+}
+[data-tas-appearance][data-theme-id="sand"] {
+  color-scheme:light;
+  --tas-canvas:#d8c495;
+  --tas-ink:#3c3020;
+  --tas-muted:#5e5137;
+  --tas-accent:#795d28;
+  --tas-focus:#735222;
+  --tas-glass:#fff9e5c4;
+  --tas-rail:#f8efdbdf;
+  --tas-line:#9b865549;
+  --tas-surface-edge:#826c4861;
+  --tas-selected:#f2e3b2b5;
+  --tas-field:#fff9e69c;
+  --tas-field-hover:#fffdf0db;
+  --tas-dialog:#faf1dd;
+  --tas-overlay:#342c1ba9;
+  --tas-shadow:#65583c41;
+  --tas-primary:#836631;
+  --tas-primary-active:#695125;
+  --tas-primary-ink:#fff9e9;
+  --tas-ok:#194d37;
+  --tas-ok-bg:#c9e6d7;
+  --tas-wait:#49443b;
+  --tas-wait-bg:#e9dfc9;
+  --tas-late:#753427;
+  --tas-late-bg:#f7d1ce;
+  --tas-surface:#fff8e4d1;
+  --tas-surface-soft:#a78f471a;
+  --tas-glint:#f2e8c2;
+  --tas-soft:#3c3020;
+  --tas-review:#3c3020;
+  --tas-review-bg:#f2e3b2b5;
+}
+[data-tas-appearance][data-theme-id="graphite"] {
+  color-scheme:dark;
+  --tas-canvas:#282c31;
+  --tas-ink:#f2f4eb;
+  --tas-muted:#ccd2c4;
+  --tas-accent:#c8db9c;
+  --tas-focus:#dff1a8;
+  --tas-glass:#22272abd;
+  --tas-rail:#242a2fdf;
+  --tas-line:#afbf9c48;
+  --tas-surface-edge:#a5b59562;
+  --tas-selected:#bacb9b4e;
+  --tas-field:#d9e7bc26;
+  --tas-field-hover:#e3f2cc47;
+  --tas-dialog:#333c36;
+  --tas-overlay:#151a1bc5;
+  --tas-shadow:#141913b9;
+  --tas-primary:#dce8bd;
+  --tas-primary-active:#bdcf9a;
+  --tas-primary-ink:#293326;
+  --tas-ok:#d0f9dd;
+  --tas-ok-bg:#47846d68;
+  --tas-wait:#faedce;
+  --tas-wait-bg:#93845750;
+  --tas-late:#ffdeda;
+  --tas-late-bg:#ab5a5d78;
+  --tas-surface:#2b322fc0;
+  --tas-surface-soft:#cfe0bd1b;
+  --tas-glint:#50564b;
+  --tas-soft:#f2f4eb;
+  --tas-review:#f2f4eb;
+  --tas-review-bg:#bacb9b4e;
+}
+[data-tas-appearance][data-type-body="manrope"]{--tas-font:"TAS Manrope",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="manrope"]{--tas-font-heading:"TAS Manrope",system-ui,sans-serif}
+[data-tas-appearance][data-type-body="plex"]{--tas-font:"TAS IBM Plex Sans",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="plex"]{--tas-font-heading:"TAS IBM Plex Sans",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="lora"]{--tas-font-heading:"TAS Lora",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="cormorant"]{--tas-font-heading:"TAS Cormorant Garamond",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="oswald"]{--tas-font-heading:"TAS Oswald",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="caveat"]{--tas-font-heading:"TAS Caveat",system-ui,sans-serif}
+[data-tas-appearance][data-type-body="jost"]{--tas-font:"TAS Jost",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="jost"]{--tas-font-heading:"TAS Jost",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="playfair"]{--tas-font-heading:"TAS Playfair Display",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="montserrat"]{--tas-font-heading:"TAS Montserrat",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="raleway"]{--tas-font-heading:"TAS Raleway",system-ui,sans-serif}
+[data-tas-appearance][data-type-body="nunito"]{--tas-font:"TAS Nunito",system-ui,sans-serif}
+[data-tas-appearance][data-type-heading="nunito"]{--tas-font-heading:"TAS Nunito",system-ui,sans-serif}
+
+[data-tas-appearance] :where(h1,h2,h3) {font-family:var(--tas-font-heading)}
+[data-tas-appearance] :where(button,select,input,textarea) {font-family:inherit}
+[data-tas-appearance] :where(button,a,select,input,textarea):focus-visible {
+  outline:2px solid var(--tas-focus);outline-offset:3px;
+}
+[data-tas-appearance] .tas-liquid {
+  position:fixed;inset:0;z-index:-1;width:100%;height:100%;
+  display:block;pointer-events:none;contain:strict;
+  background:linear-gradient(145deg,var(--tas-glint),transparent 58%),var(--tas-canvas);
+}
+[data-tas-appearance][data-background-active="false"] .tas-liquid{display:none}
+[data-tas-appearance][data-finish="marble"] {
+  --tas-surface-texture:
+    linear-gradient(132deg,transparent 11%,color-mix(in srgb,var(--tas-glint) 35%,transparent) 22%,transparent 34%,transparent 68%,color-mix(in srgb,var(--tas-line) 50%,transparent) 74%,transparent 87%),
+    radial-gradient(ellipse at 63% 115%,transparent 44%,color-mix(in srgb,var(--tas-line) 52%,transparent) 45%,transparent 46%,transparent 59%,color-mix(in srgb,var(--tas-glint) 30%,transparent) 61%,transparent 63%);
+}
+[data-tas-appearance] [data-tas-surface] {
+  background:var(--tas-surface-texture),var(--tas-surface);
+  border:1px solid var(--tas-surface-edge);
+  border-radius:var(--tas-radius-panel);
+}
+[data-tas-appearance] [data-tas-surface="rail"]{background:var(--tas-surface-texture),var(--tas-rail)}
+.tas-appearance-control,.tas-appearance-close,.tas-appearance-reset,.tas-appearance-done {
+  min-height:var(--tas-target);border-radius:var(--tas-radius-control);
+  border:1px solid var(--tas-surface-edge);background:var(--tas-field);
+  color:var(--tas-ink);padding:6px 12px;font-size:14px;font-weight:700;cursor:pointer;
+}
+.tas-appearance-control:hover:not(:disabled), .tas-appearance-close:hover, .tas-appearance-reset:hover {
+  background:var(--tas-field-hover);
+}
+.tas-appearance-control:disabled{opacity:.55;cursor:not-allowed}
+.tas-appearance-dialog {
+  box-sizing:border-box;width:min(450px,calc(100% - 24px));max-height:calc(100dvh - 24px);
+  overflow:auto;margin:auto;padding:16px;border:1px solid var(--tas-surface-edge);
+  border-radius:var(--tas-radius-panel);background:var(--tas-dialog);color:var(--tas-ink);
+  box-shadow:0 12px 40px var(--tas-shadow);font-family:var(--tas-font);
+}
+.tas-appearance-dialog::backdrop{background:var(--tas-overlay)}
+.tas-appearance-header,.tas-appearance-footer{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.tas-appearance-header h2{margin:0;color:var(--tas-ink);font:700 23px/1.17 var(--tas-font)}
+.tas-appearance-close{min-width:var(--tas-target);padding:0;font:400 25px/1 var(--tas-font)}
+.tas-appearance-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 16px}
+.tas-appearance-fields label {display:grid;gap:4px;color:var(--tas-muted);font:700 13px/1.3 var(--tas-font)}
+.tas-appearance-fields select {
+  min-height:var(--tas-target);min-width:0;width:100%;box-sizing:border-box;
+  background:var(--tas-dialog);color:var(--tas-ink);border:1px solid var(--tas-surface-edge);
+  border-radius:var(--tas-radius-control);padding:6px;font-size:14px;font-weight:400;
+}
+.tas-appearance-done {color:var(--tas-primary-ink);background:var(--tas-primary)}
+.tas-appearance-done:hover{background:var(--tas-primary-active)}
+@media(max-width:390px){.tas-appearance-fields{grid-template-columns:minmax(0,1fr)}}
+@media print{[data-tas-appearance] .tas-liquid,[data-tas-appearance] .tas-appearance-control{display:none}}

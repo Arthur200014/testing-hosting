@@ -1,0 +1,16 @@
+/* Local static files; loaded by the React cabinet, not the legacy SA-06 library. */
+@font-face{font-family:'TAS Manrope';src:url('./manrope-400.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:'TAS Manrope';src:url('./manrope-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS IBM Plex Sans';src:url('./ibm-plex-sans-400.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:'TAS IBM Plex Sans';src:url('./ibm-plex-sans-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Cormorant Garamond';src:url('./cormorant-garamond-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Lora';src:url('./lora-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Oswald';src:url('./oswald-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Caveat';src:url('./caveat-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Jost';src:url('./jost-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Jost';src:url('./jost-400.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:'TAS Playfair Display';src:url('./playfair-display-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Montserrat';src:url('./montserrat-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Raleway';src:url('./raleway-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+@font-face{font-family:'TAS Nunito';src:url('./nunito-400.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:'TAS Nunito';src:url('./nunito-700.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}

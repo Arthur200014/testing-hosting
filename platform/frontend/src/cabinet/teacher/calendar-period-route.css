@@ -1,0 +1,44 @@
+.tas-period-route{font-family:var(--tas-font);color:var(--tas-ink);display:grid;gap:20px;min-width:0}
+.tas-period-route *{box-sizing:border-box}
+.tas-period-route h1,.tas-period-route h2{font-family:var(--tas-font-heading);margin:0;line-height:1.2}
+.tas-period-route h1{font-size:clamp(1.7rem,3vw,2.4rem)}
+.tas-period-route h2{font-size:1.2rem}
+.tas-period-route p,.tas-period-route small{color:var(--tas-muted)}
+.tas-period-header,.tas-period-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tas-period-header{justify-content:space-between}
+.tas-period-route button{font:inherit;min-height:44px;min-width:44px;padding:8px 12px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-md,14px);background:var(--tas-surface-soft);color:var(--tas-ink);cursor:pointer}
+.tas-period-route button[aria-pressed=true],.tas-period-route button[aria-current=date]{background:var(--tas-selected);border-color:var(--tas-accent)}
+.tas-period-route button:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-period-route button:disabled{opacity:.55;cursor:not-allowed}
+.tas-period-route .tas-period-primary{background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent;font-weight:600}
+.tas-period-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,280px);gap:16px}
+.tas-period-surface,.tas-period-side{min-width:0;background:var(--tas-surface);border:1px solid var(--tas-surface-edge);border-radius:24px;padding:12px}
+.tas-period-week-scroll{max-height:72vh;min-height:340px;overflow:auto;overscroll-behavior:contain}
+.tas-period-week-head,.tas-period-week-grid{display:grid;grid-template-columns:52px repeat(7,minmax(120px,1fr));min-width:950px}
+.tas-period-week-head{position:sticky;top:0;z-index:3;background:var(--tas-surface);align-items:center;padding-bottom:8px}
+.tas-period-week-head>div{display:flex;justify-content:center;align-items:center;gap:2px}
+.tas-period-week-grid{height:1536px}
+.tas-period-axis{display:grid;grid-template-rows:repeat(24,1fr);font-size:.8rem;color:var(--tas-muted)}
+.tas-period-column{display:grid;grid-template-rows:repeat(48,minmax(0,1fr));position:relative;border-inline-end:1px solid var(--tas-line)}
+.tas-period-route .tas-period-slot{min-height:0;border:0;border-bottom:1px solid var(--tas-line);border-radius:0;padding:0;background:transparent;position:relative}
+.tas-period-slot span{opacity:0;position:absolute;top:0;left:4px;font-size:.7rem}
+.tas-period-route .tas-period-slot:hover,.tas-period-route .tas-period-slot:focus-visible{border-top:2px solid var(--tas-accent);background:var(--tas-selected);outline:0}
+.tas-period-slot:hover span,.tas-period-slot:focus-visible span{opacity:1}
+.tas-period-route .tas-period-event{position:absolute;top:var(--event-top);height:var(--event-fraction);left:calc(var(--event-lane)*100%/var(--event-lanes) + 2px);width:calc(100%/var(--event-lanes) - 4px);min-height:0;padding:3px 6px;border-radius:10px;border-color:var(--tas-accent);background:var(--tas-selected);text-align:left;overflow:hidden;display:grid;align-content:center;font-size:.8rem}
+.tas-period-event :is(strong,small),.tas-period-preview :is(strong,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tas-period-route .is-rule{border-style:dashed;background:var(--tas-surface)}
+.tas-period-side{display:grid;align-content:start;gap:20px}
+.tas-period-side section{display:grid;gap:10px}
+.tas-period-mini{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;align-items:center;font-size:.78rem}
+.tas-period-route .tas-period-mini button{min-width:0;min-height:36px;padding:3px;position:relative}
+.tas-period-mini i{position:absolute;width:4px;height:4px;border-radius:50%;background:var(--tas-accent);bottom:3px;left:calc(50% - 2px)}
+.tas-period-route .tas-period-side-event{display:grid;gap:3px;text-align:left;overflow-wrap:anywhere}
+.tas-period-month-scroll{overflow:auto}
+.tas-period-month-grid{display:grid;grid-template-columns:repeat(7,minmax(100px,1fr));min-width:720px;gap:4px}
+.tas-period-month-cell{min-height:112px;border:1px solid var(--tas-line);border-radius:12px;padding:4px;display:grid;align-content:start;gap:4px}
+.tas-period-month-cell.is-selected{border-color:var(--tas-accent)}
+.tas-period-month-cell>div{display:flex;justify-content:space-between}
+.tas-period-route .tas-period-month-cell button{padding:4px 6px;font-size:.8rem}
+.tas-period-route .tas-period-preview{display:grid;text-align:left;min-width:0;max-width:100%;overflow:hidden}
+.tas-period-weekday{text-align:center;color:var(--tas-muted);padding:8px}
+@media(max-width:1100px){.tas-period-layout{grid-template-columns:minmax(0,1fr)}}

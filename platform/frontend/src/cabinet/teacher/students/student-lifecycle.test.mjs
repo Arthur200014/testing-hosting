@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {fileURLToPath} from 'node:url';
+import {dirname,join} from 'node:path';
+const cwd=dirname(fileURLToPath(import.meta.url));
+const result=await build({entryPoints:[join(cwd,'student-lifecycle.tsx')],bundle:true,format:'esm',platform:'node',write:false});
+const {studentCreateCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+const program={id:'p1',displayName:'Тестовая программа'};
+const values={studentName:' Учебный пример ',programId:'p1',grade:'11',groupId:'',targetScore:'90',targetGrade:'',initialScore:'50',initialPrimaryScore:'',initialGrade:'',parentName:'',notes:'Пример',contactPhone:'000',contactMessenger:'test',contactSource:'demo',pricing:{amount:'1000',currency:'RUB',duration:'60'}};
+const command=studentCreateCommand([program],values);
+assert.equal(command.path,'students');
+assert.equal(command.kind,'student');assert.equal(command.body.studentName,'Учебный пример');
+assert.equal(command.body.profile.notes,'Телефон: 000\nМессенджер: test\nИсточник: demo\nУсловия для настройки обучения: 1000 RUB за 60 мин.\nПример');
+assert.equal(command.body.profile.initialPrimaryScore,null);
+assert.throws(()=>studentCreateCommand([program],{...values,programId:'foreign'}),/доступную программу/);
+assert.throws(()=>studentCreateCommand([program],{...values,pricing:{...values.pricing,duration:'10'}}),/длительность/);
+assert.throws(()=>studentCreateCommand([program],{...values,notes:'x'.repeat(4096)}),/4096/);
+console.log('PASS: exact native learner creation profile and contact notes, scoped program/pricing validation; no class/invitation mutation.');
