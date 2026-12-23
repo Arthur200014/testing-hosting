@@ -95,7 +95,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
   assert.equal(bytes.length,row.bytes);assert.equal(hash(bytes),row.sha256);
  }
  const requests=[],failures=[];
- let updated=false,studentSubmitted=null,studentNextReadFails=false,simulateRestoreFailure=true;
+ let updated=false,studentSubmitted=null,studentNextReadFails=false,simulateRestoreFailure=true,studentLearning='ready';
  const profiles=new Map(Object.values(teacherRows).map(row=>[row.side,row.teacher]));
  const settings=new Map();
  const classes=[individualFor(north)],group={id:dimensions.groupId,title:'Fixture Group',description:'',kind:'group',capacity:2,
@@ -160,6 +160,30 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
      assert.equal(input.answer,'Синтетический ответ');assert.equal(studentSubmitted,null,'must not send a second write after success');
      studentSubmitted={submittedAt:new Date().toISOString(),answer:input.answer};studentNextReadFails=true;
      return reply(res,201,{id:pupilAssignmentId,submittedAt:studentSubmitted.submittedAt});
+    }
+    if(name==='student/lessons'||name==='student/progress'){
+     if(!student||method!=='GET')return reply(res,403);
+     record.side='student';
+     if(studentLearning==='error')return reply(res,503,{title:'Fixture learning unavailable'});
+     if(name==='student/lessons'){
+      if(url.search)return reply(res,400);
+      const asOf=new Date().toISOString(),to=new Date(Date.now()+14*86400000).toISOString();
+      return reply(res,200,{from:asOf,to,asOf,limit:100,hasMore:false,items:studentLearning==='empty'?[]:[
+       {lessonId:north.nextLessonId,classId:north.classId,classKind:'individual',classTitle:'Fixture Own Class',lessonAt:tomorrow+'T12:00:00+03:00',durationMinutes:60}
+      ]});
+     }
+     const from=url.searchParams.get('from'),toExclusive=url.searchParams.get('to');
+     if([...url.searchParams.keys()].join(',')!=='from,to'||!/^\d{4}-\d{2}-\d{2}$/.test(from||'')||!/^\d{4}-\d{2}-\d{2}$/.test(toExclusive||'')||
+       (Date.parse(toExclusive)-Date.parse(from))/86400000>180||Date.parse(from)>=Date.parse(toExclusive))return reply(res,400);
+     const entry=(id,title,date,extra={})=>({id:uuid(id),title,date,completedAt:null,taskNumber:null,scorePercent:null,rawScore:null,maxScore:null,secondaryScore:null,gradeMark:null,answered:null,isCorrect:null,...extra});
+     const source=(rows,hasMore=false)=>({items:studentLearning==='empty'?[]:rows.filter(r=>{const d=r.date??calendarDay(new Date(r.completedAt));return d>=from&&d<toExclusive;}),hasMore:studentLearning==='empty'?false:hasMore});
+     return reply(res,200,{from,toExclusive,timeZone:'Europe/Moscow',limitPerSource:100,
+      liveTests:source([entry(920,'Fixture Own Test Zero',day,{date:null,completedAt:dayText(day),scorePercent:0,rawScore:0,maxScore:4,taskNumber:1}),entry(919,'Fixture Own Earlier Test',shiftCalendarDay(day,-5),{date:null,completedAt:dayText(shiftCalendarDay(day,-5)),scorePercent:75,rawScore:3,maxScore:4})]),
+      historicalTests:source([entry(918,'Fixture Own Test Unscored',shiftCalendarDay(day,-1))]),
+      mockResults:source([entry(917,'Fixture Own Mock',day,{rawScore:16,maxScore:32,secondaryScore:50,scorePercent:50}),entry(916,'Fixture Own Mock Different Scale',shiftCalendarDay(day,-2),{rawScore:10,maxScore:20,scorePercent:50}),entry(915,'Fixture Own Mock Earlier',shiftCalendarDay(day,-5),{rawScore:0,maxScore:32,scorePercent:0})]),
+      mockSessions:source([entry(914,'Fixture Own Submitted Mock',day,{date:null,completedAt:dayText(day)})]),
+      mockTasks:source([entry(913,'Fixture Own Geometry',day,{taskNumber:17,rawScore:0,maxScore:3,answered:false,isCorrect:false})]),
+      homework:source([])});
     }
     if(student&&method==='GET'){
      if(name==='homework/native/assignments'){
@@ -310,6 +334,6 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
  });
  server.listen(0,'127.0.0.1');await once(server,'listening');
  const origin='http://127.0.0.1:'+server.address().port;
- return {origin,url:origin+canonical,requests,failures,manifest,dimensions,installNextData:()=>{updated=true;},today:day,tomorrow,
+ return {origin,url:origin+canonical,requests,failures,manifest,dimensions,installNextData:()=>{updated=true;},setStudentLearning:(mode)=>{assert.ok(['ready','empty','error'].includes(mode));studentLearning=mode;},today:day,tomorrow,
   close:()=>new Promise(resolve=>server.close(resolve))};
 }

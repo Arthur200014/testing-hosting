@@ -48,3 +48,12 @@
  .tas-cab-nav{max-height:min(67vh,510px)}
  .tas-cab-crumb{min-height:26px;margin-bottom:6px;font-size:12px}
 }
+/* Fit the grouped desktop teacher rail without reducing 44px actions. */
+@media(min-width:901px) and (min-height:900px){
+ [data-cabinet-role=teacher] .tas-cab-brand-row{padding-block:8px 4px}
+ [data-cabinet-role=teacher] .tas-cab-nav{padding-top:4px}
+ [data-cabinet-role=teacher] .tas-cab-nav-group>span{padding-block:4px 2px}
+ [data-cabinet-role=teacher] .tas-cab-nav-group+.tas-cab-nav-group{margin-top:2px}
+ [data-cabinet-role=teacher] .tas-cab-sidebar-foot{padding-block:3px 4px}
+ [data-cabinet-role=teacher] .tas-cab-profile{padding-top:3px}
+}

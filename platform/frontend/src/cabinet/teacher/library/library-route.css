@@ -117,10 +117,8 @@
 .tas-lib-preview-heading{border-bottom:1px solid var(--tas-control-border,var(--tas-line));padding-bottom:12px}
 .tas-lib-preview-heading small{font-size:.75rem;letter-spacing:.09em}
 .tas-lib-preview-heading h2{margin-top:5px}
-.tas-lib-preview-empty{display:grid;gap:10px;justify-items:start;padding:12px 0 18px}
+.tas-lib-preview-empty{display:grid;gap:6px;justify-items:start;padding:4px 0}
 .tas-lib-preview-empty p{margin:0}
-.tas-lib-empty-icon{display:grid;place-items:center;width:48px;height:48px;color:var(--tas-muted)}
-.tas-lib-empty-icon svg{width:26px;height:26px}
 .tas-lib-content dl{border-top:1px solid var(--tas-control-border,var(--tas-line));margin-top:16px;padding-top:10px}
 .tas-lib-pdf{margin-top:0}
 .tas-lib-pdf canvas{max-height:65vh;object-fit:contain}

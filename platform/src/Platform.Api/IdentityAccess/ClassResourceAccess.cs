@@ -59,6 +59,10 @@ public static class ClassResourceAccess
                     e.MembershipId == member && e.IsApproved)));
     }
 
+    // Current student class scope, usable as part of a single participant query.
+    internal static (IQueryable<TeacherClass> Individual, IQueryable<TeacherGroupClass> Groups) StudentVisible(
+        ClaimsPrincipal principal, PlatformDbContext db) => Visible(principal, "student", db);
+
     private sealed record AssignmentKey(Guid? IndividualClassId, Guid? GroupClassId);
 
     // Shadow-only proposed policy. Not wired to live class or board endpoints.

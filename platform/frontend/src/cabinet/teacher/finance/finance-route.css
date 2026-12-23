@@ -37,3 +37,10 @@
 .tas-fin-price-row fieldset{margin:0;padding:0;border:0;min-width:0}
 
 [data-finance-income]{color:var(--tas-results-accent,var(--tas-ink))}
+
+.tas-fin-overview,.tas-fin-load{gap:10px}
+.tas-fin-overview>div:not(.tas-fin-kpi) strong,.tas-fin-load>div:not(.tas-fin-kpi) strong{font-size:clamp(1.1rem,1.5vw,1.5rem);font-weight:600}
+.tas-fin-metrics>.tas-fin-kpi{border-inline-start-color:var(--tas-accent)}
+.tas-fin-kpi strong{font-size:clamp(1.6rem,2.4vw,2.1rem)}
+@media(min-width:1200px){.tas-fin-overview[data-analytics=true]{grid-template-columns:repeat(2,minmax(0,1.35fr)) repeat(3,minmax(0,1fr))}.tas-fin-load{grid-template-columns:repeat(2,minmax(0,1.3fr)) repeat(5,minmax(0,1fr))}}
+@media(max-width:520px){.tas-fin-overview,.tas-fin-load{grid-template-columns:repeat(2,minmax(0,1fr))}.tas-fin-overview>div,.tas-fin-load>div{padding:8px}}

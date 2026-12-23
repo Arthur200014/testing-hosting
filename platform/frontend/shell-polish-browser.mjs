@@ -52,18 +52,28 @@ try{
  assert.equal(await aside.getAttribute('data-tas-structural'),'rail');
  assert.equal(await aside.getAttribute('data-tas-surface'),null,'rail must not use a generic content panel');
  assert.equal(await aside.locator('.tas-cab-mark svg').evaluate(e=>e.getBoundingClientRect().width),26);
- for(const width of [1024,1440,2047]){
-  await p.setViewportSize({width,height:900});const g=await geom();
+ for(const [width,height] of [[901,900],[1024,900],[1440,900],[2047,900],[1440,936]]){
+  await p.setViewportSize({width,height});const g=await geom();
   assert(g.sidebar.width>=220&&g.sidebar.width<=228&&g.sidebar.right<g.main.left&&!g.overflow);
   assert.deepEqual(g.rows.map(x=>x.id),ids);
   assert(g.rows.every(row=>row.height>=44));
   assert(g.position==='sticky'&&g.background.includes('linear-gradient'));
-  // All entries fit at normal desktop height or remain reachable within a bounded scroll area.
+  // Three visible groups and >=44px actions must fit at ordinary desktop heights.
+  assert(g.navScroll<=g.navClient+1,'desktop rail scroll: '+width+'×'+height);
+  assert(g.rows.every(row=>row.bottom<=g.nav.bottom+1));
+  assert.deepEqual(await nav.locator('[role="group"]').evaluateAll(es=>es.map(e=>e.getAttribute('aria-label'))),['Обучение','Финансы','Настройки']);
   for(const id of ids){const b=nav.locator('[data-cabinet-nav="'+id+'"]');await b.scrollIntoViewIfNeeded();assert(await b.isVisible());}
   await nav.evaluate(el=>el.scrollTop=0);
   console.log('desktop '+width,JSON.stringify({sidebar:g.sidebar,main:g.main,navHeight:g.navClient,navScroll:g.navScroll,rows:g.rows.length,engine:g.canvas}));
-  await grab('desktop-'+width);
+  await grab('desktop-'+width+'-'+height);
  }
+ // A short landscape viewport still requires a genuine independently scrollable menu.
+ await p.setViewportSize({width:568,height:320});
+ await p.getByRole('button',{name:'Открыть меню',exact:true}).tap();
+ const short=await geom();assert(short.navScroll>short.navClient&&!short.overflow);
+ const lastNav=nav.locator('[data-cabinet-nav=workspaceAccess]');await nav.locator('[data-cabinet-nav=home]').focus();await lastNav.focus();
+ assert(await lastNav.evaluate(e=>{const r=e.getBoundingClientRect();return r.height>=44&&r.top>=0&&r.bottom<=innerHeight+1&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}));
+ await p.keyboard.press('Escape');assert.equal(await nav.isVisible(),false);
  for(const width of [768,390,320]){
   await p.setViewportSize({width,height:844});assert.equal(await aside.locator('.tas-cab-sidebar-body').isVisible(),false);
   await p.getByRole('button',{name:'Открыть меню',exact:true}).tap();
