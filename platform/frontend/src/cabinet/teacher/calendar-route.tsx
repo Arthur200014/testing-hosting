@@ -1,3 +1,4 @@
+import {useNativeDialog} from '../shared/useNativeDialog';
 import {TasSelect} from '../shared/TasSelect';
 import {ActionIcon} from '../action-icon';
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
@@ -7,6 +8,7 @@ import {calendarOccurrences,calendarInitialMinute,calendarNow,occurrenceSeed,clo
 // @ts-expect-error Existing calendar day shift.
 import {shiftCalendarDay} from '../../../../teacher-calendar.mjs';
 import {useLeaveGuard,type RegisterLeaveGuard} from './leave-guard';
+import './route-base.css';
 import './calendar-route.css';
 
 export type CalendarAction={kind:'day';day:string}|{kind:'mode';mode:'week'|'month';day:string}|{kind:'lesson';id:string}|{kind:'retry'};
@@ -55,7 +57,7 @@ export function CalendarPlanner({model,seed,save,onSaved,onCancel,registerLeaveG
  const dialog=useRef<HTMLDialogElement>(null);
  const pending=useRef<PlanCommand|null>(null);
  useLeaveGuard(registerLeaveGuard,()=>!busy&&!locked&&(!dirty||window.confirm('Отменить несохранённое занятие?')));
- useEffect(()=>{const node=dialog.current;if(node&&!node.open)node.showModal();return ()=>{if(node?.open)node.close();};},[]);
+ useNativeDialog(dialog);
  const change=(next:PlanDraft)=>{if(!locked&&!busy){setDraft(next);setDirty(true);setError('');}};
  const patch=(x:Partial<PlanDraft>)=>change({...draft,...x});
  const cancel=()=>{if(busy)return;if(locked){setError('Не удалось подтвердить предыдущую запись. Повторите сохранение с прежними данными.');return;}if(!dirty||window.confirm('Отменить несохранённое занятие?'))onCancel();};

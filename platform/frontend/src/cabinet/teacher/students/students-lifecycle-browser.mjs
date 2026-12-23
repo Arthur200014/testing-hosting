@@ -43,10 +43,18 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.getByRole('button',{name:'Добавить ученика',exact:true}).click();
  const create=page.getByRole('dialog',{name:'Добавить ученика'});
- await create.getByLabel('Имя ученика').fill('Новый учебный пример');await create.getByLabel('Телефон').fill('000');await chooseSelect(create.getByRole('combobox').first(), 'p1');
+ const optional=create.getByRole('button',{name:/Дополнительные данные/});
+ assert.equal(await optional.getAttribute('aria-expanded'),'false');assert.equal(await create.getByLabel('Телефон').isVisible(),false);
+ await create.getByLabel('Имя ученика').fill('Новый учебный пример');await chooseSelect(create.getByRole('combobox').first(), 'p1');
+ await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+ await optional.click();await create.getByLabel('Телефон').fill('000');await create.getByLabel('Стоимость (необязательно)').fill('1250');await create.getByLabel('Минут на занятие').fill('16');await optional.click();assert.equal(await optional.getAttribute('aria-expanded'),'true','invalid optional field cannot be hidden');
+ await create.getByLabel('Минут на занятие').fill('75');await create.getByLabel('Дополнительная информация').fill('synthetic notes');
+ await optional.click();assert.equal(await optional.getAttribute('aria-expanded'),'false');assert.equal(await create.getByLabel('Телефон').isVisible(),false);
+ await optional.click();assert.equal(await create.getByLabel('Телефон').inputValue(),'000');assert.equal(await create.getByLabel('Стоимость (необязательно)').inputValue(),'1250');assert.equal(await create.getByLabel('Минут на занятие').inputValue(),'75');await optional.click();
+ await page.setViewportSize({width:1440,height:900});
  await create.getByRole('button',{name:'Добавить ученика'}).click();await create.getByRole('alert').waitFor();
  await create.getByRole('button',{name:'Повторить'}).click();await create.getByText('Ученик создан',{exact:true}).waitFor();
- const calls=await page.evaluate(()=>window.calls);assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].path,'students');assert.match(calls[0].payload.profile.notes,/Телефон: 000/);
+ const calls=await page.evaluate(()=>window.calls);assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].path,'students');assert.equal(calls[0].payload.profile.notes,'Телефон: 000\nУсловия для настройки обучения: 1250 RUB за 75 мин.\nsynthetic notes');assert.equal(calls[0].payload.studentName,'Новый учебный пример');assert.equal(calls[0].payload.programId,'p1');
  // Finish after learner creation. Do NOT activate class creation or invite workflow.
  await create.getByRole('button',{name:'Готово'}).click();
  assert.ok(!(await page.evaluate(()=>window.actions)).some(a=>a.kind.startsWith('create-class')));

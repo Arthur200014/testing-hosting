@@ -1,16 +1,5 @@
 // Theme native dialogs mounted directly by the current lesson/media engines.
 const FRAME = '[data-tas-appearance][data-appearance-bound="true"]';
-const TOKENS = [
-  '--tas-canvas', '--tas-ink', '--tas-soft', '--tas-muted', '--tas-accent', '--tas-focus',
-  '--tas-line', '--tas-surface-edge', '--tas-glass', '--tas-surface', '--tas-surface-soft',
-  '--tas-rail', '--tas-shadow', '--tas-field', '--tas-field-hover', '--tas-dialog',
-  '--tas-overlay', '--tas-selected', '--tas-primary', '--tas-primary-active', '--tas-primary-ink',
-  '--tas-glint', '--tas-ok', '--tas-ok-bg', '--tas-wait', '--tas-wait-bg',
-  '--tas-late', '--tas-late-bg', '--tas-review', '--tas-review-bg',
-  '--tas-space-1', '--tas-space-2', '--tas-space-3', '--tas-space-4', '--tas-space-5', '--tas-space-6',
-  '--tas-radius-control', '--tas-radius-panel', '--tas-radius-action', '--tas-target',
-  '--tas-font', '--tas-font-heading', '--tas-surface-texture', 'color-scheme',
-] as const;
 const ATTRIBUTES = ['data-appearance-bound', 'data-theme-id', 'data-type-heading', 'data-type-body', 'data-finish'];
 
 /** Use a cabinet mount, or its appearance frame; do not observe route DOM, frames or canvas. */
@@ -18,8 +7,7 @@ export function installAppearancePortalTheme(host:HTMLElement, target=host.owner
   const view=host.ownerDocument.defaultView;
   if (!view||!target||host===target) return ()=>{};
   const {style}=target;
-  type Token=typeof TOKENS[number];
-  const previous=new Map<Token,{value:string;priority:string}>();
+  const previous=new Map<string,{value:string;priority:string}>();
   const restore=()=>{
     for (const [key,{value,priority}] of previous) {
       if (value) style.setProperty(key,value,priority); else style.removeProperty(key);
@@ -29,9 +17,14 @@ export function installAppearancePortalTheme(host:HTMLElement, target=host.owner
   let frame:HTMLElement|null=null;
   const sync=()=>{
     if (!frame?.matches(FRAME)) {restore();return;}
+    // Restore before snapshotting so previously mirrored body declarations cannot
+    // be inherited back into the frame after a token has been removed.
+    restore();
     const source=view.getComputedStyle(frame);
-    // Read every value before writing; there is no per-frame style sampling or reflow.
-    const values=TOKENS.map(key=>[key,source.getPropertyValue(key).trim()] as const);
+    // Enumerate the actual scoped design system, not a second hand-maintained
+    // registry. Do not copy unrelated CSS custom properties from the account.
+    const keys=Array.from(source).filter(key=>key.startsWith('--tas-'));
+    const values=[...keys,'color-scheme'].map(key=>[key,source.getPropertyValue(key).trim()] as const);
     for (const [key,value] of values) {
       if (!value) continue;
       if (!previous.has(key)) previous.set(key,{value:style.getPropertyValue(key),priority:style.getPropertyPriority(key)});

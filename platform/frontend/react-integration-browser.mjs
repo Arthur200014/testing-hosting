@@ -333,6 +333,13 @@ async function statisticsPass(){
  const isolated=await makeIntegrationFixture({classStatistics:true});let context;
  try{
   const t=await tab(isolated);context=t.context;await enterOwner(t.page,isolated);
+  await t.page.getByLabel('Ответов на проверку: 9',{exact:true}).waitFor();
+  await t.page.getByText('По ученикам, из последних 300 встроенных назначений.',{exact:false}).first().waitFor();
+  await goto(t.page,'homework');
+  await t.page.locator('[data-stage="review"]').getByLabel('Назначений: 8',{exact:true}).waitFor();
+  await t.page.getByText('Ответов учеников: 9',{exact:false}).waitFor();
+  await t.page.getByText('групповое назначение считается один раз',{exact:false}).waitFor();
+  assert.equal(await t.page.getByRole('button',{name:'Только просроченные'}).locator('.tas-dz-filter-count').innerText().then(s=>s.trim()),'1');
   await checkClassStatistics(t.page,{...isolated,go:route=>goto(t.page,route),classStatistics:{groupName:'Fixture Group'}});
   assert.deepEqual(isolated.failures,[]);
   report.push('Class Statistics: prior Moscow month, scoped group 50% attendance and 50% HW, 1 absence/overdue, individual no data, filters/mobile/real detail, no writes');
@@ -406,6 +413,12 @@ async function pupilPass(page){
  await page.route(submitUrl,async route=>{entered();await hold;await route.continue();});
  try{await submit.click();await Promise.race([pending,new Promise((_,reject)=>setTimeout(()=>reject(Error('Fixture POST did not start')),5000))]);await goto(page,'files');await goto(page,'works');await card.getByRole('button',{name:'Отправляем ответ…'}).waitFor();assert.ok(await node.evaluate(el=>el.isConnected&&el.readOnly));await goto(page,'files');}finally{releaseSubmit();}
  await goto(page,'works');await page.unroute(submitUrl);
+ await card.getByRole('button',{name:'Обновить результат'}).waitFor();
+ assert.equal(await card.getByText('Ответ отправлен',{exact:true}).count(),1);
+ assert.equal(await card.getByText('Ожидает сдачи',{exact:true}).count(),0);
+ assert.equal(await card.locator('form').count(),0);
+ assert.equal(await page.locator('.tas-student-metrics dd').first().innerText(),'0');
+ assert.equal(posts('homework/native/submissions'),1);
  await card.getByRole('button',{name:'Обновить результат'}).click();
  assert.equal(posts('homework/native/submissions'),1);
  const history=page.locator('details.tas-student-history');

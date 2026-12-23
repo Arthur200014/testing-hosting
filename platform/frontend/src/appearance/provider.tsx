@@ -1,3 +1,4 @@
+import {installActionTooltips} from '../cabinet/action-tooltip';
 import {TasSelect} from '../cabinet/shared/TasSelect';
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, useId, useState, type ReactNode} from 'react';
 import {DEFAULT_APPEARANCE, getPair, PAIRS, THEMES, type Finish, type FontPairId, type Motion, type ThemeId} from './preferences.js';
@@ -86,6 +87,7 @@ function LiquidBackdrop({ready, config, allowMotion}:{ready:boolean;config:Liqui
 function AppearanceFrame({children, className='', backgroundActive, mirrorPortalTheme}:{children:ReactNode;className?:string;backgroundActive:boolean;mirrorPortalTheme:boolean}) {
   const {appearance:a,accountBound}=useAppearance();
   const frame=useRef<HTMLDivElement>(null);
+  useEffect(()=>accountBound&&frame.current?installActionTooltips(frame.current.ownerDocument):undefined,[accountBound]);
   useLayoutEffect(()=>{
     if (mirrorPortalTheme&&accountBound&&frame.current) return installAppearancePortalTheme(frame.current);
   },[mirrorPortalTheme,accountBound]);

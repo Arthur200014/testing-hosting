@@ -1,3 +1,4 @@
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode,type RefObject} from 'react';
 import {PROFILE,SETTINGS,TEAM,isBankLink,isId,localExpiry,normalizeLabel,roleName,validLabel,
@@ -47,11 +48,7 @@ function Loading({title,retry,error}:{title:string;retry:()=>void;error:boolean}
 }
 function Confirmation({item,close}:{item:Confirm;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null),id=useId();
-  useEffect(()=>{
-    const node=dialog.current;if(!node)return;
-    node.showModal();
-    return ()=>{if(node.open)node.close();};
-  },[]);
+  useNativeDialog(dialog);
   return <dialog ref={dialog} className="tap-dialog" aria-labelledby={id} onCancel={event=>{event.preventDefault();close();}} onClose={close}>
     <h2 id={id}>{item.question}</h2><div className="tap-actions">
       <button onClick={close} autoFocus>Отменить</button>

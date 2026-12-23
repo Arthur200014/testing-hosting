@@ -35,7 +35,7 @@ import {boardApiPath} from '../../../../lesson-board-ui.mjs';
 
 export type TeacherRoute='home'|'overview'|'students'|'lessons'|'homework'|'library'|'results'|'report'|'invoices'|'subscriptions'|'profile'|'workspaceAccess'|'boards'|'formula17';
 type Icon='home'|'students'|'classes'|'calendar'|'boards'|'homework'|'library'|'results'|'report'|'invoices';
-export type TeacherNavItem={id:string;label:string;icon:Icon;disabled?:boolean;unavailable?:string;href?:string};
+export type TeacherNavItem={id:string;label:string;icon:Icon;disabled?:boolean;unavailable?:string;href?:string;reenter?:boolean};
 type Session={teacherId:string;workspaceId:string;workspaceRole:string;workspace:string;accessToken:string;expiresAt:string;restrictedPilot?:boolean;[key:string]:unknown};
 type Access={teacherId?:string;workspaceId?:string;workspaceRole?:string;restrictedPilot?:boolean;financeRead?:boolean;financeWrite?:boolean};
 type BrowserSession={enabled:boolean;accept(session:Session):void;stop():void;restore():Promise<Session|null>;fresh():Promise<void>;watch(renew:(s:Session)=>void,end:()=>void,unavailable:()=>void):void};
@@ -130,7 +130,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   const d=cache.data,profile=d.profile as ProfileRow|undefined;
   const account=scope&&phase==='ready'?{accountId:scope.workspaceId+':'+scope.teacherId,role:'teacher' as const,displayName:profile?.displayName??session?.workspace,roleLabel:roleTitle(scope.role)}:null;
   const card=studentCard;
-  const navigation=routeNav.filter(n=>!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:'Раздел ещё не подключён к React-кабинету.'}:{})}));
+  const navigation=routeNav.filter(n=>!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:'Раздел ещё не подключён к React-кабинету.'}:{}),...((route===n.id&&((n.id==='overview'&&feature!==null)||(n.id==='students'&&card!==null)))?{reenter:true}:{})}));
   const routeStatus=phase==='ready'?statusOf(cache,required().filter(k=>k!=='practiceResults')):'loading';
   return {phase,account,routeId:route,title:routeNav.find(n=>n.id===route)?.label??'Кабинет',navigation,scope,today:calendarDay(now()),status:routeStatus,notice,data:{...d},homeReader,
    calendar:{day:calendarDate,mode:calendarMode,miniDay:miniDate,miniStatus:statusOf(cache,[calendarMonthReadKey(miniDate)]),seed,model:calendarModel()},
@@ -159,7 +159,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    else if(auth&&response.status===403&&checkPermission&&scope?.restricted&&path!=='teacher/me'){
     try{await raw('teacher/me',{checkPermission:false});}catch(err){if((err as {status?:number}).status===401)end('Сессия завершилась.');}
    }
-   const error=Object.assign(new Error(safeError(response.status)),{status:response.status});throw error;
+   const error=Object.assign(new Error(!auth&&path==='teacher-sessions'&&response.status===401?'Неверная почта или пароль. Проверьте данные и попробуйте снова.':safeError(response.status)),{status:response.status});throw error;
   }
   if(response.status===204)return null;
   try{return await response.json();}catch{throw Error('Сервер вернул несовместимый ответ.');}

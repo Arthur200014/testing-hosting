@@ -1,3 +1,4 @@
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useRef,useState} from 'react';
@@ -7,6 +8,7 @@ import type {Card,StudentData,StudentAction,StudentWrite,StudentTab,Source,Histo
 import {roster,memberships,relations,attendance,originTarget,profile,editCommand,allowedSources,workFeed,sourceUrl,gradeCommand,feedbackPayload,beginFeedback,feedbackCommand} from './students-data';
 import {StudentCreateDialog} from './student-lifecycle';
 import {useLeaveGuard,type RegisterLeaveGuard} from '../leave-guard';
+import '../route-base.css';
 import './students-route.css';
 
 const tabs={attendance:'Посещение',tasks:'Задания',results:'Результаты',feedback:'Обратная связь',classes:'Классы',profile:'Профиль'} as const;
@@ -58,7 +60,7 @@ function StudentCard({data,card,student,financeRead,workStatus,feedbackStatus,wr
 }
 function Profile({student}:{student:TeacherStudentView}){return <dl className="tas-stu-profile">{profile(student).details.map(d=><div key={d.label}><dt>{d.label}</dt><dd>{d.value}</dd></div>)}</dl>;}
 function InfoModal({title,children,close,locked=false}:{title:string;children:ReactNode;close:()=>void;locked?:boolean}){
- const ref=useRef<HTMLDialogElement>(null);useEffect(()=>{const n=ref.current;if(n&&!n.open)n.showModal();return ()=>{if(n?.open)n.close();};},[]);
+ const ref=useRef<HTMLDialogElement>(null);useNativeDialog(ref);
  return <dialog ref={ref} className="tas-stu-dialog" aria-label={title} onCancel={e=>{e.preventDefault();if(!locked)close();}}><header><h2>{title}</h2><button type="button" disabled={locked} aria-label="Закрыть" onClick={close}>×</button></header>{children}</dialog>;
 }
 function ProfileEditor({student,write,refresh,close,onSaved,registerLeaveGuard}:{student:TeacherStudentView;write:Props['write'];refresh:Props['refresh'];close:()=>void;onSaved:(s:string)=>void;registerLeaveGuard?:RegisterLeaveGuard}){

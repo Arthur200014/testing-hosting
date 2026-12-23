@@ -20,7 +20,16 @@ try{
  await format.press('Enter');await format.press('Escape');assert.equal(await format.getAttribute('aria-expanded'),'false');assert(await format.evaluate(el=>el===document.activeElement));
  assert(await page.getByRole('combobox',{name:'Заблокирован'}).isDisabled());
  await save.click();assert.equal(await member.getAttribute('aria-invalid'),'true');assert(await member.evaluate(el=>el===document.activeElement));
- await member.click();await page.getByRole('searchbox',{name:'Поиск вариантов'}).fill('Ученик 104');assert.equal(await page.getByRole('option').count(),1);await page.getByRole('option',{name:'Ученик 104'}).click();
+ await member.focus();await member.press('Enter');await page.keyboard.press('Tab');
+ const search=page.getByRole('combobox',{name:'Поиск вариантов'});
+ assert(await search.evaluate(el=>el===document.activeElement),'Tab enters search in long list');
+ await search.fill('Ученик 104');await search.press('Home');assert.equal(await search.evaluate(el=>el.selectionStart),0,'Home caret');
+ await search.press('End');assert.equal(await search.evaluate(el=>el.selectionStart),10,'End caret');
+ await search.press('ArrowDown');assert.equal(await search.getAttribute('aria-activedescendant'),await page.getByRole('option').getAttribute('id'));
+ await search.press('Escape');assert(await member.evaluate(el=>el===document.activeElement));
+ await member.press('Enter');await member.press('Tab');await search.press('Tab');
+ assert(await save.evaluate(el=>el===document.activeElement),'Tab from search continues from trigger');
+ await member.click();await search.fill('Ученик 104');assert.equal(await page.getByRole('option').count(),1);await page.getByRole('option',{name:'Ученик 104'}).click();
  await save.click();assert.deepEqual(JSON.parse(await page.locator('#payload').textContent()),{format:'individual',member:'s104'});
  await page.getByRole('button',{name:'Сброс'}).click();await page.waitForFunction(()=>document.querySelector('select[name=format]').value==='individual'&&document.querySelector('select[name=member]').value==='');assert.equal(await selectValue(member),'');assert.equal(await selectValue(format),'individual','controlled selection unchanged on native reset');
  await page.getByRole('button',{name:'Открыть форму'}).click();let modal=page.getByRole('dialog',{name:'Форма'}),choice=modal.getByRole('combobox',{name:'Выбор'});
@@ -38,6 +47,13 @@ try{
  const app=await context.newPage();app.on('pageerror',e=>errors.push(e.message));await context.route('**/*',r=>new URL(r.request().url()).origin===fixture.origin?r.continue():r.abort('blockedbyclient'));
  await app.goto(fixture.url+'teacher.html');await app.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();await app.getByRole('button',{name:'Повторить',exact:true}).click();
  await app.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');await app.getByLabel('Пароль',{exact:true}).fill(teacherPassword);await app.getByRole('button',{name:'Войти',exact:true}).click();await chooseSelect(app.getByRole('combobox',{name:'Выберите кабинет'}),'north');await app.getByRole('button',{name:'Войти',exact:true}).click();await app.locator('[data-cabinet-role=teacher]').waitFor();
+ await app.getByRole('button',{name:'Оформление',exact:true}).click();
+ const actualSettings=app.getByRole('dialog',{name:'Оформление'}),actualFonts=actualSettings.getByRole('combobox',{name:'Шрифты'}),actualSearch=actualSettings.getByRole('combobox',{name:'Поиск вариантов'});
+ await actualFonts.focus();await actualFonts.press('Enter');await app.keyboard.press('Tab');assert(await actualSearch.evaluate(el=>el===document.activeElement));
+ await actualSearch.fill('Manrope');await actualSearch.press('Home');assert.equal(await actualSearch.evaluate(el=>el.selectionStart),0);
+ await actualSearch.press('End');assert.equal(await actualSearch.evaluate(el=>el.selectionStart),7);
+ await actualSearch.press('Tab');assert(await actualSettings.getByRole('combobox',{name:'Отделка'}).evaluate(el=>el===document.activeElement));
+ await actualSettings.getByRole('button',{name:'Готово'}).click();
  await app.locator('[data-cabinet-nav="overview"]').click();const filter=app.getByRole('combobox',{name:'Формат',exact:true});await filter.waitFor();
  for(const width of [1440,390]){
   await app.setViewportSize({width,height:844});

@@ -185,11 +185,11 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
       <button type="button" key={t.id} aria-pressed={t.id===scope||t.id==='all'&&checklist} onClick={()=>selectScope(t.id)}>{t.label}</button>)}</nav>
     {status==='ready'&&checklist&&<nav className="tas-dz-stage-tabs" aria-label="Этапы сдачи">
         {stages.map(s=><button type="button" key={s.id} data-stage={s.id} aria-pressed={stage===s.id} aria-controls="tas-dz-current-stage" onClick={()=>setStage(s.id)}>
-          <span className="tas-dz-stage-label">{s.name}</span><span className="tas-dz-stage-count" aria-label={`Заданий: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
+          <span className="tas-dz-stage-label">{s.name}</span><span className="tas-dz-stage-count" aria-label={`Назначений: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
         </button>)}
       </nav>}
     <div className="tas-dz-toolbar"><label><span>Поиск</span><input type="search" value={query} placeholder={checklist?'Ученик или название задания':'Название или ученик'} onChange={e=>{setQuery(e.currentTarget.value);setPages({});}}/></label>
-      {checklist&&<button type="button" aria-pressed={onlyLate} onClick={toggleLate}>Только просроченные{status==='ready'&&<span className="tas-dz-filter-count" aria-hidden="true"> {matching.filter(c=>c.late>0).length}</span>}</button>}
+      {checklist&&<button type="button" aria-pressed={onlyLate} onClick={toggleLate}>Только просроченные{status==='ready'&&<span className="tas-dz-filter-count" aria-hidden="true"> {matching.reduce((n,c)=>n+c.late,0)}</span>}</button>}
     {status==='ready'&&!nested&&!controller.restricted&&scope==='all'&&<details className="tas-dz-secondary-actions" open={adminExpanded} onToggle={e=>setAdminExpanded(e.currentTarget.open)}><summary>Дополнительные действия</summary>
       <div className="tas-dz-form-actions"><button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>
       <button type="button" onClick={()=>beginAdmin('native-bulk')}>Назначить встроенное ДЗ ученикам</button>
@@ -200,12 +200,12 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
     {status==='error'&&<p role="alert" className="tas-dz-message">Не удалось загрузить задания. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>}
     {status==='ready'&&checklist&&<>
       <section id="tas-dz-current-stage" data-tas-surface data-tas-tone={stage==='review'?'review':stage==='waiting'?'wait':'results'} className="tas-dz-stage" data-stage={stage} aria-labelledby="tas-dz-stage-title">
-        <div className="tas-dz-stage-head"><div><h2 id="tas-dz-stage-title">{currentStage.name}</h2><p>{currentStage.description}</p></div></div>
+        <div className="tas-dz-stage-head"><div><h2 id="tas-dz-stage-title">{currentStage.name}</h2><p>{currentStage.description} · Назначений: {stageItems.length}{stage==='review'&&<> · Ответов учеников: {stageItems.reduce((n,c)=>n+c.review,0)}</>}</p></div></div>
         {stageItems.length?<ul>{pageOf(stageItems,stage).map(renderCard)}</ul>:
           <p className="tas-dz-empty">{filter||onlyLate?'Нет заданий по выбранным фильтрам':stage==='review'?'Нет работ, ожидающих проверки':stage==='waiting'?'Нет назначений, ожидающих сдачи':'Проверенных работ пока нет'}</p>}
         {pager(stageItems.length,stage)}
       </section>
-      <p className="tas-dz-limits">Из последних назначений. У групп внутри задания видны статусы отдельных учеников.</p>
+      <p className="tas-dz-limits">Счётчики этапов — назначения, не ответы: групповое назначение считается один раз. Просроченные — отдельные несданные работы учеников. {nested?'До 300 последних встроенных назначений занятия.':'До 300 последних встроенных назначений (по ученикам) и внешние ДЗ. Внешние сдачи не требуют ручной проверки.'}</p>
     </>}
     {status==='ready'&&scope==='templates'&&<section data-tas-surface className="tas-dz-list">
       <div className="tas-dz-stage-head"><h2>Шаблоны заданий</h2>{!nested&&!controller.restricted&&<button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>}</div>{loadError(['nativeTasks'])}

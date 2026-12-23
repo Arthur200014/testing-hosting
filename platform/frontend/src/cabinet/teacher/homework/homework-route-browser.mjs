@@ -85,21 +85,21 @@ try {
   assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
   assert.equal(await page.locator('.tas-dz-stage').count(),1);
   assert.equal(await page.locator('.tas-dz-card-prompt').getByText('Постройте график и обоснуйте ответ.',{exact:true}).count(),1,'preview uses actual native condition');
-  assert.equal(await waiting.getByLabel('Заданий: 1').count(),1);
-  assert.equal(await review.getByLabel('Заданий: 1').count(),1);
-  assert.equal(await checked.getByLabel('Заданий: 1').count(),1);
+  assert.equal(await waiting.getByLabel('Назначений: 1').count(),1);
+  assert.equal(await review.getByLabel('Назначений: 1').count(),1);
+  assert.equal(await checked.getByLabel('Назначений: 1').count(),1);
   assert.equal(await review.getAttribute('aria-pressed'),'true');
   if(process.env.TAS_BROWSER_ARTIFACTS){await mkdir(process.env.TAS_BROWSER_ARTIFACTS,{recursive:true});await page.screenshot({path:process.env.TAS_BROWSER_ARTIFACTS+'/desktop.png'});}
   await page.getByRole('searchbox').fill('дроби');assert.equal(await page.locator('[data-tas-homework-card]').count(),0);
   await page.getByText('Нет заданий по выбранным фильтрам',{exact:true}).waitFor();
-  assert.equal(await checked.getByLabel('Заданий: 1').count(),1);
+  assert.equal(await checked.getByLabel('Назначений: 1').count(),1);
   await checked.focus();await page.keyboard.press('Enter');
   assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
   assert.equal(await page.locator('[data-tas-homework-card]').getByText('0%',{exact:true}).count(),1);
   await page.getByRole('searchbox').clear();
   await page.getByRole('button',{name:'Только просроченные'}).click();assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
   assert.equal(await review.getAttribute('aria-pressed'),'true','mixed review group containing overdue pupil remains discoverable');
-  assert.equal(await waiting.getByLabel('Заданий: 0').count(),1);
+  assert.equal(await waiting.getByLabel('Назначений: 0').count(),1);
   await page.getByRole('button',{name:'Только просроченные'}).click();
   const opener=page.getByRole('button',{name:/Графики параметров/});
   await opener.focus();await page.keyboard.press('Enter');
@@ -115,7 +115,7 @@ try {
   await dialog.waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.activeElement?.closest('[data-tas-homework-card]')?.getAttribute('data-tas-homework-card')==='native:g1:batch');
   assert.equal(await waiting.getAttribute('aria-pressed'),'true','graded group moves to waiting due to remaining unsent pupil');
-  assert.equal(await review.getByLabel('Заданий: 0').count(),1);
+  assert.equal(await review.getByLabel('Назначений: 0').count(),1);
   await page.getByRole('button',{name:'+ Добавить ДЗ'}).click();
   const compose=page.getByRole('dialog',{name:'Назначить ДЗ'});
   await chooseSelect(compose.getByLabel('Тип получателя'), 'group');

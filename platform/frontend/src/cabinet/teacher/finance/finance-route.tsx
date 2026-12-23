@@ -1,3 +1,4 @@
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useRef,useState} from 'react';
@@ -7,6 +8,7 @@ import type {FinanceData,FinanceState,FinanceWrite,Period,Ledger} from './financ
 import {analytics,invoiceModel,paymentModel,subscriptionModel,currency,moneyCents,invoiceStatus,invoiceStatuses,remaining,createInvoiceCommand,recordPaymentCommand,cancelInvoiceCommand,subscriptionCommand,shiftPeriod} from './finance-data';
 import {ClassPricePanel} from './class-price-route';
 import {useLeaveGuard,type RegisterLeaveGuard} from '../leave-guard';
+import '../route-base.css';
 import './finance-route.css';
 
 export type FinanceAction={kind:'route';route:'analytics'|'invoices'|'subscriptions'|'pupil-report'|'calendar';invoiceId?:string;create?:boolean}|{kind:'period';patch:Partial<FinanceState>}|{kind:'invoice';id:string}|{kind:'retry-payments'}|{kind:'retry'};
@@ -59,7 +61,7 @@ function FinanceForm({modal,data,today,write,done,close,registerLeaveGuard}:{mod
  const [busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[dirty,setDirty]=useState(false),[error,setError]=useState('');
  const pending=useRef<FinanceWrite|null>(null),dialog=useRef<HTMLDialogElement>(null);
  useLeaveGuard(registerLeaveGuard,()=>!busy&&!locked&&(!dirty||window.confirm('Отменить несохранённые изменения?')));
- useEffect(()=>{const n=dialog.current;if(n&&!n.open)n.showModal();return ()=>{if(n?.open)n.close();};},[]);
+ useNativeDialog(dialog);
  function localReset(s:TeacherSubscriptionView|undefined){if(!s?.resetAt)return '';const d=new Date(s.resetAt);return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16);}
  const changeStudent=(id:string)=>{setMembershipId(id);if(modal.kind==='subscription'){const row=data.subscriptions?.find(s=>s.membershipId===id);setRevision(row?.updatedAt??null);setPackageSize(row?.packageSize??8);setLessonPrice(String(row?.lessonPrice??''));setBaseLessonCount(String(row?.baseLessonCount??''));setResetAt(localReset(row));}};
  const cancel=()=>{if(!busy&&!locked&&(!dirty||window.confirm('Отменить несохранённые изменения?')))close();};
@@ -81,7 +83,7 @@ function FinanceForm({modal,data,today,write,done,close,registerLeaveGuard}:{mod
 
 function IncomeDialog({invoices,close,choose,create}:{invoices:Invoice[];close:()=>void;choose:(id:string)=>void;create:()=>void}){
  const ref=useRef<HTMLDialogElement>(null);
- useEffect(()=>{const n=ref.current;if(n&&!n.open)n.showModal();return ()=>{if(n?.open)n.close();};},[]);
+ useNativeDialog(ref);
  const open=invoices.filter(i=>!i.cancelledAt&&remaining(i)>0);
  return <dialog ref={ref} className="tas-fin-dialog" aria-label="Добавить доход" onCancel={e=>{e.preventDefault();close();}}><header className="tas-fin-header"><h2>Добавить доход</h2><button type="button" aria-label="Закрыть" onClick={close}>×</button></header><p>Выберите счёт, по которому уже получена оплата. Платёж не выполняется.</p><div className="tas-fin-panel">{open.map(i=><button type="button" key={i.id} onClick={()=>choose(i.id)}>{i.studentName} · {i.description} · {currency(remaining(i))}</button>)}{!open.length&&<p>Нет неоплаченных счетов.</p>}<button type="button" onClick={create}>Создать счёт</button></div></dialog>;
 }

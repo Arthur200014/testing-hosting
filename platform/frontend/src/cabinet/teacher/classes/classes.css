@@ -91,7 +91,7 @@
 .tas-class-error{color:var(--tas-late,#ffd2c6);background:var(--tas-late-bg,#952f273c);padding:10px;border-radius:var(--tas-radius-control,12px)}
 .tas-class-description{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:1110px){.tas-classes-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.tas-classes-filter{grid-template-columns:repeat(4,minmax(0,1fr))}.tas-classes-query{grid-column:1/-1}}
-@media(max-width:690px){.tas-classes-grid{grid-template-columns:1fr}.tas-classes-filter{grid-template-columns:repeat(2,minmax(0,1fr))}.tas-class-card{min-height:156px}.tas-class-card-title h3{font-size:20px}}
+@media(max-width:690px){.tas-classes-grid{grid-template-columns:1fr}.tas-classes-filter{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.tas-class-card{min-height:156px}.tas-class-card-title h3{font-size:20px}}
 @media(max-width:400px){.tas-classes-hero{align-items:flex-start;flex-direction:column}.tas-class-sheet{padding:14px}.tas-class-next,.tas-class-roster li{flex-wrap:wrap}.tas-classes-filter label{font-size:12px}.tas-classes-filter :is(input,select){padding-inline:7px}}
 /* Operate: preserve the 166px classroom card, with less redundant metadata. */
 .tas-classes-filter-status{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-block:8px 0;color:var(--tas-muted);min-height:44px}

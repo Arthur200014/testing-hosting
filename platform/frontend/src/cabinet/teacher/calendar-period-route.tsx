@@ -6,6 +6,7 @@ import {calendarInitialMinute,calendarNow,clock,occurrenceSeed} from './calendar
 import {CalendarPlanner} from './calendar-route';
 import {buildPeriod,periodDays,periodShift,miniShift} from './calendar-period-data';
 import type {RegisterLeaveGuard} from './leave-guard';
+import './route-base.css';
 import './calendar-period-route.css';
 export type PeriodAction={kind:'day';day:string}|{kind:'mode';mode:'day'|'week'|'month';day:string}|{kind:'mini-date';day:string}|{kind:'lesson';id:string}|{kind:'retry'};
 type Props={model:CalendarModel;mode:'week'|'month';today:string;miniDay:string;miniStatus:'ready'|'loading'|'error';onAction:(a:PeriodAction)=>void|Promise<void>;save:(c:PlanCommand)=>Promise<void>;refresh:()=>Promise<void>;registerLeaveGuard?:RegisterLeaveGuard};

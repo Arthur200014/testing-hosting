@@ -24,7 +24,7 @@
 .tas-lj button.tas-lj-link:hover:not(:disabled){text-decoration:underline;background:none}
 .tas-lj-workspace{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(0,1fr);align-items:start;gap:18px}
 .tas-lj [hidden]{display:none}
-.tas-lj-panel{display:grid;gap:13px;min-width:0;border-radius:var(--tas-radius-panel,24px);background:var(--tas-surface,#1d3046);border:1px solid var(--tas-surface-edge,#426484);padding:22px}
+.tas-lj-panel{color:inherit;display:grid;gap:13px;min-width:0;border-radius:var(--tas-radius-panel,24px);background:var(--tas-surface,#1d3046);border:1px solid var(--tas-surface-edge,#426484);padding:22px}
 .tas-lj-people{list-style:none;padding:0;margin:0}
 .tas-lj-people>li{padding-block:12px;border-top:1px solid var(--tas-line,#49627e);display:flex;gap:12px;justify-content:space-between;align-items:start}
 .tas-lj-people>li>button{flex:0 0 auto}

@@ -1,5 +1,3 @@
-.tas-report-route{font-family:var(--tas-font);color:var(--tas-ink);display:grid;gap:20px;min-width:0}
-.tas-report-route *{box-sizing:border-box}
 .tas-report-route :is(h1,h2){font-family:var(--tas-font-heading);margin:0;line-height:1.2}
 .tas-report-route h1{font-size:clamp(2rem,4vw,2.7rem)}
 .tas-report-route header,.tas-report-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -8,7 +6,6 @@
 .tas-report-route :is(button,select){min-height:44px;font:inherit;color:var(--tas-ink);background:var(--tas-field);border:1px solid var(--tas-line);border-radius:14px;padding:8px 14px;max-width:100%}
 .tas-report-route button{cursor:pointer}
 .tas-report-route button:disabled{opacity:.5;cursor:not-allowed}
-.tas-report-route :is(button,select):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
 .tas-report-panel{min-width:0;display:grid;gap:12px;padding:22px;border-radius:24px;border:1px solid var(--tas-surface-edge);background:var(--tas-surface)}
 .tas-report-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
 .tas-report-metrics .tas-report-panel>strong{font-family:var(--tas-font-heading);font-size:2rem;color:var(--tas-accent)}

@@ -4,6 +4,7 @@ import type {TeacherStudentView,TeacherLessonView,TeacherHomeworkAssignmentView,
 import {teacherReportModel} from '../../../../../teacher-report.mjs';
 // @ts-expect-error Existing deadline status.
 import {nativeHomeworkDeadlineStatus} from '../../../../../homework-deadline.mjs';
+import '../route-base.css';
 import './report-route.css';
 export type ReportData={students?:TeacherStudentView[];lessons?:TeacherLessonView[];assignments?:TeacherHomeworkAssignmentView[];nativeAssignments?:NativeAssignmentView[];tests?:TeacherTestResultView[];liveTests?:TeacherLiveTestAttemptView[];mocks?:TeacherMockResultView[]};
 type Item={title:string;details:string[];pill:string;warn:boolean;feedback:string};

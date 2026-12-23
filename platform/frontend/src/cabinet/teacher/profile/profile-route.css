@@ -30,4 +30,4 @@
 @media(max-width:720px){.tap-layout{grid-template-columns:minmax(0,1fr)}.tap-nav button{flex:1 0 auto}}
 @media print{.tap-nav,.tas-account-context,.tas-account-route form,.tas-account-route dialog{display:none!important}}
 
-.tas-account-route .tas-account-context{background:transparent;border:0;box-shadow:none;padding:0;align-content:start}
+.tas-account-route .tas-account-context{color:inherit;background:transparent;border:0;box-shadow:none;padding:0;align-content:start}

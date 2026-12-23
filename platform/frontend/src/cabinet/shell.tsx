@@ -23,7 +23,7 @@ export function CabinetIcon({name}:{name:CabinetIconName}) {
 }
 
 export type CabinetNavItem = Readonly<{
-  id:string;label:string;icon:CabinetIconName;href?:string;badge?:number;disabled?:boolean;unavailable?:string;
+  id:string;label:string;icon:CabinetIconName;href?:string;badge?:number;disabled?:boolean;unavailable?:string;reenter?:boolean;
 }>;
 export type CabinetShellProps = Readonly<{
   role:'teacher'|'student'|'representative';
@@ -100,6 +100,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
   const choose=(target:string,keyboard=false)=>{
     setExpanded(false);
     if(target!==currentRoute){focusAfterRoute.current=keyboard;navigate(target);}
+    else if(items.some(item=>item.id===target&&item.reenter))navigate(target);
     else if(expanded)content.current?.focus({preventScroll:true});
   };
   return <div className="tas-cab-frame" data-tas-react-shell data-cabinet-role={role} data-cabinet-route={currentRoute}

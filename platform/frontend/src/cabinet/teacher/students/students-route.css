@@ -1,16 +1,10 @@
-.tas-stu-route{font-family:var(--tas-font);color:var(--tas-ink);display:grid;gap:20px;min-width:0}
-.tas-stu-route *{box-sizing:border-box}
 .tas-stu-route :is(h1,h2,h3),.tas-stu-dialog h2{font-family:var(--tas-font-heading);line-height:1.2;margin:0;overflow-wrap:anywhere}
 .tas-stu-route h1{font-size:clamp(2rem,4vw,2.7rem)}
 .tas-stu-route h2,.tas-stu-dialog h2{font-size:1.45rem}
 .tas-stu-route header,.tas-stu-controls,.tas-stu-dialog header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .tas-stu-route header,.tas-stu-dialog header{justify-content:space-between}
 .tas-stu-route p,.tas-stu-route small,.tas-stu-route dt,.tas-stu-dialog dt{color:var(--tas-muted);line-height:1.5;margin:0;overflow-wrap:anywhere}
-.tas-stu-route button,.tas-stu-dialog button{font:inherit;min-height:44px;min-width:44px;padding:8px 14px;color:var(--tas-ink);background:var(--tas-surface-soft);border:1px solid var(--tas-line);border-radius:14px;cursor:pointer}
-.tas-stu-route button:disabled,.tas-stu-dialog button:disabled{opacity:.55;cursor:not-allowed}
-.tas-stu-route button[aria-pressed=true]{background:var(--tas-selected);border-color:var(--tas-accent)}
-.tas-stu-route :is(button,input,textarea,select,a):focus-visible,.tas-stu-dialog :is(button,input,textarea):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
-.tas-stu-route .tas-stu-primary,.tas-stu-dialog .tas-stu-primary{background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent;font-weight:600}
+.tas-stu-route button,.tas-stu-dialog button{padding:8px 14px;border-radius:14px}
 .tas-stu-panel{display:grid;gap:16px;min-width:0;background:var(--tas-surface);border:1px solid var(--tas-surface-edge);border-radius:24px;padding:20px}
 .tas-stu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .tas-stu-person{display:flex;align-items:center;gap:12px;min-width:0}

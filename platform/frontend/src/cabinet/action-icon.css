@@ -12,3 +12,4 @@ button.tas-action-icon:disabled{opacity:.55}
 .tas-results .tas-action-icon{color:var(--tas-results-accent,var(--tas-ink,currentColor))}
 [data-tas-appearance][data-theme-id] button.tas-action-icon{width:44px;min-width:44px;min-height:44px;padding:0}
 .tas-lib-item-open .tas-action-glyph{margin-inline-start:auto}
+.tas-action-tooltip{position:fixed;z-index:10001;box-sizing:border-box;max-width:min(260px,calc(100vw - 16px));padding:7px 10px;border:1px solid var(--tas-control-border,#718296);border-radius:8px;background:var(--tas-dialog,#233a50);color:var(--tas-ink,#fff);box-shadow:0 4px 14px #0004;font:500 13px/1.35 var(--tas-font,system-ui,sans-serif);overflow-wrap:anywhere}

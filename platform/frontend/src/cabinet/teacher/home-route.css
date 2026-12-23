@@ -1,5 +1,4 @@
-.tas-home-route{color:var(--tas-ink);font-family:var(--tas-font);max-inline-size:1440px;margin-inline:auto;display:grid;gap:24px;min-width:0}
-.tas-home-route *{box-sizing:border-box}
+.tas-home-route{max-inline-size:1440px;margin-inline:auto;gap:24px}
 .tas-home-route h1,.tas-home-route h2{font-family:var(--tas-font-heading);font-weight:600;line-height:1.15;letter-spacing:-.025em;margin:0;overflow-wrap:anywhere}
 .tas-home-route h1{font-size:clamp(2rem,4vw,3rem)}
 .tas-home-route h2{font-size:clamp(1.25rem,2vw,1.65rem)}
@@ -7,11 +6,8 @@
 .tas-home-hero-note,.tas-home-focus p,.tas-home-message{color:var(--tas-muted);line-height:1.5;margin:8px 0}
 .tas-home-kicker{color:var(--tas-muted);font-size:.875rem;line-height:1.4;margin:0 0 6px}
 .tas-home-actions,.tas-home-day-nav,.tas-home-panel footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.tas-home-route button{font:inherit;min-height:44px;border-radius:var(--tas-radius-md,14px);border:1px solid var(--tas-line);color:var(--tas-ink);background:var(--tas-surface-soft);padding:10px 16px;cursor:pointer;line-height:1.2}
+.tas-home-route button{border-radius:var(--tas-radius-md,14px);padding:10px 16px;line-height:1.2}
 .tas-home-route button:hover:not(:disabled){background:var(--tas-selected)}
-.tas-home-route button:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
-.tas-home-route button:disabled{opacity:.55;cursor:not-allowed}
-.tas-home-route button.tas-home-primary{background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent;font-weight:600}
 .tas-home-route button.tas-home-primary:hover:not(:disabled){filter:brightness(.94)}
 .tas-home-route .tas-home-link{background:none;border:0;text-decoration:underline;padding-inline:4px}
 .tas-home-agenda-grid,.tas-home-work-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:20px;align-items:stretch}

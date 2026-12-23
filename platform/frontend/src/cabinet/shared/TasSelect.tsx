@@ -29,9 +29,9 @@ const MAX_ITEMS_BEFORE_SEARCH=12;
  */
 export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
  {children,value,defaultValue,onChange,onInvalid,autoFocus,disabled,required,className,id,style,'aria-label':explicitLabel,'aria-labelledby':labelledBy,'aria-describedby':describedBy,...props},ref){
- const uid=useId(),listId=uid+'-list',errorId=uid+'-error',triggerId=id?id+'-trigger':uid+'-trigger';
+ const uid=useId(),listId=uid+'-list',errorId=uid+'-error',hintId=uid+'-hint',triggerId=id?id+'-trigger':uid+'-trigger';
  const native=useRef<HTMLSelectElement|null>(null),trigger=useRef<HTMLButtonElement>(null),popup=useRef<HTMLDivElement>(null),searchInput=useRef<HTMLInputElement>(null);
- const [selected,setSelected]=useState(String(value??defaultValue??'')),[open,setOpen]=useState(false),[active,setActive]=useState(''),[query,setQuery]=useState(''),[label,setLabel]=useState(explicitLabel||''),[invalid,setInvalid]=useState(false);
+ const [selected,setSelected]=useState(String(value??defaultValue??'')),[open,setOpen]=useState(false),[active,setActive]=useState(''),[query,setQuery]=useState(''),[label,setLabel]=useState(explicitLabel||''),[invalid,setInvalid]=useState(false),[searchFocused,setSearchFocused]=useState(false);
  const [portal,setPortal]=useState<HTMLElement|null>(null),[placement,setPlacement]=useState<CSSProperties>({});
  const typeahead=useRef({value:'',at:0}), controlledValue=useRef(value);controlledValue.current=value;
  const options=choicesFrom(children), current=String(value??selected), visible=options.filter(x=>!query||norm(x.label).includes(norm(query))), searchable=options.length>MAX_ITEMS_BEFORE_SEARCH;
@@ -60,7 +60,7 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
  },[]);
  useEffect(()=>{if(autoFocus)trigger.current?.focus();},[autoFocus]);
  useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
- const close=(focus=false)=>{setOpen(false);setQuery('');if(focus)trigger.current?.focus({preventScroll:true});};
+ const close=(focus=false)=>{setOpen(false);setQuery('');setSearchFocused(false);if(focus)trigger.current?.focus({preventScroll:true});};
  const unavailable=()=>!!native.current?.matches(':disabled');
  const show=(initial=current)=>{
    if(disabled||unavailable()||options.length===0)return;
@@ -117,7 +117,15 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
    if(unavailable())return;
    const key=event.key, candidates=visible.filter(x=>!x.disabled), highlighted=candidates.find(x=>x.value===active);
    if(key==='Escape'&&open){event.preventDefault();event.stopPropagation();close(true);return;}
-   if(key==='Tab'&&open){close();if(inSearch){event.preventDefault();trigger.current?.focus();}return;}
+   if(key==='Tab'&&open){
+     if(!inSearch&&!event.shiftKey&&searchable){event.preventDefault();searchInput.current?.focus();return;}
+     // The portal is at the end of the dialog/frame, not beside the control.
+     // Restore the trigger synchronously then allow the native sequential focus
+     // algorithm to advance from it (including modal focus containment).
+     if(inSearch)trigger.current?.focus({preventScroll:true});
+     close();return;
+   }
+   if(inSearch&&(['Home','End','ArrowLeft','ArrowRight'].includes(key)||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey))return;
    if(['ArrowDown','ArrowUp','Home','End'].includes(key)){
      event.preventDefault();
      if(!open){show(key==='End'?options.filter(x=>!x.disabled).at(-1)?.value:key==='Home'?options.find(x=>!x.disabled)?.value:current);return;}
@@ -129,7 +137,7 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
      event.preventDefault();
      if(!open)show();else if(highlighted)choose(highlighted);return;
    }
-   if(!inSearch&&key==='/'&&open&&searchable){event.preventDefault();searchInput.current?.focus();return;}
+   
    if(!inSearch&&key.length===1&&!event.ctrlKey&&!event.altKey&&!event.metaKey){
      event.preventDefault();
      const now=Date.now();const buffer=now-typeahead.current.at<750?typeahead.current.value+key:key;
@@ -146,14 +154,15 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
    <select {...props} className="tas-select-proxy" id={id} ref={connect} value={value} defaultValue={defaultValue} disabled={disabled} required={required} tabIndex={-1} aria-hidden="true"
      onFocus={()=>trigger.current?.focus({preventScroll:true})} onChange={event=>{setSelected(event.currentTarget.value);setInvalid(!event.currentTarget.validity.valid);onChange?.(event);}} onInvalid={event=>{event.preventDefault();setInvalid(true);trigger.current?.focus();onInvalid?.(event);}}>{children}</select>
    <button ref={trigger} id={triggerId} type="button" className="tas-select-trigger" role="combobox" aria-haspopup="listbox" aria-expanded={open}
-     aria-label={explicitLabel||(!labelledBy?label||'Выберите вариант':undefined)} aria-labelledby={labelledBy} aria-describedby={[describedBy,invalid?errorId:undefined].filter(Boolean).join(' ')||undefined} aria-controls={open?listId:undefined}
-     aria-activedescendant={open&&activeIndex>=0?listId+'-'+activeIndex:undefined} aria-required={required||undefined} aria-invalid={invalid||undefined} disabled={disabled||!options.length}
+     aria-label={explicitLabel||(!labelledBy?label||'Выберите вариант':undefined)} aria-labelledby={labelledBy} aria-describedby={[describedBy,invalid?errorId:undefined,searchable?hintId:undefined].filter(Boolean).join(' ')||undefined} aria-controls={open?listId:undefined}
+     aria-activedescendant={open&&!searchFocused&&activeIndex>=0?listId+'-'+activeIndex:undefined} aria-required={required||undefined} aria-invalid={invalid||undefined} disabled={disabled||!options.length}
      onClick={()=>open?close(true):show()} onKeyDown={event=>key(event)}>
      <span className="tas-select-value">{display}</span><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg>
    </button>
+   {searchable&&<span id={hintId} className="tas-select-hint">Откройте список и нажмите Tab для поиска.</span>}
    {invalid&&<span id={errorId} role="alert" className="tas-select-error">Выберите допустимый вариант.</span>}
    {open&&portal&&createPortal(<div ref={popup} className="tas-select-popup" style={{visibility:'hidden',...placement}}>
-     {searchable&&<input ref={searchInput} className="tas-select-search" type="search" aria-label="Поиск вариантов" aria-controls={listId} aria-activedescendant={activeIndex>=0?listId+'-'+activeIndex:undefined} placeholder="Поиск" value={query} onChange={event=>{const text=event.target.value;setQuery(text);setActive(options.find(x=>!x.disabled&&norm(x.label).includes(norm(text)))?.value??'');}} onKeyDown={event=>key(event,true)}/>}
+     {searchable&&<input ref={searchInput} className="tas-select-search" type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-haspopup="listbox" aria-label="Поиск вариантов" aria-controls={listId} aria-activedescendant={activeIndex>=0?listId+'-'+activeIndex:undefined} placeholder="Поиск вариантов" tabIndex={-1} onFocus={()=>setSearchFocused(true)} onBlur={()=>setSearchFocused(false)} value={query} onChange={event=>{const text=event.target.value;setQuery(text);setActive(options.find(x=>!x.disabled&&norm(x.label).includes(norm(text)))?.value??'');}} onKeyDown={event=>key(event,true)}/>}
      <div id={listId} role="listbox" aria-label={explicitLabel||label||'Варианты'} className="tas-select-list">
        {visible.map((choice,i)=><div id={listId+'-'+i} key={choice.value} role="option" data-value={choice.value} aria-selected={choice.value===current} aria-disabled={choice.disabled||undefined} data-active={choice.value===active}
          className="tas-select-option" onPointerMove={()=>{if(!choice.disabled)setActive(choice.value);}} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(choice)}><span>{choice.label}</span>{choice.value===current&&<span aria-hidden="true" className="tas-select-mark">✓</span>}</div>)}

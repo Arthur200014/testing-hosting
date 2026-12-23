@@ -1,14 +1,8 @@
-.tas-day-route{font-family:var(--tas-font);color:var(--tas-ink);display:grid;gap:20px;min-width:0}
-.tas-day-route *{box-sizing:border-box}
 .tas-day-header,.tas-day-controls,.tas-day-dialog header,.tas-day-dialog footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tas-day-header,.tas-day-dialog header{justify-content:space-between}
 .tas-day-route h1,.tas-day-dialog h2{font-family:var(--tas-font-heading);margin:0;line-height:1.2;font-size:clamp(1.7rem,3vw,2.4rem)}
 .tas-day-route p{margin:0;color:var(--tas-muted)}
-.tas-day-route button,.tas-day-dialog button{font:inherit;min-height:44px;min-width:44px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-md,14px);background:var(--tas-surface-soft);color:var(--tas-ink);cursor:pointer;padding:9px 14px}
-.tas-day-route button[aria-pressed=true],.tas-day-dialog button[aria-pressed=true]{background:var(--tas-selected);border-color:var(--tas-accent)}
-.tas-day-route button:focus-visible,.tas-day-dialog :is(button,input,textarea,select):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
-.tas-day-route button:disabled,.tas-day-dialog button:disabled{opacity:.55;cursor:not-allowed}
-.tas-day-route .tas-day-primary,.tas-day-dialog .tas-day-primary{background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent;font-weight:600}
+.tas-day-route button,.tas-day-dialog button{border-radius:var(--tas-radius-md,14px);padding:9px 14px}
 .tas-day-surface{padding:16px;background:var(--tas-surface);border:1px solid var(--tas-surface-edge);border-radius:var(--tas-radius-xl,24px)}
 .tas-day-hint{color:var(--tas-muted);font-size:.875rem;line-height:1.5;padding:8px 0}
 .tas-day-scroll{height:min(75vh,720px);min-height:340px;overflow:auto;overscroll-behavior:contain}
