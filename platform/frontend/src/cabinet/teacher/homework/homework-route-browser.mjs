@@ -116,30 +116,47 @@ try {
   await page.waitForFunction(()=>document.activeElement?.closest('[data-tas-homework-card]')?.getAttribute('data-tas-homework-card')==='native:g1:batch');
   assert.equal(await waiting.getAttribute('aria-pressed'),'true','graded group moves to waiting due to remaining unsent pupil');
   assert.equal(await review.getByLabel('Назначений: 0').count(),1);
-  await page.getByRole('button',{name:'+ Добавить ДЗ'}).click();
+  await page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
   const compose=page.getByRole('dialog',{name:'Назначить ДЗ'});
+  const nextTask=compose.getByRole('button',{name:'Далее: задание',exact:true}),nextDeadline=compose.getByRole('button',{name:'Далее: срок',exact:true});
+  const backStep=compose.getByRole('button',{name:'Назад',exact:true});
+  const writesCount=()=>page.evaluate(()=>window.records.length);
+  const assertStep=async(step)=>{assert.equal(await compose.locator('[aria-current=step]').textContent().then(x=>x.startsWith(step+'.')),true);assert.equal(await compose.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);};
+  await page.setViewportSize({width:320,height:844});await assertStep(1);assert.equal(await nextTask.isDisabled(),true);
+  assert.equal(await compose.getByRole('button',{name:'Создать и назначить',exact:true}).count(),0);
   await chooseSelect(compose.getByLabel('Тип получателя'), 'group');
   await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'g1');
+  await nextTask.click();await assertStep(2);assert.equal(await writesCount(),1);
+  await page.setViewportSize({width:390,height:844});
   await compose.getByLabel('Название задания').fill('Тригонометрия');
   await compose.getByLabel('Условие',{exact:true}).fill('Укажите корни.');
-  await chooseSelect(compose.getByLabel('Срок сдачи'), '48');
-  await compose.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+  await compose.getByLabel(/Ссылка на материал/).fill('ftp://example.invalid/x');await nextDeadline.click();await compose.getByText('Укажите корректные ссылки HTTP или HTTPS.',{exact:true}).waitFor();await assertStep(2);assert.equal(await writesCount(),1);
+  await compose.getByLabel(/Ссылка на материал/).fill('https://example.invalid/x');
+  await backStep.click();await assertStep(1);assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),'g1');
+  await nextTask.click();assert.equal(await compose.getByLabel('Название задания').inputValue(),'Тригонометрия');assert.equal(await compose.getByLabel('Условие',{exact:true}).inputValue(),'Укажите корни.');await nextDeadline.click();await assertStep(3);
+  assert.equal(await compose.locator('[aria-label="Получатели"]').getByText('Участников: 2',{exact:true}).count(),1);
+  assert.equal(await compose.locator('[aria-label="Задание"]').getByText('Тригонометрия',{exact:true}).count(),1);
+  await chooseSelect(compose.getByLabel('Срок сдачи'), '48');await backStep.click();await nextDeadline.click();assert.equal(await selectValue(compose.getByLabel('Срок сдачи')),'48');
+  assert.equal(await writesCount(),1);await page.setViewportSize({width:1440,height:900});await assertStep(3);
+  await compose.getByRole('button',{name:'Создать и назначить',exact:true}).click();
   await compose.getByRole('alert').filter({hasText:/Сервер не подтвердил/}).waitFor();
-  assert.equal(await compose.getByLabel('Название задания').isDisabled(),true);
+  assert.equal(await backStep.isDisabled(),true);assert.equal(await compose.getByRole('combobox',{name:'Срок сдачи',exact:true}).isDisabled(),true);
   await compose.getByRole('button',{name:'Повторить отправку'}).click();
   await compose.waitFor({state:'hidden'});
   await page.getByRole('status').filter({hasText:'ДЗ назначено.'}).waitFor();
-  await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='+ Добавить ДЗ');
+  await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Назначить ДЗ');
   const trail=await page.evaluate(()=>window.records);
   assert.deepEqual(trail.map(r=>r.path),['homework/native/grades','homework/native/tasks','homework/native/context-assignments','homework/native/context-assignments']);
   assert.deepEqual(trail[2].payload,trail[3].payload);
   assert.deepEqual(trail[2].payload.membershipIds,['one','two']);
   await page.getByRole('button',{name:'Шаблоны',exact:true}).click();await page.getByText('Окружности',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Назначить',exact:true}).click();
-  await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'one');
+  await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'one');await nextTask.click();
   assert.equal(await selectValue(compose.getByLabel('Источник задания')),'template');
   assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),'template');
-  page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});
+  await backStep.click();await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'three');await nextTask.click();assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),'');await nextDeadline.click();await assertStep(2);assert.equal(await writesCount(),4);
+  await backStep.click();await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'one');await nextTask.click();assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),'template');await nextDeadline.click();await assertStep(3);
+  page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});assert.equal(await writesCount(),4);
   await page.evaluate(async()=>{window.failRead=true;await window.refresh();});
   await page.getByRole('alert').filter({hasText:/Не удалось загрузить задания/}).waitFor();
   await page.evaluate(()=>{window.failRead=false;});
@@ -184,6 +201,20 @@ try {
   assert.deepEqual(adminWrites[2].payload.membershipIds,['one','two']);
   assert.equal(adminWrites[3].payload.deadlineHours,72);
   assert.equal(adminWrites[3].payload.assignedAt,await page.evaluate(()=>new Date('2026-12-22T13:30').toISOString()));
+  // Manual external and template sources use the same final-only workflow, no duplicate template.
+  for(const mode of ['template','external']){
+    const count=await writesCount();await page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+    await chooseSelect(compose.getByLabel('Получатель',{exact:true}),'one');await nextTask.click();
+    await chooseSelect(compose.getByLabel('Источник задания'),mode);
+    await chooseSelect(compose.getByLabel(mode==='template'?'Шаблон':'Внешняя работа',{exact:true}),mode==='template'?'template':'catalog-entry');
+    await nextDeadline.click();await assertStep(3);assert.equal(await writesCount(),count);
+    await compose.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await compose.waitFor({state:'hidden'});
+    const record=(await page.evaluate(()=>window.records)).at(-1);assert.equal(await writesCount(),count+1);assert.equal(record.path,mode==='template'?'homework/native/assignments':'homework/assignments');
+    assert.deepEqual(record.payload.membershipIds,['one']);assert.equal(record.payload.deadlineHours,24);assert.equal(record.payload[mode==='template'?'taskId':'catalogItemId'],mode==='template'?'template':'catalog-entry');
+  }
+  // Cancel from step 1 before any form edit is harmless, and opens no new draft/send.
+  const beforeCancel=await writesCount();await page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await compose.getByRole('button',{name:'Закрыть',exact:true}).click();await compose.waitFor({state:'hidden'});assert.equal(await writesCount(),beforeCancel);
+
   for(const theme of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
     await page.evaluate(id=>document.documentElement.dataset.themeId=id,theme);
     assert.equal(await page.locator('.tas-dz-stage-tabs button[aria-pressed=true]').count(),1);

@@ -82,7 +82,7 @@ try{
  assert.equal(createBodies.length,0);assert.deepEqual(writeRequests(),[]);
  await open();
  assert.equal(await form.getByLabel('Название',{exact:true}).inputValue(),'');
- await chooseSelect(form.locator('select[aria-label="Программа"]'), programId);
+ await chooseSelect(form.getByRole('combobox',{name:'Программа',exact:true}), programId);
  await form.getByLabel('Название',{exact:true}).fill(title);
  await form.getByLabel('Условие задания',{exact:true}).fill(prompt);
  assert.equal(createBodies.length,0);

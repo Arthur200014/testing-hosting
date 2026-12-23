@@ -3,7 +3,7 @@ import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import type {FormEvent,ReactNode} from 'react';
-import {audiences, draftRecipient,gradeValue,lessonAudience,localDate,newDraft,stages} from './homework-data';
+import {audiences, draftRecipient,gradeValue,lessonAudience,localDate,newDraft,stages,validateComposeRecipient,validateComposeContent} from './homework-data';
 import type {AdminDraft,Card,Draft,HomeworkRouteIntent,RecipientKind,Scope,Stage,TeacherHomeworkController,WorkRow} from './homework-data';
 import './homework-route.css';
 
@@ -69,8 +69,8 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
       beginAdmin('template');
     }else{
       if(readonly)return;
-      const draft=newDraft({recipientKind:intent.recipientKind??(controller.restricted?'individual':'student'),
-        recipientId:intent.recipientId,selectedId:intent.templateId});
+      const draft=newDraft({recipientKind:nested?.classKind??intent.recipientKind??(controller.restricted?'individual':'student'),
+        recipientId:nested?.classId??intent.recipientId,selectedId:intent.templateId});
       if(nested){const people=lessonAudience(data,nested);draft.lessonMemberIds=people.length===1?people.map(x=>x.membershipId):[];}
       start({kind:'compose',draft});
     }
@@ -116,7 +116,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
       if(!mounted.current)return;
       const err=cause as Error & {locked?:boolean;retrySameRequest?:boolean;canAbandon?:boolean};
       setError(err?.message||'Действие не выполнено. Повторите ещё раз.');
-      setLocked(Boolean(err?.locked||err?.retrySameRequest));setUnconfirmed(Boolean(err?.retrySameRequest||err?.canAbandon));
+      setLocked(Boolean(err?.locked||err?.retrySameRequest||dialog?.kind==='compose'&&locked));setUnconfirmed(Boolean(err?.retrySameRequest||err?.canAbandon||dialog?.kind==='compose'&&unconfirmed));
     }finally{
       busyRef.current=false;if(mounted.current)setBusy(false);
     }
@@ -173,7 +173,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
   const loadError=(resources:string[])=>unavailable.some(k=>resources.includes(k))?<p role="alert" className="tas-dz-message">Не удалось загрузить часть данных. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>:null;
   return <div ref={root} className="tas-dz" data-tas-react-teacher-homework>
     <header className="tas-dz-header"><div><h1>{nested?'ДЗ занятия':'Домашние задания'}</h1><p>{nested?'Только работы, связанные с этим занятием.':'Назначайте задания и проверяйте ответы учеников.'}</p></div>
-      {!readonly&&<button ref={mainAction} className="tas-dz-primary" type="button" disabled={status==='loading'} onClick={()=>begin()}>+ Добавить ДЗ</button>}</header>
+      {!readonly&&<button ref={mainAction} className="tas-dz-primary" type="button" disabled={status==='loading'} onClick={()=>begin()}>Назначить ДЗ</button>}</header>
     <nav className="tas-dz-tabs" aria-label="Разделы домашних заданий">{tabs.filter(t=>(!nested||t.id==='all'||t.id==='templates')&&!(controller.restricted&&t.id==='external')).map(t=>
       <button type="button" key={t.id} aria-pressed={t.id===scope||t.id==='all'&&checklist} onClick={()=>selectScope(t.id)}>{t.label}</button>)}</nav>
     {status==='ready'&&checklist&&<nav className="tas-dz-stage-tabs" aria-label="Этапы сдачи">
@@ -245,7 +245,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
     {dialog?.kind==='compose'&&<Drawer close={close} busy={busy} label="Назначить ДЗ">
       {error&&<p role="alert" className="tas-dz-message">{error}</p>}
       {loadError(['students','groups','classes','nativeTasks','catalog'])}
-      <Compose draft={dialog.draft} controller={controller} disabled={busy||locked} busy={busy} retry={locked} edit={editDraft}
+      <Compose key={dialog.draft.id} draft={dialog.draft} controller={controller} disabled={busy||locked} busy={busy} retry={locked} edit={editDraft}
         submit={e=>{e.preventDefault();void write(()=>controller.dispatch(dialog.draft),'ДЗ назначено.',()=>{setDialog(null);selectScope('all');setStage('waiting');requestAnimationFrame(()=>mainAction.current?.focus());});}}/>
     </Drawer>}
     {dialog?.kind==='admin'&&!controller.restricted&&<Drawer close={close} busy={busy} label={adminTitles[dialog.draft.kind]}>
@@ -265,7 +265,8 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
 function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   draft:Draft;controller:TeacherHomeworkController;disabled:boolean;busy:boolean;retry:boolean;edit:(delta:Partial<Draft>)=>void;submit:(e:FormEvent)=>void;
 }){
-  const [search,setSearch]=useState('');
+  const [search,setSearch]=useState(''),[validation,setValidation]=useState('');
+  const touched=useRef(false),heading=useRef<HTMLHeadingElement>(null);
   const {data}=controller.getSnapshot();
   const options=audiences(data,draft.recipientKind);
   const scoped=controller.lesson;
@@ -277,45 +278,95 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
     :data.nativeTasks.filter(t=>t.programId===recipient?.programId).map(t=>({id:t.id,label:t.title,prompt:t.prompt}));
   const chosen=tasks.find(t=>t.id===draft.selectedId);
   const correctRecipient=Boolean(recipient&&!recipient.disabled);
-  return <form className="tas-dz-form" onSubmit={submit}>
-    <fieldset disabled={disabled}>
+  const initialStep=():1|2|3=>{
+    try{const target=validateComposeRecipient(data,draft,controller.restricted,scoped);
+      if(draft.mode==='new'||!draft.selectedId)return 2;
+      try{validateComposeContent(data,draft,target);return 3;}catch{return 2;}
+    }catch{return 1;}
+  };
+  const [step,setStep]=useState<1|2|3>(initialStep);
+  // A contextual template may arrive after the initial feed. Never auto-advance after user input.
+  useEffect(()=>{if(!touched.current&&!retry){const next=initialStep();if(next>step)setStep(next);}},[data,step,retry]);
+  useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:'nearest'});},[step]);
+  const change=(delta:Partial<Draft>)=>{touched.current=true;setValidation('');edit(delta);};
+  const goBack=()=>{if(disabled||step===1)return;touched.current=true;setValidation('');setStep(step===3?2:1);};
+  const advance=(event:FormEvent)=>{
+    event.preventDefault();if(busy)return;
+    touched.current=true;setValidation('');
+    // A locked final retry must use the unchanged fingerprint and let the existing controller
+    // resolve partial/unknown writes; it must not be redirected to editable steps.
+    if(retry&&step===3){submit(event);return;}
+    try{
+      const target=validateComposeRecipient(data,draft,controller.restricted,scoped);
+      if(step===1){setStep(2);return;}
+      validateComposeContent(data,draft,target);
+      if(step===2){setStep(3);return;}
+      if(![24,48,72].includes(draft.deadlineHours))throw Error('Выберите срок сдачи.');
+      submit(event);
+    }catch(cause){setValidation(cause instanceof Error?cause.message:'Проверьте данные задания.');}
+  };
+  const stepNames=['Получатели','Задание','Срок и проверка'],progressNames=['Кому','Задание','Срок'];
+  const memberNames=recipient?.memberIds.map(id=>data.students.find(p=>p.membershipId===id)?.studentName??'Ученик')??[];
+  const taskTitle=draft.mode==='new'?draft.title.trim():chosen?.label;
+  return <form className="tas-dz-form" onSubmit={advance}>
+    <ol className="tas-dz-steps" role="list" aria-label="Шаги назначения">{progressNames.map((name,i)=><li key={name} aria-current={step===i+1?'step':undefined}>{step===i+1?<strong>{i+1}. {name}</strong>:i+1+'. '+name}</li>)}</ol>
+    <h3 ref={heading} tabIndex={-1}>{step}. {stepNames[step-1]}</h3>
+    {validation&&<p role="alert" className="tas-dz-message">{validation}</p>}
+    {step===1&&<fieldset disabled={disabled}>
       <legend>Для кого</legend>
       {scoped?<>{scopedPupils.map(pupil=><label key={pupil.membershipId} className="tas-dz-scope-choice"><input type="checkbox" checked={(draft.lessonMemberIds??[]).includes(pupil.membershipId)}
-        onChange={event=>edit({lessonMemberIds:event.currentTarget.checked?[...(draft.lessonMemberIds??[]),pupil.membershipId]:(draft.lessonMemberIds??[]).filter(id=>id!==pupil.membershipId)})}/>{pupil.studentName}</label>)}
+        onChange={event=>change({lessonMemberIds:event.currentTarget.checked?[...(draft.lessonMemberIds??[]),pupil.membershipId]:(draft.lessonMemberIds??[]).filter(id=>id!==pupil.membershipId)})}/>{pupil.studentName}</label>)}
         {!scopedPupils.length&&<p>Нет доступных участников занятия.</p>}
         {(draft.lessonMemberIds?.length??0)>0&&!correctRecipient&&<p className="tas-dz-muted">Выберите участников одной программы.</p>}</>:<>
-      <label><span>Тип получателя</span><TasSelect value={draft.recipientKind} onChange={e=>{setSearch('');edit({recipientKind:e.currentTarget.value as RecipientKind,recipientId:''});}}>
+      <label><span>Тип получателя</span><TasSelect value={draft.recipientKind} onChange={e=>{setSearch('');change({recipientKind:e.currentTarget.value as RecipientKind,recipientId:''});}}>
         {!controller.restricted&&<option value="student">Ученик</option>}<option value="individual">Индивидуальный класс</option><option value="group">Группа</option>
       </TasSelect></label>
-      <label><span>Поиск получателя</span><input type="search" value={search} onChange={e=>setSearch(e.currentTarget.value)}/></label>
-      <label><span>Получатель</span><TasSelect aria-label="Получатель" required value={draft.recipientId} onChange={e=>edit({recipientId:e.currentTarget.value})}>
+      <label><span>Поиск получателя</span><input type="search" value={search} onChange={e=>{touched.current=true;setSearch(e.currentTarget.value);}}/></label>
+      <label><span>Получатель</span><TasSelect aria-label="Получатель" required value={draft.recipientId} onChange={e=>change({recipientId:e.currentTarget.value})}>
         <option value="">Выберите получателя</option>{list.map(r=><option key={r.id} value={r.id} disabled={r.disabled}>{r.label}{r.reason?' · '+r.reason:''}</option>)}
       </TasSelect></label></>}
-    </fieldset>
-    {correctRecipient&&<fieldset disabled={disabled}>
+    </fieldset>}
+    {step===2&&<fieldset disabled={disabled}>
       <legend>Содержание</legend>
-      <label><span>Источник задания</span><TasSelect value={draft.mode} onChange={e=>edit({mode:e.currentTarget.value as Draft['mode'],selectedId:''})}>
-        <option value="new">Новое</option><option value="template">Из шаблона</option>{!scoped&&!controller.restricted&&<option value="external">Из внешнего каталога</option>}
+      <label><span>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:''})}>
+        <option value="new">Новое задание</option><option value="template">Из шаблона</option>{!scoped&&!controller.restricted&&<option value="external">Из внешнего каталога</option>}
       </TasSelect></label>
       {draft.mode==='new'?<>
-        <label><span>Название задания</span><input required maxLength={200} value={draft.title} onChange={e=>edit({title:e.currentTarget.value})}/></label>
+        <label><span>Название задания</span><input required maxLength={200} value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>
         {draft.tasks.map((t,i)=><div className="tas-dz-block" key={i}>
-          <label><span>Условие {draft.tasks.length>1?i+1:''}</span><textarea required maxLength={10000} rows={4} value={t.prompt}
-            onChange={e=>edit({tasks:draft.tasks.map((item,k)=>k===i?{...item,prompt:e.currentTarget.value}:item)})}/></label>
+          <label><span>Условие {draft.tasks.length>1?i+1:''}</span><textarea aria-label={draft.tasks.length>1?'Условие '+(i+1):'Условие'} required maxLength={10000} rows={4} value={t.prompt}
+            onChange={e=>change({tasks:draft.tasks.map((item,k)=>k===i?{...item,prompt:e.currentTarget.value}:item)})}/></label>
           {t.links.map((v,j)=><label key={j}><span>Ссылка на материал{t.links.length>1?' '+(j+1):''} (необязательно)</span>
-            <input type="url" maxLength={2048} value={v} onChange={e=>edit({tasks:draft.tasks.map((item,k)=>k===i?{...item,links:item.links.map((link,n)=>n===j?e.currentTarget.value:link)}:item)})}/></label>)}
-          <div className="tas-dz-form-actions">{t.links.length<10&&<button type="button" onClick={()=>edit({tasks:draft.tasks.map((item,k)=>k===i?{...item,links:[...item.links,'']}:item)})}>Добавить ссылку</button>}
-            {i>0&&<button type="button" onClick={()=>edit({tasks:draft.tasks.filter((_,k)=>k!==i)})}>Убрать условие {i+1}</button>}</div>
+            <input type="url" maxLength={2048} value={v} onChange={e=>change({tasks:draft.tasks.map((item,k)=>k===i?{...item,links:item.links.map((link,n)=>n===j?e.currentTarget.value:link)}:item)})}/></label>)}
+          <div className="tas-dz-form-actions">{t.links.length<10&&<button type="button" onClick={()=>change({tasks:draft.tasks.map((item,k)=>k===i?{...item,links:[...item.links,'']}:item)})}>Добавить ссылку</button>}
+            {i>0&&<button type="button" onClick={()=>change({tasks:draft.tasks.filter((_,k)=>k!==i)})}>Убрать условие {i+1}</button>}</div>
         </div>)}
-        {draft.tasks.length<20&&<button type="button" onClick={()=>edit({tasks:[...draft.tasks,{prompt:'',links:['']}]})}>Добавить условие</button>}
+        {draft.tasks.length<20&&<button type="button" onClick={()=>change({tasks:[...draft.tasks,{prompt:'',links:['']}]})}>Добавить условие</button>}
         <p className="tas-dz-muted">Условия и ссылки сохраняются как один шаблон. Ученик отправляет один ответ.</p>
-      </>:<><label><span>{draft.mode==='template'?'Шаблон':'Внешняя работа'}</span><TasSelect aria-label={draft.mode==='template'?'Шаблон':'Внешняя работа'} required value={chosen?.id||''} onChange={e=>edit({selectedId:e.currentTarget.value})}>
+      </>:<><label><span>{draft.mode==='template'?'Шаблон':'Внешняя работа'}</span><TasSelect aria-label={draft.mode==='template'?'Шаблон':'Внешняя работа'} required value={chosen?.id||''} onChange={e=>change({selectedId:e.currentTarget.value})}>
         <option value="">Выберите работу</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
       </TasSelect></label>{!tasks.length&&<p className="tas-dz-muted">Для этой программы пока нет подходящих работ.</p>}{chosen?.prompt&&<p className="tas-dz-text">{chosen.prompt}</p>}</>}
-      <label><span>Срок сдачи</span><TasSelect value={draft.deadlineHours} onChange={e=>edit({deadlineHours:Number(e.currentTarget.value) as Draft['deadlineHours']})}>
+    </fieldset>}
+    {step===3&&<fieldset disabled={disabled}>
+      <legend>Проверьте назначение</legend>
+      <div className="tas-dz-block" role="group" aria-label="Получатели"><strong>{recipient?.label??'Получатель недоступен'}</strong>
+        <span>Участников: {recipient?.memberIds.length??0}</span>
+        {memberNames.length>3?<details><summary>Список участников</summary><ul>{memberNames.map((name,i)=><li key={recipient!.memberIds[i]}>{name}</li>)}</ul></details>:memberNames.length>0&&!(memberNames.length===1&&memberNames[0]===recipient?.label)&&<p>{memberNames.join(', ')}</p>}
+      </div>
+      <div className="tas-dz-block" role="group" aria-label="Задание"><strong>{taskTitle||'Задание недоступно'}</strong><span>{draft.mode==='new'?'Новое задание · условий: '+draft.tasks.length:draft.mode==='template'?'Из шаблона':'Из внешнего каталога'}</span>
+        {draft.mode==='new'?<details><summary>Просмотреть условия</summary>{draft.tasks.map((t,i)=><div key={i}><p className="tas-dz-text">{t.prompt}</p>{t.links.filter(x=>x.trim()).map((link,j)=><p key={j} className="tas-dz-muted">{link}</p>)}</div>)}</details>:chosen?.prompt&&<details><summary>Просмотреть условие</summary><p className="tas-dz-text">{chosen.prompt}</p></details>}
+      </div>
+      {!retry&&!correctRecipient&&<p role="status">Получатель изменился. Вернитесь к первому шагу.</p>}
+      {!retry&&draft.mode!=='new'&&!chosen&&<p role="status">Выберите доступное задание на предыдущем шаге.</p>}
+      <label><span>Срок сдачи</span><TasSelect value={draft.deadlineHours} onChange={e=>change({deadlineHours:Number(e.currentTarget.value) as Draft['deadlineHours']})}>
         <option value={24}>24 часа</option><option value={48}>48 часов</option><option value={72}>72 часа</option></TasSelect></label>
     </fieldset>}
-    <button type="submit" className="tas-dz-primary" disabled={busy||!correctRecipient||!retry&&draft.mode!=='new'&&!chosen}>{busy?'Отправляем…':retry?'Повторить отправку':'Назначить ДЗ'}</button>
+    <div className="tas-dz-form-actions tas-dz-wizard-actions">
+      {step>1&&<button type="button" disabled={disabled} onClick={goBack}>Назад</button>}
+      <button type="submit" className="tas-dz-primary" disabled={busy||step===1&&!correctRecipient||step===3&&(!correctRecipient||!retry&&draft.mode!=='new'&&!chosen)}>
+        {busy?'Отправляем…':retry?'Повторить отправку':step===1?'Далее: задание':step===2?'Далее: срок':draft.mode==='new'?'Создать и назначить':'Назначить ДЗ'}
+      </button>
+    </div>
   </form>;
 }
 

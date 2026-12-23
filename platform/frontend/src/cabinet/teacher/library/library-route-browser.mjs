@@ -5,7 +5,7 @@ import {build} from 'esbuild';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {dirname} from 'node:path';
-const {chromium}=createRequire(import.meta.url)('playwright');
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
@@ -49,7 +49,7 @@ try{
  assert.equal(await modal.getByLabel('Название').isDisabled(),true);
  await modal.getByRole('button',{name:'Повторить'}).click();
  await modal.waitFor({state:'hidden'});
- await page.getByRole('button',{name:/Новая контрольная/}).waitFor();
+ await page.locator('.tas-lib-item').filter({hasText:'Новая контрольная'}).waitFor();
  const calls=await page.evaluate(()=>window.calls);
  assert.deepEqual(calls[0],{download:'file-m1',name:'m1.pdf'});
  assert.deepEqual(calls[1],calls[2]);assert.equal(calls[1].payload.expectedRevision,4);
@@ -61,7 +61,7 @@ try{
  await page.getByRole('button',{name:/Только чтение/}).click();
  assert.equal(await aside.getByRole('button',{name:'Прикрепить',exact:true}).count(),0);
  assert.equal(await aside.getByRole('button',{name:'Переименовать'}).count(),0);
- await page.getByRole('button',{name:'Добавить материал'}).click();
+ await page.getByRole('button',{name:'Загрузить файл'}).click();
  const upload=page.getByRole('dialog',{name:'Загрузить файл'});
  await upload.getByLabel('Файл').setInputFiles({name:'one.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.0')});
  await upload.getByRole('button',{name:'Сохранить'}).click();await upload.waitFor({state:'hidden'});

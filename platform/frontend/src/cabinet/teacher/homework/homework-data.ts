@@ -121,6 +121,31 @@ export function draftRecipient(data:HomeworkData,draft:Draft,lesson?:HomeworkLes
   const label=lesson.classKind==='group'?data.groups.find(g=>g.id===lesson.classId)?.title:data.classes.find(c=>c.id===lesson.classId)?.title;
   return {id:lesson.classId,label:label??'Класс',memberIds:chosen,programId,disabled:false};
 }
+/** Shared, side-effect-free checks for the wizard and final mutation. */
+export function validateComposeRecipient(data:HomeworkData,draft:Draft,restricted:boolean,lesson?:HomeworkLessonScope):Audience {
+  if((restricted||lesson) && (draft.recipientKind==='student'||draft.mode==='external'))
+    throw Error('Выберите назначенный вам класс.');
+  const recipient=draftRecipient(data,draft,lesson);
+  if(!recipient?.programId||recipient.disabled)throw Error('Получатель недоступен.');
+  return recipient;
+}
+export function validateComposeContent(data:HomeworkData,draft:Draft,recipient:Audience) {
+  let title='', prompt='', taskId=draft.selectedId;
+  if(draft.mode==='new'){
+    title=draft.title.trim();
+    if(!title||title.length>200||draft.tasks.length<1||draft.tasks.length>20||
+      draft.tasks.some(t=>!t.prompt.trim()||t.links.length>10||t.links.some(l=>l.length>2048)))
+      throw Error('Введите название и условие каждого задания.');
+    prompt=homeworkPrompt(draft);
+    if(!prompt||prompt.length>10000)throw Error('Общий текст со ссылками должен занимать не больше 10 000 символов.');
+    taskId='';
+  }else if(draft.mode==='template'){
+    if(!data.nativeTasks.some(t=>t.id===taskId&&t.programId===recipient.programId))throw Error('Выберите шаблон для программы получателя.');
+  }else if(!data.catalog.some(t=>t.id===taskId&&t.programId===recipient.programId&&t.isActive)){
+    throw Error('Выберите работу из каталога для программы получателя.');
+  }
+  return {title,prompt,taskId};
+}
 export function draftFingerprint(draft:Draft) {
   return JSON.stringify([draft.recipientKind,draft.recipientId,draft.mode,draft.title,draft.tasks,draft.selectedId,draft.deadlineHours,draft.lessonMemberIds]);
 }
@@ -209,10 +234,7 @@ export function createTeacherHomeworkController(options:Options) {
     },
     dispatch:(draft:Draft)=>checkedWrite(async()=>{
       const data=snapshot.data;
-      if((options.restricted||options.lesson) && (draft.recipientKind==='student'||draft.mode==='external'))
-        throw Error('Выберите назначенный вам класс.');
-      const recipient=draftRecipient(data,draft,options.lesson);
-      if(!recipient?.programId||recipient.disabled)throw Error('Получатель недоступен.');
+      const recipient=validateComposeRecipient(data,draft,options.restricted,options.lesson);
       if(![24,48,72].includes(draft.deadlineHours))throw Error('Выберите срок сдачи.');
       const fingerprint=draftFingerprint(draft);
       const previous=interrupted.get(draft.id);
@@ -221,20 +243,9 @@ export function createTeacherHomeworkController(options:Options) {
       if(pending.confirmationMissing)throw Object.assign(Error('Проверьте раздел «Шаблоны»: сервер не вернул идентификатор. Повторять создание нельзя.'),{locked:true});
       if(pending.conflicting&&pending.memberIds.slice().sort().join()!==recipient.memberIds.slice().sort().join())
         throw Object.assign(Error('Состав группы изменился. Проверьте уже назначенные работы перед повтором.'),{locked:true,canAbandon:true});
-      let title='', prompt='', taskId = draft.selectedId;
-      if(draft.mode==='new'){
-        title=draft.title.trim();
-        if(!title||title.length>200||draft.tasks.length<1||draft.tasks.length>20||
-          draft.tasks.some(t=>!t.prompt.trim()||t.links.length>10||t.links.some(l=>l.length>2048)))
-          throw Error('Введите название и условие каждого задания.');
-        prompt=homeworkPrompt(draft);
-        if(!prompt||prompt.length>10000)throw Error('Общий текст со ссылками должен занимать не больше 10 000 символов.');
-        taskId=pending.createdTaskId||'';
-      }else if(draft.mode==='template'){
-        if(!data.nativeTasks.some(t=>t.id===taskId&&t.programId===recipient.programId))throw Error('Выберите шаблон для программы получателя.');
-      }else if(!data.catalog.some(t=>t.id===taskId&&t.programId===recipient.programId&&t.isActive)){
-        throw Error('Выберите работу из каталога для программы получателя.');
-      }
+      const content=validateComposeContent(data,draft,recipient);
+      const {title,prompt}=content;
+      let taskId=draft.mode==='new'?pending.createdTaskId||'':content.taskId;
       interrupted.set(draft.id,pending);
       try {
         if(draft.mode==='external'){

@@ -194,7 +194,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
         <strong>{row.email}</strong><span>{roleName(row.role)} · {row.isActive?'Доступ открыт':'Доступ закрыт'}</span>
       </div>{row.isActive&&row.role==='teacher'&&<button disabled={busy||team.phase!=='ready'} onClick={()=>revoke(row.id,'members')}>Закрыть доступ</button>}</li>)}</ul>:<p>Участников пока нет.</p>}
     </Panel><Panel title="Пригласить преподавателя">
-      {editing(<label>Почта преподавателя<input name="email" type="email" required maxLength={320} autoComplete="email"/></label>,'Создать код',team.phase==='ready')}
+      {editing(<label>Почта преподавателя<input name="email" type="email" required maxLength={320} autoComplete="email"/></label>,'Создать приглашение',team.phase==='ready')}
     </Panel>{invitation&&<Panel title="Код для преподавателя">
       <p>{invitation.email} · до {localExpiry(invitation.expiresAt)}</p>
       <p className="tap-muted">Передайте название пространства и код лично. Код показывается только сейчас.</p>

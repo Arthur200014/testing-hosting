@@ -404,6 +404,15 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  async function homeAction(a:TeacherHomeAction){switch(a.kind){case 'lesson':calendarDate=miniDate=a.day;return openLesson(a.id,a.day);case 'calendar':case 'add-lesson':calendarDate=miniDate=a.day;calendarMode='day';seed=a.kind==='add-lesson'?{day:a.day,minute:540}:null;return void await navigate('lessons',true);case 'students':return void await navigate('students');case 'invoices':case 'overdue':initialLedger=a.kind==='overdue'?{status:'overdue'}:undefined;return void await navigate('invoices',true);case 'homework':case 'add-homework':return void await showFeature({kind:'homework',action:a.kind==='homework'?'queue':'create'},'homework');case 'review':return void await showFeature({kind:'homework',action:'detail',key:a.key,memberId:a.assignmentId},'homework');}}
  async function libraryAction(a:LibraryAction){
   if(!guard())return;
+  if(a.kind==='link-class'){
+   if(phase!=='ready'||disposed||!scope||route!=='library'||library.section!=='materials'||!permitted('overview'))throw Error('Раздел классов недоступен.');
+   if(!a.target){await commitRoute('overview');return;}
+   if(a.target.kind!=='individual'&&a.target.kind!=='group')throw Error('Класс недоступен.');
+   const target=classTarget(a.target.id,a.target.kind);
+   if(!target||target.isArchived)throw Error('Класс недоступен.');
+   feature={kind:'class',target:{...target,tab:'materials'}};
+   await commitRoute('overview',true);return;
+  }
   if(a.kind==='create-template'){
    if(phase!=='ready'||disposed||!scope||scope.restricted||route!=='library'||library.section!=='materials'||!permitted('homework'))throw Error('Создание шаблонов недоступно.');
    feature={kind:'homework',action:'create-template',key:crypto.randomUUID()};

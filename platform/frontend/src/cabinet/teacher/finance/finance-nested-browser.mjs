@@ -40,6 +40,10 @@ try{
  const income=page.getByRole('dialog',{name:'Добавить доход'});
  await income.getByRole('button',{name:/Синтетический счёт/}).click();await income.waitFor({state:'hidden'});
  assert.deepEqual((await page.evaluate(()=>window.actions.at(-1))),{kind:'route',route:'invoices',invoiceId:'i'});
+ await page.getByRole('button',{name:'Записать полученную оплату',exact:true}).click();
+ const payment=page.getByRole('dialog',{name:'Записать полученную оплату'});
+ assert.match(await payment.getByText('Сумма счёта:',{exact:false}).innerText(),/Остаток к оплате: 1\s?000/);
+ await payment.getByRole('button',{name:'Отмена',exact:true}).click();await payment.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>window.calls.length),0);
  const cancelOpen=page.getByRole('button',{name:'Отменить счёт',exact:true});
  const cancel=page.getByRole('dialog',{name:'Отменить счёт?'});
  await cancelOpen.click();await cancel.waitFor();assert(await cancel.getByRole('button',{name:'Отмена'}).evaluate(el=>el===document.activeElement));
@@ -55,8 +59,11 @@ try{
  await chooseSelect(create.getByRole('combobox'), 'a');await create.getByLabel('Назначение').fill('Новый синтетический счёт');await create.getByLabel('Сумма, ₽').fill('123.45');
  await create.getByRole('button',{name:'Сохранить'}).click();await create.waitFor({state:'hidden'});
  const newCall=await page.evaluate(()=>window.calls.at(-1));assert.equal(newCall.path,'tuition-invoices');assert.equal(newCall.payload.amount,123.45);
- await page.getByRole('button',{name:'Абонементы',exact:true}).click();await page.getByRole('button',{name:'Настроить',exact:true}).click();
+ await page.getByRole('button',{name:'Абонементы',exact:true}).click();await page.getByRole('button',{name:'Изменить: Учебный пример',exact:true}).click();
  const sub=page.getByRole('dialog',{name:'Настроить абонемент'});
+ assert.match(await sub.getByText('Сохранённый пакет:',{exact:false}).innerText(),/8 занятий · 9\s?600/);
+ assert.equal(await sub.getByLabel('Базовое число занятий').inputValue(),'1');
+ assert(await sub.getByText('Остаток занятий автоматически не рассчитывается.',{exact:false}).isVisible());
  await sub.getByLabel('Размер пакета').fill('10');await sub.getByLabel('Цена урока, ₽').fill('0');await sub.getByRole('button',{name:'Сохранить'}).click();await sub.waitFor({state:'hidden'});
  const subCall=await page.evaluate(()=>window.calls.at(-1));assert.equal(subCall.path,'subscriptions/a');assert.equal(subCall.mode,'direct');assert.equal(subCall.payload.expectedUpdatedAt,'observed');assert.equal(subCall.payload.lessonPrice,0);assert.equal(subCall.payload.packageSize,10);
  assert.deepEqual(errors,[]);

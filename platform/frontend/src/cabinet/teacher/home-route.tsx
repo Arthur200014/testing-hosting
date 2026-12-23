@@ -46,7 +46,7 @@ export function TeacherHomeRoute({reader,onAction}:Props){
  return <div data-tas-react-teacher-home className="tas-home-route">
   <header className="tas-home-hero">
    <div><p className="tas-home-kicker">{formatDay(today)}</p><h1>День учителя</h1><p className="tas-home-hero-note">Занятия, сроки сдачи и работы на проверку.</p></div>
-   <div className="tas-home-actions">{button('Создать ДЗ',{kind:'add-homework'})}{button('Запланировать урок',{kind:'add-lesson',day},!selected)}</div>
+   <div className="tas-home-actions">{button('Назначить ДЗ',{kind:'add-homework'})}{button('Запланировать урок',{kind:'add-lesson',day},!selected)}</div>
   </header>
   {error&&<p role="alert" className="tas-home-error">{error}</p>}
   <div className="tas-home-agenda-grid" data-has-selection={Boolean(selected)}>

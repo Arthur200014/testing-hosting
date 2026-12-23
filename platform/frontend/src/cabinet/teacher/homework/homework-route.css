@@ -69,6 +69,10 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
 .tas-dz-form legend{font-weight:600;padding-inline:5px}
 .tas-dz-form textarea{resize:vertical;min-block-size:85px}
 .tas-dz-form-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tas-dz-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;list-style:none;margin:0;padding:0;font-size:.85rem;color:var(--tas-muted)}
+.tas-dz-steps li{padding:7px;overflow-wrap:anywhere;border-bottom:2px solid var(--tas-line)}
+.tas-dz-steps [aria-current=step]{color:var(--tas-ink);border-color:var(--tas-accent)}
+@media(max-width:400px){.tas-dz-wizard-actions .tas-dz-primary{flex:1 0 100%}}
 .tas-dz-grade-actions{justify-content:flex-end}
 .tas-dz-grade{display:grid;gap:6px;color:var(--tas-ok,#bcedd9)}
 @media(max-width:700px){

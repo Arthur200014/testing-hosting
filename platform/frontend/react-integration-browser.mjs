@@ -304,19 +304,23 @@ async function libraryAssignPass(page){
   assert.equal(await selectValue(destination),key);
   await chooser.getByRole('button',{name:'Перейти к назначению',exact:true}).click();
   const compose=page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
-  await compose.getByRole('combobox',{name:'Шаблон',exact:true}).waitFor();assert.equal(await selectValue(compose.getByRole('combobox',{name:'Шаблон',exact:true})),taskId);
+  await compose.getByRole('heading',{name:'3. Срок и проверка',exact:true}).waitFor();
+  assert.equal(await compose.locator('[aria-label="Задание"]').getByText('Fixture Library Template',{exact:true}).count(),1);
+  assert.equal(await compose.locator('[aria-label="Получатели"]').getByText(teacherRows.north.pupil,{exact:true}).count(),1);
   return compose;
  };
  const classKey='class:individual:'+classId, lessonKey='lesson:'+lessonId;
  let compose=await openTarget(classKey);
- assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);
+ await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),taskId);
+ await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);
  await compose.getByRole('button',{name:'Закрыть',exact:true}).click();
  await compose.waitFor({state:'hidden'});assert.equal(writes().length,0);
  compose=await openTarget(classKey);
  await compose.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await compose.waitFor({state:'hidden'});
  assert.equal(writes().length,1);assert.equal(writes()[0].body.lessonId,undefined);
  compose=await openTarget(lessonKey);
- assert.ok(await compose.getByRole('checkbox',{name:teacherRows.north.pupil,exact:true}).isChecked());
+ await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),taskId);
+ await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.ok(await compose.getByRole('checkbox',{name:teacherRows.north.pupil,exact:true}).isChecked());
  assert.equal(await compose.getByLabel('Получатель',{exact:true}).count(),0,'saved lesson must not expand to whole class');
  const lesson=page.locator('[data-tas-react-lesson-journal]');
  assert.ok(await lesson.getByRole('heading',{name:teacherRows.north.className,exact:true}).isVisible());
@@ -327,7 +331,16 @@ async function libraryAssignPass(page){
  assert.equal(writes().length,2);assert.equal(writes()[1].body.lessonId,lessonId);
  assert.ok(writes().every(x=>x.body.taskId===taskId&&x.body.individualClassId===classId&&x.body.membershipIds.length===1&&x.body.membershipIds[0]===teacherRows.north.memberId));
  assert.equal(fixture.requests.filter(r=>r.method==='POST'&&r.path==='teacher/homework/native/tasks').length,0,'regional template must not be recreated');
- report.push('Library: exact template and pupil retained for class and saved lesson; scoped POST once each, both cancels zero, lesson context remains');
+ // Direct class action, without preselected task: starts on task step, not recipient.
+ await goto(page,'overview');await page.getByRole('button',{name:'Открыть: '+teacherRows.north.className,exact:true}).click();
+ await page.getByRole('button',{name:'Все разделы класса ↗',exact:true}).click();await page.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Задания',exact:true}).click();
+ await page.getByRole('button',{name:'Назначить ДЗ ↗',exact:true}).click();compose=page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
+ await compose.getByRole('heading',{name:'2. Задание',exact:true}).waitFor();await compose.getByLabel('Название задания').fill('Новый черновик класса');
+ await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);
+ await compose.getByRole('button',{name:'Далее: задание',exact:true}).click();assert.equal(await compose.getByLabel('Название задания').inputValue(),'Новый черновик класса');
+ page.once('dialog',d=>d.dismiss());await compose.getByRole('button',{name:'Закрыть',exact:true}).click();assert.equal(await compose.getByLabel('Название задания').inputValue(),'Новый черновик класса');
+ page.once('dialog',d=>d.accept());await compose.getByRole('button',{name:'Закрыть',exact:true}).click();await compose.waitFor({state:'hidden'});assert.equal(writes().length,2);
+ report.push('Library: template review starts with exact class/lesson recipient, one scoped POST each, cancels zero; class-only intent starts task step and preserves draft/guard');
 }
 async function statisticsPass(){
  const isolated=await makeIntegrationFixture({classStatistics:true});let context;

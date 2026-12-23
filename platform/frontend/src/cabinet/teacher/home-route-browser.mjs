@@ -48,7 +48,7 @@ try {
  assert.match(await page.locator('[aria-label="Выбранное занятие"]').innerText(),/Анна/);
  await page.locator('[data-home-action=lesson]').click();
  await page.getByRole('button',{name:'Проверить',exact:true}).click();
- await page.getByRole('button',{name:'Создать ДЗ'}).click();
+ await page.getByRole('button',{name:'Назначить ДЗ'}).click();
  await page.getByRole('button',{name:'Следующий день'}).click();
  await page.locator('[data-home-select=tomorrow]').waitFor();
  assert.equal(await page.locator('[data-home-select=first]').count(),0);

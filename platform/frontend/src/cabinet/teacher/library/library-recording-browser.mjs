@@ -41,7 +41,7 @@ try{
  await create.getByLabel('Название').fill('Новая запись');await create.getByLabel('HTTPS-ссылка').fill('https://example.com/new');
  await create.getByRole('button',{name:'Сохранить'}).click();await create.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).payload.lessonId,'l');
- await page.getByRole('button',{name:'Изменить',exact:true}).first().click();
+ await page.getByRole('button',{name:'Изменить запись: Запись текущая',exact:true}).first().click();
  const edit=page.getByRole('dialog',{name:'Изменить запись'});
  await edit.getByLabel('Название').fill('Отредактированная запись');
  await edit.getByRole('button',{name:'Сохранить'}).click();await edit.waitFor({state:'hidden'});
@@ -51,7 +51,7 @@ try{
  await page.getByRole('button',{name:'Вся библиотека записей'}).click();await page.getByText('Чужая запись контекста',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Материалы',exact:true}).click();await page.getByRole('button',{name:/Материал ·/}).count();
  await page.locator('.tas-lib-item').first().click();await page.getByText('Управление материалом').click();
- assert.equal(await page.getByRole('button',{name:'Удалить',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('button',{name:'Удалить: Материал',exact:true}).isDisabled(),true);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Снять привязку'}).click();
  await page.getByRole('button',{name:'Переместить'}).click();const move=page.getByRole('dialog',{name:'Переместить материал'});
  await chooseSelect(move.getByRole('combobox'), 'f');await move.getByRole('button',{name:'Сохранить'}).click();await move.waitFor({state:'hidden'});
@@ -59,7 +59,7 @@ try{
  await page.getByRole('button',{name:'Создать папку'}).click();const folder=page.getByRole('dialog',{name:'Создать папку'});
  await folder.getByLabel('Название').fill('Новая папка');await folder.getByRole('button',{name:'Сохранить'}).click();await folder.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'library-folders');
- const deleteOpen=page.getByRole('button',{name:'Удалить',exact:true}),del=page.getByRole('dialog',{name:'Удалить материал?'});
+ const deleteOpen=page.getByRole('button',{name:'Удалить: Материал',exact:true}),del=page.getByRole('dialog',{name:'Удалить материал?'});
  const before=await page.evaluate(()=>window.calls.length);
  await deleteOpen.click();await del.waitFor();assert(await del.getByRole('button',{name:'Отмена'}).evaluate(el=>el===document.activeElement));assert(await del.getByText('Материал',{exact:true}).isVisible());
  await page.keyboard.press('Escape');await del.waitFor({state:'hidden'});assert(await deleteOpen.evaluate(el=>el===document.activeElement));
