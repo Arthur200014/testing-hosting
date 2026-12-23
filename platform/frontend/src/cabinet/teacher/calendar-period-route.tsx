@@ -2,7 +2,7 @@ import {ActionIcon} from '../action-icon';
 import {useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {CSSProperties} from 'react';
 import type {CalendarModel,CalendarOccurrence,CalendarPlanSeed,PlanCommand} from './calendar-data';
-import {calendarInitialMinute,calendarNow,clock,occurrenceSeed} from './calendar-data';
+import {calendarInitialMinute,calendarNow,calendarDefaultPlanSeed,clock,occurrenceSeed} from './calendar-data';
 import {CalendarPlanner} from './calendar-route';
 import {buildPeriod,periodDays,periodShift,miniShift} from './calendar-period-data';
 import type {RegisterLeaveGuard} from './leave-guard';
@@ -25,7 +25,7 @@ export function TeacherCalendarPeriod({model,mode,today,miniDay,miniStatus,onAct
  const showWeekDay=(day:string)=>{const node=scroll.current,grid=weekGrid.current;if(!node||!grid)return;const column=grid.querySelector<HTMLElement>('[data-week-day="'+day+'"]');const axis=grid.querySelector<HTMLElement>('.tas-period-axis');if(!column||!axis)return;node.scrollLeft=Math.max(0,column.offsetLeft-axis.offsetWidth);scrollLeft.current=node.scrollLeft;};
  useLayoutEffect(()=>{if(mode==='week'&&model.status==='ready'&&scroll.current){const key=mode+':'+model.day;if(initialized.current!==key){initialized.current=key;jump(calendarInitialMinute(model.day,combined.get(model.day)??[]));showWeekDay(model.day);scrollTop.current=scroll.current.scrollTop;}else {scroll.current.scrollTop=scrollTop.current;scroll.current.scrollLeft=scrollLeft.current;}}else if(mode==='month')initialized.current=null;},[mode,model.status,model.day]);
  const fire=async(a:PeriodAction)=>{setNotice('');try{await onAction(a);}catch{setNotice('Не удалось открыть выбранное действие.');}};
- const open=(day:string,minute=540)=>setEditing({day,minute});
+ const open=(day:string,minute?:number)=>setEditing(minute===undefined?calendarDefaultPlanSeed(day):{day,minute});
  const event=(e:CalendarOccurrence)=>e.kind==='lesson'?void fire({kind:'lesson',id:e.id}):setEditing(occurrenceSeed(e));
  const saved=async()=>{setEditing(null);setNotice('Занятие сохранено.');try{await refresh();}catch{setNotice('Занятие сохранено, но расписание не обновилось. Повторите загрузку.');}};
  const title=mode==='week'?fmt(days[0]??model.day,{day:'numeric',month:'short'})+' – '+fmt(days.at(-1)??model.day,{day:'numeric',month:'short',year:'numeric'}):fmt(model.day,{month:'long',year:'numeric'});

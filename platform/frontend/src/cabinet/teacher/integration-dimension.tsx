@@ -14,6 +14,7 @@ import type {ClassDetailData,ClassDetailReads,ClassDetailTab,ClassDetailTranspor
 import {classTabs,isId} from './classes/detail/contract';
 import {TeacherResultsRoute} from './results';
 import {ClassForm} from './classes/ClassForm';
+import {calendarDefaultPlanSeed} from './calendar-data';
 import {Sheet} from './classes/Sheet';
 import type {TeacherCabinetController,TeacherSnapshot} from './mount-controller';
 import type {TeacherRoutePresenter} from './mount';
@@ -138,7 +139,7 @@ function makeNavigation(s:TeacherSnapshot,c:DimensionController,options:Dimensio
   pupil:action=>go(()=>action.classOrigin?c.openStudentFromClass(action.membershipId,action.classOrigin,action.tab??'attendance'):
     c.studentAction({kind:'card',membershipId:action.membershipId,...(action.tab?{tab:action.tab}:{})})),
   calendar:seed=>go(()=>seed.classId?c.scheduleClass(seed):seed.memberIds?.length===1?c.scheduleLegacyPupil(seed.memberIds[0],seed):c.homeAction({kind:'add-lesson',day:seed.day})),
-  calendarSeed:()=>({day:c.getSnapshot().today,minute:15*60}),
+  calendarSeed:()=>calendarDefaultPlanSeed(c.getSnapshot().today),
   homework:ready('homework')?intent=>go(()=>homework(intent)):undefined,
   hasHomeworkAssignment:match,
   invoices:ready('invoices')?({membershipId})=>go(()=>membershipId?c.studentAction({kind:'invoices',membershipId}):c.navigate('invoices')):undefined,

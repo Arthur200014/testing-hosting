@@ -18,10 +18,10 @@ export type TeacherHomeAction =
 
 type ReadStatus='loading'|'ready'|'error';
 export type HomeSection<T>={status:ReadStatus; value:T|null};
-export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number};
+export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number; durationMinutes:number};
 export type HomeAssignment={key:string; id:string; title:string; name:string; deadline:string|null; submitted:string|null; overdue:boolean};
 export type TeacherHomeSnapshot={
- day:string; today:string; now:number; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
+ day:string; today:string; now:number; onboarding:HomeSection<boolean>; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
 };
 export type TeacherHomeReader={
  getSnapshot:()=>TeacherHomeSnapshot; subscribe:(fn:()=>void)=>()=>void;
@@ -38,6 +38,7 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
  let day:string=calendarDay(now()), disposed=false, started=false;
  const cache:Cache={generation:0,data:{},loadedAt:{},inflight:{},keyVersions:{},loadErrors:{},restrictedPilot:options.restricted};
  const listeners=new Set<()=>void>();
+ let timer:ReturnType<typeof setInterval>|null=null;
  const finance=options.financeRead;
  const keys=()=>['homeStudents',homeLessonReadKey(day),'nativeAssignments',...(finance?[homeDebtKey(day)]:[])];
  const section=<T>(ids:string[], project:()=>T):HomeSection<T>=>{
@@ -57,7 +58,7 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
    return model.rows.map(r=>{
     const row=byId.get(r.id)!;
     const people=row.participants.map(p=>name(p.membershipId));
-    return {id:row.id,day,name:people.join(' · ')||(row.groupClassId?'Групповое занятие':'Занятие'),time:r.time,completed:Boolean(row.completedAt),participantCount:people.length,startsAt:Date.parse(row.lessonAt)};
+    return {id:row.id,day,name:people.join(' · ')||(row.groupClassId?'Групповое занятие':'Занятие'),time:r.time,completed:Boolean(row.completedAt),participantCount:people.length,startsAt:Date.parse(row.lessonAt),durationMinutes:row.participants.reduce((max,p)=>Math.max(max,p.durationMinutes),0)};
    });
   });
   const homework=section(['nativeAssignments','homeStudents'],()=>{
@@ -72,7 +73,7 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
    pending.sort((a,b)=>Number(b.overdue)-Number(a.overdue)||(Date.parse(a.deadline??'')||Infinity)-(Date.parse(b.deadline??'')||Infinity));
    return {review,pending};
   });
-  return {day,today:calendarDay(now()),now:now().getTime(),lessons,homework,debts:finance?section([homeDebtKey(day)],()=>cache.data[homeDebtKey(day)] as DashboardDebts):null};
+  return {day,today:calendarDay(now()),now:now().getTime(),onboarding:section(['homeStudents'],()=>!options.restricted&&students.length===0),lessons,homework,debts:finance?section([homeDebtKey(day)],()=>cache.data[homeDebtKey(day)] as DashboardDebts):null};
  };
  let snapshot=project();
  const emit=()=>{if(disposed)return;snapshot=project();listeners.forEach(f=>f());};
@@ -98,12 +99,12 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
  };
  return {
   getSnapshot:()=>snapshot,
-  subscribe(fn){if(disposed)return ()=>{};listeners.add(fn);return ()=>listeners.delete(fn);},
+  subscribe(fn){if(disposed)return ()=>{};listeners.add(fn);if(!timer)timer=setInterval(emit,30000);return ()=>{listeners.delete(fn);if(!listeners.size&&timer){clearInterval(timer);timer=null;}};},
   start(){if(!started&&!disposed){started=true;void read(false);}},
   refresh:()=>read(true),
   moveDay:delta=>changeDay(shiftCalendarDay(day,delta)),
   setToday:()=>changeDay(calendarDay(now())),
   invalidate(affected){if(disposed)return;invalidateTeacherKeys(cache,affected);void read(false);},
-  dispose(){if(disposed)return;disposed=true;invalidateTeacherData(cache);listeners.clear();snapshot=project();}
+  dispose(){if(disposed)return;disposed=true;if(timer){clearInterval(timer);timer=null;}invalidateTeacherData(cache);listeners.clear();snapshot=project();}
  };
 }

@@ -40,7 +40,7 @@ try{
  await t.p.getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
  assert.equal(await t.p.getByRole('navigation',{name:'Разделы класса'}).getByRole('button',{name:'Сводка',exact:true}).getAttribute('aria-current'),'page');
  await btn(t.p,'ДЗ ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному классу').click();
- await go(t.p,'home');await btn(t.p,'Открыть занятие').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();await btn(t.p,'Результаты ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному занятию').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();
+ await go(t.p,'home');await t.p.locator('[data-home-action=lesson]').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();await btn(t.p,'Результаты ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному занятию').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();
  assert.equal(f.requests.filter(r=>r.method==='POST'&&r.path.startsWith('teacher/')).length,0);
  assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);await t.c.close();
  console.log('PASS teacher class→specific pupil tasks/results→same class summary; journal→same pupil results→same journal; no writes');

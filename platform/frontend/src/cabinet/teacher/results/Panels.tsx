@@ -39,13 +39,13 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen}:
       <option value="all">Все статусы</option>{statusOrder.map(status=><option key={status} value={status}>{homeworkLabels[status]}</option>)}
     </TasSelect></label>:null}
   </header>
-  {truncated?<p className="tas-results-muted" role="status">Для встроенных ДЗ показано не более 100 последних назначений. Сводка рассчитана по загруженным работам.</p>:null}
+  {truncated?<p className="tas-results-muted" role="status">Показаны до 100 последних заданий. Сводка учитывает только загруженные работы.</p>:null}
   {error?<p className="tas-results-muted" role="status">Часть данных по ДЗ недоступна.</p>:null}
   {statuses.length?<div className="tas-results-hw-summary">
     <div className="tas-results-hw-bar" aria-hidden="true">{statuses.map(({status,n})=><span key={status} data-status={status} style={{flexGrow:n}}/>)}</div>
     <ul className="tas-results-legend">{statuses.map(({status,n})=><li key={status}><span data-status={status} aria-hidden="true"/>{homeworkLabels[status]} <strong>{n}</strong></li>)}</ul>
   </div>:null}
-  {!filtered.length?<p className="tas-results-empty">{pending?'Загружаем задания…':error&&!rows.length?'Данные ДЗ недоступны.':'Нет заданий по выбранным условиям.'}</p>:<div role="table" aria-label="Домашние задания" className="tas-results-hw-table">
+  {!filtered.length?<div className="tas-results-empty"><p>{pending?'Загружаем задания…':error&&!rows.length?'Данные ДЗ недоступны.':filter==='all'?'Заданий за выбранный период нет.':'Нет заданий по выбранным условиям.'}</p>{!pending&&!error&&filter!=='all'&&<button type="button" onClick={()=>{setFilter('all');setPage(0);}}>Все статусы</button>}</div>:<div role="table" aria-label="Домашние задания" className="tas-results-hw-table">
     <div role="row" className="tas-results-hw-labels"><span role="columnheader">Задание</span><span role="columnheader">Статус</span><span role="columnheader">Результат</span></div>
     {filtered.slice(visiblePage*8,(visiblePage+1)*8).map(x=><div role="row" className="tas-results-hw-row" key={x.source+':'+x.id}>
       <div role="cell">
@@ -77,7 +77,7 @@ export function NumberPanel({marks,onOpen,error}:{marks:readonly NumberMark[];on
       <span className="tas-results-number-label"><b>№ {x.number}</b>{x.label?<span>{x.label}</span>:null}</span>
       <span className="tas-results-number-track" data-missing={x.score===null} aria-hidden="true">{x.score===null?null:x.score===0?<em/>:<i style={{width:x.score+'%'}}/>}</span>
       <strong data-ungraded={x.score===null}>{x.score===null?<span aria-label="Нет результата">—</span>:x.score+'%'}</strong>
-    </button>)}</div>:<p className="tas-results-empty">Нет номеров по выбранным условиям.</p>}
+    </button>)}</div>:<div className="tas-results-empty"><p>Нет номеров по выбранным условиям.</p>{filter!=='all'&&<button type="button" onClick={()=>set('all')}>Все номера</button>}</div>}
 
  </section>;
 }
@@ -101,7 +101,7 @@ export function Journal({rows,names,busy,partial,practiceStatus,practiceEnabled,
     <span className="tas-results-muted">{formatResultDate(row.when)}{row.detail?<small>{row.detail}</small>:null}</span>
     <strong className="tas-results-history-score" data-ungraded={row.score==null}>{row.score==null?'Без оценки':row.score+'%'}</strong>
    </article>)}
-  </div>:<p className="tas-results-empty">{busy?'Загружаем историю…':partial?'Данные истории недоступны.':'Нет результатов по выбранным условиям.'}</p>}
+  </div>:<div className="tas-results-empty"><p>{busy?'Загружаем историю…':partial?'Данные истории недоступны.':kind==='all'?'Результатов за выбранный период нет.':'Нет результатов по выбранным условиям.'}</p>{!busy&&!partial&&kind!=='all'&&<button type="button" onClick={()=>{setKind('all');setPage(0);}}>Все записи</button>}</div>}
   <Pager page={currentPage} total={filtered.length} size={10} onChange={setPage} label="Страницы истории результатов"/>
  </section>;
 }

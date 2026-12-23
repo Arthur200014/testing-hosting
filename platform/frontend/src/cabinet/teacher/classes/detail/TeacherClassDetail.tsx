@@ -170,7 +170,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    </dl>{editable?<button type="button" onClick={edit}>Редактировать класс</button>:null}</DetailPanel>
    {roster}
    {policy.invite?<DetailPanel title="Приглашение ученика">
-    <p>{inviteStatus(item)}</p>
+    <p>{inviteStatus(item)}</p><p>Ссылка позволяет ученику войти в свой кабинет. Вы можете скопировать и передать её самостоятельно.</p>
     {canInvite?<button type="button" onClick={()=>openInvite()}>Управлять ссылкой</button>:null}
    </DetailPanel>:null}
    {policy.representatives&&!item.archived&&transport?<DetailPanel title="Представители">

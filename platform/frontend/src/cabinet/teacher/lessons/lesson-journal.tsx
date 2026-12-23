@@ -4,7 +4,7 @@ import {ActionIcon} from '../../action-icon';
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import type {FormEvent,ReactNode} from 'react';
 import {
-  ATTENDANCE,REACTIONS,attendanceLabel,displayDate,lessonPhase,memberName,newCorrection,newResult,titleFor,
+  ATTENDANCE,REACTIONS,attendanceLabel,displayDate,lessonPhase,lessonPhaseNames,memberName,newCorrection,newResult,titleFor,
 } from './lesson-journal-data';
 import type {
   CorrectionDraft,JournalRecord,JournalWriteFailure,LessonNavigation,ResultDraft,TeacherLessonJournalController,
@@ -26,7 +26,6 @@ export type TeacherLessonJournalProps={
   renderCallSlot?:(record:JournalRecord)=>ReactNode;
   registerLeaveGuard?:(guard:()=>boolean)=>(()=>void)|void;
 };
-const phaseNames={planned:'Запланировано',awaiting:'Ожидает завершения',complete:'Завершено'};
 const reactionName=(value:string)=>Object.hasOwn(REACTIONS,value)?REACTIONS[value as keyof typeof REACTIONS]:'Отметка сохранена';
 
 function EditorSheet({title,close,busy,children}:{title:string;close:()=>void;busy:boolean;children:ReactNode}){
@@ -46,6 +45,8 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
   const state=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
   const [active,setActive]=useState<Section|'journal'>(()=>initialSection&&sections?.[initialSection]?initialSection:'journal');
   const [opened,setOpened]=useState<Set<Section>>(()=>new Set(initialSection&&sections?.[initialSection]?[initialSection]:[]));
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return ()=>clearInterval(timer);},[]);
   const [editor,setEditor]=useState<Editor|null>(null);
   const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   const [failure,setFailure]=useState<Feedback|null>(null),[refreshing,setRefreshing]=useState(false);
@@ -165,19 +166,20 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
       <button type="button" onClick={()=>void read()} disabled={refreshing}>Повторить</button></p>}
     {presentation&&(()=>{
       const {lesson,context}=presentation;
-      const phase=lessonPhase(lesson);
+      const phase=lessonPhase(lesson,now);
+      const beforeEnd=phase==='planned'||phase==='scheduledTime';
       const duration=lesson.participants.reduce((count,row)=>Math.max(count,row.durationMinutes),0);
       const attended=lesson.participants.filter(p=>p.attendanceStatus==='Present').length;
       const notMarked=lesson.participants.filter(p=>p.attendanceStatus==='Unknown').length;
       return <>
         <header className="tas-lj-header">
           <div><p>{displayDate(lesson.lessonAt)} (МСК){duration?' · '+duration+' мин':''}</p><h1>{title}</h1>
-          <div className="tas-lj-meta"><span data-phase={phase}>{phaseNames[phase]}</span>{context.isArchived&&<span>Класс в архиве</span>}</div></div>
+          <div className="tas-lj-meta"><span data-phase={phase}>{lessonPhaseNames[phase]}</span>{context.isArchived&&<span>Класс в архиве</span>}</div></div>
           <div className="tas-lj-actions">
-            {context.canEditAttendance&&lesson.participants.length>0&&<button type="button" className="tas-lj-primary" data-lj-correct
-              disabled={blockWrite} onClick={openCorrection}>{phase==='complete'?'Исправить занятие':'Посещаемость и завершение'}</button>}
-            {context.canUseBoard&&<button type="button" data-lj-board onClick={()=>void navigate({kind:'board',lessonId:lesson.id})}>Доска</button>}
-            {context.canUseCall&&!renderCallSlot&&!lesson.completedAt&&<button type="button" onClick={()=>void navigate({kind:'call',lessonId:lesson.id})}>Видеосвязь</button>}
+            {context.canEditAttendance&&lesson.participants.length>0&&<button type="button" className={beforeEnd&&(context.canUseBoard||context.canUseCall)?undefined:'tas-lj-primary'} data-lj-correct
+              disabled={blockWrite} onClick={openCorrection}>{phase==='complete'?'Исправить занятие':beforeEnd?'Посещаемость':'Посещаемость и завершение'}</button>}
+            {context.canUseBoard&&<button type="button" className={beforeEnd?'tas-lj-primary':undefined} data-lj-board onClick={()=>void navigate({kind:'board',lessonId:lesson.id})}>Доска</button>}
+            {context.canUseCall&&!renderCallSlot&&!lesson.completedAt&&<button type="button" className={beforeEnd&&!context.canUseBoard?'tas-lj-primary':undefined} onClick={()=>void navigate({kind:'call',lessonId:lesson.id})}>Видеосвязь</button>}
           </div>
         </header>
         {context.canUseCall&&renderCallSlot&&!lesson.completedAt&&renderCallSlot(presentation)}

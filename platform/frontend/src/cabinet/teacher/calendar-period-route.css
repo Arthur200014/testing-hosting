@@ -8,17 +8,16 @@
 .tas-period-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,280px);gap:16px}
 .tas-period-surface,.tas-period-side{min-width:0;background:var(--tas-surface);border:1px solid var(--tas-surface-edge);border-radius:24px;padding:12px}
 .tas-period-week-scroll{max-height:72vh;min-height:340px;overflow:auto;overscroll-behavior:contain}
-.tas-period-week-head,.tas-period-week-grid{display:grid;grid-template-columns:52px repeat(7,minmax(120px,1fr));min-width:950px}
-.tas-period-week-head{position:sticky;top:0;z-index:3;background:var(--tas-surface);align-items:center;padding-bottom:8px}
-.tas-period-week-head>div{display:flex;justify-content:center;align-items:center;gap:2px}
-.tas-period-week-grid{height:1536px}
+.tas-period-week-head,.tas-period-week-grid{display:grid}
+.tas-period-week-head{position:sticky;top:0;z-index:3;align-items:center;padding-bottom:8px}
+.tas-period-week-head>div{display:flex;justify-content:center;align-items:center}
 .tas-period-axis{display:grid;grid-template-rows:repeat(24,1fr);font-size:.8rem;color:var(--tas-muted)}
-.tas-period-column{display:grid;grid-template-rows:repeat(48,minmax(0,1fr));position:relative;border-inline-end:1px solid var(--tas-line)}
-.tas-period-route .tas-period-slot{min-height:0;border:0;border-bottom:1px solid var(--tas-line);border-radius:0;padding:0;background:transparent;position:relative}
+.tas-period-column{display:grid;grid-template-rows:repeat(48,minmax(0,1fr));position:relative}
+.tas-period-route .tas-period-slot{min-height:0;border:0;border-radius:0;padding:0;background:transparent;position:relative}
 .tas-period-slot span{opacity:0;position:absolute;top:0;left:4px;font-size:.7rem}
 .tas-period-route .tas-period-slot:hover,.tas-period-route .tas-period-slot:focus-visible{border-top:2px solid var(--tas-accent);background:var(--tas-selected);outline:0}
 .tas-period-slot:hover span,.tas-period-slot:focus-visible span{opacity:1}
-.tas-period-route .tas-period-event{position:absolute;top:var(--event-top);height:var(--event-fraction);left:calc(var(--event-lane)*100%/var(--event-lanes) + 2px);width:calc(100%/var(--event-lanes) - 4px);min-height:0;padding:3px 6px;border-radius:10px;border-color:var(--tas-accent);background:var(--tas-selected);text-align:left;overflow:hidden;display:grid;align-content:center;font-size:.8rem}
+.tas-period-route .tas-period-event{position:absolute;top:var(--event-top);height:var(--event-fraction);left:calc(var(--event-lane)*100%/var(--event-lanes) + 2px);width:calc(100%/var(--event-lanes) - 4px);min-height:0;border-radius:10px;text-align:left;overflow:hidden;display:grid;align-content:center;font-size:.8rem}
 .tas-period-event :is(strong,small),.tas-period-preview :is(strong,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tas-period-route .is-rule{border-style:dashed;background:var(--tas-surface)}
 .tas-period-side{color:inherit;display:grid;align-content:start;gap:20px}
@@ -28,7 +27,7 @@
 .tas-period-mini i{position:absolute;width:4px;height:4px;border-radius:50%;background:var(--tas-accent);bottom:3px;left:calc(50% - 2px)}
 .tas-period-route .tas-period-side-event{display:grid;gap:3px;text-align:left;overflow-wrap:anywhere}
 .tas-period-month-scroll{overflow:auto}
-.tas-period-month-grid{display:grid;grid-template-columns:repeat(7,minmax(100px,1fr));min-width:720px;gap:4px}
+.tas-period-month-grid{display:grid;gap:4px}
 .tas-period-month-cell{min-height:112px;border:1px solid var(--tas-line);border-radius:12px;padding:4px;display:grid;align-content:start;gap:4px}
 .tas-period-month-cell.is-selected{border-color:var(--tas-accent)}
 .tas-period-month-cell>div{display:flex;justify-content:space-between}
@@ -42,7 +41,7 @@
 .tas-period-week-head,.tas-period-week-grid{grid-template-columns:52px repeat(7,minmax(0,1fr));min-width:770px}
 .tas-period-week-head>div{min-width:0;gap:2px}
 .tas-period-week-head>div>button{padding-inline:6px}
-.tas-period-week-head>span,.tas-period-axis{position:sticky;left:0;z-index:2;background:var(--tas-surface)}
+.tas-period-week-head>span,.tas-period-axis{position:sticky;left:0;z-index:2}
 .tas-period-week-head>span{z-index:4}
 .tas-period-route .tas-period-event{min-width:0}
 .tas-period-layout{align-items:start}
@@ -75,7 +74,6 @@
    stronger than half-hour ticks; secondary add affordances stay available. */
 .tas-period-week-grid{position:relative;height:1920px}
 .tas-period-week-head>div{border-bottom:2px solid transparent}
-.tas-period-week-head>div.is-today{border-color:var(--tas-calendar-today,var(--tas-accent))}
 .tas-period-week-head>div.is-selected{border-color:var(--tas-line)}
 .tas-period-route .tas-period-week-head>div>button:first-child{border-color:transparent;background:transparent;font-weight:600}
 .tas-period-route .tas-period-week-head>div>button[aria-current=date]{color:var(--tas-calendar-today,var(--tas-accent));background:var(--tas-selected)}
@@ -90,7 +88,7 @@
 .tas-period-week-nav{display:none}
 .tas-period-week-nav p{font-size:.8rem;margin:0 0 6px}
 .tas-period-week-nav>div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
-.tas-period-route .tas-period-week-nav button{font-size:.76rem;min-width:0;padding:4px 2px;white-space:nowrap}
+.tas-period-route .tas-period-week-nav button{font-size:.76rem;padding:4px 2px;white-space:nowrap}
 .tas-period-route .tas-period-week-nav button[aria-current=date]{color:var(--tas-calendar-today,var(--tas-accent));font-weight:700}
 @container(max-width:800px){
  .tas-period-week-nav{display:block;margin-bottom:12px}

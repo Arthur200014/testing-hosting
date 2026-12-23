@@ -92,8 +92,12 @@ export function titleFor(record:JournalRecord):string {
 export function displayDate(instant:string|null|undefined){
   return typeof instant==='string'&&Number.isFinite(time(instant))?timeLabel.format(time(instant)):'Дата не указана';
 }
+export const lessonPhaseNames={planned:'Запланировано',scheduledTime:'Время занятия',awaiting:'Ожидает завершения',complete:'Завершено'} as const;
+export function lessonPhaseAt(completed:boolean,start:number,durationMinutes:number,now=Date.now()){
+  return completed?'complete':start>now?'planned':start+Math.max(0,durationMinutes)*60000>now?'scheduledTime':'awaiting';
+}
 export function lessonPhase(lesson:TeacherLessonView,now=Date.now()){
-  return lesson.completedAt?'complete':time(lesson.lessonAt)>now?'planned':'awaiting';
+  return lessonPhaseAt(Boolean(lesson.completedAt),time(lesson.lessonAt),lesson.participants.reduce((max,row)=>Math.max(max,row.durationMinutes),0),now);
 }
 export function attendanceLabel(value:string) {
   return inSet(ATTENDANCE,value)?ATTENDANCE[value as KnownAttendance]:'Старая отметка: '+value;

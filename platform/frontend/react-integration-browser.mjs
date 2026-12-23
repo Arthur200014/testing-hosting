@@ -167,12 +167,12 @@ async function teacherPass(page){
  await planner.waitFor({state:'hidden'});
  assert.equal(posts('teacher/lessons'),beforeCancel);
  await goto(page,'home');
- const saved=home(page).getByRole('region',{name:'Выбранное занятие'}).getByRole('button',{name:'Открыть занятие',exact:true});
+ const saved=home(page).getByRole('region',{name:'Выбранное занятие'}).locator('[data-home-action=lesson]');
  await saved.waitFor();assert.equal(await saved.getAttribute('data-home-lesson'),teacherRows.north.nextLessonId);
  await saved.click();
  await page.locator('[data-tas-react-lesson-journal]').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
  const beforeEdit=n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET');
- await page.getByRole('button',{name:'Посещаемость и завершение',exact:true}).click();
+ await page.locator('[data-lj-correct]').click();
  const savedEditor=page.getByRole('dialog',{name:'Исправить занятие'});
  await savedEditor.waitFor();await assertTheme(savedEditor,teacherTheme);
  assert.ok((await savedEditor.getByLabel('Дата и время (МСК)',{exact:true}).inputValue()).startsWith(fixture.tomorrow+'T14:30'),'journal must edit the selected saved lesson');
@@ -182,7 +182,7 @@ async function teacherPass(page){
  await savedEditor.waitFor({state:'hidden'});
  assert.equal(n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET'),beforeEdit);
  const correctionPath='teacher/lessons/'+teacherRows.north.nextLessonId+'/correct';
- await page.getByRole('button',{name:'Посещаемость и завершение',exact:true}).click();
+ await page.locator('[data-lj-correct]').click();
  await chooseSelect(savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}), 'Present');
  const duration=savedEditor.getByRole('spinbutton',{name:'Продолжительность, мин',exact:true});
  await duration.fill('0');
@@ -347,7 +347,7 @@ async function statisticsPass(){
  try{
   const t=await tab(isolated);context=t.context;await enterOwner(t.page,isolated);
   await t.page.getByLabel('Ответов на проверку: 9',{exact:true}).waitFor();
-  await t.page.getByText('По ученикам, из последних 300 встроенных назначений.',{exact:false}).first().waitFor();
+  await t.page.getByText('По последним 300 заданиям учеников.',{exact:false}).first().waitFor();
   await goto(t.page,'homework');
   await t.page.locator('[data-stage="review"]').getByLabel('Назначений: 8',{exact:true}).waitFor();
   await t.page.getByText('Ответов учеников: 9',{exact:false}).waitFor();

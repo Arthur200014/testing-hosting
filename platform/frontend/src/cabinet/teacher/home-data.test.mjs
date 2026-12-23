@@ -52,4 +52,17 @@ resolvers[2]([lesson('new','2030-06-01T21:02:00Z')]);await flush();
 resolvers[0]([lesson('old','2030-06-01T21:01:00Z')]);resolvers[1]([lesson('tomorrow','2030-06-02T21:01:00Z')]);await flush();
 assert.equal(dayReader.getSnapshot().lessons.value[0].id,'new');
 dayReader.dispose();reader.dispose();
+const noStudents=async path=>path==='students?summary=dashboard'?[]:path.startsWith('lessons?')||path==='homework/native/assignments'?[]:Promise.reject(Error('unexpected'));
+for(const restricted of [true,false]){
+ const newcomer=createTeacherHomeReader({scopeId:'newcomer-'+restricted,restricted,financeRead:false,now,request:noStudents});
+ newcomer.start();await flush();
+ assert.deepEqual(newcomer.getSnapshot().onboarding,{status:'ready',value:!restricted});
+ newcomer.dispose();
+}
+const phases=await build({entryPoints:[join(cwd,'lessons/lesson-journal-data.ts')],bundle:true,format:'esm',platform:'node',write:false});
+const {lessonPhaseAt}=await import('data:text/javascript;base64,'+Buffer.from(phases.outputFiles[0].text).toString('base64'));
+assert.equal(lessonPhaseAt(false,10000000,60,9999999),'planned');
+assert.equal(lessonPhaseAt(false,10000000,60,10000000),'scheduledTime');
+assert.equal(lessonPhaseAt(false,10000000,60,13600000),'awaiting');
+assert.equal(lessonPhaseAt(true,10000000,60,10000001),'complete');
 console.log('PASS: Moscow midnight boundaries, real read paths, native grouped review and zero grade, restricted finance omitted, deduplication, navigation, empty/error/retry, generation and A→B→A fencing.');

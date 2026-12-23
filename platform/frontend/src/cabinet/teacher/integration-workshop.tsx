@@ -86,7 +86,7 @@ function Homework({snapshot,host}:{snapshot:TeacherSnapshot;host:TeacherCabinetC
       recipientKind:feature.recipientKind,templateId:feature.templateId};
     return undefined;
   },[feature]);
-  return <TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard}/>;
+  return <TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard} templateOnly={snapshot.routeId==='library'} onTemplateDone={saved=>void host.finishLibraryTemplate(saved)}/>;
 }
 function LessonHomework({record,host,scope,restricted,template}:{record:JournalRecord;host:TeacherCabinetController;scope:string;restricted:boolean;template?:Selection['homeworkTemplate']}){
   const members=record.lesson.participants.map(x=>x.membershipId).sort().join(':');

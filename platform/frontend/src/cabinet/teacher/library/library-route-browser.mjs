@@ -67,7 +67,7 @@ try{
  await upload.getByRole('button',{name:'Сохранить'}).click();await upload.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).upload,'one.pdf');
  await page.getByRole('button',{name:'Записи занятий'}).click();
- await page.getByText('Записей не найдено.').waitFor();
+ await page.getByText('Записей занятий пока нет.').waitFor();
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.deepEqual(errors,[]);
  console.log('PASS: protected download delegation, read-only permissions, cancel, rename idempotent retry with expected revision, real attach endpoint selector, upload fixture, recordings tab, 320px layout.');

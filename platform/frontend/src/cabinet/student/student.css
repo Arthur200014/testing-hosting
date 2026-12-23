@@ -14,3 +14,17 @@
 .tas-cab-frame[data-cabinet-role=student][data-cabinet-route=works] .tas-cab-main{width:min(100%,800px)}
 .tas-student-today .tas-student-copy{max-width:68ch}
 @media(min-width:901px){.tas-student-today .tas-student-trend svg{max-height:215px}}
+
+
+/* The React shell supplies mobile gutters; don't stack the legacy body's padding. */
+@media(max-width:900px){
+ body[data-tas-react-student-engine]{padding:0}
+}
+@media(max-width:540px){
+ .tas-student-today{gap:12px}
+ .tas-student-today>.tas-student-heading{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-items:center}
+ .tas-student-today>.tas-student-heading .tas-student-actions{gap:6px;min-width:0}
+ .tas-student-today>.tas-student-heading .tas-student-actions>button{flex:1 1 auto;min-width:0;padding-inline:8px}
+ .tas-student-today>.tas-student-heading .tas-student-eyebrow{display:none}
+ .tas-student-today .tas-student-summary{padding:12px}
+}

@@ -32,6 +32,13 @@ export function calendarInitialMinute(day:string,rows:readonly CalendarOccurrenc
  const minute=target?Math.floor(target.top*24*60/100+0.001)-60:day===current.day?current.minute-60:480;
  return Math.max(0,minute);
 }
+// Generic add actions choose a future Moscow time. A deliberate grid slot is never changed.
+export function calendarDefaultPlanSeed(day:string,now=Date.now()):CalendarPlanSeed{
+ const current=calendarNow(now);
+ if(day>current.day)return {day,minute:540};
+ const next=Math.max(540,(Math.floor(current.minute/15)+1)*15);
+ return next+60<1440?{day:current.day,minute:next}:{day:shiftCalendarDay(current.day,1),minute:540};
+}
 export type CalendarPlanSeed={day:string;minute:number;classId?:string;classKind?:'individual'|'group';durationMinutes?:number;memberIds?:readonly string[]};
 export function occurrenceSeed(e:CalendarOccurrence):CalendarPlanSeed{
  const [hour,minute]=String(calendarTime(e.start)).split(':').map(Number);
