@@ -48,7 +48,7 @@ try{
  const dialog=page.getByRole('dialog',{name:'Добавить занятие'});
  await dialog.waitFor();
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
- assert.equal(await dialog.locator('.tas-day-time-readout').nth(1).textContent(),'01:15 МСК');
+ assert.match(await dialog.locator('.tas-day-time-readout').textContent(),/По Москве · 02\.06\.2030 · 01:15–02:15/);
  assert.equal(await dialog.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom),true);
  await dialog.getByLabel('Название').fill('Отмена');
  page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'Отменить'}).click();
@@ -88,6 +88,10 @@ try{
   await touch.locator('[data-slot-minute="75"]').tap();
   const planner=touch.getByRole('dialog',{name:'Добавить занятие'});
   assert.equal(await planner.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
+  assert.match(await planner.locator('.tas-day-time-readout').textContent(),/01:15–02:15/);
+  await planner.locator('.tas-day-form-scroll').evaluate(el=>el.scrollTop=el.scrollHeight);
+  assert.ok(await planner.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom));
+  assert.ok(await planner.getByLabel('Описание').isVisible());
   await planner.getByRole('button',{name:'Отменить'}).tap();await planner.waitFor({state:'hidden'});
   assert.equal(await touch.evaluate(()=>window.sends.length),0);await touch.close();
  }

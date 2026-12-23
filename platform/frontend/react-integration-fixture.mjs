@@ -85,7 +85,7 @@ async function requestBody(req){
  return chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};
 }
 function receipt(type){return {items:[],total:0,page:0,pageSize:20,...type};}
-export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false}={}){
+export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[]}={}){
  const manifest=JSON.parse(await readFile(join(dist,'react-cabinets.manifest.json'),'utf8'));
  const files=new Map(manifest.files.map(row=>[row.fileName,row]));
  assert.ok(files.has('teacher-react.mjs')&&files.has('student-react.mjs'));
@@ -195,6 +195,14 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
       if(name.startsWith('teacher/lessons/')&&!name.endsWith('/homework')){
        const lesson=lessonsFor(teacher).find(x=>name==='teacher/lessons/'+x.id);
        if(lesson)return reply(res,200,lesson);
+      }
+      if(pdfSamples.length&&name==='teacher/materials')return reply(res,200,teacher.side==='north'?pdfSamples.map((sample,i)=>({id:uuid(8000+i),fileId:uuid(8100+i),title:sample.title,fileName:sample.title+'.pdf',sizeBytes:sample.bytes.length,contentType:'application/pdf',url:'',createdAt:dayText(day),revision:1,folderId:null,canManage:true,canReuse:true})):[]);
+      if(pdfSamples.length&&/^teacher\/files\/[^/]+\/content$/.test(name)){
+       const index=pdfSamples.findIndex((sample,i)=>name==='teacher/files/'+uuid(8100+i)+'/content');
+       if(teacher.side!=='north'||index<0)return reply(res,403);
+       const sample=pdfSamples[index];if(sample.delay)await new Promise(r=>setTimeout(r,sample.delay));
+       if(sample.status&&sample.status!==200)return reply(res,sample.status);
+       res.writeHead(200,{'content-type':'application/pdf','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(sample.bytes);return;
       }
       if(name==='teacher/homework/native/tasks')return reply(res,200,teacher.side==='north'?[{id:uuid(999),programId,title:'Fixture Library Template',prompt:'Fixture exact template content',createdAt:dayText(day)}]:[]);
       if(name==='teacher/homework/native/assignments')return reply(res,200,[...teacherWork(teacher,updated),

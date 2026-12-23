@@ -18,7 +18,7 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
  if(!count)return <div className="tas-results-chart-empty" role={busy?'status':undefined}>
    {busy?'Загружаем результаты…':error?'Данные этого графика недоступны.':'Нет оценённых работ за этот период.'}
  </div>;
- const narrow=width<530,h=count===1?184:narrow?228:kind==='mock'?335:288;
+ const narrow=width<530,h=count===1?(narrow?185:220):narrow?245:kind==='mock'?335:310;
  const left=narrow?35:53,right=width-(narrow?29:41),top=26,bottom=h-42;
  const start=resultDate(points[0].when), stop=resultDate(points[count-1].when), span=stop-start;
  const x=(p:ChartPoint)=>span?left+(resultDate(p.when)-start)/span*(right-left):(left+right)/2;
@@ -39,7 +39,7 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
  const accessible=(p:ChartPoint)=>p.label+' · '+label(p,false)+' · '+text(p.value)+(kind==='mock'?' из '+max:'')+(p.count?' · оценённых попыток: '+p.count:'');
  return <div ref={plot} className={'tas-results-chart tas-results-chart-'+kind}>
    <svg width="100%" height={h} viewBox={'0 0 '+width+' '+h} role="group" aria-label={kind==='mock'?'Динамика первичных баллов':'Динамика результатов тестов'}>
-     {grid.map(value=><g key={value}><path d={'M '+left+' '+y(value)+' H '+right} vectorEffect="non-scaling-stroke" className="tas-results-grid-line"/><text x="0" y={y(value)+4} className="tas-results-chart-axis">{text(value)}</text></g>)}
+     {grid.map(value=><g key={value}><path d={'M '+left+' '+y(value)+' H '+right} vectorEffect="non-scaling-stroke" className={'tas-results-grid-line'+(value===0?' tas-results-grid-zero':'')}/><text x="0" y={y(value)+4} className="tas-results-chart-axis">{text(value)}</text></g>)}
      {count>1?<polyline points={series} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>:null}
      {show.map(p=><text key={p.id} textAnchor="middle" x={x(p)} y={h-13} className="tas-results-chart-axis">{label(p)}</text>)}
      {points.map(p=><g key={p.id} tabIndex={0} role="button" aria-label={accessible(p)} className="tas-results-dot"

@@ -101,7 +101,7 @@ RUN --mount=type=secret,id=build_ca,required=false \
 COPY board-prototype/ ./
 RUN npm run editor:build -- --mode hosted
 
-# Existing SA-06 lock file, no new npm dependencies or lifecycle hooks.
+# Exact SA-06 cabinet lock file; lifecycle hooks disabled. PDF.js ships only as verified lazy assets.
 FROM node:24-bookworm-slim AS sa06-cabinet-build
 WORKDIR /cabinet/frontend
 COPY frontend/package.json frontend/package-lock.json ./

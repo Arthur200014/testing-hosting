@@ -12,6 +12,14 @@ internal sealed class ReactCabinetAssets
     internal const string Route = "/board-pilot/cabinet/react/{name}";
     private const string Manifest = "react-cabinets.manifest.json";
     private const string Notice = "FONT_NOTICES.txt";
+    // Fixed official PDF.js 5.6.205 artifacts. No general extra module permission.
+    private sealed record PinnedPdf(string Name, string Kind, string ContentType, int Bytes, string Sha256);
+    private static readonly PinnedPdf[] PdfAssets =
+    [
+        new("pdf-preview-5-6-205.mjs", "pdf-reader", "text/javascript", 430304, "2221020ea508479dcc1221f36f2731656339230097c69ba1f78802832c0ad685"),
+        new("pdf-preview-worker-5-6-205.mjs", "pdf-worker", "text/javascript", 1244253, "51a2fd1ea47f1a9b0814e65e0c336c739c54957795ee774e8f93cb81e8028dd1"),
+        new("pdf-preview-license-5-6-205.txt", "pdf-license", "text/plain; charset=utf-8", 10174, "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594")
+    ];
     private readonly Dictionary<string, Asset> assets;
 
     private static readonly string[] FontStems =
@@ -53,9 +61,9 @@ internal sealed class ReactCabinetAssets
             var raw = ReadFile(directory.FullName, Manifest, 20_000);
             if (raw is null) return null;
             var manifest = JsonSerializer.Deserialize<AssetManifest>(raw, ManifestOptions);
-            if (manifest is null || manifest.Schema != 1 || manifest.Roles is null ||
+            if (manifest is null || manifest.Schema is not (1 or 2) || manifest.Roles is null ||
                 !ValidRole(manifest.Roles.Teacher, "teacher", false) || !ValidRole(manifest.Roles.Student, "student", true) ||
-                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length ||
+                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema == 2 ? PdfAssets.Length : 0) ||
                 manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count)
                 return null;
 
@@ -77,7 +85,15 @@ internal sealed class ReactCabinetAssets
                 string type;
                 int cap;
                 bool immutable = false;
-                switch ((file.FileName, file.Kind))
+                var pinned = manifest.Schema == 2 ? PdfAssets.SingleOrDefault(asset => asset.Name == file.FileName) : null;
+                if (pinned is not null)
+                {
+                    if (file.Kind != pinned.Kind || file.Bytes != pinned.Bytes || file.Sha256 != pinned.Sha256)
+                        return null;
+                    type = pinned.ContentType;
+                    cap = pinned.Bytes;
+                }
+                else switch ((file.FileName, file.Kind))
                 {
                     case ("teacher-react.mjs" or "student-react.mjs", "script"): type = "text/javascript"; cap = 1_000_000; break;
                     case ("teacher-react.css" or "student-react.css", "css"): type = "text/css"; cap = 180_000; break;
@@ -95,7 +111,8 @@ internal sealed class ReactCabinetAssets
                 allowed.Add(file.FileName, new(bytes, type, immutable));
             }
             string[] fixedAssets = ["teacher-react.mjs", "teacher-react.css", "student-react.mjs", "student-react.css", Notice];
-            if (fixedAssets.Any(name => !allowed.ContainsKey(name)) || fonts.Count != FontStems.Length) return null;
+            if (fixedAssets.Any(name => !allowed.ContainsKey(name)) || fonts.Count != FontStems.Length ||
+                manifest.Schema == 2 && PdfAssets.Any(asset => !allowed.ContainsKey(asset.Name))) return null;
             var actual = directory.EnumerateFileSystemInfos().Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
             return actual.SetEquals(allowed.Keys.Append(Manifest)) ? new(allowed) : null;
         }

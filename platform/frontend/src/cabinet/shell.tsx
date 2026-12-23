@@ -2,7 +2,7 @@ import {useEffect,useLayoutEffect,useId,useRef,useState,type MouseEvent,type Rea
 import './shell.css';
 
 const icons = {
-  prism:'M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Zm0 0v19M2.5 12h19M7.3 7.3l9.4 9.4M16.7 7.3l-9.4 9.4',
+  prism:'M3 19h18M5 21V3M19 17l2 2-2 2M3 5l2-2 2 2M8 6Q14 27 20 6',
   home:'M3 10 12 3l9 7M5.5 9v11h13V9M10 20v-6h4v6',
   students:'M15.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM5 18c0-3.1 3-5 7-5s7 1.9 7 5v1H5v-1Z',
   classes:'M3 5.5c3-.9 6-.8 9 1.2 3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3v-13ZM12 6.7v13.1',
@@ -105,7 +105,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
   return <div className="tas-cab-frame" data-tas-react-shell data-cabinet-role={role} data-cabinet-route={currentRoute}
     onKeyDown={e=>{if(e.key==='Escape'&&expanded){setExpanded(false);menuToggle.current?.focus();}}}>
     <a className="tas-cab-skip" href={'#'+mainId} onClick={e=>{e.preventDefault();content.current?.focus();content.current?.scrollIntoView();}}>К содержанию</a>
-    <aside className="tas-cab-sidebar" data-tas-surface data-expanded={expanded}>
+    <aside className="tas-cab-sidebar" data-tas-structural="rail" data-expanded={expanded}>
       <div className="tas-cab-brand-row">
         {items.some(i=>i.id==='home'&&!i.disabled)?<button type="button" className="tas-cab-brand" aria-label="TAS — главная" onClick={e=>choose('home',e.detail===0)}><span className="tas-cab-mark"><CabinetIcon name="prism"/></span><span><b>TAS</b><small>{brandName}</small></span></button>:<span className="tas-cab-brand"><span className="tas-cab-mark"><CabinetIcon name="prism"/></span><span><b>TAS</b><small>{brandName}</small></span></span>}
         <button type="button" ref={menuToggle} className="tas-cab-menu" aria-label={expanded?'Свернуть меню':'Открыть меню'} aria-controls={navId} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><CabinetIcon name={expanded?'close':'menu'}/></button>

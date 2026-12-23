@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using TestingHosting.Platform.Boards;
@@ -58,6 +59,35 @@ public sealed class ReactCabinetReleaseIdentityTests
             case "missing-sibling": File.Delete(Path.Combine(fixture.Root, "lesson-video-call.mjs")); break;
             case "corrupt-manifest": File.WriteAllText(Path.Combine(fixture.Child, Manifest), "{}"); break;
         }
+        Assert.Null(ReactCabinetAssets.TryLoad(fixture.Root));
+    }
+
+    [Fact]
+    public void SchemaTwoRejectsForgedPdfAssetsEvenWhenLengthsAndManifestDigestsMatch()
+    {
+        using var fixture = new Fixture();
+        var path = Path.Combine(fixture.Child, Manifest);
+        var manifest = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        manifest["schema"] = 2;
+        var files = manifest["files"]!.AsArray();
+        foreach (var (name, kind, size) in new[]
+        {
+            ("pdf-preview-5-6-205.mjs", "pdf-reader", 430304),
+            ("pdf-preview-worker-5-6-205.mjs", "pdf-worker", 1244253),
+            ("pdf-preview-license-5-6-205.txt", "pdf-license", 10174)
+        })
+        {
+            // Exact approved lengths, own matching SHA-256, but not official bytes.
+            var forged = new byte[size];
+            Array.Fill(forged, (byte)'x');
+            File.WriteAllBytes(Path.Combine(fixture.Child, name), forged);
+            files.Add(new JsonObject
+            {
+                ["fileName"] = name, ["kind"] = kind, ["bytes"] = size,
+                ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(forged))
+            });
+        }
+        File.WriteAllText(path, manifest.ToJsonString());
         Assert.Null(ReactCabinetAssets.TryLoad(fixture.Root));
     }
 

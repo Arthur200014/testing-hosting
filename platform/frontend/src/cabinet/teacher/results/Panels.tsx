@@ -54,7 +54,7 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen}:
         <small>{formatResultDate(x.when)}{x.source==='imported'?' · внешняя работа':''}</small>
       </div>
       <span role="cell" className="tas-results-status" data-status={x.status}>{homeworkLabels[x.status]}</span>
-      <span role="cell" className="tas-results-hw-score">{x.score===null?<span aria-label="Нет оценки">—</span>:x.score+'%'}</span>
+      <span role="cell" className="tas-results-hw-score" data-ungraded={x.score===null}>{x.score===null?<span aria-label="Нет оценки">—</span>:x.score+'%'}</span>
     </div>)}
   </div>}
   <Pager page={visiblePage} size={8} total={filtered.length} onChange={setPage} label="Страницы домашних заданий"/>
@@ -77,7 +77,7 @@ export function NumberPanel({marks,onOpen,error}:{marks:readonly NumberMark[];on
       aria-label={'Задание №'+x.number+(x.label?', '+x.label:'')+', '+(x.score===null?'нет оценки':x.score+'%, попыток: '+x.count)}>
       <span className="tas-results-number-label"><b>№ {x.number}</b>{x.label?<span>{x.label}</span>:null}</span>
       <span className="tas-results-number-track" data-missing={x.score===null} aria-hidden="true">{x.score===null?null:x.score===0?<em/>:<i style={{width:x.score+'%'}}/>}</span>
-      <strong>{x.score===null?<span aria-label="Нет результата">—</span>:x.score+'%'}</strong>
+      <strong data-ungraded={x.score===null}>{x.score===null?<span aria-label="Нет результата">—</span>:x.score+'%'}</strong>
     </button>)}</div>:<p className="tas-results-empty">Нет номеров по выбранным условиям.</p>}
 
  </section>;
@@ -100,7 +100,7 @@ export function Journal({rows,names,busy,partial,practiceStatus,practiceEnabled,
     <div><span className="tas-results-muted">{row.source}{row.taskNumber?' · № '+row.taskNumber:''}</span><h3><button type="button" className="tas-results-text-button" onClick={()=>onOpen(row)}>{row.title} ↗</button></h3>
      <span>{names.get(row.membershipId)}</span></div>
     <span className="tas-results-muted">{formatResultDate(row.when)}{row.detail?<small>{row.detail}</small>:null}</span>
-    <strong>{row.score==null?'Без оценки':row.score+'%'}</strong>
+    <strong className="tas-results-history-score" data-ungraded={row.score==null}>{row.score==null?'Без оценки':row.score+'%'}</strong>
    </article>)}
   </div>:<p className="tas-results-empty">{busy?'Загружаем историю…':partial?'Данные истории недоступны.':'Нет результатов по выбранным условиям.'}</p>}
   <Pager page={currentPage} total={filtered.length} size={10} onChange={setPage} label="Страницы истории результатов"/>

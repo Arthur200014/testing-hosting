@@ -182,16 +182,17 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
     <nav className="tas-dz-tabs" aria-label="Разделы домашних заданий">{tabs.filter(t=>(!nested||t.id==='all'||t.id==='templates')&&!(controller.restricted&&t.id==='external')).map(t=>
       <button type="button" key={t.id} aria-pressed={t.id===scope||t.id==='all'&&checklist} onClick={()=>selectScope(t.id)}>{t.label}</button>)}</nav>
     {status==='ready'&&checklist&&<nav className="tas-dz-stage-tabs" aria-label="Этапы сдачи">
-        {stages.map(s=><button type="button" key={s.id} aria-pressed={stage===s.id} aria-controls="tas-dz-current-stage" onClick={()=>setStage(s.id)}>
-          <span>{s.name}</span><span className="tas-dz-stage-count" aria-label={`Заданий: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
+        {stages.map(s=><button type="button" key={s.id} data-stage={s.id} aria-pressed={stage===s.id} aria-controls="tas-dz-current-stage" onClick={()=>setStage(s.id)}>
+          <span className="tas-dz-stage-label">{s.name}</span><span className="tas-dz-stage-count" aria-label={`Заданий: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
         </button>)}
       </nav>}
     <div className="tas-dz-toolbar"><label><span>Поиск</span><input type="search" value={query} placeholder={checklist?'Ученик или название задания':'Название или ученик'} onChange={e=>{setQuery(e.currentTarget.value);setPages({});}}/></label>
-      {checklist&&<button type="button" aria-pressed={onlyLate} onClick={toggleLate}>Только просроченные{status==='ready'&&<span className="tas-dz-filter-count" aria-hidden="true"> {matching.filter(c=>c.late>0).length}</span>}</button>}</div>
+      {checklist&&<button type="button" aria-pressed={onlyLate} onClick={toggleLate}>Только просроченные{status==='ready'&&<span className="tas-dz-filter-count" aria-hidden="true"> {matching.filter(c=>c.late>0).length}</span>}</button>}
     {status==='ready'&&!nested&&!controller.restricted&&scope==='all'&&<details className="tas-dz-secondary-actions" open={adminExpanded} onToggle={e=>setAdminExpanded(e.currentTarget.open)}><summary>Дополнительные действия</summary>
       <div className="tas-dz-form-actions"><button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>
       <button type="button" onClick={()=>beginAdmin('native-bulk')}>Назначить встроенное ДЗ ученикам</button>
       <button type="button" onClick={()=>beginAdmin('external-bulk')}>Назначить внешнее ДЗ ученикам</button></div></details>}
+    </div>
     {notice&&<p role="status" className="tas-dz-message">{notice}</p>}
     {status==='loading'&&<p role="status" className="tas-dz-message">Загружаем задания…</p>}
     {status==='error'&&<p role="alert" className="tas-dz-message">Не удалось загрузить задания. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>}

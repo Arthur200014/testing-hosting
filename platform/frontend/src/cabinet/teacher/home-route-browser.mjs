@@ -64,9 +64,24 @@ try {
  const requests=await page.evaluate(()=>window.requests);
  assert.ok(requests.some(p=>p.startsWith('lessons?')&&decodeURIComponent(p).includes('2030-06-01T21:00:00.000Z')));
  assert.ok(!requests.some(p=>p.startsWith('tuition-invoices')));
- await page.setViewportSize({width:320,height:844});
- const fits=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth);
- assert.equal(fits,true);
+ for(const width of [320,390,768,1440]){
+   await page.setViewportSize({width,height:844});
+   const geometry=await page.evaluate(()=>{
+    const focus=document.querySelector('.tas-home-focus'), identity=focus.querySelector('.tas-home-focus-identity');
+    const action=focus.querySelector('[data-home-action=lesson]');
+    const a=action.getBoundingClientRect(), panel=focus.getBoundingClientRect(), name=identity.getBoundingClientRect();
+    return {fits:document.documentElement.scrollWidth<=innerWidth,action:[a.width,a.height],panel:panel.height,identity:name.width};
+   });
+   assert.equal(geometry.fits,true);
+   assert.ok(geometry.action.every(d=>d>=44));
+   if(width<981){assert.ok(geometry.identity<=1);assert.ok(geometry.panel<135);}
+   else assert.ok(geometry.identity>1);
+ }
+ await page.setViewportSize({width:390,height:844});
+ await page.locator('[data-home-select=past]').click();
+ await page.locator('[data-home-action=lesson]').click();
+ assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'lesson',id:'past',day:'2030-06-02'});
+ assert.equal(await page.locator('[data-home-select=past]').getAttribute('aria-pressed'),'true');
  assert.deepEqual(errors,[]);
- console.log('PASS: React HOME A route in 1440/320 Chromium, bounded Moscow lesson reads, homework groups + zero grade, restricted finance read omitted, error/retry, exact delegated actions, injection escaping.');
+ console.log('PASS: React HOME A route in 1440/768/390/320 Chromium, bounded Moscow lesson reads, homework groups + zero grade, restricted finance read omitted, error/retry, exact delegated actions, injection escaping.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

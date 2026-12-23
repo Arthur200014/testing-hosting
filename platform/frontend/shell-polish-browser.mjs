@@ -48,6 +48,9 @@ try{
  await p.getByRole('heading',{name:'День учителя'}).waitFor();
  await p.waitForFunction(()=>['webgl','fallback'].includes(document.querySelector('[data-tas-liquid]')?.dataset.engine));
  assert.equal(await canvas.getAttribute('data-running'),'false');
+ assert.equal(await aside.getAttribute('data-tas-structural'),'rail');
+ assert.equal(await aside.getAttribute('data-tas-surface'),null,'rail must not use a generic content panel');
+ assert.equal(await aside.locator('.tas-cab-mark svg').evaluate(e=>e.getBoundingClientRect().width),26);
  for(const width of [1024,1440,2047]){
   await p.setViewportSize({width,height:900});const g=await geom();
   assert(g.sidebar.width>=220&&g.sidebar.width<=228&&g.sidebar.right<g.main.left&&!g.overflow);
@@ -74,6 +77,12 @@ try{
   console.log('mobile '+width,JSON.stringify({sidebar:g.sidebar,main:g.main,navHeight:g.navClient,navScroll:g.navScroll,rows:g.rows.length,stickyTop:top}));
  }
  await p.setViewportSize({width:1440,height:900});
+ for(const [route,title] of [['homework','Домашние задания'],['library','Библиотека'],['results','Результаты'],['home','День учителя']]){
+   await nav.locator('[data-cabinet-nav='+route+']').click();
+   await p.getByRole('heading',{name:title,exact:true}).waitFor();
+   assert.equal(await nav.locator('[data-cabinet-nav='+route+']').getAttribute('aria-current'),'page');
+   await p.evaluate(()=>scrollTo(0,0));await grab('depth-'+route);
+ }
  const control=p.getByRole('button',{name:'Оформление',exact:true});
  await control.click();const d=p.getByRole('dialog',{name:'Оформление'});
  const theme=d.getByRole('combobox',{name:'Цветовая тема'});
@@ -84,7 +93,7 @@ try{
    await theme.selectOption(id);assert.equal(await root.getAttribute('data-theme-id'),id);
    const textMismatch=await aside.evaluate(el=>{
       const expected=getComputedStyle(el).color;
-      return [...el.querySelectorAll('.tas-cab-brand b,.tas-cab-profile b,.tas-cab-nav [data-cabinet-nav]')].filter(e=>getComputedStyle(e).color!==expected).map(e=>[e.textContent,getComputedStyle(e).color,expected]);
+      return [...el.querySelectorAll('.tas-cab-brand b,.tas-cab-profile b,.tas-cab-nav [data-cabinet-nav]:not([aria-current=page])')].filter(e=>getComputedStyle(e).color!==expected).map(e=>[e.textContent,getComputedStyle(e).color,expected]);
     });assert.deepEqual(textMismatch,[],id+' incorrect nav text color');
    let [ink,muted,rail,base]=await root.evaluate(e=>['--tas-ink','--tas-muted','--tas-rail','--tas-canvas'].map(x=>getComputedStyle(e).getPropertyValue(x).trim()));
    // Conservative approximate rail composite from theme tokens over canvas (not a pixel/FPS benchmark).
@@ -92,7 +101,9 @@ try{
    const a=rail.length===9?parseInt(rail.slice(7,9),16)/255:1;
    const composite=rgb(rail).map((v,i)=>v*a*.91+rgb(base)[i]*(1-a*.91));
    const ratio=contrast([ink,composite]),secondary=contrast([muted,composite]);assert(ratio>=4.5,id+' rail primary contrast '+ratio);assert(secondary>=4.5,id+' rail secondary contrast '+secondary);
-   ratios.push({id,primary:ratio.toFixed(2),muted:secondary.toFixed(2)});
+   const markPalette=await root.evaluate(e=>['--tas-primary-ink','--tas-primary'].map(x=>getComputedStyle(e).getPropertyValue(x).trim()));
+   const logoRatio=contrast([markPalette[0],rgb(markPalette[1])]);assert(logoRatio>=4.5,id+' logo contrast '+logoRatio);
+   ratios.push({id,primary:ratio.toFixed(2),muted:secondary.toFixed(2),mark:logoRatio.toFixed(2)});
  }
  console.log('approximate token contrast',JSON.stringify(ratios));
  await theme.selectOption('copper');await fonts.selectOption('tall');await d.getByRole('combobox',{name:'Отделка'}).selectOption('marble');

@@ -117,7 +117,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     </div>:null}
     {status==='ready'&&statistics&&statsVisited?<ClassStatistics data={merged} options={statistics} includeLegacy={policy.includeLegacy}
       navigation={navigation} query={filters.query} setQuery={query=>setFilter('query',query)} active={statsOpen} now={now}/>:null}
-    {status==='ready'&&!statsOpen?<><div className="tas-classes-filter" data-tas-surface="">
+    {status==='ready'&&!statsOpen?<><div className="tas-classes-filter">
       <label className="tas-classes-query">Поиск<input type="search" placeholder="Класс, ученик или программа" value={filters.query} onChange={e=>setFilter('query',e.currentTarget.value)}/></label>
       <label>Формат<select value={filters.format} onChange={e=>setFilter('format',e.currentTarget.value as ClassesFilters['format'])}><option value="all">Все форматы</option>{CLASS_FORMATS.map(k=><option key={k} value={k}>{FORMAT_LABELS[k]}</option>)}</select></label>
       <label>Программа<select value={filters.program} onChange={e=>setFilter('program',e.currentTarget.value)}><option value="">Все программы</option>{programs.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
@@ -132,12 +132,12 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       const list=filtered.filter(x=>x.format===format), limit=visible[format]??pageSize;
       return list.length?<section className="tas-classes-lane" key={format} aria-label={FORMAT_LABELS[format]}>
         <h2>{FORMAT_LABELS[format]} <span>{list.length}</span></h2>
-        <div className="tas-classes-grid">{list.slice(0,limit).map(item=><article className="tas-class-card" data-tas-surface="" key={item.key}>
+        <div className="tas-classes-grid">{list.slice(0,limit).map(item=><article className="tas-class-card" data-class-state={item.archived?'archived':item.nearest&&todayLesson(item.nearest.lessonAt,now)?'today':item.nearest?'scheduled':'unscheduled'} data-tas-surface="" key={item.key}>
           <div className="tas-class-card-title"><span className="tas-class-avatar" aria-hidden="true" data-cover={item.coverStyle}>{initials(item.title)}</span>
             <div><h3 title={item.title}>{item.title}</h3>{subtitle(item)?<p title={subtitle(item)}>{subtitle(item)}</p>:null}</div>
           </div>
           <div className="tas-class-card-bottom"><div><span className="tas-class-muted">{item.archived?'Статус':!item.target?'Без оформленного класса':item.nearest?'Ближайшее занятие':'Расписание'}</span>
-            <strong>{item.archived?'В архиве':item.nearest?classDate(item,now):'Не запланировано'}</strong></div>
+            <strong className="tas-class-card-date"><span aria-hidden="true" className="tas-class-schedule-dot"/>{item.archived?'В архиве':item.nearest?classDate(item,now):'Не запланировано'}</strong></div>
             <button type="button" aria-label={'Открыть: '+item.title} onClick={()=>setModal({type:'detail',key:item.key})}>Открыть <span aria-hidden="true">↗</span></button>
           </div>
         </article>)}</div>

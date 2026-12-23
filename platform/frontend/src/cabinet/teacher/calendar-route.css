@@ -71,3 +71,16 @@
 @media(max-width:900px),(pointer:coarse){
  .tas-day-timeline{height:2688px}
 }
+
+/* Hour bands and quiet minor ticks support visual scanning. The 24-hour
+   canonical summary is independent of the platform's native date picker. */
+.tas-day-route .tas-day-slot{border-bottom-color:color-mix(in srgb,var(--tas-line) 38%,transparent)}
+.tas-day-route .tas-day-slot:nth-child(4n){border-bottom-color:var(--tas-line)}
+.tas-day-route .tas-day-event{border-inline-start:3px solid var(--tas-calendar-event,var(--tas-accent))}
+.tas-day-now{background:var(--tas-calendar-today,var(--tas-accent))}
+.tas-day-when{display:grid;gap:8px;padding:12px;border:1px solid var(--tas-line);border-radius:14px;background:var(--tas-surface-soft)}
+.tas-day-dialog .tas-day-time-readout{font-size:.875rem;line-height:1.5;margin:0;color:var(--tas-ink);font-variant-numeric:tabular-nums}
+.tas-day-when>small{font-size:.75rem;color:var(--tas-muted);line-height:1.4}
+.tas-day-fields>label{grid-template-rows:auto 44px}
+.tas-day-route .tas-day-event:not(.tas-day-rule){color:var(--tas-selected-ink,var(--tas-ink))}
+.tas-day-route .tas-day-event:not(.tas-day-rule) span{color:var(--tas-selected-muted,var(--tas-muted))}

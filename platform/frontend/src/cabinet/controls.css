@@ -5,7 +5,6 @@
   --tas-control-background:var(--tas-dialog);
   --tas-control-foreground:var(--tas-ink);
   --tas-control-placeholder:var(--tas-muted);
-  --tas-control-border:color-mix(in srgb,var(--tas-ink) 45%,var(--tas-dialog));
   --tas-control-ring:var(--tas-focus);
   --tas-control-invalid:var(--tas-late);
   --tas-dialog-background:var(--tas-dialog);

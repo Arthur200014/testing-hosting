@@ -35,6 +35,13 @@ const legacySiblings=[
   'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',
 ];
 const limits={script:1_000_000,css:180_000,font:200_000,notice:100_000};
+// Independently pinned, lazy teacher-only PDF parser, worker and license. Never
+// bundle them into the cabinet or relax the generic script/extra-chunk limits.
+const pdfAssets=[
+ ['pdf-preview-5-6-205.mjs','build/pdf.min.mjs','pdf-reader',430304,'2221020ea508479dcc1221f36f2731656339230097c69ba1f78802832c0ad685'],
+ ['pdf-preview-worker-5-6-205.mjs','build/pdf.worker.min.mjs','pdf-worker',1244253,'51a2fd1ea47f1a9b0814e65e0c336c739c54957795ee774e8f93cb81e8028dd1'],
+ ['pdf-preview-license-5-6-205.txt','LICENSE','pdf-license',10174,'0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594'],
+];
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ensure=(value,message)=>{if(!value)throw new Error(message);};
 const sorted=items=>[...items].sort();
@@ -115,6 +122,15 @@ export async function buildReactCabinets(){
   const notice=await readFile(join(fontRoot,noticeName));
   ensure(notice.length>0&&notice.length<=limits.notice&&notice.toString('utf8').includes('SIL OPEN FONT LICENSE'),'Font notice missing');
   byName.set(noticeName,{fileName:noticeName,kind:'notice',content:notice});
+  const pdfRoot=join(root,'node_modules/pdfjs-dist');
+  const packageInfo=JSON.parse(await readFile(join(pdfRoot,'package.json'),'utf8'));
+  ensure(packageInfo.name==='pdfjs-dist'&&packageInfo.version==='5.6.205'&&packageInfo.license==='Apache-2.0','Unexpected PDF renderer version/license');
+  for(const [fileName,source,kind,length,digest] of pdfAssets){
+    const content=await readFile(join(pdfRoot,source));
+    ensure(content.length===length&&sha256(content)===digest,'Unapproved PDF bytes: '+fileName);
+    ensure(!byName.has(fileName),'PDF asset collision: '+fileName);
+    byName.set(fileName,{fileName,kind,content});
+  }
   const files=sorted(byName.keys()).map(key=>byName.get(key));
   const dependencies=[];
   for(const name of legacySiblings){
@@ -122,7 +138,7 @@ export async function buildReactCabinets(){
     ensure(original.length>0&&original.length<2_000_000,'Invalid unchanged native sibling: '+name);
     dependencies.push(row(name,original));
   }
-  const manifest={schema:1,roles:{teacher:teacher.descriptor,student:student.descriptor},
+  const manifest={schema:2,roles:{teacher:teacher.descriptor,student:student.descriptor},
     files:files.map(({fileName,kind,content})=>({...row(fileName,content),kind})),dependencies};
   return {files,manifest,sources:{teacher:teacher.sources,student:student.sources}};
 }

@@ -12,8 +12,8 @@ import {TeacherCalendarPeriod} from './calendar-period-route';
 import {TeacherCalendarDay} from './calendar-route';
 window.actions=[];window.sends=[];
 const student={membershipId:'a',studentName:'Анна',programId:'p1',programName:'ЕГЭ'};
-const lesson=(id,date)=>({id,lessonAt:date,title:'Не показывать',participants:[{membershipId:'a',durationMinutes:60}],individualClassId:'one'});
-const baseline={status:'ready',restricted:false,students:[student],classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:60}],lessons:[lesson('saved','2030-06-02T06:00:00Z'),lesson('same','2030-06-02T06:15:00Z'),lesson('third','2030-06-02T07:15:00Z')],rules:[],nativeTasks:[]};
+const lesson=(id,date,durationMinutes=60)=>({id,lessonAt:date,title:'Не показывать',participants:[{membershipId:'a',durationMinutes}],individualClassId:'one'});
+const baseline={status:'ready',restricted:false,students:[student],classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:60}],lessons:[lesson('saved','2030-06-02T06:00:00Z'),lesson('same','2030-06-02T06:15:00Z'),lesson('third','2030-06-02T07:15:00Z'),lesson('short','2030-05-29T06:00:00Z',30)],rules:[],nativeTasks:[]};
 function App(){const [day,setDay]=useState('2030-06-02'),[mode,setMode]=useState('week'),[miniDay,setMiniDay]=useState('2030-06-02');
 const onAction=a=>{window.actions.push(a);if(a.kind==='day')setDay(a.day);if(a.kind==='mode'){setMode(a.mode);setDay(a.day);}if(a.kind==='mini-date')setMiniDay(a.day);};
 const common={model:{...baseline,day},onAction,save:async c=>window.sends.push(c),refresh:async()=>{}};
@@ -87,7 +87,29 @@ try{
   assert.ok(dimensions.right<=dimensions.viewportRight+1,'Sunday must not clip: '+JSON.stringify(dimensions));
   assert.equal(await page.evaluate(()=>window.sends.length),0);
  }
+ for(const width of [320,390,768]){
+  const phone=await browser.newPage({viewport:{width,height:844},hasTouch:true,isMobile:true});
+  await phone.goto('http://127.0.0.1:'+server.address().port);
+  const week=phone.locator('.tas-period-week-scroll');await week.waitFor();
+  const visibleDay=day=>week.evaluate((el,day)=>{
+   const bounds=el.getBoundingClientRect(),axis=el.querySelector('.tas-period-axis').getBoundingClientRect(),col=el.querySelector('[data-week-day="'+day+'"]').getBoundingClientRect();
+   return col.left>=axis.right-1&&col.right<=bounds.left+el.clientWidth+1;
+  },day);
+  assert.ok(await visibleDay('2030-06-02'),'Fresh load must show selected/current Sunday: '+width);
+  const nav=phone.getByRole('group',{name:'Прокрутить неделю к дню'});
+  await nav.getByRole('button',{name:'Показать среда, 29 мая'}).tap();
+  assert.ok(await visibleDay('2030-05-29'),'Quick jump must fully show Wednesday: '+width);
+  const short=phone.locator('[data-period-event=short]');
+  const event=await short.evaluate(el=>({height:el.getBoundingClientRect().height,clip:[...el.children].some(child=>child.getBoundingClientRect().bottom>el.getBoundingClientRect().bottom)}));
+  assert.ok(event.height>=39.9&&!event.clip,'30-minute event text should fit: '+JSON.stringify(event));
+  await week.evaluate(el=>el.scrollLeft=0);assert.ok(await visibleDay('2030-05-27'));
+  await week.evaluate(el=>el.scrollLeft=el.scrollWidth);assert.ok(await visibleDay('2030-06-02'));
+  await phone.getByRole('button',{name:'среда, 29 мая',exact:true}).tap();
+  assert.ok(await visibleDay('2030-05-29'),'Changing selected day within same week must reposition: '+width);
+  assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Week cannot overflow page');
+  await phone.close();
+ }
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.deepEqual(errors,[]);
- console.log('PASS: Week overlap lanes, actual lesson delegate, keyboard 30-min planner prefill and cancel zero writes, independent mini month, Month 42 days & more opens exact Day, period shift, 1363/1440 full-week fit after Day 01:15 focus/cancel, 320px scroll containment.');
+ console.log('PASS: Week overlap lanes, actual lesson delegate, keyboard 30-min planner prefill and cancel zero writes, independent mini month, Month 42 days & more opens exact Day, period shift, 1363/1440 full-week fit after Day 01:15 focus/cancel, 320/390/768px mobile initial current day, shortcut, both ends, 30-min text geometry and page containment.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

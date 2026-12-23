@@ -105,3 +105,44 @@
 .tas-class-card-bottom button{flex:none}
 @media(max-width:690px){.tas-classes{font-size:16px}.tas-classes-filter label :is(input,select){font-size:16px}.tas-class-card{min-height:166px}.tas-classes-filter-status{font-size:.875rem}}
 @media(max-width:400px){.tas-class-card-bottom{gap:8px}.tas-class-card-bottom button{padding-inline:10px}.tas-class-card-title{gap:10px}}
+/* People are the content: open search controls, roomy identity cards, distinct schedule state. */
+.tas-classes{font-size:15px}
+.tas-classes-hero{margin-block:6px 24px;flex-wrap:wrap}
+.tas-classes-tabs{gap:8px;margin-bottom:16px;border-bottom:1px solid var(--tas-line);padding-block-end:8px}
+.tas-classes-tabs button{border-radius:10px;padding-inline:16px}
+.tas-classes-tabs button[aria-pressed=true]{border-color:transparent;color:var(--tas-ink)}
+.tas-classes-filter{padding:0;background:transparent;border:0;gap:12px}
+.tas-classes-filter label{font-size:.84rem;font-weight:500;color:var(--tas-muted)}
+.tas-classes-filter-status{margin-block:7px 0;min-height:44px}
+.tas-classes-lane{margin-block:16px 32px}
+.tas-classes-lane h2{font-size:1.5rem;letter-spacing:-.025em;gap:12px}
+.tas-classes-lane h2 span{background:none;padding:0;font-size:.95rem;color:var(--tas-muted)}
+.tas-classes-grid{gap:16px}
+.tas-class-card{
+ min-height:180px;padding:20px;gap:18px;border:1px solid transparent;
+ background:var(--tas-surface);box-shadow:0 6px 20px var(--tas-shadow,#07102122);
+}
+.tas-class-card[data-class-state=today]{background:linear-gradient(145deg,color-mix(in srgb,var(--tas-accent) 15%,var(--tas-surface)),var(--tas-surface) 66%);border-color:color-mix(in srgb,var(--tas-accent) 30%,transparent)}
+.tas-class-card-title{align-items:center;gap:14px}
+.tas-class-avatar{width:58px;height:58px;border-radius:18px;border:0;background:color-mix(in srgb,var(--class-cover) 38%,var(--tas-field));font-size:20px}
+.tas-class-card-title h3{font-size:clamp(1.1rem,1.8vw,1.4rem);font-weight:650}
+.tas-class-card-title p{margin-block-start:5px;font-size:.875rem}
+.tas-class-card-bottom{padding-block-start:13px;border-color:color-mix(in srgb,var(--tas-line) 60%,transparent)}
+.tas-class-card-bottom strong{display:flex;align-items:baseline;gap:7px;font-size:.9rem;font-weight:600;line-height:1.35}
+.tas-class-muted{font-size:.8rem}
+.tas-class-schedule-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--tas-muted);flex:none;align-self:center}
+.tas-class-card[data-class-state=today] .tas-class-schedule-dot{background:var(--tas-ok,var(--tas-accent))}
+.tas-class-card[data-class-state=scheduled] .tas-class-schedule-dot{background:var(--tas-accent)}
+.tas-class-card[data-class-state=unscheduled] .tas-class-card-date,.tas-class-card[data-class-state=archived] .tas-class-card-date{color:var(--tas-muted)}
+.tas-class-card-bottom button{background:transparent;border-color:var(--tas-line);font-weight:600}
+.tas-class-card[data-class-state=today] .tas-class-card-bottom button{color:var(--tas-primary-ink);background:var(--tas-primary);border-color:transparent}
+.tas-class-card[data-class-state=today] .tas-class-card-bottom button:hover:not(:disabled){background:var(--tas-primary-active,var(--tas-primary))}
+@media(max-width:690px){.tas-classes-grid{gap:12px}.tas-class-card{min-height:180px;padding:18px}.tas-classes-filter{gap:10px}.tas-class-card-title h3{font-size:1.2rem}}
+[data-tas-appearance] .tas-classes .tas-class-card[data-tas-surface]{
+ background:var(--tas-surface-texture,none),var(--tas-matte-surface,none),var(--tas-surface);
+ border-color:transparent;box-shadow:0 6px 20px var(--tas-shadow,#07102122);
+}
+[data-tas-appearance] .tas-classes .tas-class-card[data-class-state=today][data-tas-surface]{
+ background:var(--tas-surface-texture,none),linear-gradient(145deg,color-mix(in srgb,var(--tas-accent) 15%,var(--tas-surface-strong,var(--tas-surface))),var(--tas-surface) 66%);
+ border-color:color-mix(in srgb,var(--tas-accent) 30%,transparent);
+}

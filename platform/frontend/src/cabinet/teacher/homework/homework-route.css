@@ -91,3 +91,49 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
 .tas-dz-sr-only{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .tas-dz-drawer .tas-dz-scope-choice{display:flex;align-items:center;gap:12px;min-height:44px}
 .tas-dz-drawer .tas-dz-scope-choice input{width:20px;height:20px;min-height:20px;flex-shrink:0;accent-color:var(--tas-accent,#9ccdfb)}
+/* A task queue, not nested sets of equally weighted cards: navigation, workflow
+   and assignment surfaces are visually different, with stage colors semantic. */
+.tas-dz{gap:16px}
+.tas-dz .tas-dz-tabs{gap:4px 14px;border-bottom:1px solid var(--tas-line)}
+.tas-dz .tas-dz-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding-inline:5px;color:var(--tas-muted)}
+.tas-dz .tas-dz-tabs button[aria-pressed=true]{color:var(--tas-ink);background:transparent;border-color:var(--tas-accent);font-weight:700}
+.tas-dz [data-stage=waiting]{--dz-stage-tone:var(--tas-wait,#f0e2b9);--dz-stage-fill:var(--tas-wait-bg,#514b3c)}
+.tas-dz [data-stage=review]{--dz-stage-tone:var(--tas-review,#d8edfd);--dz-stage-fill:var(--tas-review-bg,#345874)}
+.tas-dz [data-stage=checked]{--dz-stage-tone:var(--tas-ok,#d1f4dd);--dz-stage-fill:var(--tas-ok-bg,#2b574e)}
+.tas-dz .tas-dz-stage-tabs{gap:10px;padding:0;border:0;background:none;border-radius:0}
+.tas-dz .tas-dz-stage-tabs button{min-block-size:84px;align-items:center;gap:12px;padding:12px 16px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);background:transparent;box-shadow:none}
+.tas-dz .tas-dz-stage-tabs button[aria-pressed=true]{background:var(--dz-stage-fill);border-color:var(--dz-stage-tone);box-shadow:none}
+.tas-dz-stage-label{font-size:.9rem;line-height:1.32}
+.tas-dz .tas-dz-stage-count{font:650 clamp(25px,3vw,39px)/1 var(--tas-font-heading,var(--tas-font));letter-spacing:-.03em;color:var(--dz-stage-tone)}
+.tas-dz .tas-dz-stage-tabs button[aria-pressed=true] .tas-dz-stage-count{color:var(--dz-stage-tone)}
+.tas-dz .tas-dz-secondary-actions summary{padding:10px 0}
+.tas-dz .tas-dz-stage,.tas-dz .tas-dz-list{padding:clamp(16px,2vw,24px)}
+.tas-dz-stage-head{align-items:center}
+.tas-dz .tas-dz-stage ul{margin-top:12px}
+.tas-dz button.tas-dz-card{min-block-size:75px;padding:12px 3px;grid-template-columns:minmax(0,.82fr) minmax(0,1.65fr) minmax(0,.75fr) minmax(105px,auto)}
+.tas-dz-card-task{padding-inline-start:0;border-inline-start:0}
+.tas-dz .tas-dz-row-action{border:0;background:transparent;padding-inline:4px;justify-content:flex-end;color:var(--tas-accent);font-weight:600}
+.tas-dz .tas-dz-stage[data-stage=review] .tas-dz-row-action{background:none;color:var(--dz-stage-tone)}
+.tas-dz .tas-dz-row-result{font-size:1.22rem;color:var(--tas-ink)}
+.tas-dz .tas-dz-toolbar button[aria-pressed=true]{color:var(--tas-late);border-color:var(--tas-late);background:var(--tas-late-bg)}
+@media(max-width:700px){
+ .tas-dz .tas-dz-stage-tabs{gap:6px}
+ .tas-dz .tas-dz-stage-tabs button{flex-direction:column-reverse;align-items:start;justify-content:flex-start;gap:6px;text-align:left;min-block-size:94px;padding:10px}
+ .tas-dz-stage-label{font-size:.8rem}
+ .tas-dz button.tas-dz-card{grid-template-columns:minmax(0,1fr) auto;min-block-size:88px;padding:12px 0}
+ .tas-dz .tas-dz-row-action{padding:4px;font-size:.81rem}
+}
+@media(max-width:500px){
+ .tas-dz{gap:12px}
+ .tas-dz .tas-dz-tabs{gap:0 10px}
+}
+
+.tas-dz .tas-dz-toolbar .tas-dz-secondary-actions{margin-inline-start:auto;max-width:100%;min-width:0}
+.tas-dz .tas-dz-toolbar .tas-dz-secondary-actions[open]{flex:1 1 100%;margin-inline-start:0}
+.tas-dz .tas-dz-toolbar .tas-dz-secondary-actions summary{font-size:.875rem;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:500px){
+ .tas-dz .tas-dz-toolbar{gap:6px}
+ .tas-dz .tas-dz-toolbar>button{padding-inline:7px;font-size:.81rem}
+ .tas-dz .tas-dz-toolbar .tas-dz-secondary-actions{margin-inline-start:0}
+ .tas-dz .tas-dz-toolbar .tas-dz-secondary-actions summary{font-size:.81rem}
+}
