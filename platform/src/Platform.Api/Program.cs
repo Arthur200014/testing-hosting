@@ -628,6 +628,7 @@ TestingHosting.Platform.Boards.BoardPrototypeEndpoints.Map(app);
 TestingHosting.Platform.Boards.SignalRBoardPilot.Map(app);
 TestingHosting.Platform.InteractiveLessons.InteractiveEndpoints.Map(app);
 TestingHosting.Platform.Studio.StudioEndpoints.Map(app);
+TestingHosting.Platform.Studio.StudioPersonalEndpoints.Map(app);
 app.Services.GetService<TestingHosting.Platform.Boards.HostedBoardPilot>()?.Map(app);
 
 app.MapGet("/health/version", (HttpContext http) =>

@@ -1,0 +1,67 @@
+import {validateStudioPublishedView,type StudioPublishedView} from '../../shared/studio/document';
+import {validStudentId} from '../session-controller';
+import type {StudentSessionAdapter} from '../contracts';
+
+type Answer={blockId:string;value:number};
+export type StudentStudioStatus='assigned'|'draft'|'submitted';
+export type StudentStudioRow={id:string;title:string;version:number;createdAt:string;status:StudentStudioStatus};
+export type StudentStudioAttempt={id:string;revision:number;status:'draft'|'submitted';answers:Answer[];submittedAt:string|null;points:number|null;maxPoints:number|null};
+export type StudentStudioAssignment={id:string;title:string;version:number;document:StudioPublishedView;attempt:StudentStudioAttempt|null};
+export type SaveStudioAttempt={operationId:string;expectedRevision:number;answers:Answer[];submit:boolean};
+
+const base='student/studio/assignments';
+const object=(value:unknown):Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value)?value as Record<string,unknown>:{};
+const integer=(value:unknown,lo:number,hi:number):value is number=>typeof value==='number'&&Number.isSafeInteger(value)&&lo<=value&&value<=hi;
+const datetime=(value:unknown):value is string=>typeof value==='string'&&Number.isFinite(Date.parse(value));
+const malformed=()=>Error('Сервер вернул несовместимые данные урока.');
+const title=(value:unknown):value is string=>typeof value==='string'&&!!value.trim()&&[...value].length<=140;
+const status=(value:unknown):value is StudentStudioStatus=>value==='assigned'||value==='draft'||value==='submitted';
+
+function row(data:unknown):StudentStudioRow{
+ const {id,title:name,version,createdAt,status:state}=object(data);
+ if(!validStudentId(id)||!title(name)||!integer(version,1,40)||!datetime(createdAt)||!status(state))throw malformed();
+ return {id,title:name,version,createdAt,status:state};
+}
+export function questionIds(document:StudioPublishedView){
+ return document.pages.flatMap(p=>p.blocks.filter(b=>b.type==='numeric-question').map(b=>b.id));
+}
+function readAttempt(payload:unknown,questions:readonly string[]):StudentStudioAttempt{
+ const {id,revision,status,answers,submittedAt,points,maxPoints}=object(payload);
+ if(!validStudentId(id)||!integer(revision,1,Number.MAX_SAFE_INTEGER)||(status!=='draft'&&status!=='submitted')||!Array.isArray(answers)||answers.length>questions.length)throw malformed();
+ if(status==='draft'&&(submittedAt!==null||points!==null||maxPoints!==null)||
+  status==='submitted'&&(!datetime(submittedAt)||!integer(points,0,questions.length)||maxPoints!==questions.length||answers.length!==questions.length))throw malformed();
+ const allowed=new Set(questions);
+ const items=answers.map(a=>{
+  const {blockId,value}=object(a);
+  if(typeof blockId!=='string'||!allowed.delete(blockId)||typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>1e9)throw malformed();
+  return {blockId,value};
+ });
+ return {id,revision,status,answers:items,submittedAt:submittedAt as string|null,points:points as number|null,maxPoints:maxPoints as number|null};
+}
+const path=(id:string)=>{if(!validStudentId(id))throw malformed();return base+'/'+id;};
+export function createStudentStudioApi(session:StudentSessionAdapter){
+ return {
+  async list(offset:number,signal?:AbortSignal){
+   if(!integer(offset,0,10_000))throw malformed();
+   const {items,nextOffset}=object(await session.request(base+(offset?'?offset='+offset:''),undefined,{signal}));
+   if(!Array.isArray(items)||items.length>30||nextOffset!==null&&(!integer(nextOffset,offset+1,10_000)||items.length===0))throw malformed();
+   const rows=items.map(row);
+   if(new Set(rows.map(r=>r.id)).size!==rows.length)throw malformed();
+   return {items:rows,nextOffset:nextOffset as number|null};
+  },
+  async assignment(id:string,signal?:AbortSignal):Promise<StudentStudioAssignment>{
+   const result=object(await session.request(path(id),undefined,{signal}));
+   if(result.id!==id||!title(result.title)||!integer(result.version,1,40)||validateStudioPublishedView(result.document).length)throw malformed();
+   const document=result.document as StudioPublishedView;
+   if(document.title!==result.title)throw malformed();
+   return {id,title:result.title,version:result.version,document,attempt:result.attempt===null?null:readAttempt(result.attempt,questionIds(document))};
+  },
+  async save(assignment:StudentStudioAssignment,input:SaveStudioAttempt){
+   const response=readAttempt(await session.request(path(assignment.id)+'/attempt',input),questionIds(assignment.document));
+   if(response.revision!==input.expectedRevision+1||response.status!==(input.submit?'submitted':'draft')||
+     assignment.attempt&&response.id!==assignment.attempt.id)throw malformed();
+   return response;
+  },
+ };
+}
+export type StudentStudioApi=ReturnType<typeof createStudentStudioApi>;

@@ -1,0 +1,186 @@
+import {useEffect,useId,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {Button,IconButton} from '../../shared/Button';
+import {LoadingState,ErrorState} from '../../shared/ReadState';
+import {useNativeDialog} from '../../shared/useNativeDialog';
+import {StudioRenderer} from '../../shared/studio/renderer';
+import {parseStudioNumericAnswer,type StudioPublishedView} from '../../shared/studio/document';
+import {dateLabel,statusOf,type StudentSessionAdapter} from '../contracts';
+import {createStudentStudioApi,questionIds,type SaveStudioAttempt,type StudentStudioApi,type StudentStudioAssignment,type StudentStudioRow} from './student-studio-api';
+
+type RegisterExitGuard=(guard:()=>boolean)=>()=>void;
+/** Shared delivery can supply its synchronized view. This component remains the
+ * sole private attempt reader/writer, regardless of lesson presentation mode. */
+export type StudioAttemptRenderArgs={document:StudioPublishedView;version:number;answerValues:Readonly<Record<string,string>>;onAnswerChange:(blockId:string,rawText:string)=>void;readOnly:boolean};
+type RenderLesson=(args:StudioAttemptRenderArgs)=>ReactNode;
+
+type Read<T>={phase:'loading'}|{phase:'ready';value:T}|{phase:'error';message:string};
+const statusLabel={assigned:'Не начат',draft:'Черновик',submitted:'Сдано'} as const;
+const displayAnswers=(item:StudentStudioAssignment)=>Object.fromEntries((item.attempt?.answers??[]).map(row=>[row.blockId,String(row.value)]));
+const answerAt=(values:Readonly<Record<string,string>>,id:string)=>Object.hasOwn(values,id)?values[id]!:'';
+
+function StudentList({api,open}:{api:StudentStudioApi;open:(id:string)=>void}){
+ const [state,setState]=useState<Read<{items:StudentStudioRow[];nextOffset:number|null}>>({phase:'loading'}),[pages,setPages]=useState([0]),[reload,setReload]=useState(0);
+ const offset=pages.at(-1)!;
+ useEffect(()=>{
+  const controller=new AbortController();
+  setState({phase:'loading'});
+  void api.list(offset,controller.signal).then(value=>{if(!controller.signal.aborted)setState({phase:'ready',value});},()=>{
+   if(!controller.signal.aborted)setState({phase:'error',message:'Не удалось загрузить назначенные уроки.'});
+  });
+  return ()=>controller.abort();
+ },[api,offset,reload]);
+ return <>
+  <header><h1>Уроки Studio</h1><p>Интерактивные уроки, которые вам назначил преподаватель.</p></header>
+  {state.phase==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
+  {state.phase==='error'&&<ErrorState>{state.message} <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>}
+  {state.phase==='ready'&&<section data-tas-surface className="tas-studio-panel" aria-label="Назначенные уроки">
+   {state.value.items.length?<ul className="tas-studio-rows">{state.value.items.map(row=><li className="tas-studio-actions" key={row.id}>
+    <div><strong>{row.title}</strong><p>Версия {row.version} · {statusLabel[row.status]}</p></div>
+    <Button aria-label={'Открыть: '+row.title} onClick={()=>open(row.id)}>Открыть</Button>
+   </li>)}</ul>:<p>Преподаватель ещё не назначил вам уроки Studio.</p>}
+   {(pages.length>1||state.value.nextOffset!==null)&&<div className="tas-studio-actions">
+    <Button disabled={pages.length===1} onClick={()=>setPages(p=>p.slice(0,-1))}>Предыдущие</Button>
+    <p>Страница {pages.length}</p>
+    <Button disabled={state.value.nextOffset===null} onClick={()=>setPages(p=>[...p,state.value.nextOffset!])}>Следующие</Button>
+   </div>}
+  </section>}
+ </>;
+}
+
+function ConfirmSubmission({busy,onConfirm,onClose}:{busy:boolean;onConfirm:()=>void;onClose:()=>void}){
+ const ref=useRef<HTMLDialogElement>(null),label=useId();
+ useNativeDialog(ref);
+ return <dialog ref={ref} aria-labelledby={label} className="tas-lib-dialog tas-studio-dialog" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
+  <header><h2 id={label}>Сдать урок?</h2><IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose}/></header>
+  <p>После сдачи ответы сохранятся, изменить их уже нельзя.</p>
+  <footer><Button disabled={busy} onClick={onClose}>Отмена</Button><Button variant="primary" disabled={busy} onClick={onConfirm}>{busy?'Сохраняем…':'Подтвердить сдачу'}</Button></footer>
+ </dialog>;
+}
+
+function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson}:{api:StudentStudioApi;initial:StudentStudioAssignment;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson}){
+ const [item,setItem]=useState(initial),[values,setValues]=useState<Record<string,string>>(()=>displayAnswers(initial));
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[confirm,setConfirm]=useState(false),[conflict,setConflict]=useState(false),[uncertain,setUncertain]=useState(false);
+ const heading=useRef<HTMLHeadingElement>(null),alive=useRef(false),running=useRef(false),operation=useRef<SaveStudioAttempt|null>(null);
+ useEffect(()=>{alive.current=true;heading.current?.focus({preventScroll:true});return()=>{alive.current=false;};},[]);
+ const questions=questionIds(item.document),persisted=displayAnswers(item);
+ const dirty=questions.some(id=>answerAt(values,id)!==answerAt(persisted,id));
+ const finished=item.attempt?.status==='submitted';
+ const guard=useRef<()=>boolean>(()=>true);
+ guard.current=()=>!running.current&&(!dirty&&!uncertain||window.confirm('Покинуть урок без подтверждённого сохранения ответов?'));
+ useEffect(()=>registerExitGuard(()=>guard.current()),[registerExitGuard]);
+
+ function command(submit:boolean){
+  const answers:SaveStudioAttempt['answers']=[];
+  for(const blockId of questions){
+   const raw=answerAt(values,blockId).trim();
+   if(!raw&&!submit)continue;
+   const value=parseStudioNumericAnswer(raw);
+   if(value===null){setError(raw?'Проверьте числовой ответ. Число можно записать через точку или запятую.':'Ответьте на все вопросы, чтобы сдать урок.');return null;}
+   answers.push({blockId,value});
+  }
+  return {operationId:crypto.randomUUID(),expectedRevision:item.attempt?.revision??0,answers,submit};
+ }
+ function prepare(){setError('');if(command(true))setConfirm(true);}
+ async function save(submit:boolean){
+  if(running.current||finished||conflict)return;
+  const input=operation.current??command(submit);
+  if(!input)return;
+  operation.current=input;
+  running.current=true;setBusy(true);setError('');setNotice('');
+  try{
+   const attempt=await api.save(item,input);
+   if(!alive.current)return;
+   setItem({...item,attempt});setValues(displayAnswers({...item,attempt}));
+   setNotice(attempt.status==='submitted'?'Урок сдан.':'Ответы сохранены.');
+   operation.current=null;setUncertain(false);setConfirm(false);
+  }catch(caught){
+   if(!alive.current)return;
+   const status=statusOf(caught);
+   setConfirm(false);
+   if(status===409){
+    setConflict(true);setUncertain(false);operation.current=null;
+    setError('Попытка изменилась на сервере. Обновите урок, чтобы увидеть сохранённые ответы.');
+   }else if(!status||status>=500){
+    setUncertain(true);setError('Сервер не подтвердил сохранение. Повторите с теми же ответами.');
+   }else{
+    operation.current=null;setUncertain(false);
+    setError(status===404?'Урок больше недоступен.':status===400?'Не удалось сохранить ответ. Проверьте числа и заполнение всех вопросов.':'Не удалось сохранить ответы. Попробуйте ещё раз.');
+   }
+  }finally{running.current=false;if(alive.current)setBusy(false);}
+ }
+ async function reload(){
+  if(running.current||!guard.current())return;
+  running.current=true;setBusy(true);setError('');
+  try{
+   const updated=await api.assignment(item.id);
+   if(!alive.current)return;
+   if(updated.version!==item.version)throw Error('Версия урока изменилась.');
+   setItem(updated);setValues(displayAnswers(updated));setConflict(false);setNotice('Загружена сохранённая попытка.');
+  }catch{if(alive.current)setError('Не удалось обновить сохранённую попытку.');}
+  finally{running.current=false;if(alive.current)setBusy(false);}
+ }
+ const renderArgs:StudioAttemptRenderArgs={document:item.document,version:item.version,answerValues:values,readOnly:finished||busy||uncertain||conflict,onAnswerChange:(blockId,raw)=>{
+  if(!running.current&&!finished&&!uncertain&&!conflict&&questions.includes(blockId)){setValues(prev=>({...prev,[blockId]:raw}));setError('');setNotice('');}
+ }};
+ return <div data-tas-studio-assignment-id={item.id} className="tas-studio-editor">
+  <header className="tas-studio-actions"><div>
+   <Button disabled={busy} onClick={()=>{if(guard.current())back();}}>К списку уроков</Button>
+   <h1 ref={heading} tabIndex={-1}>{item.title}</h1>
+   <p>Версия {item.version} · {finished?'Сдано':item.attempt?'Черновик':'Не начат'}</p>
+  </div></header>
+  {error&&<ErrorState>{error} {conflict&&<Button disabled={busy} onClick={()=>void reload()}>Обновить попытку</Button>}</ErrorState>}
+  {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
+  {finished&&<section data-tas-surface className="tas-studio-panel" aria-label="Результат урока">
+   <h2>{item.attempt!.maxPoints?'Результат: '+item.attempt!.points+' из '+item.attempt!.maxPoints:'Урок завершён'}</h2>
+   <p>Сдано {dateLabel(item.attempt!.submittedAt!)}. Ответы открыты только для просмотра.</p>
+  </section>}
+  <section data-tas-surface className="tas-studio-panel" aria-label="Материалы урока">
+   {renderLesson?renderLesson(renderArgs):<StudioRenderer document={item.document} mode="student" answerValues={renderArgs.answerValues} readOnly={renderArgs.readOnly} onAnswerChange={renderArgs.onAnswerChange}/>}
+  </section>
+  {!finished&&<div className="tas-studio-actions">
+   {uncertain?<Button variant="primary" disabled={busy} onClick={()=>void save(operation.current?.submit??false)}>Повторить сохранение</Button>:<>
+    <Button disabled={busy||conflict||!dirty} onClick={()=>void save(false)}>Сохранить ответы</Button>
+    <Button variant="primary" disabled={busy||conflict} onClick={prepare}>Сдать урок</Button>
+   </>}
+  </div>}
+  {confirm&&<ConfirmSubmission busy={busy} onConfirm={()=>void save(true)} onClose={()=>setConfirm(false)}/>}
+ </div>;
+}
+
+function OpenStudentStudio({api,id,back,registerExitGuard,renderLesson}:{api:StudentStudioApi;id:string;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson}){
+ const [state,setState]=useState<Read<StudentStudioAssignment>>({phase:'loading'}),[attempt,setAttempt]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  setState({phase:'loading'});
+  void api.assignment(id,controller.signal).then(value=>{if(!controller.signal.aborted)setState({phase:'ready',value});},caught=>{
+   if(!controller.signal.aborted)setState({phase:'error',message:statusOf(caught)===404?'В этом кабинете урок недоступен.':'Не удалось открыть урок.'});
+  });
+  return ()=>controller.abort();
+ },[api,id,attempt]);
+ if(state.phase==='ready')return <StudioAttemptEditor api={api} initial={state.value} back={back} registerExitGuard={registerExitGuard} renderLesson={renderLesson}/>;
+ return <>
+  <Button onClick={back}>К списку уроков</Button>
+  {state.phase==='loading'?<LoadingState>Открываем урок…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(n=>n+1)}>Повторить</Button></ErrorState>}
+ </>;
+}
+export function StudentStudioAttemptRoute({session,assignmentId,back,registerExitGuard,renderLesson}:{session:StudentSessionAdapter;assignmentId:string;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson}){
+ const snapshot=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
+ const api=useMemo(()=>createStudentStudioApi(session),[session]);
+ if(snapshot.phase!=='ready'||!snapshot.account)return null;
+ return <section className="tas-studio" aria-label="Урок Studio" data-tas-studio-student>
+  <OpenStudentStudio api={api} key={snapshot.account.workspaceId+'/'+snapshot.account.id+'/'+snapshot.sessionVersion+'/'+assignmentId}
+   id={assignmentId} back={back} registerExitGuard={registerExitGuard} renderLesson={renderLesson}/>
+ </section>;
+}
+export function StudentStudioRoute({session,registerExitGuard,initialAssignment,onBackToList}:{session:StudentSessionAdapter;registerExitGuard:RegisterExitGuard;initialAssignment?:string;onBackToList:()=>void}){
+ const snapshot=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
+ if(snapshot.phase!=='ready'||!snapshot.account)return null;
+ return <StudentStudio key={snapshot.account.workspaceId+'/'+snapshot.account.id+'/'+snapshot.sessionVersion+'/'+(initialAssignment??'list')} session={session} registerExitGuard={registerExitGuard} initialAssignment={initialAssignment} onBackToList={onBackToList}/>;
+}
+function StudentStudio({session,registerExitGuard,initialAssignment,onBackToList}:{session:StudentSessionAdapter;registerExitGuard:RegisterExitGuard;initialAssignment?:string;onBackToList:()=>void}){
+ const api=useMemo(()=>createStudentStudioApi(session),[session]),[selected,setSelected]=useState(initialAssignment??'');
+ return <section className="tas-studio" aria-label="Уроки Studio" data-tas-studio-student>{selected?
+  <OpenStudentStudio api={api} key={selected} id={selected} back={()=>{setSelected('');onBackToList();}} registerExitGuard={registerExitGuard}/>:
+  <StudentList api={api} open={setSelected}/>}
+ </section>;
+}

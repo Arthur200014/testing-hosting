@@ -66,3 +66,11 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: node platform/frontend/studio-workflow-browser.mjs
+      - name: Studio learner assignment, saved attempt and version pin
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: node platform/frontend/studio-delivery-browser.mjs
+      - name: Approved legacy sandbox contract
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: node platform/frontend/studio-legacy-sandbox-browser.mjs

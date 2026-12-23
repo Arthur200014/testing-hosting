@@ -1,0 +1,253 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
+using TestingHosting.Platform.Boards;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.Studio;
+
+internal sealed record StudioAssignmentInput(
+    [property: JsonRequired] Guid StudioLessonId,
+    [property: JsonRequired] int Version,
+    [property: JsonRequired] string? ClassKind,
+    [property: JsonRequired] Guid ClassId,
+    [property: JsonRequired] Guid RecipientMembershipId,
+    Guid? LessonId);
+internal sealed record StudioAttemptAnswerInput([property: JsonRequired] string? BlockId, [property: JsonRequired] JsonElement Value);
+internal sealed record StudioSaveAttemptInput(
+    [property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] int ExpectedRevision,
+    [property: JsonRequired] StudioAttemptAnswerInput?[]? Answers,
+    [property: JsonRequired] bool Submit);
+
+internal static class StudioPersonalEndpoints
+{
+    private const int BodyLimit = 16 * 1024;
+    private const string TeacherPath = "/api/v1/teacher/studio/assignments";
+    private const string StudentPath = "/api/v1/student/studio/assignments";
+    private static readonly JsonSerializerOptions Input = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive = false,
+        NumberHandling = JsonNumberHandling.Strict,
+        AllowDuplicateProperties = false,
+        MaxDepth = 8
+    };
+
+    internal static void Map(WebApplication app)
+    {
+        var teachers = app.MapGroup(TeacherPath).RequireAuthorization("teacher").RequireCors("studio-browser")
+            .WithMetadata(RestrictedAccessPilot.Covered).AddEndpointFilter(NoStore);
+        teachers.MapGet("", TeacherList);
+        teachers.MapGet("/{id:guid}", TeacherDetail);
+        teachers.MapPut("/{id:guid}", Assign).WithMetadata(new RequestSizeLimitAttribute(BodyLimit))
+            .RequireRateLimiting("sa10-studio-writes");
+        var students = app.MapGroup(StudentPath).RequireAuthorization("student").RequireCors("studio-browser")
+            .AddEndpointFilter(NoStore);
+        students.MapGet("", StudentList);
+        students.MapGet("/{id:guid}", StudentDetail);
+        students.MapPost("/{id:guid}/attempt", Save).WithMetadata(new RequestSizeLimitAttribute(BodyLimit))
+            .RequireRateLimiting("sa10-studio-writes");
+    }
+
+    private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        context.HttpContext.Response.Headers.CacheControl = "no-store";
+        return await next(context);
+    }
+
+    private static async Task<IResult> Assign(Guid id, HttpRequest http, ClaimsPrincipal p, PlatformDbContext db,
+        IAuthorizationService authorization, TimeProvider clock, CancellationToken ct)
+    {
+        if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
+        var body = await ReadBody<StudioAssignmentInput>(http, ct);
+        if (body.Error is { } error) return error;
+        if (body.Value is not { } input || id == Guid.Empty || input.StudioLessonId == Guid.Empty ||
+            input.Version is < 1 or > StudioLessonStore.VersionLimit || input.ClassKind is not ("individual" or "group") ||
+            input.ClassId == Guid.Empty || input.RecipientMembershipId == Guid.Empty || input.LessonId == Guid.Empty)
+            return BadRequest();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        var pg = (NpgsqlTransaction)tx.GetDbTransaction();
+        try
+        {
+            if (!actor.Owner && await db.IsRestrictedWorkspaceAsync(actor.Workspace, ct))
+            {
+                var scope = RestrictedTeacherClassWrite.FromClaims(p, actor.Workspace, input.ClassId, input.ClassKind);
+                await RestrictedTeacherClassWrite.RequireAsync(connection, pg, scope, clock, ct);
+            }
+            else
+            {
+                if (!await HttpWriteAuthorization.TeacherAsync(p, db, authorization, ct, clock))
+                    return Results.Forbid();
+                await RestrictedTeacherClassWrite.LockClassAsync(connection, pg, actor.Workspace,
+                    input.ClassId, input.ClassKind, ct);
+            }
+            await RestrictedTeacherClassWrite.RequireParticipantsAsync(connection, pg, actor.Workspace,
+                input.ClassId, input.ClassKind, [input.RecipientMembershipId], ct);
+        }
+        catch (HubException e) when (e.Message == "ACCESS_DENIED") { return Results.NotFound(); }
+
+        var recipient = await StudioPersonalStore.ResolveRecipient(db, actor.Workspace, input.RecipientMembershipId, ct);
+        if (recipient is not { } student || input.LessonId is { } lesson &&
+            !await StudioPersonalStore.IsScheduledRosterMember(db, actor.Workspace, lesson, input.ClassKind,
+                input.ClassId, input.RecipientMembershipId, student, ct)) return Results.NotFound();
+
+        var version = await StudioLessonStore.ReadVersion(db, actor, input.StudioLessonId, input.Version, ct);
+        if (version is null) return Results.NotFound();
+        if (StudioDeliveryDocument.Read(version.Json) is null) return Unavailable();
+        var now = Timestamp(clock);
+        if (await StudioPersonalStore.InsertAssignment(db, actor, id, input, student, now, ct) == 1)
+        {
+            await tx.CommitAsync(ct);
+            return Results.Created(TeacherPath + "/" + id.ToString("D"),
+                new StudioAssignment(id, input.StudioLessonId, input.Version, input.ClassKind, input.ClassId,
+                    input.RecipientMembershipId, input.LessonId, now));
+        }
+        var previous = await StudioPersonalStore.ReadTeacher(db, actor, id, ct);
+        if (previous is null || !await ClassBoardAccess.CanAccessAsync(p, "teacher", previous.ClassKind, previous.ClassId, db, ct))
+            return Results.NotFound();
+        return previous.StudioLessonId == input.StudioLessonId && previous.Version == input.Version &&
+            previous.ClassKind == input.ClassKind && previous.ClassId == input.ClassId &&
+            previous.RecipientMembershipId == input.RecipientMembershipId && previous.RecipientStudentId == student &&
+            previous.LessonId == input.LessonId ? Results.Ok(previous.View()) :
+            Results.Conflict(new { code = "assignment_conflict" });
+    }
+
+    private static async Task<IResult> TeacherList(string classKind, Guid classId, int? offset,
+        ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
+    {
+        if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
+        if (classKind is not ("individual" or "group") || classId == Guid.Empty || !ValidOffset(offset))
+            return BadRequest();
+        if (!await ClassBoardAccess.CanAccessAsync(p, "teacher", classKind, classId, db, ct))
+            return Results.NotFound();
+        return Page(await StudioPersonalStore.ListTeacher(db, actor, classKind, classId, offset ?? 0, ct), offset ?? 0);
+    }
+
+    private static async Task<IResult> TeacherDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
+    {
+        if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
+        var row = await StudioPersonalStore.ReadTeacher(db, actor, id, ct);
+        if (row is null || !await ClassBoardAccess.CanAccessAsync(p, "teacher", row.ClassKind, row.ClassId, db, ct))
+            return Results.NotFound();
+        var attempt = await StudioPersonalStore.ReadAttempt(db, actor.Workspace, row, ct);
+        return Results.Ok(new { assignment = row.View(), title = row.Title, attempt = attempt?.View() });
+    }
+
+    private static async Task<IResult> StudentList(int? offset, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        if (!ValidOffset(offset)) return BadRequest();
+        return Page(await StudioPersonalStore.ListStudent(db, w, member, student, offset ?? 0, ct), offset ?? 0);
+    }
+
+    private static async Task<IResult> StudentDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        var row = await StudioPersonalStore.ReadStudent(db, w, member, student, id, ct);
+        if (row is null || !await ClassBoardAccess.CanAccessAsync(p, "student", row.ClassKind, row.ClassId, db, ct))
+            return Results.NotFound();
+        if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
+        var attempt = await StudioPersonalStore.ReadAttempt(db, w, row, ct);
+        return Results.Ok(new { row.Id, row.Title, row.Version, document = StudioDeliveryDocument.StudentView(validated),
+            attempt = attempt?.View() });
+    }
+
+    private static async Task<IResult> Save(Guid id, HttpRequest http, ClaimsPrincipal p, PlatformDbContext db,
+        TimeProvider clock, CancellationToken ct)
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        var body = await ReadBody<StudioSaveAttemptInput>(http, ct);
+        if (body.Error is { } error) return error;
+        if (body.Value is not { } input || id == Guid.Empty || input.OperationId == Guid.Empty ||
+            input.ExpectedRevision is < 0 or > StudioDeliveryDocument.MaximumRevision ||
+            input.Answers is not { Length: <= StudioDeliveryDocument.MaxAnswers }) return BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Same transaction as the write, even outside the restricted pilot.
+        if (!await HttpWriteAuthorization.LockStudentAsync(p, db, w, clock, ct)) return Results.Unauthorized();
+        var row = await StudioPersonalStore.ReadStudent(db, w, member, student, id, ct);
+        if (row is null) return Results.NotFound();
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        var pg = (NpgsqlTransaction)tx.GetDbTransaction();
+        try
+        {
+            await RestrictedTeacherClassWrite.LockClassAsync(connection, pg, w, row.ClassId, row.ClassKind, ct);
+            await RestrictedTeacherClassWrite.RequireParticipantsAsync(connection, pg, w, row.ClassId,
+                row.ClassKind, [member], ct);
+        }
+        catch (HubException e) when (e.Message == "ACCESS_DENIED") { return Results.NotFound(); }
+
+        if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
+        if (!StudioDeliveryDocument.TryNormalize(validated, input.Answers, input.Submit, out var answers, out var score))
+            return Results.BadRequest(new { code = "invalid_answers" });
+        if (!await StudioPersonalStore.LockAssignment(db, w, row, ct)) return Results.NotFound();
+        var previous = await StudioPersonalStore.ReadAttempt(db, w, row, ct);
+        var revision = previous?.Revision ?? 0;
+        if (previous is { } same && same.LastOperationId == input.OperationId)
+        {
+            // Only exact last-operation retry is successful. A stale (or modified)
+            // retry cannot perform a second write or change a finalized score.
+            var matches = revision == input.ExpectedRevision + 1 && same.SubmittedAt.HasValue == input.Submit &&
+                StudioDeliveryDocument.ReadAnswers(same.Answers).SequenceEqual(answers);
+            return matches ? Results.Ok(same.View()) : Conflict("operation_conflict", revision);
+        }
+        if (previous?.SubmittedAt is not null) return Conflict("already_submitted", revision);
+        if (revision != input.ExpectedRevision) return Conflict("revision_conflict", revision);
+        if (revision >= StudioDeliveryDocument.MaximumRevision) return Conflict("revision_limit", revision);
+        var attempt = await StudioPersonalStore.Save(db, w, row, previous, input, answers, score, Timestamp(clock), ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(attempt);
+    }
+
+    // A retry reads the same microsecond timestamp that PostgreSQL persisted.
+    private static DateTimeOffset Timestamp(TimeProvider clock)
+    {
+        var ticks = clock.GetUtcNow().UtcTicks;
+        return new DateTimeOffset(ticks - ticks % TimeSpan.TicksPerMicrosecond, TimeSpan.Zero);
+    }
+
+    private static bool ValidOffset(int? offset) => offset is null or >= 0 and <= StudioPersonalStore.MaxOffset;
+    private static IResult Page<T>(List<T> rows, int offset)
+    {
+        int? nextOffset = rows.Count > StudioPersonalStore.PageSize && offset + StudioPersonalStore.PageSize <= StudioPersonalStore.MaxOffset
+            ? offset + StudioPersonalStore.PageSize : null;
+        return Results.Ok(new { items = rows.Take(StudioPersonalStore.PageSize).ToArray(), nextOffset });
+    }
+    private static bool StudentScope(ClaimsPrincipal p, out Guid workspace, out Guid member, out Guid student)
+    {
+        workspace = member = student = Guid.Empty;
+        return p.FindFirstValue("role") == "student" &&
+            Guid.TryParse(p.FindFirstValue("workspace_id"), out workspace) && workspace != Guid.Empty &&
+            Guid.TryParse(p.FindFirstValue("membership_id"), out member) && member != Guid.Empty &&
+            Guid.TryParse(p.FindFirstValue("sub"), out student) && student != Guid.Empty;
+    }
+
+    private static IResult BadRequest() => Results.BadRequest(new { code = "invalid_request" });
+    private static IResult Unavailable() => Results.Conflict(new { code = "version_unavailable" });
+    private static IResult Conflict(string code, int revision) => Results.Conflict(new { code, currentRevision = revision });
+    private static IResult TooLarge() => Results.Json(new { code = "request_too_large" }, statusCode: 413);
+
+    private static async Task<(T? Value, IResult? Error)> ReadBody<T>(HttpRequest http, CancellationToken ct) where T : class
+    {
+        if (http.ContentLength > BodyLimit) return (null, TooLarge());
+        if (!http.HasJsonContentType()) return (null, Results.Json(new { code = "json_required" }, statusCode: 415));
+        var buffer = new byte[BodyLimit + 1];
+        try
+        {
+            var read = await http.Body.ReadAtLeastAsync(buffer, buffer.Length, false, ct);
+            return read > BodyLimit ? (null, TooLarge()) : (JsonSerializer.Deserialize<T>(buffer.AsSpan(0, read), Input), null);
+        }
+        catch (JsonException) { return (null, BadRequest()); }
+        catch (BadHttpRequestException e) when (e.StatusCode == 413) { return (null, TooLarge()); }
+    }
+}

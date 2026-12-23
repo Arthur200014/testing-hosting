@@ -1,0 +1,99 @@
+import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {Button} from '../../shared/Button';
+import {ErrorState,LoadingState} from '../../shared/ReadState';
+import {TasSelect} from '../../shared/TasSelect';
+import type {TeacherCabinetController} from '../mount-controller';
+
+type Member={id:string;name:string};
+type ClassTarget={id:string;title:string;kind:'individual'|'group';members:readonly Member[]};
+type Destination={id:string;label:string;members:readonly string[]};
+type AssignmentInput={studioLessonId:string;version:number;classKind:ClassTarget['kind'];classId:string;recipientMembershipId:string;lessonId?:string};
+type Pending={id:string;input:AssignmentInput};
+const classKey=(c:ClassTarget)=>c.kind+':'+c.id;
+const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+
+export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBusy}:{
+ host:TeacherCabinetController;studioLessonId:string;latestVersion:number;
+ onAssigned:(version:number)=>void;onBusy:(busy:boolean)=>void;
+}){
+ const [classes,setClasses]=useState<ClassTarget[]|null>(null),[error,setError]=useState(''),[loadError,setLoadError]=useState(false),[reload,setReload]=useState(0);
+ const [version,setVersion]=useState(latestVersion),[key,setKey]=useState(''),[member,setMember]=useState('');
+ const [withLesson,setWithLesson]=useState(false),[lessons,setLessons]=useState<Destination[]|null>(null),[lesson,setLesson]=useState('');
+ const [loadingLessons,setLoadingLessons]=useState(false),[lessonError,setLessonError]=useState(''),[lessonReload,setLessonReload]=useState(0);
+ const [busy,setBusy]=useState(false),[locked,setLocked]=useState(false);
+ const pending=useRef<Pending|null>(null),running=useRef(false),alive=useRef(true);
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+ useEffect(()=>{
+  const controller=new AbortController();
+  setLoadError(false);setClasses(null);
+  const api=host.typedReads();
+  void Promise.all([api.listClasses(controller.signal),api.listGroups(controller.signal)]).then(([individual,group])=>{
+   if(controller.signal.aborted)return;
+   setClasses([
+    ...individual.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'individual' as const,members:[{id:c.studentMembershipId,name:c.studentName}]})),
+    ...group.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'group' as const,members:c.members.filter(m=>m.isApproved).map(m=>({id:m.membershipId,name:m.studentName}))})),
+   ].filter(c=>c.members.length));
+  },()=>{if(!controller.signal.aborted)setLoadError(true);});
+  return ()=>controller.abort();
+ },[host,reload]);
+ const target=classes?.find(c=>classKey(c)===key);
+ const targetId=target?.id??'',targetKind=target?.kind??'individual';
+ useEffect(()=>{
+  if(!withLesson||!targetId)return;
+  const controller=new AbortController();
+  setLessons(null);setLoadingLessons(true);setLessonError('');
+  void host.typedReads().listLessons(controller.signal).then(rows=>{
+   if(controller.signal.aborted)return;
+   setLessons(rows.filter(row=>targetKind==='individual'?row.individualClassId===targetId:row.groupClassId===targetId).map(row=>({
+    id:row.id,label:date.format(new Date(row.lessonAt)),members:row.participants.map(p=>p.membershipId),
+   })));
+  },()=>{if(!controller.signal.aborted)setLessonError('Не удалось загрузить занятия класса.');}).finally(()=>{if(!controller.signal.aborted)setLoadingLessons(false);});
+  return ()=>controller.abort();
+ },[host,targetId,targetKind,withLesson,lessonReload]);
+ const memberOptions=target?.members??[], availableLessons=lessons?.filter(row=>row.members.includes(member))??[];
+ const valid=!!target&&memberOptions.some(m=>m.id===member)&&(!withLesson||availableLessons.some(l=>l.id===lesson));
+
+ async function submit(event:FormEvent){
+  event.preventDefault();
+  if(running.current||!pending.current&&!valid)return;
+  if(!pending.current)pending.current={id:crypto.randomUUID(),input:{studioLessonId,version,classKind:target!.kind,classId:target!.id,recipientMembershipId:member,...(withLesson?{lessonId:lesson}:{})}};
+  const command=pending.current;
+  running.current=true;onBusy(true);setBusy(true);setError('');
+  try{
+   const result=await host.authorizedRequest<Record<string,unknown>>('studio/assignments/'+command.id,{method:'PUT',body:command.input});
+   if(result?.id!==command.id||result.studioLessonId!==command.input.studioLessonId||result.version!==command.input.version||result.classKind!==command.input.classKind||result.classId!==command.input.classId||result.recipientMembershipId!==command.input.recipientMembershipId||(result.lessonId??null)!==(command.input.lessonId??null))throw Error('Не удалось подтвердить назначение.');
+   pending.current=null;
+   if(alive.current)onAssigned(command.input.version);
+  }catch(caught){
+   if(!alive.current)return;
+   const status=(caught as {status?:number})?.status??0;
+   if(status===0||status>=500){setLocked(true);setError('Сервер не подтвердил назначение. Повторите с теми же данными, чтобы не создать дубликат.');}
+   else{pending.current=null;setLocked(false);setError(status===404?'Урок, класс или ученик больше недоступны.':status===409?'Назначение не сохранено: изменились данные класса или урока.':'Не удалось назначить урок. Проверьте доступ и попробуйте снова.');}
+  }finally{running.current=false;if(alive.current){setBusy(false);onBusy(false);}}
+ }
+ if(loadError)return <ErrorState>Не удалось загрузить классы. <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>;
+ if(!classes)return <LoadingState>Загружаем классы и учеников…</LoadingState>;
+ if(!classes.length)return <p>Нет активных классов с доступными учениками. Сначала добавьте ученика в класс.</p>;
+ return <form onSubmit={submit}>
+  <p>Ученик получит выбранную выпущенную версию. Новые версии урока не заменят её автоматически.</p>
+  <fieldset disabled={busy||locked}>
+   <label>Опубликованная версия<TasSelect value={String(version)} onChange={e=>setVersion(Number(e.target.value))}>
+    {Array.from({length:latestVersion},(_,i)=>latestVersion-i).map(n=><option key={n} value={String(n)}>Версия {n}</option>)}
+   </TasSelect></label>
+   <label>Класс<TasSelect value={key} required onChange={e=>{setKey(e.target.value);setMember('');setLesson('');setLessonError('');}}>
+    <option value="">Выберите класс</option>{classes.map(c=><option key={classKey(c)} value={classKey(c)}>{c.title}</option>)}
+   </TasSelect></label>
+   <label>Ученик<TasSelect value={member} disabled={!target} required onChange={e=>{setMember(e.target.value);setLesson('');}}>
+    <option value="">Выберите ученика</option>{memberOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+   </TasSelect></label>
+   <label><input type="checkbox" checked={withLesson} disabled={!target} onChange={e=>{setWithLesson(e.target.checked);setLesson('');}}/> Привязать к занятию</label>
+   {withLesson&&<label>Занятие<TasSelect required disabled={!member||loadingLessons||!availableLessons.length} value={lesson} onChange={e=>setLesson(e.target.value)}>
+    <option value="">{loadingLessons?'Загружаем…':'Выберите занятие'}</option>{availableLessons.map(l=><option value={l.id} key={l.id}>{l.label}</option>)}
+   </TasSelect></label>}
+   {withLesson&&lessonError&&<ErrorState>{lessonError} <Button onClick={()=>setLessonReload(n=>n+1)}>Повторить</Button></ErrorState>}
+   {withLesson&&!lessonError&&lessons&&member&&!availableLessons.length&&<p>Для этого ученика нет доступных занятий в выбранном классе.</p>}
+  </fieldset>
+  {error&&<ErrorState>{error}</ErrorState>}
+  <footer><Button variant="primary" type="submit" disabled={busy||!valid&&!locked}>{busy?'Назначаем…':locked?'Повторить назначение':'Назначить урок'}</Button></footer>
+ </form>;
+}

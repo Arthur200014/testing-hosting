@@ -288,3 +288,5 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 .tas-studio-point{grid-template-columns:repeat(2,minmax(0,1fr)) auto;margin-block:8px}
 .tas-studio-dialog{width:min(760px,calc(100% - 24px))}
 @media(max-width:480px){.tas-studio :is(.tas-studio-actions,.tas-studio-point){gap:8px}.tas-studio>header,.tas-studio-editor>header{align-items:flex-start}}
+.tas-studio-dialog{border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel)}
+.tas-studio-dialog>:is(header,footer){display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}

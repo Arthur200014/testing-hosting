@@ -197,7 +197,7 @@ try{
  assert.equal(await button(sr,new RegExp(title)).count(),0,'teacher list must not retain previous tenant rows');
  assert.equal(studioRequests.at(-1)?.side,'south','new admission gets a fresh scoped list');
  const beforePupil=studioRequests.length,pupil=await context('student'), pp=await openCabinet(pupil,'student');
- assert.equal(await nav(pp).count(),0,'teacher-only Studio should not appear in student rail');
+ assert.equal(await pp.getByRole('button',{name:'Студия',exact:true}).count(),0,'teacher-only Studio should not appear in student rail');
  assert.equal(await studio(pp).count(),0,'no owner preview/student data mix');
  assert.equal(studioRequests.length,beforePupil,'student entry does not fetch teacher payload/rubric');
  await pupil.close();await north.close();
