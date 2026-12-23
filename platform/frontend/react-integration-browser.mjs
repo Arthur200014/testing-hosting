@@ -41,6 +41,35 @@ async function noOverflow(page,width){
  const fits=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1);
  assert.ok(fits,'document horizontally overflows viewport '+width);
 }
+async function assertShellGeometry(page,role) {
+ try{
+  for(const width of [1440,2047]){
+   await page.setViewportSize({width,height:900});
+   const geometry=await shell(page,role).evaluate(el=>{
+    const sidebar=el.querySelector('.tas-cab-sidebar'),main=el.querySelector('.tas-cab-main'),
+      icon=el.querySelector('.tas-cab-nav .tas-cab-icon'),skip=el.querySelector('.tas-cab-skip');
+    return {display:getComputedStyle(el).display,sidebar:sidebar.getBoundingClientRect().toJSON(),
+      main:main.getBoundingClientRect().toJSON(),icon:icon.getBoundingClientRect().toJSON(),
+      skip:skip.getBoundingClientRect().toJSON(),menu:getComputedStyle(el.querySelector('.tas-cab-menu')).display};
+   });
+   assert.equal(geometry.display,'grid',role+' desktop shell grid at '+width);
+   assert.ok(geometry.sidebar.width>=220&&geometry.sidebar.width<=228&&geometry.main.left>geometry.sidebar.right&&
+     Math.abs(geometry.main.top-geometry.sidebar.top)<2,role+' desktop sidebar and main must be side-by-side at '+width);
+   assert.ok(Math.abs(geometry.icon.width-18)<1&&Math.abs(geometry.icon.height-18)<1,role+' desktop icon must be 18x18');
+   assert.ok(geometry.skip.bottom<=0,role+' skip link must stay hidden until focused');
+   assert.equal(geometry.menu,'none',role+' desktop menu toggle hidden');
+  }
+  await page.setViewportSize({width:390,height:900});
+  const mobile=shell(page,role);
+  assert.equal(await mobile.evaluate(el=>getComputedStyle(el).display),'block',role+' mobile shell layout');
+  assert.equal(await mobile.locator('.tas-cab-sidebar-body').isVisible(),false,role+' mobile navigation starts collapsed');
+  const menu=mobile.getByRole('button',{name:'Открыть меню',exact:true});await menu.click();
+  assert.ok(await mobile.locator('.tas-cab-nav').isVisible(),role+' menu opens on mobile');
+  const icon=await mobile.locator('.tas-cab-nav .tas-cab-icon').first().boundingBox();
+  assert.ok(icon&&Math.abs(icon.width-18)<1&&Math.abs(icon.height-18)<1,role+' mobile icon must be 18x18');
+  await mobile.getByRole('button',{name:'Свернуть меню',exact:true}).click();
+ }finally{await page.setViewportSize(desktop);}
+}
 async function sensitive(page){
  assert.ok(await page.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].every(v=>
    !v.includes('synthetic-qa-')&&!v.includes('synthetic-teacher-pass')&&!v.includes('synthetic-pupil-pass')&&!v.includes('acf124e9acf124e9'))));
@@ -90,6 +119,7 @@ async function teacherPass(page){
  await page.getByRole('button',{name:'Войти',exact:true}).click();
  await shell(page,'teacher').waitFor();await home(page).waitFor();
  assert.equal(await shell(page,'teacher').count(),1);
+ await assertShellGeometry(page,'teacher');
  assert.ok(await page.context().cookies().then(rows=>rows.some(c=>c.name==='qa_teacher'&&c.httpOnly)));
  await sensitive(page);report.push('Teacher: canonical preflight → restore retry → rejected login → real workspace picker → single ready root');
  const teacherTheme=await appearanceOf(page);
@@ -356,6 +386,7 @@ async function pupilPass(page){
  await page.getByRole('button',{name:'Зарегистрироваться',exact:true}).click();
  await shell(page,'student').waitFor();
  assert.equal(await shell(page,'student').count(),1);
+ await assertShellGeometry(page,'student');
  assert.equal(posts('student-invitations/register'),1);
  assert.equal(new URL(page.url()).hash,'');
  await page.getByRole('heading',{name:'Fixture Student Invite',exact:true}).waitFor(); // authenticated class banner without board feature

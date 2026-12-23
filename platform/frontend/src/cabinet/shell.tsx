@@ -1,4 +1,5 @@
 import {useEffect,useId,useRef,useState,type MouseEvent,type ReactNode} from 'react';
+import './shell.css';
 
 const icons = {
   prism:'M12 2.5 21.5 12 12 21.5 2.5 12 12 2.5Zm0 0v19M2.5 12h19M7.3 7.3l9.4 9.4M16.7 7.3l-9.4 9.4',
