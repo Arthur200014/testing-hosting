@@ -53,7 +53,12 @@ jobs:
         run: |
           mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/sa10-committed-dist"
           node platform/frontend/react-cabinets-build.mjs
-          diff -qr "$RUNNER_TEMP/sa10-committed-dist" platform/frontend/react-cabinets-dist
+          # Only the role bundles and manifest are tracked; the build verifies
+          # the remaining assets against the exact manifest digests.
+          cmp "$RUNNER_TEMP/sa10-committed-dist/react-cabinets.manifest.json" platform/frontend/react-cabinets-dist/react-cabinets.manifest.json
+          for file in "$RUNNER_TEMP/sa10-committed-dist"/*; do
+            cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
+          done
       - run: node --test platform/frontend/studio-document.test.mjs
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
