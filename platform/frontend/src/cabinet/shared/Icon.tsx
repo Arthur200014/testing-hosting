@@ -21,7 +21,7 @@ const paths={
  copy:'M8 8h12v13H8zM16 5V3H4v13h2',
  reset:'M4 4l16 16M5 5h14l-5 6v5l-4 2v-7z',
  settings:'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM9 3h6l1 3 3 1 2 4-2 3v3l-4 3-3-1-3 1-4-3v-3l-2-3 2-4 3-1z',
- prism:'M3 19h18M5 21V3M19 17l2 2-2 2M3 5l2-2 2 2M8 6Q14 27 20 6',
+ learningPath:'M8 18H9a3 3 0 0 0 3-3v-1M12 9V8a3 3 0 0 1 3-3h1M5.5 15.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM12 9a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5ZM18.5 2.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5Z',
  home:'M3 10 12 3l9 7M5.5 9v11h13V9M10 20v-6h4v6',
  students:'M15.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM5 18c0-3.1 3-5 7-5s7 1.9 7 5v1H5v-1Z',
  classes:'M3 5.5c3-.9 6-.8 9 1.2 3-2 6-2.1 9-1.2v13c-3-.8-5.7-.7-9 1.3-3.3-2-6-2.1-9-1.3v-13ZM12 6.7v13.1',
@@ -40,7 +40,7 @@ const paths={
 } as const;
 export type IconName=keyof typeof paths;
 export type ActionIconName='left'|'right'|'close'|'calendar'|'edit'|'grid'|'list'|'folderAdd'|'refresh'|'download'|'attach'|'trash'|'open'|'back'|'info'|'report'|'homework'|'copy'|'reset'|'settings';
-export type CabinetIconName='prism'|'home'|'students'|'classes'|'calendar'|'boards'|'homework'|'library'|'results'|'report'|'invoices'|'menu'|'close'|'appearance'|'logout';
+export type CabinetIconName='learningPath'|'home'|'students'|'classes'|'calendar'|'boards'|'homework'|'library'|'results'|'report'|'invoices'|'menu'|'close'|'appearance'|'logout';
 export function Icon({name,kind='action'}:{name:IconName;kind?:'action'|'nav'|'material'}){
  const className=kind==='action'?'tas-action-glyph':kind==='nav'?'tas-cab-icon':undefined;
  return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={kind==='material'?'1.6':'1.7'} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable={kind==='action'?'false':undefined}><path d={paths[name]}/></svg>;

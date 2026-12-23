@@ -17,10 +17,10 @@ export type PairChoice=PairId|'auto'
 export type Finish='glass'|'marble'
 export const THEMES=[
   {id:'mirror',label:'Жидкое зеркало',sample:'linear-gradient(140deg,#a9c5e0,#2b4f73 48%,#11243a)',grade:[.03,.06,.10,0,.16,.28,.39,0,.64,.78,.88,0],pair:'clear'},
-  {id:'copper',label:'Светлая медь',sample:'linear-gradient(140deg,#fff1dc,#d6a181 55%,#a65d3d)',grade:[.66,.458,.36,1,.862,.680,.545,0,.992,.923,.817,0],pair:'editorial'},
+  {id:'copper',label:'Светлая медь',sample:'linear-gradient(140deg,#fff1dc,#d6a181 55%,#a65d3d)',grade:[.75,.593,.495,1,.895,.790,.695,0,.997,.949,.892,0],pair:'editorial'},
   {id:'pearl',label:'Перламутр',sample:'linear-gradient(140deg,#fffef7,#d2e0e5 55%,#9fb5bd)',grade:[.64,.714,.750,1,.872,.921,.935,0,.999,.995,.974,0],pair:'fine'},
   {id:'jade',label:'Графит и нефрит',sample:'linear-gradient(140deg,#b3ddbb,#477f65 53%,#15332a)',grade:[.020,.064,.052,1,.083,.237,.179,0,.438,.677,.545,0],pair:'tall'},
-  {id:'rose',label:'Розовый кварц',sample:'linear-gradient(140deg,#fff2f8,#eebbd5 53%,#ae6286)',grade:[.64,.433,.533,1,.888,.713,.789,0,.998,.942,.971,0],pair:'notebook'},
+  {id:'rose',label:'Розовый кварц',sample:'linear-gradient(140deg,#fff2f8,#eebbd5 53%,#ae6286)',grade:[.76,.576,.658,1,.925,.817,.870,0,.999,.961,.980,0],pair:'notebook'},
   {id:'lavender',label:'Лаванда',sample:'linear-gradient(140deg,#faf1ff,#c6b9ed 50%,#8375be)',grade:[.426,.422,.641,1,.73,.695,.866,0,.977,.936,.998,0],pair:'soft'},
   {id:'wine',label:'Тёмное бордо',sample:'linear-gradient(140deg,#ecd0d7,#9e5566 54%,#280f20)',grade:[.077,.020,.038,1,.292,.112,.161,0,.629,.421,.470,0],pair:'contrast'},
   {id:'frost',label:'Ледяной голубой',sample:'linear-gradient(140deg,#e7f8ff,#82c9eb 52%,#3b83c6)',grade:[.306,.565,.769,1,.555,.823,.971,0,.892,.972,.996,0],pair:'ice'},

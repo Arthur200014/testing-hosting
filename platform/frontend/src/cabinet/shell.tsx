@@ -97,7 +97,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
     <a className="tas-cab-skip" href={'#'+mainId} onClick={e=>{e.preventDefault();content.current?.focus();content.current?.scrollIntoView();}}>К содержанию</a>
     <aside className="tas-cab-sidebar" data-tas-structural="rail" data-expanded={expanded}>
       <div className="tas-cab-brand-row">
-        {items.some(i=>i.id==='home'&&!i.disabled)?<button type="button" className="tas-cab-brand" aria-label="TAS — главная" onClick={e=>choose('home',e.detail===0)}><span className="tas-cab-mark"><CabinetIcon name="prism"/></span><span><b>TAS</b><small>{brandName}</small></span></button>:<span className="tas-cab-brand"><span className="tas-cab-mark"><CabinetIcon name="prism"/></span><span><b>TAS</b><small>{brandName}</small></span></span>}
+        {items.some(i=>i.id==='home'&&!i.disabled)?<button type="button" className="tas-cab-brand" aria-label="TAS — главная" onClick={e=>choose('home',e.detail===0)}><span className="tas-cab-mark"><CabinetIcon name="learningPath"/></span><span><b>TAS</b><small>{brandName}</small></span></button>:<span className="tas-cab-brand"><span className="tas-cab-mark"><CabinetIcon name="learningPath"/></span><span><b>TAS</b><small>{brandName}</small></span></span>}
         <button type="button" ref={menuToggle} className="tas-cab-menu" aria-label={expanded?'Свернуть меню':'Открыть меню'} aria-controls={navId} aria-expanded={expanded} onClick={()=>setExpanded(v=>!v)}><CabinetIcon name={expanded?'close':'menu'}/></button>
       </div>
       <div id={navId} className="tas-cab-sidebar-body">

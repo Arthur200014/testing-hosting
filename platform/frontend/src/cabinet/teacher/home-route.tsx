@@ -1,5 +1,6 @@
 import {LoadingState,ErrorState} from '../shared/ReadState';
 import {Button,IconButton} from '../shared/Button';
+import {Icon} from '../shared/Icon';
 import {ActionIcon,type ActionIconName} from "../action-icon";
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
@@ -51,14 +52,14 @@ export function TeacherHomeRoute({reader,onAction}:Props){
   {error&&<p role="alert" className="tas-home-error">{error}</p>}
   <div className="tas-home-agenda-grid" data-has-selection={Boolean(selected)}>
    <section data-tas-surface className="tas-home-panel tas-home-agenda" aria-label="Расписание">
-    <header className="tas-home-panel-head"><div><p className="tas-home-kicker">Расписание</p><h2>{day===today?'Сегодня':formatDay(day)}</h2></div><div className="tas-home-day-nav"><IconButton icon="left" label="Предыдущий день" type="button" onClick={()=>reader.moveDay(-1)}/><button type="button" onClick={reader.setToday} disabled={day===today}>Сегодня</button><IconButton icon="right" label="Следующий день" type="button" onClick={()=>reader.moveDay(1)}/></div></header>
+    <header className="tas-home-panel-head"><div><p className="tas-home-kicker">Расписание</p><h2 style={{fontFamily:"var(--tas-font)"}}>{day===today?'Сегодня':formatDay(day)}</h2></div><div className="tas-home-day-nav"><IconButton icon="left" label="Предыдущий день" type="button" onClick={()=>reader.moveDay(-1)}/><button type="button" onClick={reader.setToday} disabled={day===today}>Сегодня</button><IconButton icon="right" label="Следующий день" type="button" onClick={()=>reader.moveDay(1)}/></div></header>
     <ReadState section={lessons} retry={retry}>{items=><>
      {items.length>0?<><div className="tas-home-progress-label"><span>Проведено занятий</span><strong>{complete} из {items.length}</strong></div><progress aria-label="Проведено занятий" value={complete} max={items.length}/><ul className="tas-home-timeline">{items.map(row=><li key={row.id}><button className="tas-home-lesson-row" type="button" aria-pressed={selected?.id===row.id} data-home-select={row.id} data-completed={row.completed} onClick={()=>setSelection({day,id:row.id})}><span className="tas-home-time">{row.time}</span><span className="tas-home-line-dot" aria-hidden="true"/><span className="tas-home-lesson-label"><strong>{row.name}</strong><small>{row.completed?'Проведено':'Запланировано'}</small></span><span className="tas-home-arrow" aria-hidden="true">›</span></button></li>)}</ul></>:<div className="tas-home-empty"><strong>Свободный день</strong><p className="tas-home-message">На этот день занятий пока нет.</p></div>}
     </>}</ReadState>
     <footer>{button('В расписание',{kind:'calendar',day})}</footer>
    </section>
    {selected&&<section data-tas-surface data-tas-tone="lesson" className="tas-home-panel tas-home-focus" aria-label="Выбранное занятие">
-    <p className="tas-home-kicker">{selected===next&&day===today&&selected.startsAt>=now?'Ближайшее занятие':'Выбранное занятие'}</p>
+    <p className="tas-home-kicker">{selected===next&&day===today&&selected.startsAt>=now?'Ближайшее занятие':'Выбранное занятие'}<span className="tas-home-path-mark"><Icon name="learningPath" kind="nav"/></span></p>
     <div className="tas-home-focus-identity"><div className="tas-home-focus-time">{selected.time}</div><h2>{selected.name}</h2></div><div className="tas-home-focus-meta"><span className="tas-home-focus-status" data-completed={selected.completed}>{selected.completed?'Проведено':'Запланировано'}</span><p className="tas-home-focus-caption">{selected.participantCount} участн.</p></div><div className="tas-home-focus-action">{button('Открыть занятие',{kind:'lesson',id:selected.id,day},true)}</div>
    </section>}
   </div>

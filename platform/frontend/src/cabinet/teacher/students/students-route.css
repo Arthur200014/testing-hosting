@@ -11,7 +11,7 @@
 .tas-stu-person>span{display:grid;place-items:center;min-width:52px;height:52px;border-radius:50%;background:var(--tas-selected);color:var(--tas-accent);font-size:1.2rem}
 .tas-stu-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .tas-stu-metrics>div{display:grid;gap:6px;padding:8px;border-inline-start:1px solid var(--tas-line)}
-.tas-stu-metrics strong{font-family:var(--tas-font-heading);font-size:2rem}
+.tas-stu-metrics strong{font-family:var(--tas-font);font-size:2rem}
 .tas-stu-route progress{width:100%;accent-color:var(--tas-accent)}
 .tas-stu-list{list-style:none;padding:0;margin:0}
 .tas-stu-list li{display:flex;justify-content:space-between;align-items:start;gap:12px;padding:14px 0;border-bottom:1px solid var(--tas-line)}

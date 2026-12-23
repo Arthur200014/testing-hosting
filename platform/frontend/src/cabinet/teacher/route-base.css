@@ -3,7 +3,7 @@
 :is(.tas-home-route,.tas-day-route,.tas-period-route,.tas-lib-route,.tas-stu-route,.tas-fin-route,.tas-report-route){font-family:var(--tas-font);color:var(--tas-ink);display:grid;min-width:0}
 :is(.tas-day-route,.tas-period-route,.tas-lib-route,.tas-stu-route,.tas-fin-route,.tas-report-route){gap:20px}
 :is(.tas-home-route,.tas-day-route,.tas-period-route,.tas-lib-route,.tas-stu-route,.tas-fin-route,.tas-report-route) *{box-sizing:border-box}
-:is(.tas-home-route,.tas-day-route,.tas-day-dialog,.tas-period-route,.tas-lib-route,.tas-lib-dialog,.tas-stu-route,.tas-stu-dialog,.tas-fin-route,.tas-fin-dialog) button{font:inherit;min-height:44px;border:1px solid var(--tas-line);background:var(--tas-surface-soft);color:var(--tas-ink);cursor:pointer}
+:is(.tas-home-route,.tas-day-route,.tas-day-dialog,.tas-period-route,.tas-lib-route,.tas-lib-dialog,.tas-stu-route,.tas-stu-dialog,.tas-fin-route,.tas-fin-dialog) button{font:inherit;font-variant-numeric:lining-nums tabular-nums;min-height:44px;border:1px solid var(--tas-line);background:var(--tas-surface-soft);color:var(--tas-ink);cursor:pointer}
 :is(.tas-day-route,.tas-day-dialog,.tas-period-route,.tas-lib-route,.tas-lib-dialog,.tas-stu-route,.tas-stu-dialog,.tas-fin-route,.tas-fin-dialog) button{min-width:44px}
 :is(.tas-home-route,.tas-day-route,.tas-day-dialog,.tas-period-route,.tas-lib-route,.tas-lib-dialog,.tas-stu-route,.tas-stu-dialog,.tas-fin-route,.tas-fin-dialog) button:disabled{opacity:.55;cursor:not-allowed}
 :is(.tas-day-route,.tas-day-dialog,.tas-period-route,.tas-lib-route,.tas-stu-route,.tas-fin-route) button[aria-pressed=true],.tas-period-route button[aria-current=date]{background:var(--tas-selected);border-color:var(--tas-accent)}

@@ -28,7 +28,7 @@
 .tas-home-route small,.tas-home-caption{color:var(--tas-muted);font-size:.82rem;line-height:1.4}
 .tas-home-arrow{font-size:1.4rem;color:var(--tas-muted)}
 .tas-home-focus{justify-content:center;align-items:flex-start}
-.tas-home-focus-time{font-size:clamp(1.8rem,4vw,3rem);font-family:var(--tas-font-heading);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.tas-home-focus-time{font-size:clamp(1.8rem,4vw,3rem);font-family:var(--tas-font);font-variant-numeric:tabular-nums;letter-spacing:-.03em}
 .tas-home-focus p{margin:0}
 .tas-home-focus-action{margin-top:12px}
 .tas-home-work-list li{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-block:12px;border-bottom:1px solid var(--tas-line)}
@@ -59,7 +59,7 @@
 .tas-home-count{font-variant-numeric:tabular-nums;font-weight:600;color:var(--tas-ink);background:var(--tas-selected);border-radius:8px;padding:4px 10px}
 .tas-home-due-group{display:grid;gap:4px;min-width:0}
 .tas-home-due-group+.tas-home-due-group{padding-top:12px;border-top:1px solid var(--tas-line)}
-.tas-home-due-title{display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:600;margin:0;color:var(--tas-muted)}
+.tas-home-route .tas-home-due-title{font-family:var(--tas-font);font-variant-numeric:lining-nums tabular-nums;display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:600;margin:0;color:var(--tas-muted)}
 .tas-home-due-title span{font-variant-numeric:tabular-nums}
 .tas-home-due-title.tas-home-overdue{color:var(--tas-late,var(--tas-ink))}
 .tas-home-work-list{gap:0}
@@ -104,7 +104,7 @@
 }
 .tas-home-focus>.tas-home-kicker{color:var(--tas-ink);font-weight:600;letter-spacing:.025em;margin:0}
 .tas-home-focus-identity{display:grid;gap:4px;position:relative;z-index:1;min-width:0}
-.tas-home-focus-time{font-size:clamp(2rem,4vw,3rem);line-height:1.04;font-weight:600}
+.tas-home-focus-time{font-size:clamp(2rem,4vw,3rem);line-height:1.04;font-weight:600;font-variant-numeric:lining-nums tabular-nums}
 .tas-home-focus h2{font-size:clamp(1.25rem,2.4vw,1.75rem);letter-spacing:-.02em}
 .tas-home-focus-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .tas-home-focus-status{display:inline-flex;align-items:center;gap:7px;font-size:.875rem;font-weight:600;color:var(--tas-ink)}
@@ -128,7 +128,7 @@
 .tas-home-work-grid{align-items:start;gap:20px}
 .tas-home-work-heading{margin-top:4px}
 .tas-home-work-heading h2{font-size:clamp(1.4rem,2.4vw,1.8rem)}
-.tas-home-work-heading button,.tas-home-agenda footer button{background:transparent}
+.tas-home-work-heading button,.tas-home-agenda footer button{background:transparent;border-color:var(--tas-control-border)}
 .tas-home-work-grid .tas-home-panel{gap:16px}
 .tas-home-work-grid .tas-home-panel-head{align-items:center}
 .tas-home-work-grid .tas-home-panel h2{font-size:1.24rem;letter-spacing:-.012em}
@@ -174,6 +174,7 @@
  background:var(--tas-surface-texture,none),var(--tas-surface-subtle,var(--tas-surface-soft));
 }
 [data-tas-appearance] .tas-home-route .tas-home-focus[data-tas-surface]{
+ --tas-surface-texture:var(--tas-feature-texture,none);
  background:var(--tas-surface-texture,none),linear-gradient(140deg,color-mix(in srgb,var(--tas-primary) 16%,var(--tas-surface-strong,var(--tas-surface)) 84%),var(--tas-surface-strong,var(--tas-surface)) 70%);
  border-color:color-mix(in srgb,var(--tas-primary) 28%,transparent);
 }
@@ -185,3 +186,17 @@
   border-radius:0 0 var(--tas-radius-panel,24px) var(--tas-radius-panel,24px);box-shadow:none;border:0;border-top:1px solid var(--tas-line);
  }
 }
+
+/* A route through real lessons: linked stops express an ordered day, not a
+   subject-specific symbol. The repeated mark belongs only to its focus surface. */
+.tas-home-focus>.tas-home-kicker{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.tas-home-path-mark{display:grid;place-items:center;flex:none;width:32px;height:32px;color:var(--tas-accent);margin-block:-4px}
+.tas-home-path-mark .tas-cab-icon{width:28px;height:28px}
+@media(min-width:521px){
+ .tas-home-timeline>li{position:relative}
+ .tas-home-timeline>li:not(:only-child)::after{content:'';position:absolute;pointer-events:none;left:calc(7rem + 32px);width:1px;top:-8px;bottom:0;background:var(--tas-accent);opacity:.45}
+ .tas-home-timeline>li:first-child::after{top:50%}
+ .tas-home-timeline>li:last-child::after{bottom:50%}
+ .tas-home-line-dot{position:relative;z-index:1;background:var(--tas-surface-subtle,var(--tas-surface-soft));box-sizing:border-box}
+}
+@media(max-width:980px){.tas-home-path-mark{display:none}}
