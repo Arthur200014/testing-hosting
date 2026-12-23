@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue,selectOptions} from "../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 
 // Called by the single canonical teacher-cabinet Chromium suite. This module
@@ -28,14 +29,14 @@ export async function checkDimension(page,env){
  await btn(page,'Оформление').click();
  const look=page.getByRole('dialog',{name:'Оформление',exact:true});
  const themes=look.getByRole('combobox',{name:'Цветовая тема'}),font=look.getByRole('combobox',{name:'Шрифты'});
- assert.equal(await themes.locator('option').count(),12);
- assert.equal(await font.locator('option').count(),13);
+ assert.equal((await selectOptions(themes)).length,12);
+ assert.equal((await selectOptions(font)).length,13);
  for(const id of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
-  await themes.selectOption(id);
+  await chooseSelect(themes, id);
   assert.equal(await appearance.getAttribute('data-theme-id'),id);
  }
- await themes.selectOption('pearl');
- await font.selectOption('fine');
+ await chooseSelect(themes, 'pearl');
+ await chooseSelect(font, 'fine');
  assert.equal(await appearance.getAttribute('data-type-heading'),'cormorant');
  assert.equal(await appearance.getAttribute('data-type-body'),'plex');
  const loaded=await page.evaluate(async()=>{
@@ -43,16 +44,16 @@ export async function checkDimension(page,env){
   return result.length===1&&result[0].status==='loaded';
  });
  assert(loaded,'self-hosted Cyrillic font must resolve, not a local fallback');
- await look.getByRole('combobox',{name:'Отделка',exact:true}).selectOption('marble');
+ await chooseSelect(look.getByRole('combobox',{name:'Отделка',exact:true}), 'marble');
  assert.equal(await appearance.getAttribute('data-finish'),'marble');
- await look.getByRole('combobox',{name:'Фон',exact:true}).selectOption('paused');
+ await chooseSelect(look.getByRole('combobox',{name:'Фон',exact:true}), 'paused');
  await page.waitForSelector('[data-tas-liquid][data-running="false"]');
  await btn(look,'Готово').click();
  assert.equal(await search.inputValue(),className.slice(0,7));
  assert.equal(await search.evaluate(el=>window.__tasDimensionEdges.draft===el&&window.__tasDimensionEdges.canvas===document.querySelector('[data-tas-liquid]')),true);
  await page.emulateMedia({reducedMotion:'reduce'});
  await btn(page,'Оформление').click();
- await look.getByRole('combobox',{name:'Фон',exact:true}).selectOption('on');
+ await chooseSelect(look.getByRole('combobox',{name:'Фон',exact:true}), 'on');
  await page.waitForSelector('[data-tas-appearance][data-motion-effective="off"]');
  assert.equal(await background.getAttribute('data-running'),'false');
  await btn(look,'Готово').click();
@@ -93,7 +94,7 @@ export async function checkDimension(page,env){
  await btn(page,'+ Создать класс').click();
  await dialog(page).getByRole('button',{name:'Индивидуальный Один ученик',exact:true}).click();
  await dialog(page).getByRole('textbox',{name:'Название класса',exact:true}).fill(createdTitle);
- await dialog(page).getByRole('combobox',{name:'Выберите ученика',exact:true}).selectOption(memberId);
+ await chooseSelect(dialog(page).getByRole('combobox',{name:'Выберите ученика',exact:true}), memberId);
  await btn(dialog(page),'Создать класс').click();
  if(fixture.retryClassTitle){
   await dialog(page).getByRole('alert').waitFor(options);
@@ -149,7 +150,7 @@ export async function checkDimension(page,env){
  await go(page,'results');
  const results=page.getByRole('region',{name:'Результаты',exact:true});
  await results.getByRole('heading',{name:'Результаты',exact:true}).waitFor(options);
- await results.getByRole('combobox',{name:'Ученик',exact:true}).selectOption(memberId);
+ await chooseSelect(results.getByRole('combobox',{name:'Ученик',exact:true}), memberId);
  await results.getByRole('heading',{name:'Динамика тестов',exact:true}).waitFor(options);
  const zero=results.getByRole('button',{name:/Задание №1,.*0%/});
  await zero.waitFor(options);

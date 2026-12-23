@@ -4,7 +4,7 @@
 .tap-heading p,.tap-panel p,.tap-status{margin:0;line-height:1.55;overflow-wrap:anywhere}
 .tap-heading p,.tap-muted,.tap-list span{color:var(--tas-muted)}
 .tap-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:18px;align-items:start}
-.tap-work,.tap-context,.tap-form fieldset{display:grid;gap:14px;min-width:0}
+.tap-work,.tas-account-context,.tap-form fieldset{display:grid;gap:14px;min-width:0}
 .tap-panel,.tap-dialog{display:grid;gap:14px;padding:clamp(15px,3vw,26px);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);background:var(--tas-surface);overflow-wrap:anywhere}
 .tap-panel h2,.tap-dialog h2{font-size:clamp(19px,2.4vw,25px)}
 .tap-nav,.tap-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -28,4 +28,6 @@
 .tap-dialog:not([open]){display:none}
 .tap-dialog::backdrop{background:var(--tas-overlay)}
 @media(max-width:720px){.tap-layout{grid-template-columns:minmax(0,1fr)}.tap-nav button{flex:1 0 auto}}
-@media print{.tap-nav,.tap-context,.tas-account-route form,.tas-account-route dialog{display:none!important}}
+@media print{.tap-nav,.tas-account-context,.tas-account-route form,.tas-account-route dialog{display:none!important}}
+
+.tas-account-route .tas-account-context{background:transparent;border:0;box-shadow:none;padding:0;align-content:start}

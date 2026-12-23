@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
@@ -23,7 +24,7 @@ try{
  await p.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();
  await p.getByRole('button',{name:'Повторить',exact:true}).click();
  await p.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');await p.getByLabel('Пароль',{exact:true}).fill(teacherPassword);await p.getByRole('button',{name:'Войти',exact:true}).click();
- const select=p.getByRole('combobox',{name:'Выберите кабинет'});await select.selectOption('north');await p.getByRole('button',{name:'Войти',exact:true}).click();
+ const select=p.getByRole('combobox',{name:'Выберите кабинет'});await chooseSelect(select, 'north');await p.getByRole('button',{name:'Войти',exact:true}).click();
  await p.locator('.tas-cab-frame[data-cabinet-role="teacher"]').waitFor();
  await nav('Библиотека');
  await p.getByRole('button',{name:/Fixture Library Template/}).waitFor();
@@ -37,7 +38,7 @@ try{
  await p.getByRole('heading',{name:'Материалов не найдено'}).waitFor();await p.getByRole('button',{name:'Сбросить фильтры'}).click();await p.getByRole('button',{name:/Fixture Library Template/}).waitFor();
  await nav('Результаты');
  await p.getByRole('button',{name:'Выбрать ученика',exact:true}).waitFor();await screenshot('results-unselected');
- await p.locator('.tas-results-filters').getByLabel('Ученик').selectOption(dimensions.memberId);
+ await chooseSelect(p.locator('.tas-results-filters').getByLabel('Ученик'), dimensions.memberId);
  await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).waitFor();
  await p.getByRole('group',{name:'Динамика первичных баллов'}).waitFor();
  await p.getByRole('button',{name:/Задание №1.*0%/}).waitFor();

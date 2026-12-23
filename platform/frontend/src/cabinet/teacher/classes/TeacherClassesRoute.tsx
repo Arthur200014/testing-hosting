@@ -1,3 +1,5 @@
+import {TasSelect} from '../../shared/TasSelect';
+import {ActionIcon} from "../../action-icon";
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {ClassCard,ClassCommands,ClassesData,ClassesPolicy,ClassNavigation,ClassKind,Format,ReadStatus,SavedClass} from './types.js';
 import {buildClasses,CLASS_FORMATS,filterClasses,FORMAT_LABELS,formatLesson,initials,plural,todayLesson} from './model.js';
@@ -119,10 +121,10 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       navigation={navigation} query={filters.query} setQuery={query=>setFilter('query',query)} active={statsOpen} now={now}/>:null}
     {status==='ready'&&!statsOpen?<><div className="tas-classes-filter">
       <label className="tas-classes-query">Поиск<input type="search" placeholder="Класс, ученик или программа" value={filters.query} onChange={e=>setFilter('query',e.currentTarget.value)}/></label>
-      <label>Формат<select value={filters.format} onChange={e=>setFilter('format',e.currentTarget.value as ClassesFilters['format'])}><option value="all">Все форматы</option>{CLASS_FORMATS.map(k=><option key={k} value={k}>{FORMAT_LABELS[k]}</option>)}</select></label>
-      <label>Программа<select value={filters.program} onChange={e=>setFilter('program',e.currentTarget.value)}><option value="">Все программы</option>{programs.map(p=><option key={p} value={p}>{p}</option>)}</select></label>
-      {!filters.archived?<label>Занятия<select value={filters.schedule} onChange={e=>setFilter('schedule',e.currentTarget.value as ClassesFilters['schedule'])}><option value="all">Любые даты</option><option value="today">Сегодня</option><option value="none">Не запланированы</option></select></label>:null}
-      <label>Порядок<select value={filters.archived&&filters.sort==='nearest'?'name':filters.sort} onChange={e=>setFilter('sort',e.currentTarget.value as ClassesFilters['sort'])}>{!filters.archived?<option value="nearest">Ближайшие</option>:null}<option value="name">По названию</option></select></label>
+      <label>Формат<TasSelect value={filters.format} onChange={e=>setFilter('format',e.currentTarget.value as ClassesFilters['format'])}><option value="all">Все форматы</option>{CLASS_FORMATS.map(k=><option key={k} value={k}>{FORMAT_LABELS[k]}</option>)}</TasSelect></label>
+      <label>Программа<TasSelect value={filters.program} onChange={e=>setFilter('program',e.currentTarget.value)}><option value="">Все программы</option>{programs.map(p=><option key={p} value={p}>{p}</option>)}</TasSelect></label>
+      {!filters.archived?<label>Занятия<TasSelect value={filters.schedule} onChange={e=>setFilter('schedule',e.currentTarget.value as ClassesFilters['schedule'])}><option value="all">Любые даты</option><option value="today">Сегодня</option><option value="none">Не запланированы</option></TasSelect></label>:null}
+      <label>Порядок<TasSelect value={filters.archived&&filters.sort==='nearest'?'name':filters.sort} onChange={e=>setFilter('sort',e.currentTarget.value as ClassesFilters['sort'])}>{!filters.archived?<option value="nearest">Ближайшие</option>:null}<option value="name">По названию</option></TasSelect></label>
     </div>
     <div className="tas-classes-filter-status"><p role="status">{plural(filtered.length,'класс','класса','классов')}{filterActive?' по фильтрам':''}</p>{filterActive&&<button type="button" onClick={resetFilters}>Сбросить фильтры</button>}</div>
     {!filtered.length?<div className="tas-classes-state" data-tas-surface=""><strong>{filterActive?'Классы не найдены':filters.archived?'Архив пуст':'Активных классов пока нет'}</strong>
@@ -190,7 +192,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
         {!row.target&&row.membershipId&&navigation.legacyPupil?<button type="button" onClick={()=>{close();navigation.legacyPupil?.(row.membershipId!);}}>История и ДЗ ↗</button>:null}
         {!row.archived&&row.target&&policy.board&&navigation.board?<button type="button" onClick={()=>{close();navigation.board?.(row.target!);}}>Доска ↗</button>:null}
         {!row.archived&&row.target&&canInvite?<button type="button" onClick={()=>setModal({type:'invite',key:row.key})}>Создать ссылку</button>:null}
-        {!row.archived&&row.target&&canManage?<button type="button" onClick={()=>setModal({type:'edit',key:row.key})}>Изменить</button>:null}
+        {!row.archived&&row.target&&canManage?<button type="button" className="tas-action-icon" aria-label="Изменить" title="Изменить" onClick={()=>setModal({type:'edit',key:row.key})}><ActionIcon name="edit"/></button>:null}
         {row.target&&canManage?<button type="button" onClick={()=>{setArchiveError('');setModal({type:'archive',key:row.key});}}>{row.archived?'Восстановить':'В архив'}</button>:null}
         {!row.target&&canCreate&&row.membershipId?<button type="button" onClick={()=>setModal({type:'create',kind:'individual',membershipId:row.membershipId!})}>Создать класс</button>:null}
       </div>

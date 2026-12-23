@@ -1,3 +1,4 @@
+import {TasSelect} from '../../shared/TasSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {NativeAssignmentView,TeacherHomeworkAssignmentView,TeacherGroupClassView} from '../../../../../contracts/teacher-read.generated';
 // @ts-expect-error Use the existing native statistics model, not a second formula or the HTML renderer.
@@ -125,12 +126,12 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
    <div className="tas-class-stat-message"><p role="status">Данные ДЗ недоступны. Посещаемость по-прежнему видна.</p><button type="button" onClick={()=>retry(x=>x+1)}>Повторить загрузку ДЗ</button></div>:null}
   <div className="tas-class-stat-tools" data-tas-surface="">
    <label>Поиск класса<input ref={queryField} type="search" value={query} placeholder="Название или ученик" onChange={event=>{setQuery(event.currentTarget.value);change({});}}/></label>
-   <label>Тип класса<select value={ui.type} onChange={event=>change({type:event.currentTarget.value as StatsType})}>
+   <label>Тип класса<TasSelect value={ui.type} onChange={event=>change({type:event.currentTarget.value as StatsType})}>
     <option value="all">Все классы</option><option value="individual">Индивидуальные</option><option value="group">Групповые</option>
-   </select></label>
-   <label>Сортировка<select value={ui.sort} onChange={event=>change({sort:event.currentTarget.value as StatsSort})}>
+   </TasSelect></label>
+   <label>Сортировка<TasSelect value={ui.sort} onChange={event=>change({sort:event.currentTarget.value as StatsSort})}>
     <option value="attention">Сначала требуют внимания</option><option value="name">По названию</option>
-   </select></label>
+   </TasSelect></label>
    <button type="button" aria-pressed={ui.attention} onClick={()=>change({attention:!ui.attention})}>Только с пропусками или просрочками</button>
   </div>
   <div className="tas-class-stat-results">

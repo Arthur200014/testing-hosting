@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue,selectOptions} from "./select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
@@ -83,14 +84,14 @@ try {
   const fonts=dialog.getByRole('combobox',{name:'Шрифты'});
   const finish=dialog.getByRole('combobox',{name:'Отделка'});
   const motion=dialog.getByRole('combobox',{name:'Фон'});
-  assert.equal(await themes.locator('option').count(),12);
-  assert.equal(await fonts.locator('option').count(),13);
+  assert.equal((await selectOptions(themes)).length,12);
+  assert.equal((await selectOptions(fonts)).length,13);
   for(const id of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
-    await themes.selectOption(id);
+    await chooseSelect(themes, id);
     assert.equal(await root.getAttribute('data-theme-id'),id);
     assert(await root.evaluate(e=>getComputedStyle(e).getPropertyValue('--tas-ink').trim()));
   }
-  await fonts.selectOption('fine');await themes.selectOption('jade');await finish.selectOption('marble');
+  await chooseSelect(fonts, 'fine');await chooseSelect(themes, 'jade');await chooseSelect(finish, 'marble');
   assert.equal(await root.getAttribute('data-font-pair-id'),'fine');
   assert.equal(await root.getAttribute('data-finish'),'marble');
   assert.equal(await root.getAttribute('data-type-heading'),'cormorant');
@@ -99,7 +100,7 @@ try {
     const fonts=await document.fonts.load('700 18px '+JSON.stringify('TAS Cormorant Garamond'),'Результаты');
     return fonts.length===1&&fonts[0].status==='loaded';
   }));
-  await motion.selectOption('paused');
+  await chooseSelect(motion, 'paused');
   await p.waitForSelector('[data-tas-liquid][data-running="false"]');
   await p.keyboard.press('Escape');
   await dialog.waitFor({state:'hidden'});
@@ -115,7 +116,7 @@ try {
   assert.equal(await root.getAttribute('data-theme-id'),'mirror');
   await p.getByRole('button',{name:'Первый аккаунт'}).click();
   assert.equal(await root.getAttribute('data-theme-id'),'jade');
-  await control.click();await motion.selectOption('on');
+  await control.click();await chooseSelect(motion, 'on');
   await dialog.getByRole('button',{name:'Готово'}).click();
   await p.waitForSelector('[data-tas-liquid][data-running="true"]');
   await p.getByRole('button',{name:'Доска / кабинет'}).click();
@@ -141,7 +142,7 @@ try {
   const mroot=m.locator('[data-tas-appearance]');
   await m.getByRole('button',{name:'Оформление',exact:true}).click();
   const md=m.getByRole('dialog',{name:'Оформление'});
-  await md.getByRole('combobox',{name:'Фон'}).selectOption('on');
+  await chooseSelect(md.getByRole('combobox',{name:'Фон'}), 'on');
   assert.equal(await mroot.getAttribute('data-motion-effective'),'off');
   assert.equal(await m.locator('[data-tas-liquid]').getAttribute('data-running'),'false');
   assert.equal(await m.evaluate(()=>document.documentElement.scrollWidth===innerWidth),true);
@@ -150,7 +151,7 @@ try {
   assert.equal(await o.locator('[data-tas-liquid]').getAttribute('data-running'),'false');
   assert(await o.locator('[data-tas-liquid]').evaluate(c=>getComputedStyle(c).backgroundImage.startsWith('linear-gradient')));
   await o.getByRole('button',{name:'Оформление',exact:true}).click();
-  await o.getByRole('combobox',{name:'Цветовая тема'}).selectOption('sand');
+  await chooseSelect(o.getByRole('combobox',{name:'Цветовая тема'}), 'sand');
   assert.equal(await o.locator('[data-tas-appearance]').getAttribute('data-theme-id'),'sand');
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);

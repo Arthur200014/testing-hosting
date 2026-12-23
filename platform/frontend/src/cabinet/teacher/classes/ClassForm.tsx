@@ -1,3 +1,4 @@
+import {TasSelect} from '../../shared/TasSelect';
 import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {COVER_LABELS,coverValue} from './model.js';
@@ -83,14 +84,14 @@ export function ClassForm({kind,data,initialMembershipId,existing,commands,onClo
     <form className="tas-class-form" onSubmit={submit}>
       <fieldset disabled={busy}>
         <label>Название класса<input name="title" autoFocus required maxLength={50} defaultValue={saved?.title??''}/></label>
-        {!isGroup&&!isEdit&&!partial?<><label>Ученик<select aria-label="Как добавить ученика" value={mode} onChange={e=>setMode(e.currentTarget.value==='new'?'new':'existing')}>
+        {!isGroup&&!isEdit&&!partial?<><label>Ученик<TasSelect aria-label="Как добавить ученика" value={mode} onChange={e=>setMode(e.currentTarget.value==='new'?'new':'existing')}>
           <option value="existing">Из списка</option><option value="new" disabled={!data.programs.length}>Новый ученик</option>
-        </select></label>
-        {mode==='existing'?<label>Выберите ученика<select name="studentMembershipId" value={membershipId} required onChange={e=>setMembershipId(e.currentTarget.value)}>
+        </TasSelect></label>
+        {mode==='existing'?<label>Выберите ученика<TasSelect name="studentMembershipId" value={membershipId} required onChange={e=>setMembershipId(e.currentTarget.value)}>
           <option value="">Не выбран</option>{data.students.map(s=><option key={s.membershipId} value={s.membershipId}>{s.studentName} · {s.programName}</option>)}
-        </select></label>:<>
+        </TasSelect></label>:<>
           <label>Имя ученика<input name="studentName" required maxLength={200}/></label>
-          <label>Программа<select name="studentProgram" required defaultValue=""><option value="">Выберите программу</option>{data.programs.map(p=><option key={p.id} value={p.id}>{p.displayName}</option>)}</select></label>
+          <label>Программа<TasSelect name="studentProgram" required defaultValue=""><option value="">Выберите программу</option>{data.programs.map(p=><option key={p.id} value={p.id}>{p.displayName}</option>)}</TasSelect></label>
           <details><summary>Профиль и контакты ученика</summary><div className="tas-class-form-grid">{[...studentFields,...contactFields].map(([key,label])=><label key={key}>{label}<input name={key} maxLength={200}/></label>)}</div><label>Заметки<textarea name="notes" maxLength={4096}/></label></details>
         </>}</>:null}
         {partial?<p role="status">Ученик уже добавлен. Повторное сохранение не создаст второго ученика.</p>:null}
@@ -111,8 +112,8 @@ export function ClassForm({kind,data,initialMembershipId,existing,commands,onClo
           <label className="tas-class-check"><input type="checkbox" checked={priceOn} onChange={e=>setPriceOn(e.currentTarget.checked)}/>Указать стоимость</label>
           {priceOn?<div className="tas-class-form-grid">
           <label>Сумма<input type="number" name="price" min={0} max={10_000_000} step="0.01" defaultValue={saved?.priceAmount??''} required/></label>
-          <label>Валюта<select name="currency" defaultValue={saved?.priceCurrency??'RUB'}><option>RUB</option><option>EUR</option><option>USD</option></select></label>
-          <label>Период<select name="basis" defaultValue={saved?.priceBasis??'lesson'}><option value="lesson">За занятие</option><option value="month">За месяц</option></select></label>
+          <label>Валюта<TasSelect name="currency" defaultValue={saved?.priceCurrency??'RUB'}><option>RUB</option><option>EUR</option><option>USD</option></TasSelect></label>
+          <label>Период<TasSelect name="basis" defaultValue={saved?.priceBasis??'lesson'}><option value="lesson">За занятие</option><option value="month">За месяц</option></TasSelect></label>
           </div>:null}
         </details>
       </fieldset>

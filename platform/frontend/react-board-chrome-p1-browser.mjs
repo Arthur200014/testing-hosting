@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "./select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdir,readFile } from 'node:fs/promises';
@@ -86,14 +87,14 @@ try {
   await page.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');
   await page.getByLabel('Пароль',{exact:true}).fill(teacherPassword);
   await page.getByRole('button',{name:'Войти',exact:true}).click();
-  await page.getByRole('combobox',{name:'Выберите кабинет'}).selectOption('north');
+  await chooseSelect(page.getByRole('combobox',{name:'Выберите кабинет'}), 'north');
   await page.getByRole('button',{name:'Войти',exact:true}).click();
   await page.locator('[data-tas-react-shell][data-cabinet-role="teacher"]').waitFor();
   await page.getByRole('button',{name:'Оформление',exact:true}).click();
   const settings=page.getByRole('dialog',{name:'Оформление'});
-  await settings.getByRole('combobox',{name:'Цветовая тема'}).selectOption('rose');
-  await settings.getByRole('combobox',{name:'Шрифты'}).selectOption('tall');
-  await settings.getByRole('combobox',{name:'Отделка'}).selectOption('marble');
+  await chooseSelect(settings.getByRole('combobox',{name:'Цветовая тема'}), 'rose');
+  await chooseSelect(settings.getByRole('combobox',{name:'Шрифты'}), 'tall');
+  await chooseSelect(settings.getByRole('combobox',{name:'Отделка'}), 'marble');
   await settings.getByRole('button',{name:'Готово'}).click();
   await page.locator('[data-cabinet-nav="boards"]').click();
   const openButton=page.getByRole('button',{name:'Открыть доску: '+teacherRows.north.className});

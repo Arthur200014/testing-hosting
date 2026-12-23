@@ -1,3 +1,5 @@
+import {TasSelect} from '../../shared/TasSelect';
+import {ActionIcon} from "../../action-icon";
 import {useEffect,useId,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {formatResultDate,homeworkLabels,kindLabels} from './model.js';
@@ -8,8 +10,8 @@ export function Pager({page,total,size,onChange,label}:{page:number;total:number
  if(last===0)return null;
  return <nav className="tas-results-pager" aria-label={label}>
    <span role="status">{page*size+1}–{Math.min((page+1)*size,total)} из {total}</span>
-   <div><button type="button" disabled={page===0} aria-label="Предыдущая страница" onClick={()=>onChange(page-1)}>‹</button>
-     <button type="button" disabled={page===last} aria-label="Следующая страница" onClick={()=>onChange(page+1)}>›</button></div>
+   <div><button className="tas-action-icon" type="button" disabled={page===0} aria-label="Предыдущая страница" title="Предыдущая страница" onClick={()=>onChange(page-1)}><ActionIcon name="left"/></button>
+     <button className="tas-action-icon" type="button" disabled={page===last} aria-label="Следующая страница" title="Следующая страница" onClick={()=>onChange(page+1)}><ActionIcon name="right"/></button></div>
  </nav>;
 }
 
@@ -22,7 +24,7 @@ export function ResultSheet({title,children,onClose}:{title:string;children:Reac
    return()=>{if(el.open)el.close();if(returnTo instanceof HTMLElement&&returnTo.isConnected)returnTo.focus();};
  },[]);
  return <dialog ref={ref} className="tas-results-sheet" aria-labelledby={id} onCancel={e=>{e.preventDefault();onClose();}}>
-  <header><h2 id={id}>{title}</h2><button type="button" aria-label="Закрыть" onClick={onClose}>×</button></header>{children}
+  <header><h2 id={id}>{title}</h2><button className="tas-action-icon" type="button" aria-label="Закрыть" onClick={onClose} title="Закрыть"><ActionIcon name="close"/></button></header>{children}
  </dialog>;
 }
 
@@ -36,9 +38,9 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen}:
  const visiblePage=Math.min(page,Math.max(0,Math.ceil(filtered.length/8)-1));
  return <section className="tas-results-panel" data-tas-surface="" id="results-homework" aria-labelledby="results-homework-heading">
   <header className="tas-results-section-heading"><div><h2 id="results-homework-heading">Домашние задания</h2><p>Тема работы, статус и результат</p></div>
-    {rows.length>0?<label>Статус<select value={filter} onChange={e=>{setFilter(e.currentTarget.value as HomeworkStatus|'all');setPage(0);}}>
+    {rows.length>0?<label>Статус<TasSelect value={filter} onChange={e=>{setFilter(e.currentTarget.value as HomeworkStatus|'all');setPage(0);}}>
       <option value="all">Все статусы</option>{statusOrder.map(status=><option key={status} value={status}>{homeworkLabels[status]}</option>)}
-    </select></label>:null}
+    </TasSelect></label>:null}
   </header>
   {truncated?<p className="tas-results-muted" role="status">Для встроенных ДЗ показано не более 100 последних назначений. Сводка рассчитана по загруженным работам.</p>:null}
   {error?<p className="tas-results-muted" role="status">Часть данных по ДЗ недоступна.</p>:null}
@@ -66,9 +68,9 @@ export function NumberPanel({marks,onOpen,error}:{marks:readonly NumberMark[];on
  const rows=marks.filter(x=>filter==='all'||(filter==='graded'?x.score!==null:x.score===null));
  return <section className="tas-results-panel tas-results-numbers" data-tas-surface="" id="results-numbers" aria-labelledby="results-numbers-heading">
   <header className="tas-results-section-heading"><div><h2 id="results-numbers-heading">Результаты по номерам</h2><p>Лучший оценённый тест по каждому номеру за выбранный период</p></div>
-    {marks.length?<label>Показать<select value={filter} onChange={e=>{set(e.currentTarget.value as typeof filter);}}>
+    {marks.length?<label>Показать<TasSelect value={filter} onChange={e=>{set(e.currentTarget.value as typeof filter);}}>
       <option value="all">Все номера</option><option value="graded">Есть результат</option><option value="none">Нет данных</option>
-    </select></label>:null}
+    </TasSelect></label>:null}
   </header>
   {error?<p className="tas-results-muted" role="status">Часть результатов тестов недоступна.</p>:null}
   {marks.length?<><p className="tas-results-number-summary"><strong>{has} из {marks.length}</strong> номеров в списке с результатом · 0% — оценённый тест, «—» — нет оценённого теста</p><div className="tas-results-number-axis" aria-hidden="true"><span>Номер и тема</span><span className="tas-results-scale"><span>0%</span><span>50%</span><span>100%</span></span><span>Итог</span></div></>:null}
@@ -87,11 +89,11 @@ export function Journal({rows,names,busy,partial,practiceStatus,practiceEnabled,
  const [kind,setKind]=useState<ResultKind|'all'>('all'),[page,setPage]=useState(0);
  const filtered=rows.filter(x=>kind==='all'||x.kind===kind);
  const currentPage=Math.min(page,Math.max(0,Math.ceil(filtered.length/10)-1));
- return <section className="tas-results-panel tas-results-history" data-tas-surface="" id="results-history" aria-labelledby="results-history-heading">
+ return <section className="tas-results-panel tas-results-history" data-tas-surface="" data-tas-tone="results" id="results-history" aria-labelledby="results-history-heading">
   <header className="tas-results-section-heading"><div><h2 id="results-history-heading">История результатов</h2><p>Тесты, пробники и завершённые раунды практики</p></div>
-   <label>Тип записи<select value={kind} onChange={e=>{setKind(e.currentTarget.value as ResultKind|'all');setPage(0);}}>
+   <label>Тип записи<TasSelect value={kind} onChange={e=>{setKind(e.currentTarget.value as ResultKind|'all');setPage(0);}}>
     {Object.entries(kindLabels).filter(([id])=>id!=='practice'||practiceEnabled||practiceStatus==='loading'||practiceStatus==='error'||kind==='practice').map(([id,label])=><option key={id} value={id}>{label}</option>)}
-   </select></label>
+   </TasSelect></label>
   </header>
   {kind==='practice'&&practiceTruncated?<p className="tas-results-muted">В источнике доступны 50 последних сессий с завершёнными раундами.</p>:null}
   {partial?<p className="tas-results-muted" role="status">Показаны только записи, которые удалось загрузить.</p>:null}

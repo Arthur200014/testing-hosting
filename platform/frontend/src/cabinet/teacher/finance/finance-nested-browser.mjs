@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
@@ -46,7 +47,7 @@ try{
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'tuition-invoices/i/cancel');
  await page.getByRole('button',{name:'Новый счёт'}).click();
  const create=page.getByRole('dialog',{name:'Новый счёт'});
- await create.getByRole('combobox').selectOption('a');await create.getByLabel('Назначение').fill('Новый синтетический счёт');await create.getByLabel('Сумма, ₽').fill('123.45');
+ await chooseSelect(create.getByRole('combobox'), 'a');await create.getByLabel('Назначение').fill('Новый синтетический счёт');await create.getByLabel('Сумма, ₽').fill('123.45');
  await create.getByRole('button',{name:'Сохранить'}).click();await create.waitFor({state:'hidden'});
  const newCall=await page.evaluate(()=>window.calls.at(-1));assert.equal(newCall.path,'tuition-invoices');assert.equal(newCall.payload.amount,123.45);
  await page.getByRole('button',{name:'Абонементы',exact:true}).click();await page.getByRole('button',{name:'Настроить',exact:true}).click();

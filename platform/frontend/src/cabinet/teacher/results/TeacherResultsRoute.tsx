@@ -1,3 +1,5 @@
+import {TasSelect} from '../../shared/TasSelect';
+import {ActionIcon} from "../../action-icon";
 import {useEffect,useMemo,useState} from 'react';
 import {Chart} from './Chart.js';
 import {MockTasks} from './MockTasks.js';
@@ -79,22 +81,22 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     <Pager page={actualRosterPage} total={roster.length} size={10} onChange={setRosterPage} label="Страницы списка учеников"/>
   </section>:null}
   {workspace?<><div className="tas-results-filters">
-    {filters.length?<label>Класс<select value={activeClass?.key??''} onChange={e=>{setClassId(e.currentTarget.value);changePupil('');}}>
+    {filters.length?<label>Класс<TasSelect value={activeClass?.key??''} onChange={e=>{setClassId(e.currentTarget.value);changePupil('');}}>
       <option value="">Все классы</option>{filters.map(x=><option key={x.key} value={x.key}>{x.title}</option>)}
-    </select></label>:null}
-    <label className="tas-results-pupil-filter">Ученик<select value={member?.membershipId??''} onChange={e=>changePupil(e.currentTarget.value)}>
+    </TasSelect></label>:null}
+    <label className="tas-results-pupil-filter">Ученик<TasSelect value={member?.membershipId??''} onChange={e=>changePupil(e.currentTarget.value)}>
       <option value="">Все ученики</option>{roster.map(x=><option key={x.membershipId} value={x.membershipId}>{x.studentName} · {x.programName}</option>)}
-    </select></label>
-    <label>Период<select value={period} onChange={e=>{setPeriod(e.currentTarget.value as Period);setDetail(null);}}>
+    </TasSelect></label>
+    <label>Период<TasSelect value={period} onChange={e=>{setPeriod(e.currentTarget.value as Period);setDetail(null);}}>
       {(['all','30','90','180'] as const).map(x=><option key={x} value={x}>{periods[x]}</option>)}
-    </select></label>
+    </TasSelect></label>
   </div>
   {activeClass?<p className="tas-results-muted">Класс ограничивает список учеников. Для выбранного ученика показаны его результаты по программе.</p>:null}
   {failed.length?<div className="tas-results-warning" role="status"><span>Часть источников пока недоступна.</span>
-    <button type="button" onClick={()=>setRevision(n=>n+1)}>Обновить</button></div>:null}
+    <button type="button" className="tas-action-icon" aria-label="Обновить" title="Обновить" onClick={()=>setRevision(n=>n+1)}><ActionIcon name="refresh"/></button></div>:null}
   {member?<div className="tas-results-sections">
     <header className="tas-results-member"><div><p>Индивидуальные результаты</p><h2>{member.studentName}</h2><p>{member.programName} · {periods[period]}</p></div><nav aria-label="Разделы результатов"><a href="#results-mock-heading">Пробники</a><a href="#results-tests-heading">Тесты</a><a href="#results-numbers">По номерам</a><a href="#results-homework">ДЗ</a></nav></header>
-    <section className="tas-results-panel tas-results-mock" data-tas-surface="" aria-labelledby="results-mock-heading">
+    <section className="tas-results-panel tas-results-mock" data-tas-surface="" data-tas-tone="results" aria-labelledby="results-mock-heading">
       <header className="tas-results-section-heading"><div><h2 id="results-mock-heading">Пробники</h2><p>Первичные баллы по одной шкале</p></div>
       </header>
       <div className="tas-results-mock-lead"><div>
@@ -116,7 +118,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
           <button type="button" aria-pressed={!monthly} onClick={()=>setMonthly(false)}>Попытки</button>
         </div>
       </header>
-      <div className="tas-results-test-surface" data-tas-surface="">
+      <div className="tas-results-test-surface" data-tas-surface="" data-tas-tone="results">
         {tests.length>0?<div className="tas-results-test-lead"><p className="tas-results-figure"><strong>{tests[tests.length-1].value}</strong><span>%</span></p><p>{monthly?'Среднее за последний месяц с данными':'Последняя оценённая попытка'}<small>{monthly?tests[tests.length-1].label:formatResultDate(tests[tests.length-1].when)}</small></p></div>:null}
         <Chart key={scopePrefix+'-test-'+monthly} points={tests}
         max={100} kind="test" busy={inFlight('tests')||inFlight('live')} error={testsError} monthly={monthly}

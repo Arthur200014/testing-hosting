@@ -1,3 +1,4 @@
+import {TasSelect} from './cabinet/shared/TasSelect';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 type Choice=Readonly<{id:string;label:string}>;
@@ -6,7 +7,7 @@ type Model=Readonly<{student:string;kind:string;students:readonly Choice[];kinds
 function Pager({p}:{p:Page}){return p.pages>1?<nav className="tas-collection-pager" data-tas-pager="results" aria-label="Страницы: Результаты"><span role="status">{p.start+1}–{Math.min(p.start+p.size,p.total)} из {p.total}</span><div><button type="button" data-tas-page="results" data-page={p.page-1} data-direction="-1" aria-label="Предыдущая страница" disabled={p.page===1}>‹</button><strong>{p.page} / {p.pages}</strong><button type="button" data-tas-page="results" data-page={p.page+1} data-direction="1" aria-label="Следующая страница" disabled={p.page===p.pages}>›</button></div></nav>:null;}
 function Journal({m}:{m:Model}){return <>
 <header className="work-heading"><div><h1>Результаты</h1><p>Единый журнал тестов, пробников и интерактивной практики.</p></div>{m.student?<button type="button" className="primary" data-report={m.student}>Отчёт ученика ↗</button>:null}</header>
-<div className="work-filter-row"><label>Ученик<select id="resultStudent" defaultValue={m.student}><option value="">Все ученики</option>{m.students.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label><label>Тип результата<select id="workResultKind" defaultValue={m.kind}>{m.kinds.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label></div>
+<div className="work-filter-row"><label>Ученик<TasSelect id="resultStudent" defaultValue={m.student}><option value="">Все ученики</option>{m.students.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</TasSelect></label><label>Тип результата<TasSelect id="workResultKind" defaultValue={m.kind}>{m.kinds.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</TasSelect></label></div>
 {m.notes.map((n,i)=><p key={i} role={n.status?'status':undefined} className="work-note">{n.text}</p>)}
 <div className="work-result-metrics">{m.metrics.map((x,i)=><article key={i} className={'work-result-metric '+x.cls}><span>{x.label}</span><strong>{x.value}</strong></article>)}</div>
 {m.topics.length?<section className="work-topic-panel"><h2>Темы для повторения</h2><p>Лучшие доступные результаты по номерам заданий, от меньших к большим. Это не итоговый прогресс 80/20.</p><div className="work-topic-list">{m.topics.map(x=><div key={x.id}><span>№ {x.id} · {x.title}</span><meter min={0} max={100} value={x.score} aria-label={'Лучший результат задания '+x.id}>{x.score}%</meter><strong>{x.score}%</strong></div>)}</div></section>:null}

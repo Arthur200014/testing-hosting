@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
@@ -58,7 +59,7 @@ try{
  await dialog.waitFor();
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'15:45');
  await dialog.getByRole('button',{name:'Занятие класса',exact:true}).click();
- await dialog.getByRole('combobox').selectOption('individual:one');
+ await chooseSelect(dialog.getByRole('combobox'), 'individual:one');
  assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'17:15');
  await dialog.getByRole('button',{name:'Запланировать'}).click();
  await dialog.getByRole('alert').waitFor();

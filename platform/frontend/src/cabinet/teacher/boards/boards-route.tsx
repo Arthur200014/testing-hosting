@@ -1,3 +1,5 @@
+import {TasSelect} from '../../shared/TasSelect';
+import {ActionIcon} from '../../action-icon';
 import {useEffect,useRef,useState} from 'react';
 import {boardKey,boardPage,getBoardEntries,type BoardEntry,type ClassKind,type TeacherBoardCatalogData} from './boards-model';
 import './boards.css';
@@ -75,10 +77,10 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
     </header>
     {(host.status==='ready'||host.data)&&<div className="tbc-filters">
       <label>Поиск<input type="search" value={query} placeholder="Название класса" onChange={event=>filter(event.target.value,current)}/></label>
-      <label>Класс<select data-tas-select-native value={current} onChange={event=>filter(query,event.target.value)}>
+      <label>Класс<TasSelect data-tas-select-native value={current} onChange={event=>filter(query,event.target.value)}>
         <option value="">Все классы</option>{entries.map(row=><option key={boardKey(row)} value={boardKey(row)}>{row.title}</option>)}
-      </select></label>
-      {(query||current)&&<button onClick={()=>filter('','')}>Сбросить фильтры</button>}
+      </TasSelect></label>
+      {(query||current)&&<button className="tas-action-icon" aria-label="Сбросить фильтры" title="Сбросить фильтры" onClick={()=>filter('','')}><ActionIcon name="reset"/></button>}
     </div>}
     {host.status==='error'&&<div className="tbc-message" role="alert">Не удалось загрузить список досок. <button onClick={host.retry}>Повторить загрузку</button></div>}
     {host.status==='loading'&&<p className="tbc-message" role="status">Загружаем доски…</p>}
@@ -94,9 +96,9 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
       </li>)}</ul>
       {paging.pages>1&&<nav className="tbc-pager" aria-label="Страницы досок">
         <p role="status">{paging.start+1}–{Math.min(paging.start+paging.size,paging.total)} из {paging.total}</p>
-        <button ref={previous} disabled={paging.page===1} onClick={()=>changePage(-1)}>Назад</button>
+        <button className="tas-action-icon" aria-label="Назад" title="Назад" ref={previous} disabled={paging.page===1} onClick={()=>changePage(-1)}><ActionIcon name="left"/></button>
         <span aria-label="Номер страницы">{paging.page} / {paging.pages}</span>
-        <button ref={next} disabled={paging.page===paging.pages} onClick={()=>changePage(1)}>Дальше</button>
+        <button className="tas-action-icon" aria-label="Дальше" title="Дальше" ref={next} disabled={paging.page===paging.pages} onClick={()=>changePage(1)}><ActionIcon name="right"/></button>
       </nav>}</>}
   </section>;
 }

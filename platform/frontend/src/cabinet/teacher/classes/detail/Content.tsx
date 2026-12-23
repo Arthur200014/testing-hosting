@@ -1,3 +1,4 @@
+import {TasSelect} from '../../../shared/TasSelect';
 import {useState} from 'react';
 import type {ReactNode} from 'react';
 import type {NativeAssignmentView,NativeGradeReceipt,NativeTaskView,TeacherClassMaterialView,TeacherClassTopicView,TeacherMaterialView,TeacherTopicMaterialView,TeacherTopicTaskView} from '../../../../../../contracts/teacher-read.generated';
@@ -61,8 +62,8 @@ export function ClassMaterials({item,links,library,writable,transport,download,o
     <fieldset disabled={writer.busy}>
       {add==='link'?<><label>Название<input name="title" autoFocus maxLength={250} required/></label>
         <label>HTTPS-ссылка<input name="url" type="url" maxLength={2048} required/></label></>
-      :<label>Материал<select name="materialId" defaultValue="" autoFocus required><option value="">Выберите материал</option>
-       {choices.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>}
+      :<label>Материал<TasSelect name="materialId" defaultValue="" autoFocus required><option value="">Выберите материал</option>
+       {choices.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</TasSelect></label>}
       {writer.error?<p role="alert">{writer.error}</p>:null}
       <div className="tas-detail-row"><button type="button" onClick={close}>Отмена</button>
         <button type="submit" className="tas-class-primary" disabled={add==='material'&&!choices.length}>Прикрепить</button>
@@ -110,9 +111,9 @@ export function ClassCurriculum({item,topics,materials,tasks,library,templates,a
    });
  }
  return <DetailPanel title="Программа класса" action={allowed?<button type="button" className="tas-class-primary" onClick={()=>setDraft({type:'create'})}>+ Добавить тему</button>:null}>
-  <div className="tas-detail-row"><label>Темы<select value={status} onChange={e=>setStatus(e.currentTarget.value as typeof status)}>
+  <div className="tas-detail-row"><label>Темы<TasSelect value={status} onChange={e=>setStatus(e.currentTarget.value as typeof status)}>
     <option value="all">Все темы</option><option value="active">В работе</option><option value="complete">Завершённые</option>
-  </select></label></div>
+  </TasSelect></label></div>
   {note?<p role="status">{note}</p>:null}
   {writer.error&&!draft?<p role="alert">{writer.error}</p>:null}
   {filtered.length?<ul className="tas-detail-list">{filtered.map(topic=><li key={topic.id}><div>
@@ -164,9 +165,9 @@ export function ClassCurriculum({item,topics,materials,tasks,library,templates,a
    }}>
     <fieldset disabled={writer.busy}>
      {draft.type==='create'?<><label>Название<input name="title" maxLength={200} autoFocus required/></label>
-      <label>План<textarea name="plan" maxLength={2000} rows={4}/></label></>:<label>{draft.type==='material'?'Материал':'Шаблон'}<select name="id" autoFocus defaultValue="" required>
+      <label>План<textarea name="plan" maxLength={2000} rows={4}/></label></>:<label>{draft.type==='material'?'Материал':'Шаблон'}<TasSelect name="id" autoFocus defaultValue="" required>
       <option value="">Выберите из списка</option>{(draft.type==='material'?availableFiles:availableTasks).map(x=><option key={x.id} value={x.id}>{x.title}</option>)}
-     </select></label>}
+     </TasSelect></label>}
      {writer.error?<p role="alert">{writer.error}</p>:null}
      <button className="tas-class-primary" type="submit">Сохранить</button>
     </fieldset>

@@ -1,3 +1,4 @@
+import {ActionIcon} from "../../action-icon";
 import {useEffect,useId,useRef} from 'react';
 import type {ReactNode} from 'react';
 
@@ -13,7 +14,7 @@ export function Sheet({title,children,onClose,busy=false}:{title:string;children
     };
   },[]);
   return <dialog ref={ref} className="tas-class-sheet" aria-labelledby={id} onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
-    <div className="tas-classes-sheet-heading"><h2 id={id}>{title}</h2><button type="button" className="tas-classes-close" aria-label="Закрыть" onClick={onClose} disabled={busy}>×</button></div>
+    <div className="tas-classes-sheet-heading"><h2 id={id}>{title}</h2><button type="button" className="tas-action-icon tas-classes-close" aria-label="Закрыть" onClick={onClose} disabled={busy} title="Закрыть"><ActionIcon name="close"/></button></div>
     {children}
   </dialog>;
 }

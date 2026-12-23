@@ -1,3 +1,4 @@
+import {TasSelect} from '../../shared/TasSelect';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import type {TeacherAuthActions,TeacherAuthResult,TeacherWorkspaceChoice} from './contracts';
 import './teacher-auth-entry.css';
@@ -95,9 +96,9 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
   let fields:ReactNode;
   if(login)fields=<><label>Почта преподавателя<input name="email" type="email" required autoComplete="username" maxLength={320}
     value={email} onChange={event=>{setEmail(event.target.value);if(choices.length)setChoices([]);}}/></label>{passwordInput}
-    {choices.length>0&&<label>Выберите кабинет<select name="workspace" ref={workspaceSelect} data-tas-select-native required>
+    {choices.length>0&&<label>Выберите кабинет<TasSelect name="workspace" ref={workspaceSelect} data-tas-select-native required>
       {choices.map(row=><option key={row.slug} value={row.slug}>{row.slug} · {row.role==='owner'?'владелец':'преподаватель'}</option>)}
-    </select></label>}</>;
+    </TasSelect></label>}</>;
   else fields=<>
     {mode==='claim'&&<p className="tae-muted">Введите данные кабинета с импортированными учениками и код, который выдал администратор.</p>}
     {(mode==='claim'||mode==='invite')&&<label>{mode==='claim'?'Пространство с импортированными учениками':'Пространство'}

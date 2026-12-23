@@ -19,11 +19,11 @@
 .tas-fin-chart{display:grid;grid-template-columns:repeat(12,minmax(20px,1fr));gap:10px;overflow:auto;min-width:0}
 .tas-fin-chart>div{display:grid;gap:8px;text-align:center;min-width:20px}
 .tas-fin-chart>div>span{display:flex;align-items:end;height:200px;background:var(--tas-surface-soft);border-radius:8px;overflow:hidden}
-.tas-fin-chart i{display:block;width:100%;border-radius:8px;background:var(--tas-accent)}
+.tas-fin-chart i{display:block;width:100%;border-radius:8px;background:var(--tas-results-accent,var(--tas-accent))}
 .tas-fin-heat{overflow:auto;display:grid;gap:4px}
 .tas-fin-heat>div{display:grid;grid-template-columns:32px repeat(13,minmax(20px,1fr));gap:4px;min-width:390px}
 .tas-fin-heat i{min-height:24px;background:var(--tas-surface-soft);border-radius:5px;border:1px solid var(--tas-line)}
-.tas-fin-heat i.filled{background:var(--tas-accent)}
+.tas-fin-heat i.filled{background:var(--tas-lesson-accent,var(--tas-accent))}
 .tas-fin-heat small{text-align:center}
 .tas-fin-route label,.tas-fin-dialog label{display:grid;gap:4px;min-width:0}
 .tas-fin-route :is(input,select),.tas-fin-dialog :is(input,select){min-height:44px;max-width:100%;min-width:0;color:var(--tas-ink);font:inherit;background:var(--tas-field);border:1px solid var(--tas-line);border-radius:12px;padding:8px}
@@ -40,3 +40,5 @@
 @media(max-width:520px){.tas-fin-panel{padding:14px}.tas-fin-list li{flex-wrap:wrap}.tas-fin-metrics{grid-template-columns:minmax(0,1fr)}.tas-fin-chart{grid-template-columns:repeat(12,minmax(28px,1fr))}}
 .tas-fin-price-row{display:grid;gap:12px;padding:16px 0;border-top:1px solid var(--tas-line)}
 .tas-fin-price-row fieldset{margin:0;padding:0;border:0;min-width:0}
+
+[data-finance-income]{color:var(--tas-results-accent,var(--tas-ink))}

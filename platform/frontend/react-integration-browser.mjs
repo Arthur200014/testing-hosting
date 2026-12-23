@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "./select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
@@ -82,9 +83,9 @@ async function signTeacher(page,side,{wrong=false}={}){
 async function appearanceOf(page,{theme='copper',pair='tall',finish='marble'}={}){
  await page.getByRole('button',{name:'Оформление',exact:true}).click();
  const pane=page.getByRole('dialog',{name:'Оформление'});
- await pane.getByRole('combobox',{name:'Цветовая тема'}).selectOption(theme);
- await pane.getByRole('combobox',{name:'Шрифты'}).selectOption(pair);
- await pane.getByRole('combobox',{name:'Отделка'}).selectOption(finish);
+ await chooseSelect(pane.getByRole('combobox',{name:'Цветовая тема'}), theme);
+ await chooseSelect(pane.getByRole('combobox',{name:'Шрифты'}), pair);
+ await chooseSelect(pane.getByRole('combobox',{name:'Отделка'}), finish);
  await pane.getByRole('button',{name:'Готово'}).click();
  const frame=page.locator('[data-tas-appearance]');
  assert.equal(await frame.getAttribute('data-theme-id'),theme);
@@ -114,8 +115,8 @@ async function teacherPass(page){
  assert.equal(await page.getByLabel('Пароль',{exact:true}).inputValue(),'');
  await signTeacher(page,'north');
  const select=page.getByRole('combobox',{name:'Выберите кабинет'});
- await select.waitFor();await select.selectOption('north');
- assert.equal(await select.evaluate(el=>el.tagName),'SELECT');
+ await select.waitFor();await chooseSelect(select, 'north');
+ assert.equal(await select.getAttribute('role'),'combobox');
  await page.getByRole('button',{name:'Войти',exact:true}).click();
  await shell(page,'teacher').waitFor();await home(page).waitFor();
  assert.equal(await shell(page,'teacher').count(),1);
@@ -175,14 +176,14 @@ async function teacherPass(page){
  const savedEditor=page.getByRole('dialog',{name:'Исправить занятие'});
  await savedEditor.waitFor();await assertTheme(savedEditor,teacherTheme);
  assert.ok((await savedEditor.getByLabel('Дата и время (МСК)',{exact:true}).inputValue()).startsWith(fixture.tomorrow+'T14:30'),'journal must edit the selected saved lesson');
- await savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}).selectOption('Absent');
+ await chooseSelect(savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}), 'Absent');
  page.once('dialog',d=>d.accept());
  await savedEditor.getByRole('button',{name:'Отмена',exact:true}).click();
  await savedEditor.waitFor({state:'hidden'});
  assert.equal(n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET'),beforeEdit);
  const correctionPath='teacher/lessons/'+teacherRows.north.nextLessonId+'/correct';
  await page.getByRole('button',{name:'Посещаемость и завершение',exact:true}).click();
- await savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}).selectOption('Present');
+ await chooseSelect(savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}), 'Present');
  const duration=savedEditor.getByRole('spinbutton',{name:'Продолжительность, мин',exact:true});
  await duration.fill('0');
  assert.equal(await duration.evaluate(el=>el.validity.rangeUnderflow),true);
@@ -255,7 +256,7 @@ async function teacherRemaining(page){
  await page.getByRole('button',{name:'Повторить',exact:true}).click();
  await signTeacher(page,'north');
  const select=page.getByRole('combobox',{name:'Выберите кабинет'});
- await select.waitFor();await select.selectOption('north');
+ await select.waitFor();await chooseSelect(select, 'north');
  await page.getByRole('button',{name:'Войти',exact:true}).click();
  await shell(page,'teacher').waitFor();
  try{await dimensionCases(page);}
@@ -283,7 +284,7 @@ async function enterOwner(page,app){
  await page.goto(app.url+'teacher.html');
  await page.getByRole('button',{name:'Повторить',exact:true}).click();
  await signTeacher(page,'north');
- const pick=page.getByRole('combobox',{name:'Выберите кабинет'});await pick.selectOption('north');
+ const pick=page.getByRole('combobox',{name:'Выберите кабинет'});await chooseSelect(pick, 'north');
  await page.getByRole('button',{name:'Войти',exact:true}).click();
  await shell(page,'teacher').waitFor();
 }
@@ -298,17 +299,17 @@ async function libraryAssignPass(page){
   await page.getByRole('button',{name:/Fixture Library Template/}).click();
   await page.getByRole('button',{name:'Перейти к назначению',exact:true}).click();
   const chooser=targets();
-  const destination=chooser.getByRole('combobox').filter({has:page.locator('option[value=""]')});
-  await destination.selectOption(key);
-  assert.equal(await destination.inputValue(),key);
+  const destination=chooser.locator('.tas-select').filter({has:page.locator('option[value=""]')}).getByRole('combobox');
+  await chooseSelect(destination, key);
+  assert.equal(await selectValue(destination),key);
   await chooser.getByRole('button',{name:'Перейти к назначению',exact:true}).click();
   const compose=page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
-  await compose.getByLabel('Шаблон',{exact:true}).waitFor();assert.equal(await compose.getByLabel('Шаблон',{exact:true}).inputValue(),taskId);
+  await compose.getByRole('combobox',{name:'Шаблон',exact:true}).waitFor();assert.equal(await selectValue(compose.getByRole('combobox',{name:'Шаблон',exact:true})),taskId);
   return compose;
  };
  const classKey='class:individual:'+classId, lessonKey='lesson:'+lessonId;
  let compose=await openTarget(classKey);
- assert.equal(await compose.getByLabel('Получатель',{exact:true}).inputValue(),classId);
+ assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);
  await compose.getByRole('button',{name:'Закрыть',exact:true}).click();
  await compose.waitFor({state:'hidden'});assert.equal(writes().length,0);
  compose=await openTarget(classKey);
@@ -344,7 +345,7 @@ async function legacyPupilPass(){
   await page.goto(isolated.url+'teacher.html');
   await page.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();
   await page.getByRole('button',{name:'Повторить',exact:true}).click();
-  await signTeacher(page,'north');const picker=page.getByRole('combobox',{name:'Выберите кабинет'});await picker.waitFor();await picker.selectOption('north');await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await signTeacher(page,'north');const picker=page.getByRole('combobox',{name:'Выберите кабинет'});await picker.waitFor();await chooseSelect(picker, 'north');await page.getByRole('button',{name:'Войти',exact:true}).click();
   await shell(page,'teacher').waitFor();await goto(page,'overview');
   await page.getByRole('button',{name:'Открыть: Fixture Group Pupil',exact:true}).click();
   // A legacy class card also used to preselect this exact pupil in one-time scheduling.
@@ -363,10 +364,10 @@ async function legacyPupilPass(){
   await page.getByText('Fixture Group Pupil',{exact:true}).last().waitFor();
   await page.locator('[data-tas-react-lesson-journal]').getByRole('button',{name:/Назад|К классу|К списку/}).first().click();await legacy.waitFor();
   await legacy.getByRole('button',{name:'Домашние задания',exact:true}).click();
-  const templates=legacy.getByRole('combobox').filter({has:page.locator('option[value=""]')}), target='00000999-0000-4000-8000-000000000999';await templates.waitFor();await templates.selectOption(target);
+  const templates=legacy.locator('.tas-select').filter({has:page.locator('option[value=""]')}).getByRole('combobox'), target='00000999-0000-4000-8000-000000000999';await templates.waitFor();await chooseSelect(templates, target);
   const count=()=>isolated.requests.filter(r=>r.path==='teacher/homework/native/assignments'&&r.method==='POST').length;
   assert.equal(count(),0);await legacy.getByRole('button',{name:'Отмена',exact:true}).click();assert.equal(count(),0);
-  await templates.selectOption(target);await legacy.getByRole('combobox').filter({has:page.locator('option[value="48"]')}).selectOption('48');
+  await chooseSelect(templates, target);await chooseSelect(legacy.locator('.tas-select').filter({has:page.locator('option[value="48"]')}).getByRole('combobox'), '48');
   await legacy.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await legacy.getByText('Домашнее задание назначено.',{exact:true}).waitFor();assert.equal(count(),1);
   assert.equal(isolated.requests.filter(r=>r.path==='teacher/classes'&&r.method==='POST').length,0);
   assert.equal(isolated.requests.filter(r=>r.path==='teacher/lessons'&&r.method==='POST').length,0,'planner Cancel must never save');

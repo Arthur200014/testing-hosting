@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
@@ -34,7 +35,7 @@ try{
  assert.equal(await pupil.count(),1);
  assert.equal(await p.getByRole('button',{name:'Выбрать ученика',exact:true}).count(),0);
  await p.getByRole('heading',{name:'История результатов',exact:true}).waitFor();await shot('1440-results-overview-depth');
- await pupil.selectOption(dimensions.memberId);
+ await chooseSelect(pupil, dimensions.memberId);
  await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).waitFor();
  const mock=p.getByRole('group',{name:'Динамика первичных баллов'});await mock.waitFor();
  await p.getByRole('button',{name:/Задание №1.*0%/}).waitFor();
@@ -51,7 +52,7 @@ try{
    await overflow(width);
    if(width===390){await p.locator('#results-mock-heading').scrollIntoViewIfNeeded();await shot('390-results-depth');}
  }
- await pupil.selectOption('');await p.getByRole('heading',{name:'История результатов',exact:true}).waitFor();
+ await chooseSelect(pupil, '');await p.getByRole('heading',{name:'История результатов',exact:true}).waitFor();
  assert.equal(await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).count(),0);
  assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);
  assert.equal(fixture.requests.filter(r=>r.path.includes('teacher/homework')&&r.method==='POST').length,0);

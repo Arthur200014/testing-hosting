@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {createRequire} from 'node:module';
@@ -103,9 +104,9 @@ try {
   const opener=page.getByRole('button',{name:/Графики параметров/});
   await opener.focus();await page.keyboard.press('Enter');
   const dialog=page.getByRole('dialog',{name:'Домашнее задание'});await dialog.waitFor();
-  await dialog.getByLabel('Ученик').selectOption('pending');
+  await chooseSelect(dialog.getByLabel('Ученик'), 'pending');
   assert.equal(await dialog.getByLabel('Оценка, %').count(),0);
-  await dialog.getByLabel('Ученик').selectOption('review');
+  await chooseSelect(dialog.getByLabel('Ученик'), 'review');
   await dialog.getByLabel('Оценка, %').fill('0');await dialog.getByLabel('Комментарий').fill('Проверьте график.');
   await dialog.getByRole('button',{name:'Сохранить оценку'}).click();
   await dialog.getByText('Оценка сохранена.',{exact:true}).waitFor();
@@ -117,11 +118,11 @@ try {
   assert.equal(await review.getByLabel('Заданий: 0').count(),1);
   await page.getByRole('button',{name:'+ Добавить ДЗ'}).click();
   const compose=page.getByRole('dialog',{name:'Назначить ДЗ'});
-  await compose.getByLabel('Тип получателя').selectOption('group');
-  await compose.getByLabel('Получатель',{exact:true}).selectOption('g1');
+  await chooseSelect(compose.getByLabel('Тип получателя'), 'group');
+  await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'g1');
   await compose.getByLabel('Название задания').fill('Тригонометрия');
   await compose.getByLabel('Условие',{exact:true}).fill('Укажите корни.');
-  await compose.getByLabel('Срок сдачи').selectOption('48');
+  await chooseSelect(compose.getByLabel('Срок сдачи'), '48');
   await compose.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
   await compose.getByRole('alert').filter({hasText:/Сервер не подтвердил/}).waitFor();
   assert.equal(await compose.getByLabel('Название задания').isDisabled(),true);
@@ -135,9 +136,9 @@ try {
   assert.deepEqual(trail[2].payload.membershipIds,['one','two']);
   await page.getByRole('button',{name:'Шаблоны',exact:true}).click();await page.getByText('Окружности',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Назначить',exact:true}).click();
-  await compose.getByLabel('Получатель',{exact:true}).selectOption('one');
-  assert.equal(await compose.getByLabel('Источник задания').inputValue(),'template');
-  assert.equal(await compose.getByLabel('Шаблон',{exact:true}).inputValue(),'template');
+  await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'one');
+  assert.equal(await selectValue(compose.getByLabel('Источник задания')),'template');
+  assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),'template');
   page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});
   await page.evaluate(async()=>{window.failRead=true;await window.refresh();});
   await page.getByRole('alert').filter({hasText:/Не удалось загрузить задания/}).waitFor();
@@ -148,7 +149,7 @@ try {
   await page.getByText('Дополнительные действия',{exact:true}).click();
   await page.getByRole('button',{name:'Создать шаблон',exact:true}).click();
   const tmpl=page.getByRole('dialog',{name:'Создать шаблон'});
-  await tmpl.getByLabel('Программа',{exact:true}).selectOption('ege');
+  await chooseSelect(tmpl.getByLabel('Программа',{exact:true}), 'ege');
   await tmpl.getByLabel('Название',{exact:true}).fill('Прямые и плоскости');
   await tmpl.getByLabel('Условие задания').fill('Докажите утверждение.');
   await tmpl.getByRole('button',{name:'Создать шаблон',exact:true}).click();await tmpl.waitFor({state:'hidden'});
@@ -156,7 +157,7 @@ try {
   await page.getByRole('button',{name:'Внешний каталог'}).click();
   await page.getByRole('button',{name:'Добавить внешнюю работу'}).click();
   const cat=page.getByRole('dialog',{name:'Добавить внешнюю работу'});
-  await cat.getByLabel('Программа',{exact:true}).selectOption('ege');
+  await chooseSelect(cat.getByLabel('Программа',{exact:true}), 'ege');
   await cat.getByLabel('Номер задания').fill('14');
   await cat.getByLabel('Название',{exact:true}).fill('Внешняя стереометрия');
   await cat.getByLabel(/Ссылка на готовую работу/).fill('https://example.invalid/geometry');
@@ -169,11 +170,11 @@ try {
     const label='Назначить '+kind+' ДЗ ученикам';
     await page.getByRole('button',{name:label}).click();
     const admin=page.getByRole('dialog',{name:label});
-    await admin.getByLabel('Задание',{exact:true}).selectOption(kind==='встроенное'?'standalone-template':'catalog-entry');
+    await chooseSelect(admin.getByLabel('Задание',{exact:true}), kind==='встроенное'?'standalone-template':'catalog-entry');
     assert.equal(await admin.getByRole('checkbox',{name:'Мария Громова'}).count(),0);
     await admin.getByRole('checkbox',{name:'Анна Семёнова'}).check();
     await admin.getByRole('checkbox',{name:'Пётр Кононов'}).check();
-    await admin.getByLabel('Срок сдачи').selectOption('72');
+    await chooseSelect(admin.getByLabel('Срок сдачи'), '72');
     if(kind==='внешнее')await admin.getByLabel('Дата назначения (местное время)').fill('2026-12-22T13:30');
     await admin.getByRole('button',{name:'Назначить выбранным'}).click();
     await admin.waitFor({state:'hidden'});

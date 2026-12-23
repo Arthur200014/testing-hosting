@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
@@ -58,8 +59,8 @@ try{
  await page.getByRole('button',{name:'Отчёт ученика'}).click();
  await page.getByText('20%',{exact:true}).waitFor();assert.ok(await page.getByText('0%',{exact:true}).count()>0);
  await page.getByRole('button',{name:'Печать / PDF'}).click();assert.deepEqual(await page.evaluate(()=>window.prints),['a']);
- await page.getByRole('combobox').selectOption('b');await page.getByText('Занятий пока нет.',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Печать / PDF'}).isDisabled(),true);
- await page.getByRole('combobox').selectOption('a');await page.evaluate(()=>window.restrictReport());await page.getByText('итог 80/20 не рассчитывается.',{exact:false}).waitFor();assert.equal(await page.getByText('20%',{exact:true}).count(),0);
+ await chooseSelect(page.getByRole('combobox'), 'b');await page.getByText('Занятий пока нет.',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Печать / PDF'}).isDisabled(),true);
+ await chooseSelect(page.getByRole('combobox'), 'a');await page.evaluate(()=>window.restrictReport());await page.getByText('итог 80/20 не рассчитывается.',{exact:false}).waitFor();assert.equal(await page.getByText('20%',{exact:true}).count(),0);
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.deepEqual(errors,[]);
  console.log('PASS: incomplete-to-complete analytics, real invoice detail, cancel zero sends, synthetic received-payment ambiguous retry same request ID, read-only finance, report 0% and 80/20, empty pupil, restricted report hides global tests, print delegation, mobile.');

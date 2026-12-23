@@ -247,7 +247,7 @@ function DimensionAppearanceBoundary({content,s,c}:{content:ReactNode;s:TeacherS
    return()=>observer.disconnect();
  },[]);
  return <AppearanceProvider accountId={teacher} adapter={ports(c).appearance} mirrorPortalTheme
-  backgroundActive={!legacyBoard&&s.routeId!=='boards'&&s.routeId!=='formula17'&&s.feature?.kind!=='lesson'}>{content}</AppearanceProvider>;
+  backgroundActive={!legacyBoard&&s.routeId!=='formula17'&&s.feature?.kind!=='lesson'}>{content}</AppearanceProvider>;
 }
 export function wrapDimensionAppearance(content:ReactNode,s:TeacherSnapshot,c:TeacherCabinetController){
  return <DimensionAppearanceBoundary content={content} s={s} c={c}/>;

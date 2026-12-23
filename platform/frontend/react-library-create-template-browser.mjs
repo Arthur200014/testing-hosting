@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "./select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {makeIntegrationFixture,programId,teacherPassword} from './react-integration-fixture.mjs';
@@ -55,7 +56,7 @@ try{
   await page.getByLabel('Пароль',{exact:true}).fill(teacherPassword);
   await page.getByRole('button',{name:'Войти',exact:true}).click();
   if(side==='north'){
-   await page.getByRole('combobox',{name:'Выберите кабинет'}).selectOption('north');
+   await chooseSelect(page.getByRole('combobox',{name:'Выберите кабинет'}), 'north');
    await page.getByRole('button',{name:'Войти',exact:true}).click();
   }
   await ready.waitFor();
@@ -81,7 +82,7 @@ try{
  assert.equal(createBodies.length,0);assert.deepEqual(writeRequests(),[]);
  await open();
  assert.equal(await form.getByLabel('Название',{exact:true}).inputValue(),'');
- await form.locator('select[aria-label="Программа"]').selectOption(programId);
+ await chooseSelect(form.locator('select[aria-label="Программа"]'), programId);
  await form.getByLabel('Название',{exact:true}).fill(title);
  await form.getByLabel('Условие задания',{exact:true}).fill(prompt);
  assert.equal(createBodies.length,0);

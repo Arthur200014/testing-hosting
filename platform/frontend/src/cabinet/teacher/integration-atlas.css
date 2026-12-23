@@ -4,3 +4,7 @@
 .tas-atlas-tools .tas-atlas-refresh:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
 .tas-atlas-tools .tas-atlas-refresh:disabled{opacity:.6}
 .tas-atlas-status{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(100%);white-space:nowrap}
+
+/* Appearance and refresh are independent actions; the familiar refresh glyph fits beside the labeled theme control. */
+.tas-cab-sidebar-foot .tas-atlas-tools{grid-template-columns:44px minmax(0,1fr);align-items:center;gap:4px}
+.tas-cab-sidebar-foot .tas-atlas-tools .tas-atlas-refresh.tas-action-icon{width:44px;min-width:44px;padding:0;justify-self:start}

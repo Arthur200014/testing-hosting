@@ -1,3 +1,4 @@
+import {ActionIcon} from "../action-icon";
 import {useRef,useState,type ReactNode} from 'react';
 import {mountCabinet} from '../bootstrap';
 import {TeacherAuthEntry,createTeacherAuthActions} from './auth-entry';
@@ -65,7 +66,7 @@ export function AtlasTeacherTools({controller,children}:{controller:TeacherCabin
   finally{busyRef.current=false;setBusy(false);}
  }
  return <div className="tas-atlas-tools">
-  <button type="button" className="tas-atlas-refresh" disabled={busy} onClick={()=>void refresh()}>{busy?'Обновляем…':'Обновить данные'}</button>
+  <button type="button" className="tas-atlas-refresh tas-action-icon" aria-label={busy?'Обновляем…':'Обновить данные'} title={busy?'Обновляем…':'Обновить данные'} disabled={busy} onClick={()=>void refresh()}><ActionIcon name="refresh"/></button>
   <span className="tas-atlas-status" role="status">{status}</span>
   {children}
  </div>;

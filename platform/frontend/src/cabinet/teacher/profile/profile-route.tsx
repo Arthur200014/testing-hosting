@@ -1,3 +1,4 @@
+import {ActionIcon} from '../../action-icon';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode,type RefObject} from 'react';
 import {PROFILE,SETTINGS,TEAM,isBankLink,isId,localExpiry,normalizeLabel,roleName,validLabel,
   type NewInvitation,type TeacherProfileHost,type Settings,type TeacherProfile,type WorkspaceAccess} from './contracts';
@@ -238,7 +239,7 @@ function ScopedProfile({controller,initialTab}:{controller:TeacherProfileHost;in
       <label>Банк получателя<input name="bank" maxLength={120} required defaultValue={s.paymentBank??''}/></label>
       <label>Ссылка на оплату<input name="url" type="url" maxLength={500} required defaultValue={s.paymentUrl??''}/></label></>,'Сохранить реквизиты',settings.phase==='ready')}
     {s.paymentUrl&&<div className="tap-actions">
-      <button disabled={busy||settings.phase!=='ready'} onClick={()=>void copyRequisites()}>Скопировать сохранённые реквизиты</button>
+      <button className="tas-action-icon" aria-label="Скопировать сохранённые реквизиты" title="Скопировать сохранённые реквизиты" disabled={busy||settings.phase!=='ready'} onClick={()=>void copyRequisites()}><ActionIcon name="copy"/></button>
       <button disabled={busy||settings.phase!=='ready'} onClick={clearPayment}>Очистить реквизиты</button>
     </div>}
   </Panel>;
@@ -248,7 +249,7 @@ function ScopedProfile({controller,initialTab}:{controller:TeacherProfileHost;in
     <nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
       <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>
     <Status notice={notice}/>
-    <div className="tap-layout"><div className="tap-work">{content}</div><aside className="tap-context" aria-label="Сведения о кабинете">
+    <div className="tap-layout"><div className="tap-work">{content}</div><aside className="tas-account-context" aria-label="Сведения о кабинете">
       <Panel title="Кабинет ученика"><p className="tap-muted">Вход для ученика и представителя.</p><a href="./student.html">Открыть кабинет ученика</a></Panel>
       {controller.onSubscriptions&&<Panel title="Абонементы учеников"><p className="tap-muted">Управляйте пакетами занятий в разделе «Оплата».</p>
       <button disabled={busy} onClick={()=>{if(guard())controller.onSubscriptions?.();}}>К абонементам</button></Panel>}

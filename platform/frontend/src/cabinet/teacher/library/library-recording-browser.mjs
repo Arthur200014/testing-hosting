@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
@@ -36,7 +37,7 @@ try{
  assert.deepEqual((await page.evaluate(()=>window.calls.at(-1))),{source:'rec'});
  await page.getByRole('button',{name:'Добавить ссылку на запись'}).click();
  const create=page.getByRole('dialog',{name:'Ссылка на запись'});
- assert.equal(await create.getByRole('combobox').inputValue(),'l');assert.equal(await create.getByRole('combobox').isDisabled(),true);
+ assert.equal(await selectValue(create.getByRole('combobox')),'l');assert.equal(await create.getByRole('combobox').isDisabled(),true);
  await create.getByLabel('Название').fill('Новая запись');await create.getByLabel('HTTPS-ссылка').fill('https://example.com/new');
  await create.getByRole('button',{name:'Сохранить'}).click();await create.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).payload.lessonId,'l');
@@ -53,7 +54,7 @@ try{
  assert.equal(await page.getByRole('button',{name:'Удалить',exact:true}).isDisabled(),true);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Снять привязку'}).click();
  await page.getByRole('button',{name:'Переместить'}).click();const move=page.getByRole('dialog',{name:'Переместить материал'});
- await move.getByRole('combobox').selectOption('f');await move.getByRole('button',{name:'Сохранить'}).click();await move.waitFor({state:'hidden'});
+ await chooseSelect(move.getByRole('combobox'), 'f');await move.getByRole('button',{name:'Сохранить'}).click();await move.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).payload.folderId,'f');
  await page.getByRole('button',{name:'Создать папку'}).click();const folder=page.getByRole('dialog',{name:'Создать папку'});
  await folder.getByLabel('Название').fill('Новая папка');await folder.getByRole('button',{name:'Сохранить'}).click();await folder.waitFor({state:'hidden'});

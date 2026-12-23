@@ -1,3 +1,5 @@
+import {TasSelect} from '../../shared/TasSelect';
+import {ActionIcon} from '../../action-icon';
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import type {FormEvent,ReactNode} from 'react';
 import {
@@ -156,7 +158,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
   const getSections=Object.keys(sectionNames) as Section[];
   const enabledSections=getSections.filter(section=>sections?.[section]||linkedSections?.includes(section));
   return <div ref={root} className="tas-lj" data-tas-react-lesson-journal>
-    <nav className="tas-lj-path" aria-label="Путь к занятию"><button type="button" data-lj-back onClick={goBack}>Назад</button>
+    <nav className="tas-lj-path" aria-label="Путь к занятию"><button className="tas-action-icon" aria-label="Назад" title="Назад" type="button" data-lj-back onClick={goBack}><ActionIcon name="back"/></button>
       {presentation?.context.classId&&presentation.context.classKind&&presentation.context.canNavigateClass&&<button type="button"
         onClick={()=>void navigate({kind:'class',lessonId:controller.lessonId,classId:presentation.context.classId!,classKind:presentation.context.classKind!})}>К классу</button>}
       <span>Журнал занятия</span></nav>
@@ -201,8 +203,8 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
                   <p>{attendanceLabel(row.attendanceStatus)} · {row.durationMinutes} мин</p>
                   {(row.reaction||row.feedback)&&<div className="tas-lj-person-result">
                     {row.reaction&&<strong>{reactionName(row.reaction)}</strong>}{row.feedback&&<p className="tas-lj-text">{row.feedback}</p>}</div>}
-                </div>{context.canEditResults&&<button type="button" data-lj-result={row.membershipId}
-                  aria-label={`Изменить результат: ${name}`} onClick={()=>openResult(row.membershipId)} disabled={blockWrite}>Изменить результат</button>}</li>;
+                </div>{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
+                  aria-label={`Изменить результат: ${name}`} onClick={()=>openResult(row.membershipId)} disabled={blockWrite}><ActionIcon name="edit"/></button>}</li>;
               })}
             </ul>}
           </section>
@@ -255,10 +257,10 @@ function CorrectionFields({record,draft,edit}:{record:JournalRecord;draft:Correc
         <div className="tas-lj-form-columns">
         <label><span>Продолжительность, мин</span><input type="number" step={1} min={1} max={1440} required value={p.durationMinutes}
           onChange={e=>patch(p.membershipId,{durationMinutes:e.currentTarget.value})}/></label>
-        <label><span>Посещаемость</span><select value={p.attendanceStatus} onChange={e=>patch(p.membershipId,{attendanceStatus:e.currentTarget.value})}>
+        <label><span>Посещаемость</span><TasSelect value={p.attendanceStatus} onChange={e=>patch(p.membershipId,{attendanceStatus:e.currentTarget.value})}>
           {Object.entries(ATTENDANCE).map(([id,label])=><option key={id} value={id}>{label}</option>)}
           {original&&!Object.hasOwn(ATTENDANCE,original)&&<option value={original}>{attendanceLabel(original)}</option>}
-        </select></label></div>
+        </TasSelect></label></div>
         <label><span>Номера заданий</span><input value={p.taskNumbers} maxLength={2048} onChange={e=>patch(p.membershipId,{taskNumbers:e.currentTarget.value})}/></label>
       </fieldset>;
     })}
@@ -270,10 +272,10 @@ function CorrectionFields({record,draft,edit}:{record:JournalRecord;draft:Correc
 function ResultFields({record,draft,edit}:{record:JournalRecord;draft:ResultDraft;edit:(draft:ResultDraft)=>void}){
   return <>
     <strong>{memberName(record,draft.membershipId)}</strong>
-    <label><span>Отметка результата</span><select value={draft.reaction} onChange={e=>edit({...draft,reaction:e.currentTarget.value})}>
+    <label><span>Отметка результата</span><TasSelect value={draft.reaction} onChange={e=>edit({...draft,reaction:e.currentTarget.value})}>
       <option value="">Не выбрана</option>{Object.entries(REACTIONS).map(([id,label])=><option key={id} value={id}>{label}</option>)}
       {draft.reaction&&!Object.hasOwn(REACTIONS,draft.reaction)&&<option value={draft.reaction}>Старая отметка · выберите допустимый вариант</option>}
-    </select></label>
+    </TasSelect></label>
     <label><span>Комментарий</span><textarea rows={5} maxLength={2000} value={draft.feedback} onChange={e=>edit({...draft,feedback:e.currentTarget.value})}/></label>
     <p className="tas-lj-muted">Это не меняет посещаемость и не завершает урок.</p>
   </>;

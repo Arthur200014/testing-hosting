@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 
 /** Called by the canonical cabinet suite against its existing synthetic fixture only.
@@ -46,16 +47,16 @@ export async function checkClassStatistics(page,env){
   await detail.getByText('Пропуски: 1 · Просроченные ДЗ: 1',{exact:false}).waitFor();
   assert((await detail.locator('li').count())>=2,'real scoped group members');
  }
- await type.selectOption('individual');
- await sort.selectOption('name');
+ await chooseSelect(type, 'individual');
+ await chooseSelect(sort, 'name');
  assert.equal(await rowFor(f.groupId).count(),0);
  await search.fill(f.pupilName);
  await rowFor(f.classId).waitFor();
  await search.fill('НЕСУЩЕСТВУЮЩИЙ ФИЛЬТР');
  await stats.getByText('Классы не найдены.',{exact:true}).waitFor();
  await click(stats,'Сбросить фильтры');
- assert.equal(await type.inputValue(),'all');
- assert.equal(await sort.inputValue(),'attention');
+ assert.equal(await selectValue(type),'all');
+ assert.equal(await selectValue(sort),'attention');
  assert.equal(await search.inputValue(),'');
  assert.equal(await search.evaluate(el=>document.activeElement===el),true);
  await click(stats,'Следующий месяц');

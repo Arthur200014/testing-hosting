@@ -40,3 +40,95 @@
   [data-tas-appearance][data-motion-effective=on] dialog[open] {animation:tas-dialog-enter 160ms ease-out both}
 }
 @keyframes tas-dialog-enter {from{opacity:.92}to{opacity:1}}
+
+/* Cabinet scroll contract. Only named scroll regions are affected: ordinary
+   page flow, board/media engine portals and the PDF canvas remain untouched. */
+[data-tas-appearance][data-theme-id] {
+  --tas-scroll-thumb:color-mix(in srgb,var(--tas-ink) 57%,var(--tas-dialog));
+  --tas-scroll-track:var(--tas-dialog);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-scroll-region,textarea,.tas-cab-nav,.tas-day-scroll,.tas-day-form-scroll,.tas-period-week-scroll,.tas-period-month-scroll,.tas-lj-dialog-content,.tas-dz-drawer-body,.tas-dz-bulk-list,.tas-class-member-picker,.tas-lib-preview,.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet) {
+  scrollbar-width:thin;
+  scrollbar-color:var(--tas-scroll-thumb) var(--tas-scroll-track);
+  scroll-padding-block:12px;
+}
+[data-tas-appearance][data-theme-id] *::-webkit-scrollbar {width:8px;height:8px}
+[data-tas-appearance][data-theme-id] *::-webkit-scrollbar-thumb {background:var(--tas-scroll-thumb);border:1px solid var(--tas-scroll-track);border-radius:8px}
+[data-tas-appearance][data-theme-id] *::-webkit-scrollbar-track {background:var(--tas-scroll-track)}
+
+/* Native modal is the single scroll owner. Sticky chrome preserves the
+   existing native form submission, focus trap and route-specific guards. */
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] {
+  --tas-modal-pad:20px;
+  max-block-size:calc(100dvh - 28px);
+  max-inline-size:calc(100vw - 28px);
+  box-sizing:border-box;
+  padding:0 var(--tas-modal-pad);
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  scroll-padding-block:84px 86px;
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > * {flex:none;min-inline-size:0}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :is(header,.tas-classes-sheet-heading) {
+  position:sticky;top:0;z-index:5;
+  margin-inline:calc(-1 * var(--tas-modal-pad));
+  padding:14px var(--tas-modal-pad);
+  border-bottom:1px solid var(--tas-line);
+  background:var(--tas-dialog-background);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :last-child {padding-bottom:14px}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > form {margin:0;padding:0;min-block-size:0;grid-auto-rows:max-content;align-content:start}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] :is(form>footer,form>.tas-classes-actions,.tas-classes-actions:last-child) {
+  position:sticky;bottom:0;z-index:4;
+  margin-inline:calc(-1 * var(--tas-modal-pad));
+  padding:12px var(--tas-modal-pad);
+  border-top:1px solid var(--tas-line);
+  background:var(--tas-dialog-background);
+  justify-content:flex-end;
+}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body {scrollbar-gutter:stable;scroll-padding-block:12px 86px}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body :is(.tas-dz-form>button[type=submit],.tas-dz-form>.tas-dz-form-actions:last-child) {
+  position:sticky;bottom:0;z-index:4;
+}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body .tas-dz-form>button[type=submit] {
+  background:var(--tas-primary);box-shadow:0 0 0 8px var(--tas-dialog-background);
+}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body .tas-dz-form>.tas-dz-form-actions:last-child {
+  padding:10px 0;border-top:1px solid var(--tas-line);background:var(--tas-dialog-background);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-dz-drawer,.tas-results-sheet) label:has(>input:is([type=checkbox],[type=radio])){
+  display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;min-block-size:44px;text-align:start;overflow-wrap:anywhere;
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-dz-drawer,.tas-results-sheet) label>input:is([type=checkbox],[type=radio]){
+  flex:0 0 20px;width:20px;height:20px;min-width:20px;min-height:20px;padding:0;margin:0;
+}
+@media(max-width:600px){
+  [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] {
+    --tas-modal-pad:14px;
+    max-block-size:calc(100dvh - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+    max-inline-size:calc(100vw - 16px);
+    scroll-padding-block:84px 118px;
+  }
+  [data-tas-appearance][data-theme-id] :is(.tas-class-member-picker,.tas-dz-bulk-list) {max-block-size:none;overflow:visible}
+  [data-tas-appearance][data-theme-id] .tas-dz-drawer-body {scroll-padding-block-end:118px}
+}
+
+/* The document's own scrollbar remains visible, but must not be a white
+   track beside a dark cabinet. Keep the two color-scheme families scoped
+   to cabinets only; route scroll regions above use the precise theme. */
+html:has([data-tas-appearance][data-theme-id]) {
+  scrollbar-width:thin;
+  scrollbar-color:#91a5b4 #172736;
+}
+html:has([data-tas-appearance]:is([data-theme-id=copper],[data-theme-id=pearl],[data-theme-id=rose],[data-theme-id=lavender],[data-theme-id=frost],[data-theme-id=sage],[data-theme-id=sand])) {
+  scrollbar-color:#8b9299 #eeeeef;
+}
+/* A native modal makes the background inert. Freeze only the document for
+   these open cabinet dialogs so wheel/touch cannot create a second page scroll. */
+html:has([data-tas-appearance] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet,.tas-dz-drawer)[open]) {
+  overflow:hidden;
+}

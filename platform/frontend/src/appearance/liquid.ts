@@ -107,7 +107,7 @@ export function startLiquid(canvas: HTMLCanvasElement, interactionRoot: HTMLElem
   canvas.dataset.running='false';
   if (!ctx) {
     canvas.dataset.engine='fallback';
-    return {set: (_value: LiquidConfig) => noOp(), dispose:noOp};
+    return {set: (_value: LiquidConfig, _forcePaint=false) => noOp(), dispose:noOp};
   }
   const {gl,loc,dispose:disposeGl}=ctx;
   let config=DEFAULT;
@@ -233,8 +233,8 @@ export function startLiquid(canvas: HTMLCanvasElement, interactionRoot: HTMLElem
   document.addEventListener('visibilitychange',visibility);
   canvas.addEventListener('webglcontextlost',lost);
   return {
-    set(next: LiquidConfig) {
-      if(next.themeId!==config.themeId||next.active!==config.active)repaint=true;
+    set(next: LiquidConfig, forcePaint=false) {
+      if(forcePaint||next.themeId!==config.themeId||next.active!==config.active)repaint=true;
       config=next;refresh();
     },
     dispose() {

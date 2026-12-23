@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
@@ -42,7 +43,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.getByRole('button',{name:'Добавить ученика',exact:true}).click();
  const create=page.getByRole('dialog',{name:'Добавить ученика'});
- await create.getByLabel('Имя ученика').fill('Новый учебный пример');await create.getByLabel('Телефон').fill('000');await create.getByRole('combobox').first().selectOption('p1');
+ await create.getByLabel('Имя ученика').fill('Новый учебный пример');await create.getByLabel('Телефон').fill('000');await chooseSelect(create.getByRole('combobox').first(), 'p1');
  await create.getByRole('button',{name:'Добавить ученика'}).click();await create.getByRole('alert').waitFor();
  await create.getByRole('button',{name:'Повторить'}).click();await create.getByText('Ученик создан',{exact:true}).waitFor();
  const calls=await page.evaluate(()=>window.calls);assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].path,'students');assert.match(calls[0].payload.profile.notes,/Телефон: 000/);
@@ -51,12 +52,12 @@ try{
  assert.ok(!(await page.evaluate(()=>window.actions)).some(a=>a.kind.startsWith('create-class')));
  await page.getByRole('button',{name:'Открыть карточку'}).click();
  await page.getByRole('button',{name:'Задания',exact:true}).click();
- await page.getByLabel('Источник').selectOption('imported');await page.getByText('Импортная работа',{exact:true}).waitFor();
+ await chooseSelect(page.getByLabel('Источник'), 'imported');await page.getByText('Импортная работа',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Открыть',exact:true}).click();
  assert.equal(await page.getByRole('link',{name:/Открыть исходное задание/}).getAttribute('href'),'https://example.com/test');
  assert.ok(await page.getByText('0%',{exact:true}).count()>0);
  await page.getByRole('button',{name:'Результаты',exact:true}).click();
- await page.getByLabel('Источник').selectOption('mocks');await page.getByText('Пробник №1',{exact:true}).waitFor();
+ await chooseSelect(page.getByLabel('Источник'), 'mocks');await page.getByText('Пробник №1',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Открыть',exact:true}).click();
  await page.getByRole('button',{name:'Разбор по заданиям'}).click();await page.getByText('Задание пробника',{exact:true}).waitFor();
  await page.getByRole('button',{name:'К итогу пробника'}).click();await page.getByRole('heading',{name:'Пробник №1'}).waitFor();

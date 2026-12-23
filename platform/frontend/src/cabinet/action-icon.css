@@ -1,0 +1,14 @@
+/* A compact icon action always preserves native button semantics and a 44px target. */
+.tas-action-glyph{display:inline-block;width:19px;height:19px;flex:none;vertical-align:middle}
+button.tas-action-icon{display:inline-grid;place-items:center;min-width:44px;min-height:44px;width:44px;padding:0;flex:0 0 44px;line-height:1}
+button.tas-action-icon:focus-visible{outline:2px solid var(--tas-focus,currentColor);outline-offset:3px}
+button.tas-action-icon:disabled{opacity:.55}
+.tas-action-text{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.tas-action-icon[data-action-tone="danger"]{color:var(--tas-late,currentColor)}
+.tas-action-icon[data-action-tone="review"]{color:var(--tas-review,currentColor)}
+.tas-home-pending button.tas-action-icon{color:var(--tas-wait-accent,var(--tas-muted,currentColor))}
+.tas-home-day-nav button.tas-action-icon{color:var(--tas-lesson-accent,var(--tas-ink,currentColor))}
+.tas-lib-route .tas-action-icon:not([data-action-tone="danger"]){color:var(--tas-library-accent,var(--tas-ink,currentColor))}
+.tas-results .tas-action-icon{color:var(--tas-results-accent,var(--tas-ink,currentColor))}
+[data-tas-appearance][data-theme-id] button.tas-action-icon{width:44px;min-width:44px;min-height:44px;padding:0}
+.tas-lib-item-open .tas-action-glyph{margin-inline-start:auto}

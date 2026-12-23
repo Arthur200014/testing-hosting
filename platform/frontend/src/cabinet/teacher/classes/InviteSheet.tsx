@@ -1,3 +1,4 @@
+import {TasSelect} from '../../shared/TasSelect';
 import {useEffect,useRef,useState} from 'react';
 import {Sheet} from './Sheet.js';
 import type {ClassCard,ClassCommands,ClassesData,InviteResult} from './types.js';
@@ -49,9 +50,9 @@ export function InviteSheet({item,commands,data,membershipId,onClose,onChanged}:
   return <Sheet title="Приглашение в класс" busy={busy} onClose={onClose}>
     <p><strong>{item.title}</strong>{membershipId?<> · {item.members.find(m=>m.membershipId===membershipId)?.name}</>:null}</p>
     <p>Платформа создаст ссылку, но никому её не отправит.</p>
-    {chooseProgram&&data.programs.length?<label>Программа<select value={programId} disabled={busy} onChange={e=>setProgramId(e.currentTarget.value)}>
+    {chooseProgram&&data.programs.length?<label>Программа<TasSelect value={programId} disabled={busy} onChange={e=>setProgramId(e.currentTarget.value)}>
       <option value="">Выберите программу</option>{data.programs.map(p=><option key={p.id} value={p.id}>{p.displayName}</option>)}
-    </select></label>:null}
+    </TasSelect></label>:null}
     {invite&&address?<><label>Ссылка для ученика<input ref={input} value={address} readOnly autoComplete="off" spellCheck={false}/></label>
       <p className="tas-class-muted">Действует до {expiryFmt.format(Date.parse(invite.expiresAt))} МСК.</p>
       <button type="button" onClick={()=>void copy()}>Скопировать ссылку</button></>:null}

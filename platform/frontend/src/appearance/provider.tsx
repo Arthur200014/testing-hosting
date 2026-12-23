@@ -1,3 +1,4 @@
+import {TasSelect} from '../cabinet/shared/TasSelect';
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, useId, useState, type ReactNode} from 'react';
 import {DEFAULT_APPEARANCE, getPair, PAIRS, THEMES, type Finish, type FontPairId, type Motion, type ThemeId} from './preferences.js';
 import {createAppearanceStore, DEFAULT_SNAPSHOT, type AppearanceAdapter} from './store.js';
@@ -28,28 +29,58 @@ export function useAppearance() {
   return { ...snapshot, update: store.update };
 }
 
-function LiquidBackdrop({ready, config}:{ready:boolean;config:LiquidConfig}) {
-  const canvas=useRef<HTMLCanvasElement>(null);
-  const controller=useRef<ReturnType<typeof startLiquid>|null>(null);
-  const current=useRef(config);
+// The lesson presenter has an existing native top-layer dialog. A single
+// owned backdrop follows that shell, rather than starting a second renderer.
+function LiquidBackdrop({ready, config, allowMotion}:{ready:boolean;config:LiquidConfig;allowMotion:boolean}) {
+  const anchor=useRef<HTMLSpanElement>(null);
+  const canvas=useRef<HTMLCanvasElement|null>(null);
+  const current=useRef({config,allowMotion});
+  const sync=useRef<()=>void>(()=>{});
   useLayoutEffect(()=>{
-    current.current=config;
-    controller.current?.set(config);
-  },[config]);
+    current.current={config,allowMotion};
+    sync.current();
+  },[config,allowMotion]);
+  useLayoutEffect(()=>{
+    const home=anchor.current;
+    if(!home)return;
+    const target=document.createElement('canvas');
+    target.className='tas-liquid';target.setAttribute('data-tas-liquid','');target.setAttribute('aria-hidden','true');
+    target.dataset.running='false';target.dataset.engine='pending';
+    home.append(target);canvas.current=target;
+    return ()=>{target.remove();canvas.current=null;};
+  },[]);
   useEffect(()=>{
-    const target=canvas.current, host=target?.parentElement;
-    if(!ready||!target||!host)return;
+    const target=canvas.current, home=anchor.current;
+    if(!ready||!target||!home)return;
     target.dataset.engine='pending';
-    const process=startLiquid(target,host);
-    controller.current=process;
-    process.set(current.current);
+    const process=startLiquid(target,document.body);
+    const apply=()=>{
+      const dialog=document.querySelector<HTMLDialogElement>('dialog.tas-react-lesson-dialog[open]');
+      const shell=dialog?.querySelector<HTMLElement>('.tas-react-lesson-shell');
+      const view=shell?.querySelector<HTMLElement>('.tas-react-lesson-area')?.dataset.workspaceView;
+      if(shell&&view){
+        const moved=target.parentElement!==shell;
+        if(moved)shell.prepend(target);
+        // Static paint while drawing or calling: no decorative RAF competing with ink or video.
+        process.set({...current.current.config,active:true,enabled:current.current.allowMotion&&view!=='board'&&view!=='room'},moved);
+      } else {
+        const moved=target.parentElement!==home;
+        if(moved)home.append(target);
+        process.set(current.current.config,moved);
+      }
+    };
+    sync.current=apply;
+    document.addEventListener('tas:lesson-backdrop-change',apply);
+    apply();
     return ()=>{
-      controller.current=null;
+      document.removeEventListener('tas:lesson-backdrop-change',apply);
+      sync.current=()=>{};
       process.dispose();
+      if(canvas.current===target&&home.isConnected&&target.parentElement!==home)home.append(target);
       target.dataset.engine='pending';
     };
   },[ready]);
-  return <canvas ref={canvas} className="tas-liquid" data-tas-liquid="" aria-hidden="true"/>;
+  return <span ref={anchor} className="tas-liquid-anchor" aria-hidden="true"/>;
 }
 
 function AppearanceFrame({children, className='', backgroundActive, mirrorPortalTheme}:{children:ReactNode;className?:string;backgroundActive:boolean;mirrorPortalTheme:boolean}) {
@@ -61,7 +92,7 @@ function AppearanceFrame({children, className='', backgroundActive, mirrorPortal
   const reduced=useSyncExternalStore(subscribeReduced,readReduced,readReducedServer);
   const typography=getPair(a.fontPairId,a.themeId);
   // One owner above route outlet. No change event remounts forms or route state.
-  const active=accountBound&&backgroundActive, enabled=active&&!reduced&&a.motion!=='paused';
+  const active=accountBound&&backgroundActive, allowMotion=!reduced&&a.motion!=='paused', enabled=active&&allowMotion;
   return <div
     ref={frame}
     className={className}
@@ -76,7 +107,7 @@ function AppearanceFrame({children, className='', backgroundActive, mirrorPortal
     data-motion-effective={enabled?'on':'off'}
     data-background-active={active?'true':'false'}
   >
-    <LiquidBackdrop ready={accountBound} config={{themeId:a.themeId,enabled,active}}/>
+    <LiquidBackdrop ready={accountBound} config={{themeId:a.themeId,enabled,active}} allowMotion={allowMotion}/>
     {children}
   </div>;
 }
@@ -122,19 +153,19 @@ export function AppearanceControl({className=''}:{className?:string}) {
       <div className="tas-appearance-header"><h2 id={titleId}>Оформление</h2>
        <button className="tas-appearance-close" type="button" aria-label="Закрыть" onClick={close}>×</button></div>
       <div className="tas-appearance-fields">
-       <label>Цветовая тема<select value={appearance.themeId} onChange={event=>update({themeId:event.target.value as ThemeId})}>
+       <label>Цветовая тема<TasSelect value={appearance.themeId} onChange={event=>update({themeId:event.target.value as ThemeId})}>
         {THEMES.map(theme=><option key={theme.id} value={theme.id}>{theme.label}</option>)}
-       </select></label>
-       <label>Шрифты<select value={appearance.fontPairId} onChange={event=>update({fontPairId:event.target.value as FontPairId})}>
+       </TasSelect></label>
+       <label>Шрифты<TasSelect value={appearance.fontPairId} onChange={event=>update({fontPairId:event.target.value as FontPairId})}>
         <option value="auto">Как в теме</option>
         {PAIRS.map(pair=><option key={pair.id} value={pair.id}>{pair.titleFont} / {pair.textFont}</option>)}
-       </select></label>
-       <label>Отделка<select value={appearance.finish} onChange={event=>update({finish:event.target.value as Finish})}>
+       </TasSelect></label>
+       <label>Отделка<TasSelect value={appearance.finish} onChange={event=>update({finish:event.target.value as Finish})}>
         <option value="glass">Матовое стекло</option><option value="marble">Мрамор</option>
-       </select></label>
-       <label>Фон<select value={appearance.motion} onChange={event=>update({motion:event.target.value as Motion})}>
+       </TasSelect></label>
+       <label>Фон<TasSelect value={appearance.motion} onChange={event=>update({motion:event.target.value as Motion})}>
         <option value="system">Как в системе</option><option value="on">Живое зеркало</option><option value="paused">На паузе</option>
-       </select></label>
+       </TasSelect></label>
       </div>
       <div className="tas-appearance-footer">
        <button className="tas-appearance-reset" type="button" onClick={()=>update(DEFAULT_APPEARANCE)}>Сбросить оформление</button>

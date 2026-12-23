@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
@@ -54,7 +55,7 @@ try{
  assert.deepEqual(calls[1],calls[2]);assert.equal(calls[1].payload.expectedRevision,4);
  await page.getByRole('button',{name:'Прикрепить',exact:true}).click();
  const attach=page.getByRole('dialog',{name:'Прикрепить материал'});
- await attach.getByRole('combobox').selectOption('lesson:l1');
+ await chooseSelect(attach.getByRole('combobox'), 'lesson:l1');
  await attach.getByRole('button',{name:'Сохранить'}).click();await attach.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'lesson-materials');
  await page.getByRole('button',{name:/Только чтение/}).click();

@@ -1,3 +1,4 @@
+import {TasSelect} from '../shared/TasSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {FormEvent,ReactNode} from 'react';
 import type {NativeAssignmentView,TeacherClassView,TeacherGroupClassView,TeacherLessonMaterialView,TeacherLessonView,TeacherMaterialView,TeacherStudentView} from '../../../../contracts/teacher-read.generated';
@@ -135,9 +136,9 @@ function LessonMaterials({record,host,scope}:{record:JournalRecord;host:TeacherC
     {item.fileId?<button type="button" onClick={()=>void host.download(item.fileId!,item.fileName??item.title).catch(()=>setError('Не удалось скачать материал.'))}>Скачать</button>:
     safeLink(item.url)?<a href={safeLink(item.url)!} target="_blank" rel="noopener noreferrer">Открыть ↗</a>:null}</li>)}</ul>:
    rows&&<p>Пока нет материалов.</p>}
-   {allowed&&rows&&<form className="tas-lj-form" onSubmit={attach}><label>Материал из библиотеки<select value={selected} required disabled={busy||uncertain}
+   {allowed&&rows&&<form className="tas-lj-form" onSubmit={attach}><label>Материал из библиотеки<TasSelect value={selected} required disabled={busy||uncertain}
     onChange={event=>{setSelected(event.currentTarget.value);operation.current=null;}}>
-    <option value="">Выберите материал</option>{catalog.filter(x=>!rows.some(r=>r.materialId===x.id)).map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</select></label>
+    <option value="">Выберите материал</option>{catalog.filter(x=>!rows.some(r=>r.materialId===x.id)).map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</TasSelect></label>
     <div><button type="submit" className="tas-lj-primary" disabled={busy||!selected}>{busy?'Прикрепляем…':uncertain?'Повторить':'Прикрепить'}</button></div></form>}
  </div>;
 }

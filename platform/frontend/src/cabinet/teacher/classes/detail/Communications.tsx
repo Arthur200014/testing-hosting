@@ -1,3 +1,4 @@
+import {TasSelect} from '../../../shared/TasSelect';
 import {useRef,useState} from 'react';
 import type {ClassAnnouncementView} from '../../../../../../contracts/teacher-read.generated';
 import {Sheet} from '../Sheet.js';
@@ -78,9 +79,9 @@ export function Representatives({item,transport,form,onClose}:{item:ClassCard;tr
      element.reset();form.dirty(false);setNote('Ссылка создана.');setTimeout(()=>input.current?.select(),0);
    });
   }}><fieldset disabled={write.busy}>
-   <label>Ученик<select name="member" defaultValue={pupils.length===1?pupils[0].membershipId:''} required>
+   <label>Ученик<TasSelect name="member" defaultValue={pupils.length===1?pupils[0].membershipId:''} required>
     <option value="">Выберите ученика</option>{pupils.map(x=><option key={x.membershipId} value={x.membershipId}>{x.name}</option>)}
-   </select></label><label>Имя представителя<input name="name" required maxLength={100}/></label>
+   </TasSelect></label><label>Имя представителя<input name="name" required maxLength={100}/></label>
    <button className="tas-class-primary" type="submit">Создать ссылку</button>
   </fieldset></form>:remote.data?<p>В классе нет подтверждённых учеников.</p>:null}
   {link?<><label>Ссылка для представителя<input ref={input} value={link.url} readOnly autoComplete="off" spellCheck={false}/></label>

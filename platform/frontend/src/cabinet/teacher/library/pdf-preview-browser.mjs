@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
@@ -26,7 +27,7 @@ try{
  await p.goto(fixture.url+'teacher.html');
  await p.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();await p.getByRole('button',{name:'Повторить',exact:true}).click();
  await p.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');await p.getByLabel('Пароль',{exact:true}).fill(teacherPassword);await p.getByRole('button',{name:'Войти',exact:true}).click();
- await p.getByRole('combobox',{name:'Выберите кабинет'}).selectOption('north');await p.getByRole('button',{name:'Войти',exact:true}).click();
+ await chooseSelect(p.getByRole('combobox',{name:'Выберите кабинет'}), 'north');await p.getByRole('button',{name:'Войти',exact:true}).click();
  await p.locator('.tas-cab-frame[data-cabinet-role="teacher"]').waitFor();await p.locator('[data-cabinet-nav=library]').click();
  await p.setViewportSize({width:1363,height:900});
  const emptyPane=p.getByRole('complementary',{name:'Область предпросмотра'});await emptyPane.waitFor();

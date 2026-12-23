@@ -15,6 +15,7 @@
   --tas-font:'TAS IBM Plex Sans',system-ui,sans-serif;
   --tas-font-heading:'TAS Manrope',system-ui,sans-serif;
   --tas-surface-texture:none;
+  --tas-role-matte:linear-gradient(145deg,var(--tas-matte-highlight),transparent 40%,var(--tas-matte-lowlight));
   /* Distinct quiet layers: the backdrop carries the spectacle, content carries the work.
      Color stays owned by the selected palette; these derived shades do not replace it. */
   --tas-matte-lowlight:color-mix(in srgb,var(--tas-canvas) 12%,transparent);
@@ -34,6 +35,12 @@
   --tas-emphasis-edge:var(--tas-accent);
   --tas-control-border:color-mix(in srgb,var(--tas-ink) 57%,var(--tas-dialog));
   --tas-matte-highlight:color-mix(in srgb,white 6%,transparent);
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#293E52;--tas-lesson-accent:#BBDCF3;
+  --tas-wait-surface:#453A32;--tas-wait-accent:#F5D6A9;
+  --tas-review-surface:#3B354D;--tas-review-accent:#DFCCFF;
+  --tas-library-surface:#244342;--tas-library-accent:#B9E7D7;
+  --tas-results-surface:#2B454A;--tas-results-accent:#AFE2E6;
 }
 [data-tas-appearance][data-theme-id="copper"] {
   color-scheme:light;
@@ -71,6 +78,12 @@
   --tas-chart-review:#594086;
   --tas-surface-strong:#FFF1E4;
   --tas-surface-subtle:#F0D8C6;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#F0D8C6;--tas-lesson-accent:#793D29;
+  --tas-wait-surface:#F4E2BE;--tas-wait-accent:#714A1C;
+  --tas-review-surface:#EEE2ED;--tas-review-accent:#704866;
+  --tas-library-surface:#DCE8DC;--tas-library-accent:#315F51;
+  --tas-results-surface:#E1E9DD;--tas-results-accent:#365E51;
 }
 [data-tas-appearance][data-theme-id="pearl"] {
   color-scheme:light;
@@ -108,6 +121,12 @@
   --tas-chart-review:#594086;
   --tas-surface-strong:#FCFEFC;
   --tas-surface-subtle:#E9F0F0;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#D5E7ED;--tas-lesson-accent:#285D75;
+  --tas-wait-surface:#EEE3CB;--tas-wait-accent:#755021;
+  --tas-review-surface:#E6E0EE;--tas-review-accent:#634B80;
+  --tas-library-surface:#DDECE2;--tas-library-accent:#325F55;
+  --tas-results-surface:#E1E9E5;--tas-results-accent:#345E5B;
 }
 [data-tas-appearance][data-theme-id="jade"] {
   color-scheme:dark;
@@ -145,6 +164,12 @@
   --tas-chart-review:#DCC8FF;
   --tas-surface-strong:#30493A;
   --tas-surface-subtle:#1D3328;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#2D493B;--tas-lesson-accent:#C7E8C4;
+  --tas-wait-surface:#493D2F;--tas-wait-accent:#F1D5A1;
+  --tas-review-surface:#393C4D;--tas-review-accent:#DDCFF3;
+  --tas-library-surface:#294A4B;--tas-library-accent:#ADE4DB;
+  --tas-results-surface:#314B48;--tas-results-accent:#B7E5D6;
 }
 [data-tas-appearance][data-theme-id="rose"] {
   color-scheme:light;
@@ -182,6 +207,12 @@
   --tas-chart-review:#594086;
   --tas-surface-strong:#FFF4F9;
   --tas-surface-subtle:#F3DDEA;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#F1D2E0;--tas-lesson-accent:#78385E;
+  --tas-wait-surface:#F6E2CB;--tas-wait-accent:#81542D;
+  --tas-review-surface:#EDE0F3;--tas-review-accent:#684489;
+  --tas-library-surface:#DBE7E4;--tas-library-accent:#355F55;
+  --tas-results-surface:#E3E8E8;--tas-results-accent:#3D5C63;
 }
 [data-tas-appearance][data-theme-id="lavender"] {
   color-scheme:light;
@@ -219,6 +250,12 @@
   --tas-chart-review:#594086;
   --tas-surface-strong:#FBF6FF;
   --tas-surface-subtle:#E8DFF5;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#E2D9F3;--tas-lesson-accent:#513B83;
+  --tas-wait-surface:#F4E4C9;--tas-wait-accent:#795220;
+  --tas-review-surface:#ECDCEB;--tas-review-accent:#79496C;
+  --tas-library-surface:#DCE9E4;--tas-library-accent:#315F55;
+  --tas-results-surface:#E1E9F0;--tas-results-accent:#385E79;
 }
 [data-tas-appearance][data-theme-id="wine"] {
   color-scheme:dark;
@@ -256,6 +293,12 @@
   --tas-chart-review:#DCC8FF;
   --tas-surface-strong:#543548;
   --tas-surface-subtle:#382331;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#533448;--tas-lesson-accent:#F1BAC9;
+  --tas-wait-surface:#493B31;--tas-wait-accent:#F5D6AD;
+  --tas-review-surface:#443750;--tas-review-accent:#E6CFFF;
+  --tas-library-surface:#324744;--tas-library-accent:#B7E5D6;
+  --tas-results-surface:#38494C;--tas-results-accent:#C0E0EC;
 }
 [data-tas-appearance][data-theme-id="frost"] {
   color-scheme:light;
@@ -293,6 +336,12 @@
   --tas-chart-review:#594086;
   --tas-surface-strong:#F5FBFF;
   --tas-surface-subtle:#DFEFF8;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#D7EAF7;--tas-lesson-accent:#1C577A;
+  --tas-wait-surface:#F1E5CB;--tas-wait-accent:#75501C;
+  --tas-review-surface:#E4E3F3;--tas-review-accent:#5A4C87;
+  --tas-library-surface:#D9EDE5;--tas-library-accent:#2D6155;
+  --tas-results-surface:#DFEDF0;--tas-results-accent:#2C6276;
 }
 [data-tas-appearance][data-theme-id="ocean"] {
   color-scheme:dark;
@@ -330,6 +379,12 @@
   --tas-chart-review:#DCC8FF;
   --tas-surface-strong:#294D57;
   --tas-surface-subtle:#153C46;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#254B58;--tas-lesson-accent:#B7E7F5;
+  --tas-wait-surface:#483F32;--tas-wait-accent:#F4D8A7;
+  --tas-review-surface:#37404F;--tas-review-accent:#DACEF3;
+  --tas-library-surface:#254940;--tas-library-accent:#AFE6C9;
+  --tas-results-surface:#2B4A50;--tas-results-accent:#BBE8E6;
 }
 [data-tas-appearance][data-theme-id="sage"] {
   color-scheme:light;
@@ -367,6 +422,12 @@
   --tas-chart-review:#594086;
   --tas-surface-strong:#F9FBEF;
   --tas-surface-subtle:#E9F0DA;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#E0EACF;--tas-lesson-accent:#38583B;
+  --tas-wait-surface:#F2E6CA;--tas-wait-accent:#755420;
+  --tas-review-surface:#E8E0EA;--tas-review-accent:#6C4D78;
+  --tas-library-surface:#D7E8DE;--tas-library-accent:#326451;
+  --tas-results-surface:#D9E9E6;--tas-results-accent:#34615E;
 }
 [data-tas-appearance][data-theme-id="sand"] {
   color-scheme:light;
@@ -404,6 +465,12 @@
   --tas-chart-review:#594086;
   --tas-surface-strong:#FFF9EA;
   --tas-surface-subtle:#F5EBD4;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#F1DFC0;--tas-lesson-accent:#6A4D1D;
+  --tas-wait-surface:#F0E2B0;--tas-wait-accent:#77531C;
+  --tas-review-surface:#ECE1ED;--tas-review-accent:#694B76;
+  --tas-library-surface:#DDE9DA;--tas-library-accent:#37614A;
+  --tas-results-surface:#DCE8E4;--tas-results-accent:#345F59;
 }
 [data-tas-appearance][data-theme-id="graphite"] {
   color-scheme:dark;
@@ -441,6 +508,12 @@
   --tas-chart-review:#DCC8FF;
   --tas-surface-strong:#3E4942;
   --tas-surface-subtle:#2A3230;
+  /* Section accents: lesson / waiting / review / materials / results. */
+  --tas-lesson-surface:#3B473D;--tas-lesson-accent:#DCEBB9;
+  --tas-wait-surface:#493F30;--tas-wait-accent:#F5D8A4;
+  --tas-review-surface:#3F3C50;--tas-review-accent:#E0D0FA;
+  --tas-library-surface:#304641;--tas-library-accent:#B8E5D0;
+  --tas-results-surface:#364747;--tas-results-accent:#BAE3DD;
 }
 [data-tas-appearance][data-type-body="manrope"]{--tas-font:"TAS Manrope",system-ui,sans-serif}
 [data-tas-appearance][data-type-heading="manrope"]{--tas-font-heading:"TAS Manrope",system-ui,sans-serif}
@@ -463,7 +536,8 @@
 [data-tas-appearance] :where(button,a,select,input,textarea):focus-visible {
   outline:2px solid var(--tas-focus);outline-offset:3px;
 }
-[data-tas-appearance] .tas-liquid {
+.tas-liquid-anchor{display:contents}
+[data-tas-appearance] .tas-liquid,.tas-react-lesson-shell > .tas-liquid {
   position:fixed;inset:0;z-index:-1;width:100%;height:100%;
   display:block;pointer-events:none;contain:strict;
   background:linear-gradient(145deg,var(--tas-glint),transparent 58%),var(--tas-canvas);
@@ -481,6 +555,17 @@
   box-shadow:var(--tas-matte-shadow);
 }
 [data-tas-appearance] [data-tas-surface="rail"]{background:var(--tas-surface-texture),var(--tas-matte-surface),var(--tas-rail)}
+/* Opt-in section tone; one meaning per panel, regular content and text stay neutral. */
+[data-tas-appearance] [data-tas-tone="lesson"]{--tas-tone-surface:var(--tas-lesson-surface);--tas-tone-accent:var(--tas-lesson-accent)}
+[data-tas-appearance] [data-tas-tone="wait"]{--tas-tone-surface:var(--tas-wait-surface);--tas-tone-accent:var(--tas-wait-accent)}
+[data-tas-appearance] [data-tas-tone="review"]{--tas-tone-surface:var(--tas-review-surface);--tas-tone-accent:var(--tas-review-accent)}
+[data-tas-appearance] [data-tas-tone="library"]{--tas-tone-surface:var(--tas-library-surface);--tas-tone-accent:var(--tas-library-accent)}
+[data-tas-appearance] [data-tas-tone="results"]{--tas-tone-surface:var(--tas-results-surface);--tas-tone-accent:var(--tas-results-accent)}
+[data-tas-appearance][data-theme-id] [data-tas-surface][data-tas-tone]{
+  background:var(--tas-surface-texture),var(--tas-role-matte),var(--tas-tone-surface);
+  border-color:color-mix(in srgb,var(--tas-tone-accent) 24%,var(--tas-tone-surface));
+}
+
 .tas-appearance-control,.tas-appearance-close,.tas-appearance-reset,.tas-appearance-done {
   min-height:var(--tas-target);border-radius:var(--tas-radius-control);
   border:1px solid var(--tas-control-border);background:var(--tas-field);

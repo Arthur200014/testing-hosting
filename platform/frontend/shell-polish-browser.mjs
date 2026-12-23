@@ -1,3 +1,4 @@
+import {chooseSelect,selectValue,selectOptions} from "./select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
@@ -43,7 +44,7 @@ try{
  await p.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');
  await p.getByLabel('Пароль',{exact:true}).fill(teacherPassword);
  await p.getByRole('button',{name:'Войти',exact:true}).click();
- await p.getByRole('combobox',{name:'Выберите кабинет'}).selectOption('north');
+ await chooseSelect(p.getByRole('combobox',{name:'Выберите кабинет'}), 'north');
  await p.getByRole('button',{name:'Войти',exact:true}).click();
  await p.getByRole('heading',{name:'День учителя'}).waitFor();
  await p.waitForFunction(()=>['webgl','fallback'].includes(document.querySelector('[data-tas-liquid]')?.dataset.engine));
@@ -86,11 +87,11 @@ try{
  const control=p.getByRole('button',{name:'Оформление',exact:true});
  await control.click();const d=p.getByRole('dialog',{name:'Оформление'});
  const theme=d.getByRole('combobox',{name:'Цветовая тема'});
- const fonts=d.getByRole('combobox',{name:'Шрифты'});assert.equal(await fonts.locator('option').count(),13);
- const themes=await theme.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value));assert.equal(themes.length,12);
+ const fonts=d.getByRole('combobox',{name:'Шрифты'});assert.equal((await selectOptions(fonts)).length,13);
+ const themes=await selectOptions(theme);assert.equal(themes.length,12);
  const ratios=[];
  for(const id of themes){
-   await theme.selectOption(id);assert.equal(await root.getAttribute('data-theme-id'),id);
+   await chooseSelect(theme, id);assert.equal(await root.getAttribute('data-theme-id'),id);
    const textMismatch=await aside.evaluate(el=>{
       const expected=getComputedStyle(el).color;
       return [...el.querySelectorAll('.tas-cab-brand b,.tas-cab-profile b,.tas-cab-nav [data-cabinet-nav]:not([aria-current=page])')].filter(e=>getComputedStyle(e).color!==expected).map(e=>[e.textContent,getComputedStyle(e).color,expected]);
@@ -106,7 +107,7 @@ try{
    ratios.push({id,primary:ratio.toFixed(2),muted:secondary.toFixed(2),mark:logoRatio.toFixed(2)});
  }
  console.log('approximate token contrast',JSON.stringify(ratios));
- await theme.selectOption('copper');await fonts.selectOption('tall');await d.getByRole('combobox',{name:'Отделка'}).selectOption('marble');
+ await chooseSelect(theme, 'copper');await chooseSelect(fonts, 'tall');await chooseSelect(d.getByRole('combobox',{name:'Отделка'}), 'marble');
  await d.getByRole('button',{name:'Готово'}).click();await grab('copper-marble');
  assert.equal(await root.getAttribute('data-finish'),'marble');
  assert.equal(await root.getAttribute('data-font-pair-id'),'tall');
@@ -131,7 +132,7 @@ try{
  await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
  assert.equal((await entries()).length,1,'reduced-motion route animated');
  await p.emulateMedia({reducedMotion:'no-preference'});
- await control.click();await d.getByRole('combobox',{name:'Фон'}).selectOption('paused');await d.getByRole('button',{name:'Готово'}).click();
+ await control.click();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();
  await nav.locator('[data-cabinet-nav=overview]').click();
  await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,1,'paused theme route animated');
  await p.emulateMedia({reducedMotion:'reduce'});
