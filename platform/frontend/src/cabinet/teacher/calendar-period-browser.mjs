@@ -9,12 +9,15 @@ const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
 import {TeacherCalendarPeriod} from './calendar-period-route';
+import {TeacherCalendarDay} from './calendar-route';
 window.actions=[];window.sends=[];
 const student={membershipId:'a',studentName:'Анна',programId:'p1',programName:'ЕГЭ'};
 const lesson=(id,date)=>({id,lessonAt:date,title:'Не показывать',participants:[{membershipId:'a',durationMinutes:60}],individualClassId:'one'});
 const baseline={status:'ready',restricted:false,students:[student],classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:60}],lessons:[lesson('saved','2030-06-02T06:00:00Z'),lesson('same','2030-06-02T06:15:00Z'),lesson('third','2030-06-02T07:15:00Z')],rules:[],nativeTasks:[]};
 function App(){const [day,setDay]=useState('2030-06-02'),[mode,setMode]=useState('week'),[miniDay,setMiniDay]=useState('2030-06-02');
-return <TeacherCalendarPeriod model={{...baseline,day}} mode={mode} today="2030-06-02" miniDay={miniDay} miniStatus="ready" onAction={a=>{window.actions.push(a);if(a.kind==='day')setDay(a.day);if(a.kind==='mode'&&a.mode!=='day'){setMode(a.mode);setDay(a.day);}if(a.kind==='mini-date')setMiniDay(a.day);}} save={async c=>window.sends.push(c)} refresh={async()=>{}}/>;}
+const onAction=a=>{window.actions.push(a);if(a.kind==='day')setDay(a.day);if(a.kind==='mode'){setMode(a.mode);setDay(a.day);}if(a.kind==='mini-date')setMiniDay(a.day);};
+const common={model:{...baseline,day},onAction,save:async c=>window.sends.push(c),refresh:async()=>{}};
+return mode==='day'?<TeacherCalendarDay {...common}/>:<TeacherCalendarPeriod {...common} mode={mode} today="2030-06-02" miniDay={miniDay} miniStatus="ready"/>;}
 createRoot(document.getElementById('root')).render(<App/>);
 `},bundle:true,format:'iife',outdir:'fixture',write:false,logLevel:'silent'});
 const js=bundled.outputFiles.find(f=>f.path.endsWith('.js')).text;
@@ -22,7 +25,7 @@ const css=bundled.outputFiles.find(f=>f.path.endsWith('.css')).text;
 const server=createServer((req,res)=>{
  if(req.url==='/route.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);}
  else if(req.url==='/route.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css);}
- else {res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/route.css"><div id="root"></div><script src="/route.js"></script></html>');}
+ else {res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/route.css"><style>@media(min-width:1200px){#root{width:calc(100vw - 296px);margin-inline-start:264px}}</style><div id="root"></div><script src="/route.js"></script></html>');}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
@@ -57,9 +60,34 @@ try{
  await dialog.getByRole('button',{name:'Отменить'}).click();await dialog.waitFor({state:'hidden'});
  await page.locator('[data-month-day="2030-06-02"]').getByRole('button',{name:'Ещё 1'}).click();
  assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'mode',mode:'day',day:'2030-06-02'});
+ await page.getByRole('button',{name:'Месяц',exact:true}).click();
  await page.getByRole('button',{name:'Следующий период'}).click();
  assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'day',day:'2030-07-02'});
+ // The live cabinet consumes roughly 296px for its navigation and page gutters.
+ // Reproduce the actual day → focused 01:15 → cancel → week transition at the
+ // affected 1363px viewport as well as the wider 1440px viewport.
+ for(const width of [1363,1440]){
+  await page.setViewportSize({width,height:936});
+  await page.getByRole('button',{name:'День',exact:true}).click();
+  const slot=page.locator('[data-slot-minute="75"]');await slot.focus();await slot.click();
+  await dialog.waitFor();
+  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
+  await dialog.getByRole('button',{name:'Отменить'}).click();await dialog.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'Неделя',exact:true}).click();
+  const week=page.locator('.tas-period-week-scroll');await week.waitFor();
+  const dimensions=await week.evaluate(el=>{
+   const box=el.getBoundingClientRect(),axis=el.querySelector('.tas-period-week-head>span').getBoundingClientRect();
+   const headers=[...el.querySelectorAll('.tas-period-week-head>div')].map(e=>e.getBoundingClientRect());
+   return {scrollLeft:el.scrollLeft,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth,axisRight:axis.right,left:headers[0].left,right:headers.at(-1).right,viewportRight:box.left+el.clientWidth,count:headers.length};
+  });
+  assert.equal(dimensions.count,7);
+  assert.equal(dimensions.scrollLeft,0,'Desktop week must not scroll horizontally: '+JSON.stringify(dimensions));
+  assert.ok(dimensions.scrollWidth<=dimensions.clientWidth+1,'Every weekday must fit: '+JSON.stringify(dimensions));
+  assert.ok(dimensions.left>=dimensions.axisRight-1,'Monday must not hide behind sticky hours: '+JSON.stringify(dimensions));
+  assert.ok(dimensions.right<=dimensions.viewportRight+1,'Sunday must not clip: '+JSON.stringify(dimensions));
+  assert.equal(await page.evaluate(()=>window.sends.length),0);
+ }
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.deepEqual(errors,[]);
- console.log('PASS: Week overlap lanes, actual lesson delegate, keyboard 30-min planner prefill and cancel zero writes, independent mini month, Month 42 days & more opens exact Day, period shift, 320px scroll containment.');
+ console.log('PASS: Week overlap lanes, actual lesson delegate, keyboard 30-min planner prefill and cancel zero writes, independent mini month, Month 42 days & more opens exact Day, period shift, 1363/1440 full-week fit after Day 01:15 focus/cancel, 320px scroll containment.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

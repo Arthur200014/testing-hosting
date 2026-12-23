@@ -68,3 +68,11 @@
 .tas-period-route .tas-period-event.is-rule{background:var(--tas-dialog,var(--tas-surface))}
 .tas-period-scroll-hint{display:none;margin:0 0 8px;font-size:.8rem}
 @media(max-width:1100px){.tas-period-scroll-hint{display:block}}
+
+/* The calendar's content width (not the viewport) decides whether the week
+   and mini-calendar fit side by side. Account for the 770px week minimum,
+   surface padding/border, the 280px sidebar and the 16px gutter. */
+.tas-period-route[data-tas-react-calendar-period=week]{container-type:inline-size}
+@container (max-width:1099px){
+ .tas-period-layout{grid-template-columns:minmax(0,1fr)}
+}
