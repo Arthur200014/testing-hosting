@@ -128,7 +128,7 @@ public sealed partial class TeacherSessionTests
             {
                 var key=method+" "+path;
                 var url=Regex.Replace(path,@"\{([^}]+)\}",m=>m.Groups[1].Value.EndsWith(":guid",StringComparison.Ordinal)
-                    ?Guid.NewGuid().ToString(): "individual");
+                    ?Guid.NewGuid().ToString(): m.Groups[1].Value.Contains(":int",StringComparison.Ordinal) ? "1" : "individual");
                 using(var request=new HttpRequestMessage(new HttpMethod(method),url))
                 using(var response=await anonymous.SendAsync(request))
                     Assert.True(response.StatusCode==HttpStatusCode.Unauthorized,$"{key}: anonymous got {response.StatusCode}");

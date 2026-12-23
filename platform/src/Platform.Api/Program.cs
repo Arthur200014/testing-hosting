@@ -396,6 +396,7 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddCors(options => options.AddPolicy("browser", policy =>
     policy.WithOrigins(StartupConfiguration.GetAllowedOrigins(builder.Configuration))
         .WithMethods("GET", "POST", "PATCH").WithHeaders("Content-Type", "Authorization")));
+TestingHosting.Platform.Studio.StudioEndpoints.Register(builder);
 builder.Services.AddRateLimiter(options =>
 {
     var studentSessionOptions = StartupConfiguration.GetStudentSessionOptions(builder.Configuration);
@@ -626,6 +627,7 @@ HomeworkEndpoints.MapStudentLegacy(app);
 TestingHosting.Platform.Boards.BoardPrototypeEndpoints.Map(app);
 TestingHosting.Platform.Boards.SignalRBoardPilot.Map(app);
 TestingHosting.Platform.InteractiveLessons.InteractiveEndpoints.Map(app);
+TestingHosting.Platform.Studio.StudioEndpoints.Map(app);
 app.Services.GetService<TestingHosting.Platform.Boards.HostedBoardPilot>()?.Map(app);
 
 app.MapGet("/health/version", (HttpContext http) =>

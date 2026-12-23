@@ -34,7 +34,7 @@ import {uploadProtectedFile,fetchProtectedFile} from '../../../../material-file.
 // @ts-expect-error Existing board API routing.
 import {boardApiPath} from '../../../../lesson-board-ui.mjs';
 
-export type TeacherRoute='home'|'overview'|'students'|'lessons'|'homework'|'library'|'results'|'report'|'invoices'|'subscriptions'|'profile'|'workspaceAccess'|'boards'|'formula17';
+export type TeacherRoute='home'|'overview'|'students'|'lessons'|'homework'|'library'|'results'|'report'|'invoices'|'subscriptions'|'profile'|'workspaceAccess'|'boards'|'formula17'|'studio';
 type Icon='home'|'students'|'classes'|'calendar'|'boards'|'homework'|'library'|'results'|'report'|'invoices';
 export type TeacherNavItem={id:string;label:string;icon:Icon;disabled?:boolean;unavailable?:string;href?:string;reenter?:boolean};
 type Session={teacherId:string;workspaceId:string;workspaceRole:string;workspace:string;accessToken:string;expiresAt:string;restrictedPilot?:boolean;[key:string]:unknown};
@@ -59,11 +59,11 @@ export type TeacherSnapshot={
  feature:FeatureSelection|null;
 };
 export type FeatureSelection={kind:'class';target:ClassTarget;membershipId?:string}|{kind:'lesson';lessonId:string;target:ClassTarget|null;homeworkTemplate?:{id:string;key:string}}|{kind:'homework';action:'queue'|'create'|'detail'|'create-template';key?:string;memberId?:string;recipientKind?:'student'|'individual'|'group';recipientId?:string;templateId?:string}|{kind:'create-class-for-student';membershipId:string;pricing:{amount:string;currency:string;duration:string}}|{kind:'create-class'}|{kind:'library-assign';taskId:string;target:ClassTarget}|{kind:'board';classId:string;classKind:'individual'|'group'};
-export type TeacherFeatureRoute='libraryInteractives'|'overview'|'homework'|'results'|'profile'|'workspaceAccess'|'boards'|'formula17'|'lesson';
+export type TeacherFeatureRoute='libraryInteractives'|'overview'|'homework'|'results'|'profile'|'workspaceAccess'|'boards'|'formula17'|'lesson'|'studio';
 export type TeacherWrite={kind:string;path:string;body:Record<string,unknown>;keys:string[];mode?:'direct'|'mutation';method?:'POST'|'PATCH'};
 export type TeacherControllerOptions={apiOrigin:string;features:readonly TeacherFeatureRoute[];requestFetch?:typeof fetch;now?:()=>Date;sessionFactory?:(origin:string,role:'teacher')=>BrowserSession;confirmDiscard?:()=>boolean;positionStore?:Pick<Storage,'getItem'|'setItem'>;formula17?:boolean;boardEnabled?:boolean|(()=>boolean);interactiveEnabled?:boolean|(()=>boolean);onSessionRenewed?:()=>void};
 const routeNav:readonly {id:TeacherRoute;label:string;icon:Icon}[]=[
- {id:'home',label:'Главная',icon:'home'},{id:'overview',label:'Мои классы',icon:'classes'},{id:'students',label:'Ученики',icon:'students'},{id:'lessons',label:'Расписание',icon:'calendar'},{id:'boards',label:'Доски',icon:'boards'},{id:'homework',label:'ДЗ',icon:'homework'},{id:'library',label:'Библиотека',icon:'library'},{id:'results',label:'Результаты',icon:'results'},{id:'report',label:'Аналитика и финансы',icon:'report'},{id:'invoices',label:'Счета',icon:'invoices'},{id:'subscriptions',label:'Абонементы',icon:'invoices'},{id:'profile',label:'Профиль',icon:'students'},{id:'workspaceAccess',label:'Доступ команды',icon:'students'}
+ {id:'home',label:'Главная',icon:'home'},{id:'overview',label:'Мои классы',icon:'classes'},{id:'students',label:'Ученики',icon:'students'},{id:'lessons',label:'Расписание',icon:'calendar'},{id:'boards',label:'Доски',icon:'boards'},{id:'homework',label:'ДЗ',icon:'homework'},{id:'library',label:'Библиотека',icon:'library'},{id:'studio',label:'Студия',icon:'classes'},{id:'results',label:'Результаты',icon:'results'},{id:'report',label:'Аналитика и финансы',icon:'report'},{id:'invoices',label:'Счета',icon:'invoices'},{id:'subscriptions',label:'Абонементы',icon:'invoices'},{id:'profile',label:'Профиль',icon:'students'},{id:'workspaceAccess',label:'Доступ команды',icon:'students'}
 ];
 const ownRoutes=new Set<TeacherRoute>(['home','students','lessons','library','report','invoices','subscriptions']);
 const financeRoutes=new Set<TeacherRoute>(['report','invoices','subscriptions']);
@@ -120,7 +120,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
 
  const permitted=(r:TeacherRoute)=>!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(r))&&!(r==='workspaceAccess'&&scope?.role!=='owner')&&(r!=='boards'||(typeof options.boardEnabled==='function'?options.boardEnabled():options.boardEnabled===true))&&(r==='formula17'?options.formula17===true&&features.has('formula17'):ownRoutes.has(r)||features.has(r as TeacherFeatureRoute));
  const required=():string[]=>{
-  if(route==='home'||route==='formula17'||route==='homework')return []; // Homework owns its bounded lesson-scoped feed.
+  if(route==='home'||route==='formula17'||route==='homework'||route==='studio')return []; // Homework owns its bounded lesson-scoped feed.
   let keys=[...((teacherNeeds as Record<string,string[]>)[route]??[])];
   if(route==='lessons')keys=[...keys.filter(k=>k!=='lessons'),...calendarReadKeys(calendarDate,miniDate,calendarDay(now()))];
   if(route==='library'){const key=libraryCatalogKey(library);if(key)keys=[...keys.filter(k=>k!=='materials'&&!(k==='nativeTasks'&&key.startsWith('libraryCatalog::mixed:'))),key];}
@@ -150,7 +150,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   const d=cache.data,profile=d.profile as ProfileRow|undefined;
   const account=scope&&phase==='ready'?{accountId:scope.workspaceId+':'+scope.teacherId,role:'teacher' as const,displayName:profile?.displayName??session?.workspace,roleLabel:roleTitle(scope.role)}:null;
   const card=studentCard;
-  const navigation=routeNav.filter(n=>!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:n.id==='boards'?'Доски не включены для этого кабинета.':'Раздел недоступен в этом кабинете.'}:{}),...((route===n.id&&((n.id==='overview'&&feature!==null)||(n.id==='students'&&card!==null)||(n.id==='report'&&reportMode==='pupil')))?{reenter:true}:{})}));
+  const navigation=routeNav.filter(n=>(n.id!=='studio'||features.has('studio'))&&!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:n.id==='boards'?'Доски не включены для этого кабинета.':'Раздел недоступен в этом кабинете.'}:{}),...((route===n.id&&((n.id==='overview'&&feature!==null)||(n.id==='students'&&card!==null)||(n.id==='report'&&reportMode==='pupil')))?{reenter:true}:{})}));
   const routeStatus=phase==='ready'?statusOf(cache,required().filter(k=>k!=='practiceResults')):'loading';
   return {phase,account,routeId:route,title:routeNav.find(n=>n.id===route)?.label??'Кабинет',navigation,scope,today:calendarDay(now()),status:routeStatus,notice,data:{...d},homeReader,
    calendar:{day:calendarDate,mode:calendarMode,miniDay:miniDate,miniStatus:statusOf(cache,[calendarMonthReadKey(miniDate)]),seed,model:calendarModel()},
@@ -166,7 +166,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  };
  const end=(message='')=>{if(session&&routeHistory){try{positionStore()?.setItem(markerKey(),'');routeHistory.clear();}catch{}historyMarker='';}browser.stop();reset();phase='sign-in';notice=message;emit();};
  function ensureScope(expected=epoch){if(disposed||!session||!scope||expected!==epoch)throw Error('Сессия завершилась.');return session;}
- async function raw(path:string,{method='GET',body,auth=true,checkPermission=true,signal}:{method?:'GET'|'POST'|'PATCH';body?:Record<string,unknown>;auth?:boolean;checkPermission?:boolean;signal?:AbortSignal}={}):Promise<unknown>{
+ async function raw(path:string,{method='GET',body,auth=true,checkPermission=true,signal}:{method?:'GET'|'POST'|'PATCH'|'PUT';body?:Record<string,unknown>;auth?:boolean;checkPermission?:boolean;signal?:AbortSignal}={}):Promise<unknown>{
   const expected=epoch;
   if(auth){ensureScope(expected);await browser.fresh();ensureScope(expected);}
   const token=auth?session!.accessToken:'';
@@ -179,7 +179,13 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    else if(auth&&response.status===403&&checkPermission&&scope?.restricted&&path!=='teacher/me'){
     try{await raw('teacher/me',{checkPermission:false});}catch(err){if((err as {status?:number}).status===401)end('Сессия завершилась.');}
    }
-   const error=Object.assign(new Error(!auth&&path==='teacher-sessions'&&response.status===401?'Неверная почта или пароль. Проверьте данные и попробуйте снова.':safeError(response.status)),{status:response.status});throw error;
+   // Studio exposes a bounded set of deliberate conflict codes, never server exception text.
+   let code:string|undefined;
+   if(path.startsWith('teacher/studio/')&&[400,409,413].includes(response.status)){
+    const value=await response.json().catch(()=>null);
+    if(['revision_conflict','lesson_limit','version_limit','invalid_document','request_too_large'].includes(value?.code))code=value.code;
+   }
+   const error=Object.assign(new Error(!auth&&path==='teacher-sessions'&&response.status===401?'Неверная почта или пароль. Проверьте данные и попробуйте снова.':safeError(response.status)),{status:response.status,...(code?{code}:{})});throw error;
   }
   if(response.status===204)return null;
   try{return await response.json();}catch{throw Error('Сервер вернул несовместимый ответ.');}
@@ -190,7 +196,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   return rawPath;
  };
  const request=(path:string,signal?:AbortSignal)=>raw('teacher/'+normalizedPath(path),{signal});
- async function authorizedRequest<T>(path:string,opts:{method?:'GET'|'POST'|'PATCH';body?:object;signal?:AbortSignal}={}):Promise<T>{
+ async function authorizedRequest<T>(path:string,opts:{method?:'GET'|'POST'|'PATCH'|'PUT';body?:object;signal?:AbortSignal}={}):Promise<T>{
   return await raw('teacher/'+normalizedPath(path),{method:opts.method,body:opts.body as Record<string,unknown>|undefined,signal:opts.signal}) as T;
  }
  function initTypedClients(){

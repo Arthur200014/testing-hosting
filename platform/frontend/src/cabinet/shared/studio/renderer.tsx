@@ -1,0 +1,131 @@
+import {useId,useState,type CSSProperties,type ReactNode} from 'react';
+import {matchesStudioPreviewRubric,parseStudioNumericAnswer,validateStudioDocument,validateStudioPublishedView,type StudioDocument,type StudioGraph,type StudioNumericPrompt,type StudioParameter,type StudioPublishedView,type StudioRubric,type StudioVisibleBlock} from './document';
+
+export type StudioRendererProps={
+ document:StudioDocument|StudioPublishedView;
+ mode?:'teacher-preview'|'student';
+ onAnswer?:(blockId:string,answer:number)=>void|Promise<void>;
+ answerValues?:Readonly<Record<string,string>>;
+ onAnswerChange?:(blockId:string,rawText:string)=>void;
+ readOnly?:boolean;
+ readOnlyParameters?:boolean;
+ onParameter?:(blockId:string,value:number)=>void;
+ parameterValues?:Readonly<Record<string,number>>;
+};
+const card:CSSProperties={minWidth:0,padding:'clamp(12px, 3vw, 22px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel, 16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',overflowWrap:'anywhere'};
+const stack:CSSProperties={display:'grid',gap:12,minWidth:0};
+const row:CSSProperties={display:'flex',flexWrap:'wrap',alignItems:'center',gap:12,minWidth:0};
+const subtle:CSSProperties={color:'var(--tas-muted)',fontSize:'.875em'};
+const textStyle:CSSProperties={whiteSpace:'pre-wrap',margin:0,overflowWrap:'anywhere',lineHeight:1.55};
+const format=new Intl.NumberFormat('ru-RU',{maximumSignificantDigits:6});
+const width=640,height=344,padding={left:52,right:24,top:18,bottom:40};
+const safeLevel=(p:StudioParameter,n:number)=>Number.isFinite(n)&&n>=p.min&&n<=p.max&&
+ Math.abs((n-p.min)/p.step-Math.round((n-p.min)/p.step))<=1e-8;
+const padded=(min:number,max:number):[number,number]=>{
+ const gap=(max-min)*.08||Math.max(1,Math.abs(min)*.08);
+ return [min-gap,max+gap];
+};
+const ticks=(min:number,max:number)=>Array.from({length:5},(_,i)=>min+(max-min)*i/4);
+function Graph({block,remembered,onParameter,readOnly}:{block:StudioGraph;remembered?:number;onParameter?:StudioRendererProps['onParameter'];readOnly?:boolean}){
+ const {label,points,parameter:p}=block.config;
+ const [chosen,setChosen]=useState(p?.initial??0);
+ const inputId=useId();
+ const local=p&&safeLevel(p,chosen)?chosen:p?.initial??0;
+ const a=p&&remembered!==undefined&&safeLevel(p,remembered)?remembered:local;
+ const ys=points.map(point=>point.y);
+ const [x0,x1]=padded(points[0].x,points[points.length-1].x);
+ const [y0,y1]=padded(Math.min(...ys,p?.min??Infinity),Math.max(...ys,p?.max??-Infinity));
+ const sx=(x:number)=>padding.left+(x-x0)/(x1-x0)*(width-padding.left-padding.right);
+ const sy=(y:number)=>height-padding.bottom-(y-y0)/(y1-y0)*(height-padding.top-padding.bottom);
+ const edgeRight=width-padding.right,edgeBottom=height-padding.bottom;
+ const polyline=points.map(({x,y})=>sx(x).toFixed(2)+','+sy(y).toFixed(2)).join(' ');
+ // SVG elements receive only generated finite numeric coordinates. User strings are text nodes.
+ return <figure data-studio-block="graph" data-studio-graph={block.id} style={{...card,...stack,margin:0}}>
+  <figcaption style={{fontWeight:650}}>{label}</figcaption>
+  <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={p?`${label}. Горизонтальная прямая y = ${format.format(a)}` : label} style={{display:'block',width:'100%',maxHeight:390,borderRadius:12,background:'var(--tas-surface-raised, var(--tas-dialog))'}}>
+   {ticks(x0,x1).map((tick,index)=><g key={'x'+index}>
+    <line x1={sx(tick)} x2={sx(tick)} y1={padding.top} y2={edgeBottom} stroke="var(--tas-line)"/>
+    <text x={sx(tick)} y={edgeBottom+20} textAnchor="middle" fill="var(--tas-muted)" fontSize="12">{format.format(tick)}</text>
+   </g>)}
+   {ticks(y0,y1).map((tick,index)=><g key={'y'+index}>
+    <line x1={padding.left} x2={edgeRight} y1={sy(tick)} y2={sy(tick)} stroke="var(--tas-line)"/>
+    <text x={padding.left-7} y={sy(tick)+3} textAnchor="end" fill="var(--tas-muted)" fontSize="12">{format.format(tick)}</text>
+   </g>)}
+   {x0<=0&&x1>=0&&<line x1={sx(0)} x2={sx(0)} y1={padding.top} y2={edgeBottom} stroke="var(--tas-muted)" strokeWidth="1.25"/>}
+   {y0<=0&&y1>=0&&<line x1={padding.left} x2={edgeRight} y1={sy(0)} y2={sy(0)} stroke="var(--tas-muted)" strokeWidth="1.25"/>}
+   <polyline data-studio-curve points={polyline} fill="none" stroke="var(--tas-accent)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
+   {p&&<line data-studio-level={a} x1={padding.left} x2={edgeRight} y1={sy(a)} y2={sy(a)} stroke="var(--tas-ink)" strokeWidth="2" strokeDasharray="7 5" vectorEffect="non-scaling-stroke"/>}
+  </svg>
+  {p&&<div style={{...row,justifyContent:'space-between'}}>
+   <label htmlFor={inputId} style={{fontWeight:650}}>Параметр {p.label}</label>
+   <output htmlFor={inputId} style={{fontVariantNumeric:'tabular-nums'}}>{p.label} = {format.format(a)}</output>
+   <input id={inputId} type="range" disabled={readOnly} min={p.min} max={p.max} step={p.step} value={a}
+    aria-valuetext={`${p.label} = ${format.format(a)}`} style={{width:'100%',minHeight:36,accentColor:'var(--tas-accent)'}}
+    onChange={event=>{const value=event.currentTarget.valueAsNumber;if(safeLevel(p,value)){setChosen(value);onParameter?.(block.id,value);}}}/>
+  </div>}
+ </figure>;
+}
+
+function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:StudioNumericPrompt;rubric?:StudioRubric;onAnswer?:StudioRendererProps['onAnswer'];answer?:string;onAnswerChange?:StudioRendererProps['onAnswerChange'];readOnly?:boolean}){
+ const inputId=useId();
+ const [local,setLocal]=useState(''),[feedback,setFeedback]=useState(''),[pending,setPending]=useState(false);
+ const value=answer??local;
+ const canSubmit=!readOnly&&(!!rubric||!!onAnswer);
+ async function check(){
+  if(!canSubmit||pending)return;
+  const answer=parseStudioNumericAnswer(value);
+  if(answer===null){setFeedback('Введите число без единиц измерения.');return;}
+  if(rubric){setFeedback(matchesStudioPreviewRubric(answer,rubric)?'Верно. Это проверка в предпросмотре.':'Ответ не совпал. Попробуйте ещё раз.');return;}
+  if(!onAnswer)return;
+  setPending(true);
+  setFeedback('');
+  try{await onAnswer(block.id,answer);}
+  catch{setFeedback('Не удалось отправить ответ. Попробуйте ещё раз.');}
+  finally{setPending(false);}
+ }
+ return <section data-studio-block="numeric-question" aria-label="Числовой вопрос" style={{...card,...stack}}>
+  <label htmlFor={inputId} style={{...textStyle,fontWeight:650}}>{block.config.prompt}</label>
+  <div style={row}>
+   <input id={inputId} type="text" inputMode="decimal" maxLength={64} autoComplete="off" placeholder="Числовой ответ" value={value} readOnly={readOnly}
+    style={{width:'min(100%, 220px)',minHeight:44}} onChange={event=>{const next=event.currentTarget.value;setLocal(next);setFeedback('');onAnswerChange?.(block.id,next);}}
+    onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();event.stopPropagation();void check();}}}/>
+   {canSubmit&&<button type="button" data-tas-button="secondary" disabled={pending} onClick={()=>void check()}>
+    {pending?'Отправляем…':rubric?'Проверить ответ':'Отправить ответ'}
+   </button>}
+  </div>
+  {feedback&&<p role="status" style={{...textStyle,...subtle}}>{feedback}</p>}
+ </section>;
+}
+
+type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock};
+const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
+ theory:({block})=><section data-studio-block="theory" aria-label="Теория" style={card}><p style={textStyle}>{block.config.text}</p></section>,
+ graph:({block,parameterValues,onParameter,readOnly,readOnlyParameters})=><Graph key={JSON.stringify(block.config.parameter??null)} block={block} remembered={parameterValues&&Object.hasOwn(parameterValues,block.id)?parameterValues[block.id]:undefined} onParameter={onParameter} readOnly={readOnly||readOnlyParameters}/>,
+ 'numeric-question':({block,mode,onAnswer,answerValues,onAnswerChange,readOnly})=><Question block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioNumericPrompt&{rubric:StudioRubric}).rubric:undefined} onAnswer={mode==='student'?onAnswer:undefined} answer={answerValues&&Object.hasOwn(answerValues,block.id)?answerValues[block.id]:undefined} onAnswerChange={onAnswerChange} readOnly={readOnly}/>,
+};
+function renderBlock({block,...props}:BlockProps):ReactNode{
+ switch(block.type){
+  case 'theory':return components.theory({...props,block});
+  case 'graph':return components.graph({...props,block});
+  case 'numeric-question':return components['numeric-question']({...props,block});
+ }
+}
+
+export function StudioRenderer({document,mode='teacher-preview',...interaction}:StudioRendererProps){
+ const [active,setActive]=useState('');
+ const invalid=mode==='student'?validateStudioPublishedView(document):validateStudioDocument(document);
+ if(invalid.length)return <p role="alert" data-studio-renderer-error>Урок содержит недопустимые или неполные данные.</p>;
+ const page=document.pages.find(entry=>entry.id===active)??document.pages[0];
+ return <article aria-label={document.title} data-studio-renderer={mode} style={stack}>
+  <header style={stack}>
+   <h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3>
+   {mode==='teacher-preview'&&<small style={subtle}>Ответы в предпросмотре не сохраняются.</small>}
+  </header>
+  {document.pages.length>1&&<nav aria-label="Страницы урока" style={row}>
+   {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} onClick={()=>setActive(item.id)}>Страница {index+1}</button>)}
+  </nav>}
+  <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
+   {renderBlock({block,mode,...interaction})}
+  </div>)}</div>
+ </article>;
+}

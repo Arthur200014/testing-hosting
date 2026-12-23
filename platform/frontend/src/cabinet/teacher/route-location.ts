@@ -1,5 +1,5 @@
 /** Allowlisted, read-only view addresses; never encode drafts, auth or mutation intents. */
-export const views=['home','overview','students','lessons','boards','homework','library','results','report','invoices','subscriptions','profile','workspaceAccess'] as const;
+export const views=['home','overview','students','lessons','boards','homework','library','studio','results','report','invoices','subscriptions','profile','workspaceAccess'] as const;
 export type View=typeof views[number];
 export const studentTabs=['attendance','tasks','results','feedback','classes','profile'] as const;
 export const classTabs=['summary','schedule','materials','program','homework','payment','information'] as const;

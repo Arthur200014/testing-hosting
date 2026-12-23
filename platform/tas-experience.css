@@ -257,3 +257,34 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 @keyframes tas-popup-enter{from{opacity:0}to{opacity:1}}
 @keyframes tas-popup-exit{from{opacity:1}to{opacity:0}}
 
+
+/* Studio authoring uses the cabinet's palette, field and native dialog contracts. */
+.tas-studio,.tas-studio-editor,.tas-studio-panel,.tas-studio-block,.tas-studio fieldset,.tas-studio-rows{display:grid;min-inline-size:0;gap:14px}
+.tas-studio :is(h1,h2,h3,p),.tas-studio-dialog>p{margin:0;overflow-wrap:anywhere}
+.tas-studio h1{font-family:var(--tas-font-heading);font-size:clamp(1.7rem,3vw,2.4rem);line-height:1.15}
+.tas-studio h2{font-size:1.2rem}
+.tas-studio h3{font-size:1rem}
+.tas-studio p{color:var(--tas-muted)}
+.tas-studio-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px;min-inline-size:0}
+.tas-studio-actions>div{max-inline-size:100%;min-inline-size:0}
+.tas-studio>header,.tas-studio-editor>header{align-items:flex-end;padding-block:6px 12px}
+.tas-studio header h1{margin-block:8px 6px}
+.tas-studio-panel,.tas-studio-block{padding:clamp(12px,2.4vw,24px);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel)}
+.tas-studio-block{background:var(--tas-surface-soft)}
+.tas-studio-rows{list-style:none;padding:0;margin:0}
+.tas-studio-rows>li{padding-block:10px;border-block-start:1px solid var(--tas-line)}
+.tas-studio-rows p{font-size:.875rem}
+.tas-studio fieldset{margin:0;padding:0;border:0}
+.tas-studio label{display:grid;gap:4px;min-inline-size:0;font:inherit}
+.tas-studio :is(input:not([type=checkbox]),textarea){inline-size:100%;min-inline-size:0;padding:8px 10px;border:1px solid var(--tas-control-border);font:inherit}
+.tas-studio textarea{resize:vertical}
+.tas-studio .tas-studio-check{display:flex;align-items:center;gap:10px;min-block-size:44px}
+.tas-studio [data-tas-button]:not(.tas-action-icon){min-block-size:var(--tas-target);padding:8px 12px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);color:var(--tas-ink);background:var(--tas-surface-soft);font:inherit;white-space:normal;text-align:center;cursor:pointer}
+.tas-studio [data-tas-button=primary]:not(.tas-action-icon){color:var(--tas-primary-ink);background:var(--tas-primary);border-color:transparent;font-weight:600}
+.tas-studio [data-tas-button=secondary]:not(.tas-action-icon):hover:not(:disabled){background:var(--tas-selected)}
+.tas-studio button:disabled{opacity:.55;cursor:not-allowed}
+.tas-studio button:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-studio-point,.tas-studio-parameter{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:8px}
+.tas-studio-point{grid-template-columns:repeat(2,minmax(0,1fr)) auto;margin-block:8px}
+.tas-studio-dialog{width:min(760px,calc(100% - 24px))}
+@media(max-width:480px){.tas-studio :is(.tas-studio-actions,.tas-studio-point){gap:8px}.tas-studio>header,.tas-studio-editor>header{align-items:flex-start}}

@@ -1,0 +1,59 @@
+name: SA-10 TAS Studio
+on:
+  push:
+    branches: [main, 'codex/sa10-*']
+    paths:
+      - 'platform/src/Platform.Api/Studio/**'
+      - 'platform/src/Platform.Api/Persistence/**'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/frontend/src/cabinet/**'
+      - 'platform/frontend/*studio*'
+      - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
+      - '.github/workflows/sa10-studio.yml'
+  pull_request:
+    paths:
+      - 'platform/src/Platform.Api/Studio/**'
+      - 'platform/src/Platform.Api/Persistence/**'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/frontend/src/cabinet/**'
+      - 'platform/frontend/*studio*'
+      - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
+      - '.github/workflows/sa10-studio.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sa10-studio-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Studio tenant isolation, validation, version persistence and HTTP contract
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~RestrictedEndpointInventory'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix platform/frontend
+      - run: npm --prefix platform/frontend run typecheck
+      - run: node platform/frontend/react-cabinets-build.mjs
+      - run: node --test platform/frontend/studio-document.test.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Studio teacher editor, preview, publication and immutable version flow
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: node platform/frontend/studio-workflow-browser.mjs
