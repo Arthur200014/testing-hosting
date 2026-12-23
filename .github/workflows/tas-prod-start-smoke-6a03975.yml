@@ -1,0 +1,85 @@
+name: TAS production-mode startup diagnostic
+on:
+  push:
+    branches: ['codex/tas-prod-start-smoke-6a03975']
+    paths: ['.github/workflows/tas-prod-start-smoke-6a03975.yml']
+permissions:
+  contents: read
+jobs:
+  production-startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6a039755ab26d6a910abd69db6a4f9fc2188d572
+          persist-credentials: false
+      - name: Boot exact runtime in Production with hosted board, then probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_commit=6a039755ab26d6a910abd69db6a4f9fc2188d572
+          expected_source=5fa48c0a269d6d9fa62f881c36e03635133bcd0d036612e259e50b31385956fa
+          test "$(git rev-parse HEAD)" = "$expected_commit"
+          test "$(bash platform/scripts/release-source-id.sh)" = "$expected_source"
+          id="tas-prod-smoke-$GITHUB_RUN_ID"
+          net="$id-net"
+          db="$id-db"
+          app="$id-app"
+          image="$id:exact"
+          scratch=$(mktemp -d)
+          cleanup() {
+            status=$?
+            if ((status)); then
+              docker inspect -f 'state={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}}' "$app" 2>/dev/null || true
+              docker logs --tail 70 "$app" 2>&1 || true
+            fi
+            docker rm -fv "$app" "$db" >/dev/null 2>&1 || true
+            docker network rm "$net" >/dev/null 2>&1 || true
+            docker image rm "$image" >/dev/null 2>&1 || true
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+          docker build --target runtime --build-arg TAS_BUILD_COMMIT="$expected_commit" -t "$image" ./platform
+          test "$(docker image inspect -f '{{.Config.User}}' "$image")" = 1654
+          export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          export Jwt__SigningKey=$(openssl rand -base64 48)
+          export StudentCodes__Pepper=$(openssl rand -base64 48)
+          export BoardPrototype__SigningKey=$(openssl rand -base64 32)
+          export BoardPrototype__SceneRootKey=$(openssl rand -base64 32)
+          for v in POSTGRES_PASSWORD Jwt__SigningKey StudentCodes__Pepper BoardPrototype__SigningKey BoardPrototype__SceneRootKey; do printf '::add-mask::%s\n' "${!v}"; done
+          export Database__ConnectionString="Host=test-db;Port=5432;Database=tas_prod_smoke;Username=tas_prod_smoke;Password=$POSTGRES_PASSWORD"
+          printf '::add-mask::%s\n' "$Database__ConnectionString"
+          docker network create "$net" >/dev/null
+          docker run -d --name "$db" --network "$net" --network-alias test-db \
+            -e POSTGRES_PASSWORD -e POSTGRES_DB=tas_prod_smoke -e POSTGRES_USER=tas_prod_smoke postgres:17-alpine >/dev/null
+          for _ in {1..30}; do docker exec "$db" pg_isready -h 127.0.0.1 -U tas_prod_smoke -d tas_prod_smoke >/dev/null 2>&1 && break; sleep 1; done
+          docker exec "$db" pg_isready -h 127.0.0.1 -U tas_prod_smoke -d tas_prod_smoke >/dev/null
+          host=tas-prod-smoke.invalid
+          docker run -d --name "$app" --network "$net" -p 127.0.0.1::8080 \
+            -e Database__ConnectionString -e Jwt__SigningKey -e StudentCodes__Pepper \
+            -e BoardPrototype__SigningKey -e BoardPrototype__SceneRootKey \
+            -e Jwt__Issuer=tas-smoke -e Jwt__Audience=tas-smoke -e Jwt__LifetimeMinutes=10 \
+            -e ASPNETCORE_ENVIRONMENT=Production -e ASPNETCORE_URLS=http://+:8080 \
+            -e BoardPrototype__Enabled=true -e BoardPrototype__HostedPilot=true \
+            -e BoardPrototype__HostedOrigin="https://$host" -e Cors__AllowedOrigins__0="https://$host" "$image" >/dev/null
+          test "$(docker inspect -f '{{.Path}} {{.Config.User}}' "$app")" = '/app/runtime-entrypoint.sh 1654'
+          origin="http://$(docker port "$app" 8080/tcp)"
+          probe() { curl --fail --silent --show-error --max-time 4 --header "Host: $host" "$@"; }
+          for _ in {1..60}; do probe "$origin/health/ready" >/dev/null 2>&1 && break; test "$(docker inspect -f '{{.State.Running}}' "$app")" = true; sleep 1; done
+          probe "$origin/health/ready"
+          probe "$origin/health/version" | jq -e --arg c "$expected_commit" --arg s "$expected_source" '.commit==$c and .sourceId==$s' >/dev/null
+          for role in teacher student; do
+            probe "$origin/board-pilot/cabinet/$role.html" -o "$scratch/$role.html"
+            grep -q 'name="tas-board-hosted"' "$scratch/$role.html"
+            if grep -Fq "name=\"tas-react-$role\"" "$scratch/$role.html"; then echo 'React activation marker appeared with default flags'; exit 1; fi
+            for ext in mjs css; do
+              asset="$role-react.$ext"
+              probe "$origin/board-pilot/cabinet/react/$asset" -D "$scratch/headers" -o "$scratch/$asset"
+              grep -Eiq '^cache-control: no-store' "$scratch/headers"
+              if [[ $ext == mjs ]]; then mime=text/javascript; else mime=text/css; fi
+              grep -Fiq "content-type: $mime" "$scratch/headers"
+              test -s "$scratch/$asset"
+            done
+          done
+          echo 'PASS: exact source, UID1654/default entrypoint/8080; Production hosted board; React assets served; both flags remain off.'
