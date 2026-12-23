@@ -1,0 +1,5 @@
+@media print {
+  [data-cabinet-role="teacher"]:has(.tas-report-route) :is(.tas-cab-sidebar,.tas-cab-crumb,.tas-cab-skip,.tas-atlas-tools) { display:none !important; }
+  [data-cabinet-role="teacher"]:has(.tas-report-route) { display:block !important; height:auto !important; overflow:visible !important; background:white !important; }
+  [data-cabinet-role="teacher"]:has(.tas-report-route) :is(main,.tas-cab-main,.tas-cab-content) { display:block !important; margin:0 !important; padding:0 !important; width:100% !important; height:auto !important; overflow:visible !important; }
+}

@@ -1,0 +1,80 @@
+import type {ReactNode} from 'react';
+import type {TeacherHomeAction} from './home-data';
+import type {CalendarAction} from './calendar-route';
+import type {PeriodAction} from './calendar-period-route';
+import type {LibraryAction} from './library';
+import type {StudentAction} from './students';
+import {TeacherHomeRoute} from './home-route';
+import {TeacherCalendarDay} from './calendar-route';
+import {TeacherCalendarPeriod} from './calendar-period-route';
+import {TeacherLibraryRoute} from './library';
+import {TeacherStudentsRoute} from './students';
+import {TeacherFinanceRoute} from './finance';
+import {TeacherReportRoute} from './report';
+import type {FinanceData} from './finance';
+import type {StudentData} from './students';
+import type {ReportData} from './report';
+import {createTeacherCabinetController} from './mount-controller';
+import type {TeacherCabinetController,TeacherControllerOptions,TeacherSnapshot,TeacherFeatureRoute} from './mount-controller';
+type ShellController={subscribe:(fn:()=>void)=>()=>void;getSnapshot:()=>TeacherSnapshot;navigate:(r:string)=>void;retry:()=>void;logout:()=>void};
+type ShellMountArguments={controller:ShellController;renderRoute:(s:TeacherSnapshot)=>ReactNode;renderEntry:(s:TeacherSnapshot)=>ReactNode;renderError:(s:TeacherSnapshot,retry:()=>void)=>ReactNode;renderAppearanceControl?:(s:TeacherSnapshot)=>ReactNode;wrapAppearance?:(content:ReactNode,s:TeacherSnapshot)=>ReactNode};
+export type TeacherFeatureContext={snapshot:TeacherSnapshot;controller:TeacherCabinetController};
+export type TeacherRoutePresenter=(snapshot:TeacherSnapshot,controller:TeacherCabinetController)=>ReactNode;
+export type MountTeacherOptions=Omit<TeacherControllerOptions,'features'>&{
+ // Supply the shared mountCabinet implementation; it owns the single React root.
+ mountShell:(root:HTMLElement,options:ShellMountArguments)=>()=>void;
+ authEntry:(snapshot:TeacherSnapshot,controller:TeacherCabinetController)=>ReactNode;
+ features:Partial<Record<TeacherFeatureRoute,TeacherRoutePresenter>>;
+ renderAppearanceControl?:(snapshot:TeacherSnapshot,controller:TeacherCabinetController)=>ReactNode;
+ wrapAppearance?:(content:ReactNode,snapshot:TeacherSnapshot,controller:TeacherCabinetController)=>ReactNode;
+ printReport:(membershipId:string)=>void;connectController?:(controller:TeacherCabinetController)=>(()=>void)|void;
+};
+const mounted=new WeakMap<HTMLElement,()=>void>();
+let activeTeacherMount:HTMLElement|null=null;
+function Unavailable({message,retry}:{message:string;retry?:()=>void}){return <section aria-label="Состояние раздела"><p role="status">{message}</p>{retry&&<button type="button" onClick={retry}>Повторить</button>}</section>;}
+function choosePresenter(s:TeacherSnapshot,controller:TeacherCabinetController,options:MountTeacherOptions):ReactNode{
+ const retry=()=>void controller.refresh(true);
+ if(!s.scope)return <Unavailable message="Войдите в кабинет."/>;
+ // Scope key changes unmount old local drafts and never reuse previous-account state.
+ const key=s.scope.workspaceId+':'+s.scope.teacherId+':'+s.scope.role+':'+s.scope.restricted+':'+s.scope.financeRead+':'+s.scope.financeWrite;
+ switch(s.routeId){
+ case 'home':return s.homeReader?<TeacherHomeRoute key={key} reader={s.homeReader} onAction={async (a:TeacherHomeAction)=>{await controller.homeAction(a);}}/>:<Unavailable message="Главная ещё не загружена." retry={retry}/>;
+ case 'lessons':{
+  const c=s.calendar;
+  const props={model:c.model,registerLeaveGuard:controller.registerLeaveGuard,onAction:async(a:CalendarAction|PeriodAction)=>{await controller.calendarAction(a);},save:controller.savePlan,refresh:()=>controller.refresh()};
+  return c.mode==='day'?<TeacherCalendarDay key={key} {...props} seed={c.seed} onSeedConsumed={controller.consumeCalendarSeed}/>:<TeacherCalendarPeriod key={key+':'+c.mode} {...props} mode={c.mode} today={s.today} miniDay={c.miniDay} miniStatus={c.miniStatus}/>;
+ }
+ case 'library':{
+  const l=s.library;
+  if(l.section==='interactives')return options.features.libraryInteractives?.(s,controller)??<Unavailable message="Интерактивы ещё не подключены к React-кабинету."/>;
+  return <TeacherLibraryRoute key={key} data={l.data} filters={l.filters} page={l.page} section={l.section} recordingContext={l.recordingContext} canCreateTemplate={!s.scope.restricted&&!!options.features.homework} status={s.status} interactiveEnabled={!!options.features.libraryInteractives&&(typeof options.interactiveEnabled==='function'?options.interactiveEnabled():options.interactiveEnabled===true)} onAction={async(a:LibraryAction)=>{await controller.libraryAction(a);}} write={controller.write} upload={controller.upload} download={controller.download} recordingSource={controller.recordingSource} registerLeaveGuard={controller.registerLeaveGuard} refresh={()=>controller.refresh()}/>;
+ }
+ case 'students':return <TeacherStudentsRoute key={key} data={s.data as StudentData} card={s.student.card} status={s.status} workStatus={s.student.workStatus} feedbackStatus={s.student.feedbackStatus} restricted={s.scope.restricted} financeRead={s.scope.financeRead} onAction={async(a:StudentAction)=>{await controller.studentAction(a);}} registerLeaveGuard={controller.registerLeaveGuard} write={controller.write} refresh={()=>controller.refresh()}/>;
+ case 'report':if(s.reportMode==='pupil')return <TeacherReportRoute key={key} data={s.data as ReportData} student={s.selectedReportStudent} restricted={s.scope.restricted} status={s.status} onStudent={controller.selectReportStudent} retry={retry} print={options.printReport}/>;
+ // Falls through to analytics for the primary report tab.
+ case 'invoices':case 'subscriptions':return <TeacherFinanceRoute key={key} data={s.data as FinanceData} route={s.routeId==='report'?'analytics':s.routeId} state={s.finance.state} today={s.today} read={s.scope.financeRead} writeAllowed={s.scope.financeWrite} restricted={s.scope.restricted} status={s.status} paymentsLoading={s.finance.paymentsLoading} paymentsError={s.finance.paymentsError} initialInvoiceId={s.finance.initialInvoiceId} createInvoice={s.finance.createInvoice} initialLedger={s.finance.initialLedger} onAction={controller.financeAction} registerLeaveGuard={controller.registerLeaveGuard} write={controller.write} refresh={()=>controller.refresh()}/>;
+ case 'overview':{
+  if(s.feature?.kind==='lesson')return options.features.lesson?.(s,controller)??<Unavailable message="Журнал занятия ещё не подключён."/>;
+  return options.features.overview?.(s,controller)??<Unavailable message="Раздел классов ещё не подключён."/>;
+ }
+ default:return options.features[s.routeId]?.(s,controller)??<Unavailable message="Этот раздел пока недоступен в React-кабинете."/>;
+ }
+}
+/**
+ * Standalone role root intended for single-owner admission by the canonical host.
+ * No automatic mount, no HTML rewrite, no concurrent legacy controller.
+ * The embedding entrypoint must first dispose any old owner before calling this.
+ */
+export function mountTeacherCabinet(root:HTMLElement,options:MountTeacherOptions):()=>void{
+ if(activeTeacherMount!==null||mounted.has(root))throw Error('Teacher cabinet already mounted');
+ const controller=createTeacherCabinetController({...options,features:Object.keys(options.features) as TeacherFeatureRoute[]});
+ const shellController:ShellController={subscribe:controller.subscribe,getSnapshot:controller.getSnapshot,navigate:route=>{void controller.navigate(route).catch(()=>{});},retry:()=>void controller.retry(),logout:()=>void controller.logout().catch(()=>{})};
+ let unmount:()=>void;let disconnect:(()=>void)|void=undefined;
+ try{disconnect=options.connectController?.(controller);unmount=options.mountShell(root,{controller:shellController,renderRoute:s=>choosePresenter(s,controller,options),renderEntry:s=>options.authEntry(s,controller),renderError:s=>options.authEntry(s,controller),renderAppearanceControl:options.renderAppearanceControl?s=>options.renderAppearanceControl!(s,controller):undefined,wrapAppearance:options.wrapAppearance?(content,s)=>options.wrapAppearance!(content,s,controller):undefined});}
+ catch(error){disconnect?.();controller.dispose();throw error;}
+ let active=true;
+ const dispose=()=>{if(!active)return;active=false;try{unmount();}finally{disconnect?.();controller.dispose();mounted.delete(root);if(activeTeacherMount===root)activeTeacherMount=null;}};
+ mounted.set(root,dispose);activeTeacherMount=root;
+ void controller.start();
+ return dispose;
+}

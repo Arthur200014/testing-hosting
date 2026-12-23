@@ -100,6 +100,11 @@ internal static class HostedSignalRBoard
         var root = testAssets ?? System.IO.Path.Combine(AppContext.BaseDirectory, "board-cabinet");
         var editor = StagingHostedLessonBoard.EditorRoot(root);
         var stage = app.Services.GetRequiredService<HostedBoardPilot>().Staging;
+        var react = stage is null && app.Environment.IsProduction() ? ReactCabinetAssets.TryLoad(root) : null;
+        // The default stays the existing cabinet. Asset presence alone cannot
+        // admit either React role, and no query/cookie can select admission.
+        var reactTeacher = react is not null && string.Equals(app.Configuration["ReactCabinet:TeacherEnabled"], "true", StringComparison.OrdinalIgnoreCase);
+        var reactStudent = react is not null && string.Equals(app.Configuration["ReactCabinet:StudentEnabled"], "true", StringComparison.OrdinalIgnoreCase);
         async Task<IResult> Serve(HttpContext http, string? asset, bool cabinet)
         {
             if (stage is not null && !stage.Admitted(http)) return Results.NotFound();
@@ -157,10 +162,17 @@ internal static class HostedSignalRBoard
                     .All(file => File.Exists(System.IO.Path.Combine(root, file))))
                 html = html.Replace(charset, charset + LessonVideoPreviewCabinet.Marker +
                     LessonVideoPreviewCabinet.ProductionAccessMarker, StringComparison.OrdinalIgnoreCase);
+            if (cabinet && name == "teacher.html" && reactTeacher)
+                html = html.Replace(charset, charset + "<meta name=\"tas-react-teacher\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
+            if (cabinet && name == "student.html" && reactStudent)
+                html = html.Replace(charset, charset + "<meta name=\"tas-react-student\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             if (cabinet && app.Configuration.GetValue<bool>("InteractiveLessons:Enabled"))
                 html = html.Replace(charset, charset + "<meta name=\"tas-interactives\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             return Results.Content(html, contentType);
         }
+        if (react is not null)
+            app.MapGet(ReactCabinetAssets.Route, (HttpContext http, string name) => react.Serve(http, name))
+                .RequireHost(origin.Authority);
         if (stage is null)
             app.MapGet("/board-pilot/cabinet/{**asset}", (HttpContext http, string? asset) => Serve(http, asset, true))
                 .RequireHost(origin.Authority);

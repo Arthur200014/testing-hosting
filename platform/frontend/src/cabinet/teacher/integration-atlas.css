@@ -1,0 +1,6 @@
+.tas-atlas-tools{display:grid;gap:6px;min-width:0}
+.tas-atlas-tools .tas-atlas-refresh{width:100%;min-height:44px;background:var(--tas-surface-soft);color:var(--tas-ink);border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);padding:8px 11px;font:inherit;font-weight:650;text-align:start}
+.tas-atlas-tools .tas-atlas-refresh:not(:disabled):hover{background:var(--tas-selected)}
+.tas-atlas-tools .tas-atlas-refresh:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-atlas-tools .tas-atlas-refresh:disabled{opacity:.6}
+.tas-atlas-status{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(100%);white-space:nowrap}

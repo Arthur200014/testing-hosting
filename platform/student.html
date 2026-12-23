@@ -181,6 +181,9 @@
     import { saveProtectedFile } from './material-file.mjs';
     import { nativeHomeworkDeadlineStatus } from './homework-deadline.mjs';
     import {recordingSourceLink} from './lesson-recordings.mjs';
+    if (!(document.head.querySelector('meta[name="tas-react-student"][content="1"]') &&
+          await import('./react-cabinet-bootstrap.mjs').then(module =>
+            module.tryMountReactCabinet('student','https://arthur200014-testing-hosting-8c4e.twc1.net'),()=>false))) {
     const SA06_STUDENT_CABINET_ENABLED = false;
     const sa06StudentBundle=SA06_STUDENT_CABINET_ENABLED?await import('./sa06-agenda-bundle.mjs').catch(()=>null):null;
     let worksDispose=null,representativeDispose=null,worksSnapshot=null;
@@ -702,6 +705,7 @@
         loading: $('sessionStartup'), status: $('sessionStartupStatus'), retry: $('sessionStartupRetry'),
         login: $('login'), enter: session => enterSession(session,false,true)
       });
+    }
     }
   </script>
 </body>

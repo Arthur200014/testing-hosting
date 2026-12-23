@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {fileURLToPath} from 'node:url';
+import {dirname,join} from 'node:path';
+const cwd=dirname(fileURLToPath(import.meta.url));
+const result=await build({entryPoints:[join(cwd,'class-price-route.tsx')],bundle:true,format:'esm',platform:'node',write:false});
+const {classPriceCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+const row={id:'synthetic-price-record',kind:'individual',revision:7,isArchived:false,priceAmount:1000,priceCurrency:'RUB',priceBasis:'lesson'};
+const values={priceAmount:'0',priceCurrency:'RUB',priceBasis:'lesson'};
+const command=classPriceCommand(row,values,true,true);
+assert.equal(command.method,'PATCH');assert.deepEqual(command.body,{expectedRevision:7,priceAmount:0,priceCurrency:'RUB',priceBasis:'lesson'});
+assert.deepEqual(classPriceCommand(row,{...values,priceAmount:''},true,true).body,{expectedRevision:7,priceAmount:null,priceCurrency:null,priceBasis:null});
+assert.throws(()=>classPriceCommand(row,values,true,false),/недоступен/);
+assert.throws(()=>classPriceCommand({...row,isArchived:true},values,true,true),/недоступен/);
+assert.throws(()=>classPriceCommand(row,values,false,true),/недоступен/);
+assert.throws(()=>classPriceCommand(row,{...values,priceAmount:'0.001'},true,true),/сумму/);
+console.log('PASS: restricted finance price PATCH schema only, zero vs unset, revision and archived/read-only guards; no class mutation or browser scenario.');

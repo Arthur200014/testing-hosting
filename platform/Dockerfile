@@ -90,6 +90,9 @@ ENTRYPOINT ["dotnet", "Platform.HomeworkImport.dll"]
 FROM node:24-bookworm-slim AS board-editor-build
 WORKDIR /cabinet
 COPY lesson-board-ui.mjs ./
+# Reuse the approved local TAS appearance assets for platform-owned board chrome only.
+COPY frontend/src/appearance/preferences.ts frontend/src/appearance/tokens.css frontend/src/appearance/
+COPY frontend/src/assets/fonts/ frontend/src/assets/fonts/
 WORKDIR /cabinet/board-prototype
 COPY board-prototype/package*.json ./
 RUN --mount=type=secret,id=build_ca,required=false \
@@ -105,10 +108,16 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN --mount=type=secret,id=build_ca,required=false \
     if [ -s /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi && \
     npm ci --ignore-scripts --no-audit --no-fund
-COPY frontend/tsconfig.json frontend/vite.config.mjs ./
+COPY frontend/tsconfig.json frontend/vite.config.mjs frontend/react-cabinets-build.mjs ./
 COPY frontend/src/ src/
 COPY contracts/teacher-read.generated.ts /cabinet/contracts/
-RUN npm run typecheck && npm run build
+# Explicit existing cabinet source and native engine closure; no generic
+# static tree or source mapping in the published React artifact.
+COPY board-catalog-ui.mjs browser-session.mjs homework-deadline.mjs interactive-lesson-broker.mjs interactive-library.mjs interactive-session-client.mjs /cabinet/
+COPY lesson-board-ui.mjs lesson-recordings.mjs lesson-video-call.mjs lesson-video-call.css lesson-video-livekit-2-18-6.mjs lesson-video-livekit-license.mjs /cabinet/
+COPY material-file.mjs pupil-feedback.mjs pupil-history.mjs student-cabinet-view.mjs student-card.mjs tas-collection.mjs /cabinet/
+COPY teacher-calendar.mjs teacher-data.mjs teacher-finance.mjs teacher-home.mjs teacher-homework.mjs teacher-library.mjs teacher-mutation.mjs teacher-report.mjs teacher-students.mjs teacher-class-stats.mjs /cabinet/
+RUN npm run typecheck && npm run build && node react-cabinets-build.mjs
 
 # Identity is calculated from the exact Docker build context.
 FROM ghcr.io/arthur200014/tas-dotnet-upstream-20261214@sha256:65009e1f81962737df8ef267112e201488fd8910541bfef9d3498a51988a03b4 AS release-identity
@@ -117,7 +126,7 @@ COPY Dockerfile .dockerignore Directory.Build.props ./
 COPY test-fixtures/sa08-call-store.sql test-fixtures/sa08-stage-board-schema.sql test-fixtures/
 COPY src/ src/
 COPY board-prototype/ board-prototype/
-COPY frontend/package.json frontend/package-lock.json frontend/tsconfig.json frontend/vite.config.mjs frontend/
+COPY frontend/package.json frontend/package-lock.json frontend/tsconfig.json frontend/vite.config.mjs frontend/react-cabinets-build.mjs frontend/
 COPY frontend/src/ frontend/src/
 COPY contracts/teacher-read.generated.ts contracts/
 COPY teacher.html student.html *.mjs *.css ./
@@ -139,6 +148,7 @@ COPY --from=release-identity --chmod=444 /tmp/tas-release.json /app/tas-release.
 COPY --chown=$APP_UID:$APP_UID teacher.html student.html *.mjs *.css /app/board-cabinet/
 COPY --chown=$APP_UID:$APP_UID --from=board-editor-build /cabinet/board-prototype/editor/dist/ /app/board-cabinet/board-prototype/editor/dist/
 COPY --chown=$APP_UID:$APP_UID --from=sa06-cabinet-build /cabinet/frontend/dist/sa06-agenda-bundle.mjs /app/board-cabinet/sa06-agenda-bundle.mjs
+COPY --from=sa06-cabinet-build --chown=0:0 /cabinet/frontend/react-cabinets-dist/ /app/board-cabinet/react/
 # Opt-in admin console importers; never execute when the web app starts.
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/student-importer /app/importers/students/
 COPY --chown=$APP_UID:$APP_UID --from=importer-build /app/homework-importer /app/importers/homework/

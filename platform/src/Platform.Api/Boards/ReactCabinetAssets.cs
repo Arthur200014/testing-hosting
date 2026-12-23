@@ -1,0 +1,145 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace TestingHosting.Platform.Boards;
+
+// The two mounted cabinets ship as one bounded, validated artifact set. The
+// published map is exact; no request parameters are ever used to open files.
+internal sealed class ReactCabinetAssets
+{
+    internal const string Route = "/board-pilot/cabinet/react/{name}";
+    private const string Manifest = "react-cabinets.manifest.json";
+    private const string Notice = "FONT_NOTICES.txt";
+    private readonly Dictionary<string, Asset> assets;
+
+    private static readonly string[] FontStems =
+    [
+        "caveat-700", "cormorant-garamond-700", "ibm-plex-sans-400", "ibm-plex-sans-700",
+        "jost-400", "jost-700", "lora-700", "manrope-400", "manrope-700", "montserrat-700",
+        "nunito-400", "nunito-700", "oswald-700", "playfair-display-700", "raleway-700"
+    ];
+    private static readonly HashSet<string> ExternalImports = new(StringComparer.Ordinal)
+    { "../lesson-board-ui.mjs", "../lesson-video-call.mjs" };
+    private static readonly HashSet<string> Siblings = new(StringComparer.Ordinal)
+    {
+        "lesson-board-ui.mjs", "lesson-video-call.css", "lesson-video-call.mjs",
+        "lesson-video-livekit-2-18-6.mjs", "lesson-video-livekit-license.mjs"
+    };
+    private static readonly Regex FontSuffix = new(@"\A[A-Za-z0-9_-]{8}\.woff2\z", RegexOptions.CultureInvariant);
+    private static readonly Regex Digest = new(@"\A[a-f0-9]{64}\z", RegexOptions.CultureInvariant);
+    private static readonly JsonSerializerOptions ManifestOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        MaxDepth = 6
+    };
+    private sealed record FileRow(string FileName, int Bytes, string Sha256, string Kind);
+    private sealed record SiblingRow(string FileName, int Bytes, string Sha256);
+    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports);
+    private sealed record Roles(RoleRow Teacher, RoleRow Student);
+    private sealed record AssetManifest(int Schema, Roles Roles, FileRow[] Files, SiblingRow[] Dependencies);
+    private sealed record Asset(byte[] Bytes, string ContentType, bool Immutable);
+    private ReactCabinetAssets(Dictionary<string, Asset> assets) => this.assets = assets;
+
+    internal static ReactCabinetAssets? TryLoad(string cabinet)
+    {
+        try
+        {
+            var directory = new DirectoryInfo(System.IO.Path.Combine(cabinet, "react"));
+            if (!directory.Exists || directory.LinkTarget is not null) return null;
+            var raw = ReadFile(directory.FullName, Manifest, 20_000);
+            if (raw is null) return null;
+            var manifest = JsonSerializer.Deserialize<AssetManifest>(raw, ManifestOptions);
+            if (manifest is null || manifest.Schema != 1 || manifest.Roles is null ||
+                !ValidRole(manifest.Roles.Teacher, "teacher", false) || !ValidRole(manifest.Roles.Student, "student", true) ||
+                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length ||
+                manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count)
+                return null;
+
+            var dependencies = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in manifest.Dependencies)
+            {
+                if (row is null || string.IsNullOrEmpty(row.FileName) || !Siblings.Contains(row.FileName) ||
+                    !dependencies.Add(row.FileName) ||
+                    ReadVerified(cabinet, row.FileName, row.Bytes, row.Sha256, 2_000_000) is null)
+                    return null;
+            }
+
+            var allowed = new Dictionary<string, Asset>(StringComparer.Ordinal);
+            var fonts = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var file in manifest.Files)
+            {
+                if (file is null || string.IsNullOrEmpty(file.FileName) || file.FileName.Length > 72 ||
+                    allowed.ContainsKey(file.FileName)) return null;
+                string type;
+                int cap;
+                bool immutable = false;
+                switch ((file.FileName, file.Kind))
+                {
+                    case ("teacher-react.mjs" or "student-react.mjs", "script"): type = "text/javascript"; cap = 1_000_000; break;
+                    case ("teacher-react.css" or "student-react.css", "css"): type = "text/css"; cap = 180_000; break;
+                    case (Notice, "notice"): type = "text/plain; charset=utf-8"; cap = 100_000; break;
+                    default:
+                        if (file.Kind != "font") return null;
+                        var stem = FontStems.SingleOrDefault(value => file.FileName.StartsWith(value + "-", StringComparison.Ordinal)
+                            && FontSuffix.IsMatch(file.FileName[(value.Length + 1)..]));
+                        if (stem is null || !fonts.Add(stem)) return null;
+                        type = "font/woff2"; cap = 200_000; immutable = true;
+                        break;
+                }
+                var bytes = ReadVerified(directory.FullName, file.FileName, file.Bytes, file.Sha256, cap);
+                if (bytes is null || immutable && !bytes.AsSpan().StartsWith("wOF2"u8)) return null;
+                allowed.Add(file.FileName, new(bytes, type, immutable));
+            }
+            string[] fixedAssets = ["teacher-react.mjs", "teacher-react.css", "student-react.mjs", "student-react.css", Notice];
+            if (fixedAssets.Any(name => !allowed.ContainsKey(name)) || fonts.Count != FontStems.Length) return null;
+            var actual = directory.EnumerateFileSystemInfos().Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
+            return actual.SetEquals(allowed.Keys.Append(Manifest)) ? new(allowed) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool ValidRole(RoleRow? role, string name, bool student)
+    {
+        if (role is null || role.Script != name + "-react.mjs" || role.Stylesheet != name + "-react.css" ||
+            role.Imports is null || role.Imports.Length > ExternalImports.Count) return false;
+        var imports = role.Imports.ToHashSet(StringComparer.Ordinal);
+        return imports.Count == role.Imports.Length && imports.IsSubsetOf(ExternalImports) &&
+            (!student || imports.SetEquals(ExternalImports));
+    }
+
+    private static byte[]? ReadVerified(string directory, string name, int size, string? digest, int cap)
+    {
+        if (size <= 0 || size > cap || digest is null || digest.Length != 64 || !Digest.IsMatch(digest)) return null;
+        var bytes = ReadFile(directory, name, cap);
+        return bytes is not null && bytes.Length == size &&
+            Convert.ToHexStringLower(SHA256.HashData(bytes)).Equals(digest, StringComparison.Ordinal) ? bytes : null;
+    }
+
+    private static byte[]? ReadFile(string directory, string approvedName, int cap)
+    {
+        var file = new FileInfo(System.IO.Path.Combine(directory, approvedName));
+        if (!file.Exists || file.LinkTarget is not null || file.Length <= 0 || file.Length > cap) return null;
+        using var stream = file.OpenRead();
+        if (stream.Length <= 0 || stream.Length > cap) return null;
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        return stream.ReadByte() == -1 ? bytes : null;
+    }
+
+    internal IResult Serve(HttpContext context, string name)
+    {
+        if (!assets.TryGetValue(name, out var asset)) return Results.NotFound();
+        context.Response.Headers.CacheControl = asset.Immutable ? "public, max-age=31536000, immutable" : "no-store";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+        context.Response.Headers["X-Frame-Options"] = "SAMEORIGIN";
+        return Results.File(asset.Bytes, asset.ContentType);
+    }
+}

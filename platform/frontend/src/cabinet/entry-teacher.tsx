@@ -1,0 +1,39 @@
+import {mountTeacherCabinet as mountRole, type MountTeacherOptions} from './teacher/mount';
+import {atlasPresenters, AtlasTeacherTools} from './teacher/integration-atlas';
+import {dimensionFeatures, renderDimensionAppearance, wrapDimensionAppearance} from './teacher/integration-dimension';
+import {workshopPresenters, openWorkshopHomework, hasWorkshopHomework, type WorkshopOptions} from './teacher/integration-workshop';
+import {createTeacherEngineBridge, TeacherCallSlot, TeacherInteractiveHost, type TeacherEngineBridge} from './teacher/engine-bridge';
+import './teacher-role-entry.css';
+
+// The admitted host invokes this once, after retiring its native controller.
+// Leaf routes receive the one authenticated controller, never a stored bearer.
+export type TeacherEntryOptions=Pick<MountTeacherOptions,'apiOrigin'|'requestFetch'|'now'|'sessionFactory'|'confirmDiscard'|'positionStore'> & {
+  printReport?:MountTeacherOptions['printReport'];
+};
+export function mountTeacherCabinet(root:HTMLElement,options:TeacherEntryOptions={apiOrigin:location.origin}):()=>void {
+  const formula17=location.hash==='#formula17';
+  let engine:TeacherEngineBridge|null=null;
+  const board={
+    get enabled(){return engine?.board.enabled??false;},
+    openClass(id:string,kind:'individual'|'group',returnLabel:string,sourceSelector:string){return engine?.board.openClass(id,kind,returnLabel,sourceSelector)??false;},
+  };
+  const atlas=atlasPresenters({formula17,board});
+  const dimension=dimensionFeatures({openHomework:openWorkshopHomework,hasHomework:hasWorkshopHomework,openClassBoard:(id,kind,label)=>{if(!board.openClass(id,kind,label,'[data-cabinet-route="overview"]'))throw Error('Доска недоступна.');}});
+  const workshop=workshopPresenters({board,
+    get renderCallSlot():WorkshopOptions['renderCallSlot']{return engine?.videoEnabled?(record=>engine?<TeacherCallSlot bridge={engine} lessonId={record.lesson.id}/>:null):undefined;},
+    get renderInteractive():WorkshopOptions['renderInteractive']{return engine?.interactiveEnabled?(record=>engine?<TeacherInteractiveHost bridge={engine} lessonId={record.lesson.id} contextRevision={record.lesson.revision}/>:null):undefined;},
+  });
+  return mountRole(root,{...options,formula17,
+    mountShell:atlas.mountShell,authEntry:atlas.authEntry,
+    features:{...atlas.features,...dimension,...workshop,
+      formula17:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактив недоступен.</p>,
+      libraryInteractives:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактивы недоступны.</p>,
+    },
+    boardEnabled:()=>board.enabled,interactiveEnabled:()=>engine?.interactiveEnabled??false,
+    connectController(controller){engine=createTeacherEngineBridge(controller.enginePort(),{directFormula17:formula17});return ()=>{engine?.dispose();engine=null;};},
+    onSessionRenewed:()=>engine?.renew(),
+    renderAppearanceControl:(snapshot,controller)=><AtlasTeacherTools controller={controller}>{renderDimensionAppearance(snapshot)}</AtlasTeacherTools>,
+    wrapAppearance:wrapDimensionAppearance,
+    printReport:options.printReport??(()=>window.print()),
+  });
+}

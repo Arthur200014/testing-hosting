@@ -1,0 +1,109 @@
+import type { DashboardStudentName, DashboardDebts, TeacherLessonView, NativeAssignmentView } from '../../../../contracts/teacher-read.generated';
+// @ts-expect-error Shared legacy module has no declaration; deliberately reuse its read cache.
+import {loadTeacherKey, homeDebtKey, pruneCalendarReads, pruneHomeDebts, invalidateTeacherData, invalidateTeacherKeys} from '../../../../teacher-data.mjs';
+// @ts-expect-error Shared calendar projection (Moscow day).
+import {calendarDay, shiftCalendarDay, homeLessonReadKey} from '../../../../teacher-calendar.mjs';
+// @ts-expect-error Shared lesson agenda projection.
+import {homeAgendaModel} from '../../../../teacher-home.mjs';
+// @ts-expect-error Shared homework grouping logic.
+import {homeworkCards} from '../../../../teacher-homework.mjs';
+// @ts-expect-error Shared deadline semantics.
+import {nativeHomeworkDeadlineStatus} from '../../../../homework-deadline.mjs';
+
+export type TeacherHomeAction =
+ | {kind:'calendar'|'add-lesson'; day:string}
+ | {kind:'lesson'; id:string; day:string}
+ | {kind:'homework'|'add-homework'|'students'|'invoices'|'overdue'}
+ | {kind:'review'; key:string; assignmentId:string};
+
+type ReadStatus='loading'|'ready'|'error';
+export type HomeSection<T>={status:ReadStatus; value:T|null};
+export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number};
+export type HomeAssignment={key:string; id:string; title:string; name:string; deadline:string|null; submitted:string|null; overdue:boolean};
+export type TeacherHomeSnapshot={
+ day:string; today:string; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
+};
+export type TeacherHomeReader={
+ getSnapshot:()=>TeacherHomeSnapshot; subscribe:(fn:()=>void)=>()=>void;
+ start:()=>void; refresh:()=>Promise<void>; moveDay:(delta:number)=>void; setToday:()=>void;
+ invalidate:(keys:string[])=>void; dispose:()=>void;
+};
+type ReaderOptions={scopeId:string; restricted:boolean; financeRead:boolean; request:(resourcePath:string)=>Promise<unknown>; now?:()=>Date};
+type Cache={generation:number; data:Record<string,unknown>; loadedAt:Record<string,number>; inflight:Record<string,Promise<void>>; keyVersions:Record<string,number>; loadErrors:Record<string,unknown>; restrictedPilot:boolean};
+type AssignmentCard={key:string;rows:NativeAssignmentView[]};
+
+export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader {
+ if(!options.scopeId)throw new Error('Authenticated teacher scope is required');
+ const now=options.now??(()=>new Date());
+ let day:string=calendarDay(now()), disposed=false, started=false;
+ const cache:Cache={generation:0,data:{},loadedAt:{},inflight:{},keyVersions:{},loadErrors:{},restrictedPilot:options.restricted};
+ const listeners=new Set<()=>void>();
+ const finance=options.financeRead;
+ const keys=()=>['homeStudents',homeLessonReadKey(day),'nativeAssignments',...(finance?[homeDebtKey(day)]:[])];
+ const section=<T>(ids:string[], project:()=>T):HomeSection<T>=>{
+  if(ids.some(k=>cache.loadErrors[k]))return {status:'error',value:null};
+  if(ids.some(k=>cache.data[k]===undefined))return {status:'loading',value:null};
+  try{return {status:'ready',value:project()};}catch{return {status:'error',value:null};}
+ };
+ const project=():TeacherHomeSnapshot=>{
+  const students=(cache.data.homeStudents??[]) as DashboardStudentName[];
+  const byName=new Map(students.map(s=>[s.membershipId,s.studentName]));
+  const name=(id:string)=>byName.get(id)||'Ученик';
+  const lessonKey=homeLessonReadKey(day);
+  const lessons=section([lessonKey,'homeStudents'],()=>{
+   const all=cache.data[lessonKey] as TeacherLessonView[];
+   const byId=new Map(all.map(l=>[l.id,l]));
+   const model=homeAgendaModel({lessons:all},name,new Date(day+'T12:00:00+03:00')) as {rows:{id:string;time:string}[]};
+   return model.rows.map(r=>{
+    const row=byId.get(r.id)!;
+    const people=row.participants.map(p=>name(p.membershipId));
+    return {id:row.id,day,name:people.join(' · ')||(row.groupClassId?'Групповое занятие':'Занятие'),time:r.time,completed:Boolean(row.completedAt),participantCount:people.length,startsAt:Date.parse(row.lessonAt)};
+   });
+  });
+  const homework=section(['nativeAssignments','homeStudents'],()=>{
+   const cards=homeworkCards({nativeAssignments:cache.data.nativeAssignments},now().getTime()) as AssignmentCard[];
+   const review:HomeAssignment[]=[],pending:HomeAssignment[]=[];
+   for(const c of cards)for(const r of c.rows){
+    const value={key:c.key,id:r.id,title:r.title,name:name(r.membershipId),deadline:r.deadlineAt??null,submitted:r.submittedAt??null,overdue:nativeHomeworkDeadlineStatus(r,now().getTime()).key==='overdue'};
+    if(r.submittedAt&&r.scorePercent==null)review.push(value);
+    else if(!r.submittedAt)pending.push(value);
+   }
+   review.sort((a,b)=>Date.parse(a.submitted!) - Date.parse(b.submitted!));
+   pending.sort((a,b)=>Number(b.overdue)-Number(a.overdue)||(Date.parse(a.deadline??'')||Infinity)-(Date.parse(b.deadline??'')||Infinity));
+   return {review,pending};
+  });
+  return {day,today:calendarDay(now()),lessons,homework,debts:finance?section([homeDebtKey(day)],()=>cache.data[homeDebtKey(day)] as DashboardDebts):null};
+ };
+ let snapshot=project();
+ const emit=()=>{if(disposed)return;snapshot=project();listeners.forEach(f=>f());};
+ const request=async(path:string)=>{
+  const data=await options.request(path);
+  if(path==='homework/native/assignments'&&(!Array.isArray(data)||data.some(r=>!r||typeof r.id!=='string'||typeof r.membershipId!=='string'||typeof r.title!=='string')))
+   throw new Error('Invalid assignment response');
+  return data;
+ };
+ const read=async(force:boolean)=>{
+  if(disposed)return;
+  const jobs=keys().map(key=>loadTeacherKey(cache,key,request,emit,force,()=>now().getTime()) as Promise<void>);
+  emit();
+  await Promise.allSettled(jobs);
+  emit();
+ };
+ const changeDay=(next:string)=>{
+  if(disposed||day===next)return;
+  day=next;
+  pruneCalendarReads(cache,[homeLessonReadKey(day)]);
+  pruneHomeDebts(cache,finance?homeDebtKey(day):'');
+  void read(false);
+ };
+ return {
+  getSnapshot:()=>snapshot,
+  subscribe(fn){if(disposed)return ()=>{};listeners.add(fn);return ()=>listeners.delete(fn);},
+  start(){if(!started&&!disposed){started=true;void read(false);}},
+  refresh:()=>read(true),
+  moveDay:delta=>changeDay(shiftCalendarDay(day,delta)),
+  setToday:()=>changeDay(calendarDay(now())),
+  invalidate(affected){if(disposed)return;invalidateTeacherKeys(cache,affected);void read(false);},
+  dispose(){if(disposed)return;disposed=true;invalidateTeacherData(cache);listeners.clear();snapshot=project();}
+ };
+}

@@ -1,0 +1,109 @@
+import {useEffect,useRef,useState} from 'react';
+import type {FormEvent,ReactNode} from 'react';
+import type {TeacherRecordingView} from '../../../../../contracts/teacher-read.generated';
+import type {LibraryData,LibraryAction,Write,Filters,UploadDraft,Folder,Entry,RecordingContext} from './library-data';
+import {catalog,entries,targets,bindings,usedBytes,sizeLabel,actionForMaterial,attachCommand,manageCommand,folderCommand,validateUpload,recordingOptions,recordingCommand,validateRecordingSource,recordingContext} from './library-data';
+import {useLeaveGuard,type RegisterLeaveGuard} from '../leave-guard';
+import './library-route.css';
+
+type Props={data:LibraryData;filters:Filters;page:number;section:'materials'|'recordings';status:'ready'|'loading'|'error';interactiveEnabled:boolean;recordingContext?:RecordingContext|null;canCreateTemplate?:boolean;
+ onAction:(action:LibraryAction)=>void|Promise<void>;
+ // These callbacks remain in authenticated controller. No tokens/URLs with credentials in this route.
+ write:(command:Write)=>Promise<unknown>; upload:(draft:UploadDraft)=>Promise<unknown>;
+ download:(fileId:string,name:string)=>Promise<void>; recordingSource:(recordingId:string)=>Promise<string>; refresh:()=>Promise<void>;registerLeaveGuard?:RegisterLeaveGuard};
+type Modal={kind:'upload'}|{kind:'folder';folder:Folder|null}|{kind:'attach'|'assign'|'rename'|'move'|'delete';entry:Entry}|{kind:'recording';row:TeacherRecordingView|null};
+const labels={all:'Все материалы',file:'Файлы',material:'Ссылки',task:'Шаблоны ДЗ'} as const;
+const icon={file:'M5 3h9l5 5v13H5zM14 3v6h5',link:'M9 15l6-6M9 17l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4-2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',task:'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5'};
+function Glyph({kind}:{kind:'file'|'link'|'task'}){return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={icon[kind]}/></svg>;}
+function FormModal({title,children,onCancel,canCancel}:{title:string;children:ReactNode;onCancel:()=>void;canCancel:boolean}){
+ const ref=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{const n=ref.current;if(n&&!n.open)n.showModal();return ()=>{if(n?.open)n.close();};},[]);
+ return <dialog ref={ref} aria-label={title} className="tas-lib-dialog" onCancel={e=>{e.preventDefault();if(canCancel)onCancel();}}><header><h2>{title}</h2><button type="button" aria-label="Закрыть" disabled={!canCancel} onClick={onCancel}>×</button></header>{children}</dialog>;
+}
+export function TeacherLibraryRoute(p:Props){
+ const {data,filters,status,section,page}=p;
+ const [density,setDensity]=useState<'grid'|'list'>('grid');
+ const [modal,setModal]=useState<Modal|null>(null);
+ const [notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const [recordQuery,setRecordQuery]=useState(''),[recordClass,setRecordClass]=useState('');
+ const [source,setSource]=useState<{id:string;url:string}|null>(null);
+ useEffect(()=>{setRecordQuery('');setRecordClass('');setSource(null);},[section,p.recordingContext?.lessonId]);
+ const model=status==='ready'?catalog(data,filters,page):null;
+ const selected=entries(data).find(x=>x.key===filters.selected);
+ const folder=(data.libraryFolders??[]).find(f=>f.id===filters.folderId);
+ const selectedAction=selected?actionForMaterial(selected):null;
+ const run=async(fn:()=>unknown|Promise<unknown>)=>{if(busy)return;setBusy(true);setNotice('');try{await fn();}catch{setNotice('Не удалось выполнить действие. Повторите попытку.');}finally{setBusy(false);}};
+ const dispatch=(action:LibraryAction)=>void run(()=>p.onAction(action));
+ const complete=async()=>{setModal(null);setNotice('Сохранено.');try{await p.refresh();}catch{setNotice('Сохранено. Не удалось обновить библиотеку.');}};
+ const unlink=async(entry:Entry,binding:string)=>{if(!window.confirm('Снять эту привязку? Доступ через неё будет закрыт.'))return;await run(async()=>{await p.write(manageCommand(entry,data,'unlink',{binding}));await complete();});};
+ const context=recordingContext(data,p.recordingContext);
+ const records=data.recordings?.filter(r=>(!p.recordingContext||!!context&&r.lessonId===context.lesson.id)&&(!recordClass||recordClass===(r.groupClassId?'group:'+r.groupClassId:'individual:'+r.individualClassId))&&(!recordQuery||[r.title,r.lessonTitle].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(recordQuery.toLocaleLowerCase('ru'))))??[];
+ const openSource=(id:string)=>void run(async()=>{setSource(null);const url=validateRecordingSource(await p.recordingSource(id));if(!url)throw Error('Недопустимый источник');setSource({id,url});});
+ return <div data-tas-react-library className="tas-lib-route">
+  <header className="tas-lib-header"><div><h1>Библиотека</h1><p>Учебные материалы и записи занятий.</p></div><div className="tas-lib-controls">{section==='materials'&&p.canCreateTemplate&&<button type="button" disabled={busy||status!=='ready'} onClick={()=>dispatch({kind:'create-template'})}>Создать шаблон</button>}<button type="button" className="tas-lib-primary" disabled={status!=='ready'||section==='recordings'&&!!p.recordingContext&&!context?.canWrite} onClick={()=>setModal(section==='materials'?{kind:'upload'}:{kind:'recording',row:null})}>{section==='materials'?'Добавить материал':'Добавить ссылку на запись'}</button></div></header>
+  <div className="tas-lib-controls" role="group" aria-label="Раздел библиотеки">{(['materials','recordings',...(p.interactiveEnabled?['interactives']:[])] as ('materials'|'recordings'|'interactives')[]).map(s=><button type="button" key={s} aria-pressed={section===s} disabled={busy} onClick={()=>dispatch({kind:'section',section:s})}>{s==='materials'?'Материалы':s==='recordings'?'Записи занятий':'Интерактивы'}</button>)}</div>
+  {notice&&<p role="status">{notice}</p>}
+  {status==='loading'?<p role="status">Загружаем библиотеку…</p>:status==='error'?<div role="alert">Библиотека недоступна. <button type="button" onClick={()=>dispatch({kind:'retry'})}>Повторить</button></div>:section==='materials'?<><section data-tas-surface className="tas-lib-tools"><div className="tas-lib-controls">
+   <label>Поиск<input type="search" value={filters.query} onChange={e=>{void Promise.resolve(p.onAction({kind:'filter',patch:{query:e.target.value}})).catch(()=>setNotice('Не удалось выполнить поиск.'));}} placeholder="Название, условие или ссылка"/></label>
+   <label>Папка<select value={filters.folderId} onChange={e=>dispatch({kind:'filter',patch:{folderId:e.target.value,selected:''}})}><option value="">Все папки</option><option value="unfiled">Без папки</option>{data.libraryFolders?.map(f=><option key={f.id} value={f.id}>{f.title}</option>)}</select></label>
+   <label>Программа<select value={filters.programId} onChange={e=>dispatch({kind:'filter',patch:{programId:e.target.value}})}><option value="">Все программы</option><option value="unlinked">Без программы</option>{data.programs?.map(x=><option key={x.id} value={x.id}>{x.displayName}</option>)}</select></label>
+   <label>Сортировка<select value={filters.sort} onChange={e=>dispatch({kind:'filter',patch:{sort:e.target.value as Filters['sort']}})}><option value="newest">Сначала новые</option><option value="title">По названию</option></select></label>
+   <div role="group" aria-label="Вид каталога"><button type="button" aria-pressed={density==='grid'} onClick={()=>setDensity('grid')}>Плитки</button><button type="button" aria-pressed={density==='list'} onClick={()=>setDensity('list')}>Список</button></div>
+  </div><div className="tas-lib-controls" role="group" aria-label="Категории материалов">{Object.entries(labels).map(([id,label])=><button type="button" key={id} aria-pressed={filters.kind===id} onClick={()=>dispatch({kind:'filter',patch:{kind:id as Filters['kind']}})}>{label}</button>)}<button type="button" onClick={()=>setModal({kind:'folder',folder:null})}>Создать папку</button>{folder&&<button type="button" onClick={()=>setModal({kind:'folder',folder})}>Переименовать папку</button>}</div></section>
+  <div className="tas-lib-columns"><section aria-label="Каталог материалов"><header className="tas-lib-header"><h2>Каталог</h2><span role="status">{model?.total??0} материалов</span></header>
+   <div className={'tas-lib-items '+density}>{model?.rows.map(row=><button type="button" data-tas-surface key={row.key} className="tas-lib-item" aria-pressed={row.key===filters.selected} onClick={()=>dispatch({kind:'select',key:row.key})}><span><Glyph kind={row.kind}/></span><strong>{row.title}</strong><small>{row.caption}</small></button>)}</div>
+   {!model?.rows.length&&<p>Материалов не найдено.</p>}
+   {(model?.cursor||model?.page&&model.page.pages>1)&&<nav className="tas-lib-controls" aria-label="Страницы каталога"><button type="button" disabled={busy||!(model.cursor?model.cursor.index>0:(model.page?.page??1)>1)} onClick={()=>dispatch({kind:'page',direction:-1,cursor:!!model.cursor})}>Назад</button><button type="button" disabled={busy||!(model.cursor?model.cursor.next:(model.page?.page??1)<(model.page?.pages??1))} onClick={()=>dispatch({kind:'page',direction:1,cursor:!!model.cursor})}>Далее</button></nav>}
+  </section><aside data-tas-surface className="tas-lib-preview" aria-label="Предпросмотр"><header className="tas-lib-header"><h2>Предпросмотр</h2>{selected&&<button type="button" aria-label="Закрыть предпросмотр" onClick={()=>dispatch({kind:'select',key:''})}>×</button>}</header>
+   {selected?<><h3>{selected.title}</h3>{selected.kind==='task'?<p className="tas-lib-text">{selected.prompt}</p>:<><p>{selected.fileName||selected.url}</p>{selected.fileId&&<><p>{sizeLabel(selected.sizeBytes)}</p><p>Содержимое файла доступно после скачивания.</p></>}{selectedAction?.kind==='file'?<button className="tas-lib-primary" disabled={busy} type="button" onClick={()=>void run(()=>p.download(selectedAction.id,selectedAction.name))}>Скачать файл</button>:selectedAction?.kind==='link'?<a href={selectedAction.url} target="_blank" rel="noopener noreferrer">Открыть ссылку ↗</a>:<p>Источник недоступен.</p>}</>}
+   {selected.kind==='material'&&!selected.canReuse?<p>Доступ только через назначенный класс. Повторное использование недоступно.</p>:<button type="button" disabled={!targets(selected,data).length} onClick={()=>setModal({kind:'attach',entry:selected})}>Прикрепить</button>}
+   {selected.kind==='task'&&<button type="button" disabled={!targets(selected,data,true).length} onClick={()=>setModal({kind:'assign',entry:selected})}>Перейти к назначению</button>}
+   {selected.kind==='material'&&<details><summary>Управление материалом</summary>{selected.canManage&&<div className="tas-lib-controls"><button type="button" onClick={()=>setModal({kind:'rename',entry:selected})}>Переименовать</button><button type="button" onClick={()=>setModal({kind:'move',entry:selected})}>Переместить</button><button type="button" disabled={!!bindings(selected,data).length} onClick={()=>setModal({kind:'delete',entry:selected})}>Удалить</button></div>}{bindings(selected,data).map(b=><div key={b.key} className="tas-lib-binding"><span>{b.label}</span><button type="button" disabled={busy} onClick={()=>void unlink(selected,b.key)}>Снять привязку</button></div>)}</details>}
+   </>:<p>Выберите материал, чтобы посмотреть его и прикрепить к классу.</p>}
+  </aside></div><p>Файлы: {sizeLabel(usedBytes(data))} из 100 МБ. Новые ссылки можно добавить в материалах класса.</p></>:<section data-tas-surface className="tas-lib-tools">
+  {p.recordingContext&&<section><h2>{context?context.owner.title+' · '+(context.lesson.title||'Занятие'):'Занятие больше недоступно'}</h2><div className="tas-lib-controls"><button type="button" onClick={()=>dispatch({kind:'recording-return'})}>К занятию</button><button type="button" onClick={()=>dispatch({kind:'recording-all'})}>Вся библиотека записей</button></div>{context&&!context.canWrite&&<p>Класс архивирован. Записи доступны только для просмотра.</p>}</section>}
+  <div className="tas-lib-controls"><label>Поиск записей<input type="search" value={recordQuery} onChange={e=>setRecordQuery(e.target.value)}/></label><label>Класс<select disabled={!!p.recordingContext} value={recordClass} onChange={e=>setRecordClass(e.target.value)}><option value="">Все классы</option>{data.classes?.map(c=><option key={c.id} value={'individual:'+c.id}>{c.title}</option>)}{data.groups?.map(c=><option key={c.id} value={'group:'+c.id}>{c.title}</option>)}</select></label></div>
+  <p>Записи находятся у внешнего источника. Права просмотра настраиваются отдельно.</p>{records.map(r=><article key={r.id} className="tas-lib-binding"><div><strong>{r.title}</strong><p>{r.isAvailable?(r.accessUntil?'Срок выдачи: '+new Date(r.accessUntil).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'Без ограничения по времени'):'Выдача ссылки закрыта'}</p>{source?.id===r.id&&<a href={source.url} target="_blank" rel="noopener noreferrer">Открыть источник ↗</a>}</div><button type="button" disabled={busy} onClick={()=>openSource(r.id)}>Получить ссылку</button><button type="button" disabled={!!p.recordingContext&&!context?.canWrite||!recordingOptions(data,p.recordingContext).some(o=>o.id===r.lessonId)} onClick={()=>setModal({kind:'recording',row:r})}>Изменить</button></article>)}{!records.length&&<p>Записей не найдено.</p>}</section>}
+  {modal&&<LibraryOperation key={modal.kind+('entry'in modal?modal.entry.key:'row'in modal?modal.row?.id??'new':'folder'in modal?modal.folder?.id??'new':'')} modal={modal} data={data} recordingContext={p.recordingContext} write={p.write} upload={p.upload} assign={a=>p.onAction(a)} onCancel={()=>setModal(null)} onSaved={complete} registerLeaveGuard={p.registerLeaveGuard}/>}
+ </div>;
+}
+
+function LibraryOperation({modal,data,recordingContext,write,upload,assign,onCancel,onSaved,registerLeaveGuard}:{modal:Modal;data:LibraryData;recordingContext?:RecordingContext|null;write:Props['write'];upload:Props['upload'];assign:(a:LibraryAction)=>void|Promise<void>;onCancel:()=>void;onSaved:()=>void|Promise<void>;registerLeaveGuard?:RegisterLeaveGuard}){
+ const row=modal.kind==='recording'?modal.row:null;
+ const entry='entry'in modal?modal.entry:null;
+ const [title,setTitle]=useState(modal.kind==='folder'?modal.folder?.title??'':row?.title??(modal.kind==='rename'&&entry?entry.title:''));
+ const [file,setFile]=useState<File|null>(null),[folderId,setFolderId]=useState(entry?.kind==='material'?entry.folderId??'':'');
+ const [target,setTarget]=useState(''),[lessonId,setLessonId]=useState(row?.lessonId??recordingContext?.lessonId??''),[url,setUrl]=useState(row?.sourceUrl??'');
+ const [until,setUntil]=useState(row?.accessUntil?new Date(Date.parse(row.accessUntil)+3*3600000).toISOString().slice(0,16):''),[available,setAvailable]=useState(row?.isAvailable??true);
+ const [busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[error,setError]=useState(''),[dirty,setDirty]=useState(false);
+ const pending=useRef<Write|UploadDraft|null>(null),navigating=useRef(false);
+ useLeaveGuard(registerLeaveGuard,()=>navigating.current||!busy&&!locked&&(!dirty||window.confirm('Отменить несохранённые изменения?')));
+ const cancel=()=>{if(!busy&&(!dirty||window.confirm('Отменить несохранённые изменения?')))onCancel();};
+ const submit=async(e:FormEvent)=>{e.preventDefault();if(busy)return;setError('');
+  if(modal.kind==='assign'&&entry){const destination=targets(entry,data,true).find(t=>t.key===target);if(!destination){setError('Выберите доступный класс или занятие.');return;}setBusy(true);navigating.current=true;try{await assign({kind:'assign',taskId:entry.id,target:destination});onCancel();}catch{setError('Не удалось перейти к назначению.');}finally{navigating.current=false;setBusy(false);}return;}
+  let command:Write|UploadDraft;
+  try{
+   if(pending.current)command=pending.current;
+   else if(modal.kind==='upload')command={...validateUpload(file,title),requestId:crypto.randomUUID()};
+   else if(modal.kind==='folder')command=folderCommand(modal.folder,title);
+   else if(modal.kind==='recording')command=recordingCommand(row,data,{lessonId,title,sourceUrl:url,accessUntil:until,isAvailable:available},recordingContext);
+   else if(modal.kind==='attach'&&entry)command=attachCommand(entry,data,target);
+   else if(entry&&['rename','move','delete'].includes(modal.kind))command=manageCommand(entry,data,modal.kind as 'rename'|'move'|'delete',{title,folderId,revision:entry.kind==='material'?entry.revision:0});
+   else throw Error('Действие недоступно.');
+  }catch(err){setError(err instanceof Error?err.message:'Проверьте поля.');return;}
+  if(modal.kind==='delete'&&!pending.current&&!window.confirm('Удалить неиспользуемый материал без возможности восстановления?'))return;
+  setBusy(true);
+  try{if('file'in command)await upload(command);else await write(command);pending.current=null;await onSaved();}
+  catch(err){const retry=Boolean((err as {retrySameRequest?:boolean})?.retrySameRequest);pending.current=retry||'file'in command?command:null;setLocked(retry);setError(retry?'Не удалось подтвердить сохранение. Повторите с прежними данными.':'Не удалось сохранить. Проверьте данные и повторите.');}
+  finally{setBusy(false);}
+ };
+ const heading={upload:'Загрузить файл',folder:modal.kind==='folder'&&modal.folder?'Переименовать папку':'Создать папку',attach:'Прикрепить материал',assign:'Назначить шаблон',rename:'Переименовать материал',move:'Переместить материал',delete:'Удалить материал',recording:row?'Изменить запись':'Ссылка на запись'}[modal.kind];
+ return <FormModal title={heading} onCancel={cancel} canCancel={!busy&&!locked}><form onSubmit={submit} onChange={()=>{setDirty(true);if(modal.kind==='upload'&&!locked)pending.current=null;}}><fieldset disabled={busy||locked}>
+ {modal.kind==='upload'&&<><p>PDF, PNG, JPEG, TXT. До 5 МБ.</p><label>Файл<input type="file" accept=".pdf,.png,.jpg,.jpeg,.txt" required onChange={e=>{const f=e.target.files?.[0]??null;setFile(f);if(f&&!title)setTitle(f.name);}}/></label></>}
+ {['folder','upload','rename','recording'].includes(modal.kind)&&<label>Название<input value={title} onChange={e=>setTitle(e.target.value)} maxLength={modal.kind==='folder'?100:250} required/></label>}
+ {modal.kind==='move'&&<label>Папка<select value={folderId} onChange={e=>setFolderId(e.target.value)}><option value="">Без папки</option>{data.libraryFolders?.map(f=><option key={f.id} value={f.id}>{f.title}</option>)}</select></label>}
+ {entry&&(modal.kind==='attach'||modal.kind==='assign')&&<label>Куда<select value={target} onChange={e=>setTarget(e.target.value)} required><option value="">Выберите место</option>{targets(entry,data,modal.kind==='assign').map(t=><option key={t.key} value={t.key}>{t.label}</option>)}</select></label>}
+ {modal.kind==='delete'&&<p>Материал будет удалён без возможности восстановления.</p>}
+ {modal.kind==='recording'&&<><label>Занятие<select disabled={!!recordingContext} value={lessonId} onChange={e=>setLessonId(e.target.value)} required><option value="">Выберите занятие</option>{recordingOptions(data,recordingContext).map(l=><option key={l.id} value={l.id}>{l.label}</option>)}</select></label><label>HTTPS-ссылка<input type="url" required maxLength={2048} value={url} onChange={e=>setUrl(e.target.value)}/></label><label>Выдавать ссылку до (МСК)<input type="datetime-local" value={until} onChange={e=>setUntil(e.target.value)}/></label><label><input type="checkbox" checked={available} onChange={e=>setAvailable(e.target.checked)}/> Доступна ученикам занятия</label><p>Пустой срок — без ограничения. Права просмотра у внешнего источника настраиваются отдельно.</p></>}
+ </fieldset>{error&&<p role="alert">{error}</p>}<footer><button type="button" disabled={busy||locked} onClick={cancel}>Отмена</button><button className="tas-lib-primary" type="submit" disabled={busy}>{busy?'Сохраняем…':locked?'Повторить':modal.kind==='assign'?'Перейти к назначению':modal.kind==='delete'?'Удалить':'Сохранить'}</button></footer></form></FormModal>;
+}

@@ -523,6 +523,9 @@
     import { classBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
     (async () => {
       'use strict';
+      if (document.head.querySelector('meta[name="tas-react-teacher"][content="1"]') &&
+          await import('./react-cabinet-bootstrap.mjs').then(module =>
+            module.tryMountReactCabinet('teacher','https://arthur200014-testing-hosting-8c4e.twc1.net'),()=>false)) return;
       installTasSelects();
       // Default-off; only a disposable CI checkout enables this pilot.
       const SA06_AGENDA_ENABLED = false;

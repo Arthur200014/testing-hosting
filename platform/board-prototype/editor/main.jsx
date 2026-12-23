@@ -8,6 +8,7 @@ import {BoardChrome,BoardIcon,BoardStatus} from './board-shell.jsx';
 import { connectScene, lessonPermit } from './scene-client.mjs';
 import { bindRoomRoute } from './room-route.mjs';
 import { hostedBoardPrefix, boardDisplayContext } from '../../lesson-board-ui.mjs';
+import { applyBoardChromeAppearance } from './board-chrome-appearance';
 // Local fonts only; no vendor/CDN subscription or remote asset dependency.
 window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
 let client, starting = false;
@@ -101,6 +102,10 @@ if (!config && window.parent !== window && (hostedPilot || location.hostname ===
     if (event.source !== window.parent || event.origin !== location.origin) return;
     if (event.data?.type === 'tas:refresh-board-session' && config?.session && typeof event.data.accessToken === 'string') {
       config.session.accessToken = event.data.accessToken;
+      return;
+    }
+    if (event.data?.type === 'tas:board-chrome-appearance') {
+      if (hostedPilot && config?.session) applyBoardChromeAppearance(event.data);
       return;
     }
     if (config) return;

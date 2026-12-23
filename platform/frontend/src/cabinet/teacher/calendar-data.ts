@@ -1,0 +1,82 @@
+import type {TeacherStudentView,TeacherClassView,TeacherGroupClassView,TeacherLessonView,TeacherScheduleRuleView,NativeTaskView} from '../../../../contracts/teacher-read.generated';
+// @ts-expect-error Share the existing Moscow calendar projection.
+import {calendarEntries,calendarWeekLayout,calendarZone,localSlotInstant,shiftCalendarDay,calendarDay,calendarTime} from '../../../../teacher-calendar.mjs';
+export const clock=(minute:number)=>String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
+export type CalendarStudent=Pick<TeacherStudentView,'membershipId'|'studentName'|'programId'|'programName'>;
+export type CalendarClass=Pick<TeacherClassView,'id'|'title'|'isArchived'|'durationMinutes'|'studentMembershipId'> & {kind:'individual'} | Pick<TeacherGroupClassView,'id'|'title'|'isArchived'|'durationMinutes'|'members'> & {kind:'group'};
+export type CalendarModel={day:string;status:'loading'|'ready'|'error';restricted:boolean;students:readonly CalendarStudent[];classes:readonly CalendarClass[];lessons:readonly TeacherLessonView[];rules:readonly TeacherScheduleRuleView[];nativeTasks:readonly Pick<NativeTaskView,'id'|'programId'|'title'>[]};
+export type CalendarOccurrence={id:string;kind:'lesson'|'rule';name:string;time:string;start:number;end:number;top:number;fraction:number;lane:number;lanes:number;classId?:string;classKind?:'individual'|'group'};
+type LegacyOccurrence={id:string;kind:'lesson'|'rule';lesson?:TeacherLessonView;item?:CalendarClass;start:number;end:number;hour:number;offset:number;hours:number;lane:number;lanes:number};
+export function calendarOccurrences(model:CalendarModel):CalendarOccurrence[]{
+ const byName=new Map(model.students.map(s=>[s.membershipId,s.studentName]));
+ const classes=model.classes.map(c=>({...c,persistent:true}));
+ const className=(id:string|null)=>classes.find(c=>c.id===id)?.title;
+ const entries=calendarEntries(model.day,model.lessons,model.rules,classes);
+ return (calendarWeekLayout(model.day,entries) as LegacyOccurrence[]).map(r=>({
+  id:r.id,kind:r.kind,start:r.start,end:r.end,
+  name:r.item?.title??className(r.lesson?.individualClassId??r.lesson?.groupClassId??null)??r.lesson?.participants.map(p=>byName.get(p.membershipId)||'Ученик').join(' · ')??'Занятие',
+  time:calendarTime(r.start)+'–'+calendarTime(r.end),
+  top:(r.hour+r.offset/100)*100/24,fraction:r.hours*100/24,lane:r.lane,lanes:r.lanes,classId:r.item?.id,classKind:r.item?.kind
+ }));
+}
+export type CalendarPlanSeed={day:string;minute:number;classId?:string;classKind?:'individual'|'group';durationMinutes?:number;memberIds?:readonly string[]};
+export function occurrenceSeed(e:CalendarOccurrence):CalendarPlanSeed{
+ const [hour,minute]=String(calendarTime(e.start)).split(':').map(Number);
+ return {day:calendarDay(e.start),minute:hour*60+minute,classId:e.classId,classKind:e.classKind,durationMinutes:(e.end-e.start)/60000};
+}
+export type PlanDraft={mode:'one-time'|'class';classKey:string;title:string;description:string;day:string;start:string;end:string;memberIds:string[];nativeTaskId:string;deadlineHours:number};
+export type PlannedLesson={title:string;description:string|null;lessonAt:string;individualClassId:string|null;groupClassId:string|null;participants:{membershipId:string;durationMinutes:number;attendanceStatus:'Unknown';taskNumbers:null;topicComment:null}[]};
+export type PlanCommand={kind:'plannedLesson';path:'lessons';candidate:PlannedLesson}|{kind:'lesson';path:'lessons-with-homework';candidate:{lesson:PlannedLesson;nativeTaskId:string;deadlineHours:number}};
+export function classChoices(model:CalendarModel){return model.classes.filter(c=>!c.isArchived);}
+export function classMembers(item:CalendarClass|undefined):string[]{return !item?[]:item.kind==='individual'?[item.studentMembershipId]:item.members.filter(m=>m.isApproved).map(m=>m.membershipId);}
+export function findPlanClass(draft:PlanDraft,model:CalendarModel){return classChoices(model).find(c=>c.kind+':'+c.id===draft.classKey);}
+export function planMembers(draft:PlanDraft,model:CalendarModel){
+ const ids=draft.mode==='class'?classMembers(findPlanClass(draft,model)):null;
+ return model.students.filter(s=>ids===null||ids.includes(s.membershipId));
+}
+export function planTasks(draft:PlanDraft,model:CalendarModel){
+ if(!model.restricted||draft.mode!=='class')return [];
+ const ids=classMembers(findPlanClass(draft,model));
+ const programs=new Set(model.students.filter(s=>ids.includes(s.membershipId)).map(s=>s.programId));
+ return programs.size===1?model.nativeTasks.filter(t=>programs.has(t.programId)):[];
+}
+export function newPlan(seed:CalendarPlanSeed,model:CalendarModel):PlanDraft{
+ const item=classChoices(model).find(c=>c.id===seed.classId&&c.kind===seed.classKind);
+ const start=Math.min(1439,Math.max(0,seed.minute));
+ const memberIds=item?classMembers(item):!model.restricted?model.students.filter(p=>seed.memberIds?.includes(p.membershipId)).map(p=>p.membershipId):[];
+ const duration=seed.durationMinutes??item?.durationMinutes??60;
+ return {mode:model.restricted||item?'class':'one-time',classKey:item?item.kind+':'+item.id:'',title:item?'Занятие':'',description:'',day:seed.day,start:clock(start),end:clock((start+duration)%1440),memberIds,nativeTaskId:'',deadlineHours:24};
+}
+function minutes(time:string){if(!/^\d{2}:\d{2}$/.test(time))return NaN;const [h,m]=time.split(':').map(Number);return h<24&&m<60?h*60+m:NaN;}
+export function selectPlanClass(draft:PlanDraft,model:CalendarModel,classKey:string):PlanDraft{
+ const item=classChoices(model).find(c=>c.kind+':'+c.id===classKey);
+ const start=minutes(draft.start);
+ return {...draft,classKey:item?classKey:'',memberIds:classMembers(item),nativeTaskId:'',title:draft.title||(item?'Занятие':''),end:item&&Number.isFinite(start)?clock((start+(item.durationMinutes??60))%1440):draft.end};
+}
+export function setPlanDuration(draft:PlanDraft,duration:number):PlanDraft{
+ const start=minutes(draft.start);
+ return Number.isFinite(start)?{...draft,end:clock((start+duration)%1440)}:draft;
+}
+export function planCommand(draft:PlanDraft,model:CalendarModel):PlanCommand{
+ const title=draft.title.trim(),description=draft.description.trim();
+ if(!title||title.length>50)throw Error('Введите название (до 50 символов).');
+ if(description.length>1000)throw Error('Описание не должно превышать 1000 символов.');
+ const item=draft.mode==='class'?findPlanClass(draft,model):undefined;
+ if((model.restricted||draft.mode==='class')&&!item)throw Error('Выберите доступный класс.');
+ const members=planMembers(draft,model).filter(s=>draft.memberIds.includes(s.membershipId));
+ if(!members.length||members.length!==new Set(draft.memberIds).size)throw Error('Выберите доступных участников.');
+ if(!item&&new Set(members.map(s=>s.programId)).size!==1)throw Error('Для разового занятия выберите учеников одной программы.');
+ const startMinute=minutes(draft.start),endMinute=minutes(draft.end);
+ if(!shiftCalendarDay(draft.day,0)||!Number.isFinite(startMinute)||!Number.isFinite(endMinute))throw Error('Выберите корректную дату и время.');
+ const start=localSlotInstant(draft.day,startMinute,calendarZone) as number|null;
+ const end=localSlotInstant(endMinute<=startMinute?shiftCalendarDay(draft.day,1):draft.day,endMinute,calendarZone) as number|null;
+ if(start===null||end===null)throw Error('Выбранное местное время недоступно.');
+ const duration=Math.round((end-start)/60000);
+ if(duration<15||duration>240)throw Error('Длительность занятия: 15–240 минут.');
+ const lesson:PlannedLesson={title,description:description||null,lessonAt:new Date(start).toISOString(),individualClassId:item?.kind==='individual'?item.id:null,groupClassId:item?.kind==='group'?item.id:null,participants:members.map(s=>({membershipId:s.membershipId,durationMinutes:duration,attendanceStatus:'Unknown',taskNumbers:null,topicComment:null}))};
+ if(draft.nativeTaskId){
+  if(!planTasks(draft,model).some(t=>t.id===draft.nativeTaskId)||![24,48,72].includes(draft.deadlineHours))throw Error('Выберите доступное домашнее задание и срок.');
+  return {kind:'lesson',path:'lessons-with-homework',candidate:{lesson,nativeTaskId:draft.nativeTaskId,deadlineHours:draft.deadlineHours}};
+ }
+ return {kind:'plannedLesson',path:'lessons',candidate:lesson};
+}

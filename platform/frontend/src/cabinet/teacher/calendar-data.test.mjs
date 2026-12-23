@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {fileURLToPath} from 'node:url';
+import {dirname,join} from 'node:path';
+const cwd=dirname(fileURLToPath(import.meta.url));
+const result=await build({entryPoints:[join(cwd,'calendar-data.ts')],bundle:true,format:'esm',platform:'node',write:false});
+const {calendarOccurrences,occurrenceSeed,newPlan,selectPlanClass,setPlanDuration,planCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+const student=(membershipId,programId)=>({membershipId,programId,studentName:membershipId,programName:programId});
+const model={day:'2030-06-02',status:'ready',restricted:false,students:[student('a','p1'),student('b','p2'),student('c','p1')],
+classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:90},{id:'group',kind:'group',title:'Группа',isArchived:false,durationMinutes:60,members:[{membershipId:'a',isApproved:true},{membershipId:'c',isApproved:true},{membershipId:'b',isApproved:false}]},{id:'archived',kind:'individual',studentMembershipId:'b',title:'Архив',isArchived:true}],
+lessons:[{id:'saved',lessonAt:'2030-06-01T22:15:00Z',title:'Не показывать',participants:[{membershipId:'a',durationMinutes:60}],individualClassId:'one'}],
+rules:[{id:'rule',classId:'group',classKind:'group',daysMask:64,startMinute:75,durationMinutes:60,timeZoneId:'Europe/Moscow',isActive:true}],nativeTasks:[{id:'task',title:'ДЗ',programId:'p1'}]};
+const rows=calendarOccurrences(model);
+assert.equal(rows.length,2);
+assert.equal(rows.find(r=>r.id==='saved').name,'Класс Анны');
+assert.equal(rows.find(r=>r.id==='saved').top,75*100/1440);
+assert.equal(rows[0].lanes,2);
+assert.equal(occurrenceSeed(rows.find(r=>r.id==='rule')).minute,75);
+let draft=newPlan({day:model.day,minute:1425},model);
+assert.equal(draft.start,'23:45');assert.equal(draft.end,'00:45');
+draft={...draft,title:'Пробный урок',memberIds:['a','c']};
+let command=planCommand(draft,model);
+assert.equal(command.path,'lessons');assert.equal(command.candidate.lessonAt,'2030-06-02T20:45:00.000Z');assert.equal(command.candidate.participants[0].durationMinutes,60);
+assert.throws(()=>planCommand({...draft,memberIds:['a','b']},model),/одной программы/);
+assert.throws(()=>planCommand({...draft,end:'04:45'},model),/15–240/);
+assert.throws(()=>planCommand({...draft,memberIds:[]},model),/участников/);
+assert.throws(()=>planCommand({...draft,title:' '},model),/название/);
+const restricted={...model,restricted:true};
+draft=newPlan({day:model.day,minute:75},restricted);
+assert.equal(draft.mode,'class');
+assert.throws(()=>planCommand(draft,restricted),/название/);
+draft=selectPlanClass(draft,restricted,'group:group');
+assert.deepEqual(draft.memberIds,['a','c']);
+assert.equal(draft.end,'02:15');
+draft={...draft,nativeTaskId:'task',deadlineHours:48};
+command=planCommand(draft,restricted);
+assert.equal(command.path,'lessons-with-homework');assert.equal(command.candidate.lesson.groupClassId,'group');assert.equal(command.candidate.nativeTaskId,'task');
+assert.throws(()=>planCommand({...draft,memberIds:['a','b']},restricted),/доступных участников/);
+assert.throws(()=>planCommand({...draft,nativeTaskId:'missing'},restricted),/домашнее задание/);
+assert.equal(setPlanDuration(draft,90).end,'02:45');
+console.log('PASS: existing event projection and lanes, class identity rather than topic, 23:45 overnight, duration and selection validation, archived/unapproved exclusion, restricted native homework payload.');

@@ -1,0 +1,435 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+import {makeIntegrationFixture,teacherRows,invite,pupilPassword,teacherPassword,pupilAssignmentId,reviewTitle,refreshedTitle}
+ from './react-integration-fixture.mjs';
+import { checkClassStatistics } from './src/cabinet/teacher/classes/class-statistics-browser.mjs';
+
+const require=createRequire(import.meta.url);
+const {chromium}=require(process.env.TAS_PLAYWRIGHT||'playwright');
+const desktop={width:1440,height:900};
+const launch=process.env.TAS_CHROMIUM||undefined;
+const report=[];
+const fixture=await makeIntegrationFixture();
+const browser=await chromium.launch({executablePath:launch,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const errors=[],unexpected=[],blockedFonts=[];
+function n(match){return fixture.requests.filter(match).length;}
+function posts(path){return n(r=>r.path===path&&r.method==='POST');}
+async function tab(app=fixture){
+ const context=await browser.newContext({locale:'ru-RU',timezoneId:'America/Los_Angeles',viewport:desktop,reducedMotion:'reduce',serviceWorkers:'block'});
+ await context.route('**/*',route=>{
+  const u=new URL(route.request().url());
+  if(u.origin===app.origin)return route.continue();
+  if(['fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))blockedFonts.push(u.hostname);
+  else unexpected.push(u.hostname);
+  return route.abort('blockedbyclient');
+ });
+ const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
+ return {context,page};
+}
+const shell=(page,role)=>page.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]');
+const home=page=>page.locator('[data-tas-react-teacher-home]');
+const opened=page=>page.locator('dialog[open]');
+async function goto(page,route){
+ const row=page.locator('[data-cabinet-nav="'+route+'"]');
+ if(!await row.isVisible())await page.getByRole('button',{name:'Открыть меню',exact:true}).click();
+ await row.click();
+ await page.locator('[data-tas-react-shell][data-cabinet-route="'+route+'"]').waitFor();
+}
+async function noOverflow(page,width){
+ await page.setViewportSize({width,height:900});
+ const fits=await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1);
+ assert.ok(fits,'document horizontally overflows viewport '+width);
+}
+async function sensitive(page){
+ assert.ok(await page.evaluate(()=>[...Object.values(localStorage),...Object.values(sessionStorage)].every(v=>
+   !v.includes('synthetic-qa-')&&!v.includes('synthetic-teacher-pass')&&!v.includes('synthetic-pupil-pass')&&!v.includes('acf124e9acf124e9'))));
+}
+async function signTeacher(page,side,{wrong=false}={}){
+ await page.getByLabel('Почта преподавателя',{exact:true}).fill(side+'@example.invalid');
+ await page.getByLabel('Пароль',{exact:true}).fill(wrong?'incorrect-synthetic':teacherPassword);
+ await page.getByRole('button',{name:'Войти',exact:true}).click();
+}
+async function appearanceOf(page,{theme='copper',pair='tall',finish='marble'}={}){
+ await page.getByRole('button',{name:'Оформление',exact:true}).click();
+ const pane=page.getByRole('dialog',{name:'Оформление'});
+ await pane.getByRole('combobox',{name:'Цветовая тема'}).selectOption(theme);
+ await pane.getByRole('combobox',{name:'Шрифты'}).selectOption(pair);
+ await pane.getByRole('combobox',{name:'Отделка'}).selectOption(finish);
+ await pane.getByRole('button',{name:'Готово'}).click();
+ const frame=page.locator('[data-tas-appearance]');
+ assert.equal(await frame.getAttribute('data-theme-id'),theme);
+ assert.equal(await frame.getAttribute('data-font-pair-id'),pair);
+ assert.equal(await frame.getAttribute('data-finish'),finish);
+ return tokens(frame);
+}
+async function tokens(locator){
+ return locator.evaluate(el=>{
+  const style=getComputedStyle(el);
+  return Object.fromEntries(['--tas-ink','--tas-dialog','--tas-font','--tas-font-heading'].map(key=>[key,style.getPropertyValue(key).trim()]));
+ });
+}
+async function assertTheme(locator,expected){
+ const observed=await tokens(locator);
+ assert.ok(Object.values(observed).every(Boolean),'real component has missing theme variables');
+ assert.deepEqual(observed,expected);
+}
+async function teacherPass(page){
+ await page.goto(fixture.url+'teacher.html');
+ await page.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();
+ await page.getByRole('button',{name:'Повторить',exact:true}).click();
+ await page.getByLabel('Почта преподавателя',{exact:true}).waitFor();
+ assert.equal(n(r=>r.path.startsWith('teacher/')),0,'protected reads before authentication');
+ assert.equal(await page.locator('#app,#loginForm').count(),0,'legacy teacher owner survived React admission');
+ await signTeacher(page,'north',{wrong:true});await page.getByRole('alert').waitFor();
+ assert.equal(await page.getByLabel('Пароль',{exact:true}).inputValue(),'');
+ await signTeacher(page,'north');
+ const select=page.getByRole('combobox',{name:'Выберите кабинет'});
+ await select.waitFor();await select.selectOption('north');
+ assert.equal(await select.evaluate(el=>el.tagName),'SELECT');
+ await page.getByRole('button',{name:'Войти',exact:true}).click();
+ await shell(page,'teacher').waitFor();await home(page).waitFor();
+ assert.equal(await shell(page,'teacher').count(),1);
+ assert.ok(await page.context().cookies().then(rows=>rows.some(c=>c.name==='qa_teacher'&&c.httpOnly)));
+ await sensitive(page);report.push('Teacher: canonical preflight → restore retry → rejected login → real workspace picker → single ready root');
+ const teacherTheme=await appearanceOf(page);
+
+ await goto(page,'homework');
+ await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+ await goto(page,'home');
+ const line=home(page).getByRole('region',{name:'Работы на проверку'}).getByRole('listitem').filter({hasText:reviewTitle});
+ await line.getByRole('button',{name:'Проверить',exact:true}).click();
+ await opened(page).getByText(reviewTitle,{exact:true}).first().waitFor();
+ await opened(page).getByText('Точный ответ участника на проверку',{exact:true}).waitFor();
+ assert.equal(await opened(page).getByText('Другой участник группы',{exact:true}).count(),0,'review opened the wrong member in the same assignment batch');
+ assert.equal(posts('teacher/homework/native/grades'),0);
+ await assertTheme(opened(page),teacherTheme);
+ report.push('Teacher Home: grouped review opens the exact member, off the current catalog tab, with current theme');
+ await opened(page).getByRole('button',{name:'Закрыть',exact:true}).click();
+ await goto(page,'home');
+ await home(page).getByRole('button',{name:'Следующий день',exact:true}).click();
+ const focus=home(page).getByRole('region',{name:'Выбранное занятие'});
+ await focus.getByText('12:00–13:00',{exact:true}).waitFor();
+ fixture.installNextData();
+ const from=fixture.requests.length;
+ const update=page.getByRole('button',{name:'Обновить данные',exact:true});
+ await update.click();
+ await focus.getByText('14:30–15:30',{exact:true}).waitFor();
+ await home(page).getByText(refreshedTitle,{exact:true}).waitFor();
+ await update.waitFor();
+ const reads=fixture.requests.slice(from).filter(r=>r.method==='GET');
+ assert.equal(reads.filter(r=>r.path==='teacher/homework/native/assignments').length,1);
+ const selectedReads=reads.filter(r=>r.path==='teacher/lessons');
+ assert.equal(selectedReads.length,1);
+ const window=new URLSearchParams(selectedReads[0].query);
+ assert.equal(Date.parse(window.get('from')),Date.parse(fixture.tomorrow+'T00:00:00+03:00'),'wrong Moscow day after explicit refresh');
+ assert.equal(Date.parse(window.get('to'))-Date.parse(window.get('from')),86400000,'wrong Moscow day window');
+ report.push('Home regressions: exact off-page review opens after Templates; force refresh reads active Moscow day and assignments once');
+
+ await home(page).getByRole('button',{name:'Запланировать урок'}).click();
+ const planner=opened(page);
+ await planner.getByRole('heading',{name:'Добавить занятие'}).waitFor();
+ await assertTheme(planner,teacherTheme);
+ await planner.getByLabel('Название',{exact:true}).fill('Синтетический несохранённый урок');
+ assert.equal(await planner.getByLabel('Дата',{exact:true}).inputValue(),fixture.tomorrow);
+ const beforeCancel=posts('teacher/lessons');page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');
+ await planner.waitFor({state:'hidden'});
+ assert.equal(posts('teacher/lessons'),beforeCancel);
+ await goto(page,'home');
+ const saved=home(page).getByRole('region',{name:'Выбранное занятие'}).getByRole('button',{name:'Открыть занятие',exact:true});
+ await saved.waitFor();assert.equal(await saved.getAttribute('data-home-lesson'),teacherRows.north.nextLessonId);
+ await saved.click();
+ await page.locator('[data-tas-react-lesson-journal]').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
+ const beforeEdit=n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET');
+ await page.getByRole('button',{name:'Посещаемость и завершение',exact:true}).click();
+ const savedEditor=page.getByRole('dialog',{name:'Исправить занятие'});
+ await savedEditor.waitFor();await assertTheme(savedEditor,teacherTheme);
+ assert.ok((await savedEditor.getByLabel('Дата и время (МСК)',{exact:true}).inputValue()).startsWith(fixture.tomorrow+'T14:30'),'journal must edit the selected saved lesson');
+ await savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}).selectOption('Absent');
+ page.once('dialog',d=>d.accept());
+ await savedEditor.getByRole('button',{name:'Отмена',exact:true}).click();
+ await savedEditor.waitFor({state:'hidden'});
+ assert.equal(n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET'),beforeEdit);
+ const correctionPath='teacher/lessons/'+teacherRows.north.nextLessonId+'/correct';
+ await page.getByRole('button',{name:'Посещаемость и завершение',exact:true}).click();
+ await savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}).selectOption('Present');
+ const duration=savedEditor.getByRole('spinbutton',{name:'Продолжительность, мин',exact:true});
+ await duration.fill('0');
+ assert.equal(await duration.evaluate(el=>el.validity.rangeUnderflow),true);
+ await savedEditor.getByRole('button',{name:'Сохранить исправления',exact:true}).click();
+ assert.equal(posts(correctionPath),0);
+ await duration.fill('60');
+ await savedEditor.getByRole('button',{name:'Сохранить исправления',exact:true}).click();
+ await page.getByText('Исправления сохранены.',{exact:true}).waitFor();
+ assert.equal(posts(correctionPath),1);
+ const people=page.getByRole('region',{name:'Участники',exact:true});
+ await people.getByText('Присутствовали 1 из 1',{exact:true}).waitFor();
+ await people.getByRole('listitem').filter({hasText:teacherRows.north.pupil}).getByText('Присутствовал · 60 мин',{exact:true}).waitFor();
+ report.push('Teacher: real saved lesson, theme/cancel/validation, exact Moscow-time attendance correction persists with one write');
+ await goto(page,'profile');
+ const nameField=page.getByRole('textbox',{name:'Имя в кабинете'});
+ await nameField.fill('Синтетический черновик');
+ const node=await nameField.elementHandle();
+ const profileTheme=await appearanceOf(page,{theme:'jade',pair:'tall',finish:'glass'});
+ assert.notEqual(profileTheme['--tas-ink'],teacherTheme['--tas-ink']);
+ await assertTheme(page.getByRole('region',{name:'Профиль преподавателя'}),profileTheme);
+ assert.ok(await node.evaluate(el=>el.isConnected&&el.value==='Синтетический черновик'));
+ assert.equal(await page.locator('canvas[data-tas-liquid]').count(),1);
+ assert.equal(await page.locator('canvas[data-tas-liquid]').getAttribute('data-running'),'false');
+ await page.getByRole('button',{name:'Отменить',exact:true}).click();
+ assert.equal(await nameField.inputValue(),teacherRows.north.teacher);
+ const beforeName=n(r=>r.method==='PATCH'&&r.path==='teacher/profile');
+ await nameField.fill('Fixture Renamed Teacher');await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+ await page.getByText('Имя сохранено.',{exact:true}).waitFor();
+ assert.equal(n(r=>r.method==='PATCH'&&r.path==='teacher/profile'),beforeName+1);
+ await page.getByRole('button',{name:'Уведомления',exact:true}).click();
+ await page.getByRole('checkbox',{name:'Занятие начнётся в ближайший час'}).check();
+ await page.getByRole('button',{name:'Сохранить напоминания'}).click();
+ await page.getByText('Напоминания сохранены.',{exact:true}).waitFor();
+ assert.equal(n(r=>r.method==='PATCH'&&r.path==='teacher/profile/settings/reminders'),1);
+ await page.getByRole('button',{name:'Реквизиты',exact:true}).click();
+ const pay=page.getByRole('region',{name:'Реквизиты для оплаты',exact:true});
+ await pay.getByLabel('Получатель',{exact:true}).fill('Fixture Recipient');
+ await pay.getByLabel('Банк получателя',{exact:true}).fill('Fixture Bank');
+ const payUrl=pay.getByLabel('Ссылка на оплату',{exact:true});
+ await payUrl.fill('http://bank.example.invalid/pay');
+ await pay.getByRole('button',{name:'Сохранить реквизиты',exact:true}).click();
+ await page.getByRole('alert').filter({hasText:/HTTPS-ссылку/}).waitFor();
+ assert.equal(n(r=>r.method==='PATCH'&&r.path==='teacher/profile/settings/payment-details'),0);
+ await payUrl.fill('https://bank.example.invalid/pay');
+ await pay.getByRole('button',{name:'Сохранить реквизиты',exact:true}).click();
+ await page.getByText('Реквизиты сохранены.',{exact:true}).waitFor();
+ await pay.getByRole('button',{name:'Очистить реквизиты',exact:true}).click();
+ await page.getByRole('dialog',{name:'Очистить сохранённые реквизиты?'}).getByRole('button',{name:'Отменить',exact:true}).click();
+ assert.equal(posts('teacher/profile/settings/payment-details/clear'),0);
+ await pay.getByRole('button',{name:'Очистить реквизиты',exact:true}).click();
+ await page.getByRole('dialog',{name:'Очистить сохранённые реквизиты?'}).getByRole('button',{name:'Очистить',exact:true}).click();
+ await page.getByText('Реквизиты очищены.',{exact:true}).waitFor();
+ assert.equal(posts('teacher/profile/settings/payment-details/clear'),1);
+ assert.equal(n(r=>r.method==='PATCH'&&r.path==='teacher/profile/settings/payment-details'),1);
+ for(const width of [320,390,1440])await noOverflow(page,width);
+ report.push('Teacher nested: planner draft/cancel w/o write; appearance keeps profile input; profile + reminders persist once at 320/390/1440');
+
+ if(process.env.TAS_DIMENSION_CASES==='1')await dimensionCases(page);
+ await teacherRoleBoundary(page);
+}
+async function dimensionCases(page){
+ const {checkDimension}=await import('./src/cabinet/teacher/integration-dimension-browser.mjs');
+ await goto(page,'home');
+ await checkDimension(page,{dimensions:fixture.dimensions,requests:fixture.requests,go:route=>goto(page,route)});
+ report.push('Teacher nested classes/results: Dimension scenario completed');
+}
+async function teacherRemaining(page){
+ await page.goto(fixture.url+'teacher.html');
+ await page.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();
+ await page.getByRole('button',{name:'Повторить',exact:true}).click();
+ await signTeacher(page,'north');
+ const select=page.getByRole('combobox',{name:'Выберите кабинет'});
+ await select.waitFor();await select.selectOption('north');
+ await page.getByRole('button',{name:'Войти',exact:true}).click();
+ await shell(page,'teacher').waitFor();
+ try{await dimensionCases(page);}
+ catch(error){
+  // Keep the remaining session-boundary case independent of class/editor failure.
+  await page.reload();await shell(page,'teacher').waitFor();
+  await teacherRoleBoundary(page);
+  throw error;
+ }
+ await teacherRoleBoundary(page);
+}
+async function teacherRoleBoundary(page){
+ await goto(page,'home');
+ await page.reload();await shell(page,'teacher').waitFor();
+ assert.equal(await page.getByLabel('Почта преподавателя',{exact:true}).isVisible(),false);
+ await page.getByRole('button',{name:'Выйти',exact:true}).click();
+ await page.getByLabel('Почта преподавателя',{exact:true}).waitFor();await signTeacher(page,'south');
+ await shell(page,'teacher').waitFor();await home(page).getByText(teacherRows.south.pupil,{exact:true}).first().waitFor();
+ assert.equal(await home(page).getByText(teacherRows.north.pupil,{exact:true}).count(),0);
+ assert.equal(await page.locator('[data-cabinet-nav=workspaceAccess]').count(),0);
+ assert.equal(await page.locator('[data-tas-appearance]').getAttribute('data-theme-id'),'mirror','workspace prefs cross account');
+ await sensitive(page);report.push('Teacher cookie reload/logout and isolated second workspace, owner-only team access');
+}
+async function enterOwner(page,app){
+ await page.goto(app.url+'teacher.html');
+ await page.getByRole('button',{name:'Повторить',exact:true}).click();
+ await signTeacher(page,'north');
+ const pick=page.getByRole('combobox',{name:'Выберите кабинет'});await pick.selectOption('north');
+ await page.getByRole('button',{name:'Войти',exact:true}).click();
+ await shell(page,'teacher').waitFor();
+}
+async function libraryAssignPass(page){
+ await enterOwner(page,fixture);
+ const writes=()=>fixture.requests.filter(r=>r.path==='teacher/homework/native/context-assignments'&&r.method==='POST');
+ const lessonId=teacherRows.north.lessonId,classId=teacherRows.north.classId,taskId='00000999-0000-4000-8000-000000000999';
+ const targets=()=>page.getByRole('dialog',{name:'Назначить шаблон',exact:true});
+ const openTarget=async key=>{
+  await goto(page,'library');
+  await page.getByRole('button',{name:'Шаблоны ДЗ',exact:true}).click();
+  await page.getByRole('button',{name:/Fixture Library Template/}).click();
+  await page.getByRole('button',{name:'Перейти к назначению',exact:true}).click();
+  const chooser=targets();
+  const destination=chooser.getByRole('combobox').filter({has:page.locator('option[value=""]')});
+  await destination.selectOption(key);
+  assert.equal(await destination.inputValue(),key);
+  await chooser.getByRole('button',{name:'Перейти к назначению',exact:true}).click();
+  const compose=page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
+  await compose.getByLabel('Шаблон',{exact:true}).waitFor();assert.equal(await compose.getByLabel('Шаблон',{exact:true}).inputValue(),taskId);
+  return compose;
+ };
+ const classKey='class:individual:'+classId, lessonKey='lesson:'+lessonId;
+ let compose=await openTarget(classKey);
+ assert.equal(await compose.getByLabel('Получатель',{exact:true}).inputValue(),classId);
+ await compose.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await compose.waitFor({state:'hidden'});assert.equal(writes().length,0);
+ compose=await openTarget(classKey);
+ await compose.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await compose.waitFor({state:'hidden'});
+ assert.equal(writes().length,1);assert.equal(writes()[0].body.lessonId,undefined);
+ compose=await openTarget(lessonKey);
+ assert.ok(await compose.getByRole('checkbox',{name:teacherRows.north.pupil,exact:true}).isChecked());
+ assert.equal(await compose.getByLabel('Получатель',{exact:true}).count(),0,'saved lesson must not expand to whole class');
+ const lesson=page.locator('[data-tas-react-lesson-journal]');
+ assert.ok(await lesson.getByRole('heading',{name:teacherRows.north.className,exact:true}).isVisible());
+ await compose.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await compose.waitFor({state:'hidden'});assert.equal(writes().length,1);await lesson.waitFor();
+ compose=await openTarget(lessonKey);
+ await compose.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await compose.waitFor({state:'hidden'});await lesson.waitFor();
+ assert.equal(writes().length,2);assert.equal(writes()[1].body.lessonId,lessonId);
+ assert.ok(writes().every(x=>x.body.taskId===taskId&&x.body.individualClassId===classId&&x.body.membershipIds.length===1&&x.body.membershipIds[0]===teacherRows.north.memberId));
+ assert.equal(fixture.requests.filter(r=>r.method==='POST'&&r.path==='teacher/homework/native/tasks').length,0,'regional template must not be recreated');
+ report.push('Library: exact template and pupil retained for class and saved lesson; scoped POST once each, both cancels zero, lesson context remains');
+}
+async function statisticsPass(){
+ const isolated=await makeIntegrationFixture({classStatistics:true});let context;
+ try{
+  const t=await tab(isolated);context=t.context;await enterOwner(t.page,isolated);
+  await checkClassStatistics(t.page,{...isolated,go:route=>goto(t.page,route),classStatistics:{groupName:'Fixture Group'}});
+  assert.deepEqual(isolated.failures,[]);
+  report.push('Class Statistics: prior Moscow month, scoped group 50% attendance and 50% HW, 1 absence/overdue, individual no data, filters/mobile/real detail, no writes');
+ }finally{await context?.close();await isolated.close();}
+}
+async function legacyPupilPass(){
+ const isolated=await makeIntegrationFixture({legacyPupil:true});let context;
+ try{
+  const t=await tab(isolated);context=t.context;const page=t.page;
+  await page.goto(isolated.url+'teacher.html');
+  await page.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();
+  await page.getByRole('button',{name:'Повторить',exact:true}).click();
+  await signTeacher(page,'north');const picker=page.getByRole('combobox',{name:'Выберите кабинет'});await picker.waitFor();await picker.selectOption('north');await page.getByRole('button',{name:'Войти',exact:true}).click();
+  await shell(page,'teacher').waitFor();await goto(page,'overview');
+  await page.getByRole('button',{name:'Открыть: Fixture Group Pupil',exact:true}).click();
+  // A legacy class card also used to preselect this exact pupil in one-time scheduling.
+  const sheet=page.getByRole('dialog',{name:'Fixture Group Pupil',exact:true});
+  {
+   await sheet.getByRole('button',{name:'Запланировать',exact:true}).click();
+   const plan=page.getByRole('dialog');await plan.getByRole('checkbox',{name:/Fixture Group Pupil/}).waitFor();
+   assert.ok(await plan.getByRole('checkbox',{name:/Fixture Group Pupil/}).isChecked());assert.equal(await plan.locator('input[type=checkbox]:checked').count(),1);
+   assert.equal(await plan.getByRole('group',{name:'Формат занятия'}).getByRole('button',{name:'Разовое занятие',exact:true}).getAttribute('aria-pressed'),'true');
+   assert.equal(await plan.getByLabel('Дата',{exact:true}).inputValue(),isolated.today);
+   await plan.getByRole('button',{name:'Отменить',exact:true}).click();await goto(page,'overview');await page.getByRole('button',{name:'Открыть: Fixture Group Pupil',exact:true}).click();
+  }
+  await page.getByRole('button',{name:'История и ДЗ ↗',exact:true}).click();
+  const legacy=page.locator('[data-tas-legacy-pupil]');await legacy.waitFor();assert.equal(await legacy.getAttribute('data-tas-legacy-pupil'),'00000023-0000-4000-8000-000000000023');
+  await legacy.getByRole('button',{name:'Открыть занятие',exact:true}).click();await page.locator('[data-tas-react-lesson-journal]').waitFor();
+  await page.getByText('Fixture Group Pupil',{exact:true}).last().waitFor();
+  await page.locator('[data-tas-react-lesson-journal]').getByRole('button',{name:/Назад|К классу|К списку/}).first().click();await legacy.waitFor();
+  await legacy.getByRole('button',{name:'Домашние задания',exact:true}).click();
+  const templates=legacy.getByRole('combobox').filter({has:page.locator('option[value=""]')}), target='00000999-0000-4000-8000-000000000999';await templates.waitFor();await templates.selectOption(target);
+  const count=()=>isolated.requests.filter(r=>r.path==='teacher/homework/native/assignments'&&r.method==='POST').length;
+  assert.equal(count(),0);await legacy.getByRole('button',{name:'Отмена',exact:true}).click();assert.equal(count(),0);
+  await templates.selectOption(target);await legacy.getByRole('combobox').filter({has:page.locator('option[value="48"]')}).selectOption('48');
+  await legacy.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await legacy.getByText('Домашнее задание назначено.',{exact:true}).waitFor();assert.equal(count(),1);
+  assert.equal(isolated.requests.filter(r=>r.path==='teacher/classes'&&r.method==='POST').length,0);
+  assert.equal(isolated.requests.filter(r=>r.path==='teacher/lessons'&&r.method==='POST').length,0,'planner Cancel must never save');
+  assert.deepEqual(isolated.failures,[]);
+  await legacy.getByRole('button',{name:'Вся история работ и проверка',exact:true}).click();await page.locator('[data-tas-react-students]').getByRole('heading',{name:'Fixture Group Pupil',exact:true}).waitFor();
+  report.push('Legacy learner: reachable exact membership, one-time planner preselection + cancel, historical lesson return, template cancel no write, one synthetic native assignment to learner only, no class creation');
+ }catch(error){console.error('Legacy learner fixture diagnostics:',isolated.failures,isolated.requests.slice(-8).map(x=>[x.method,x.path]));throw error;}finally{await context?.close();await isolated.close();}
+}
+async function pupilPass(page){
+ await page.goto(fixture.url+'student.html#invite='+invite);
+ await page.getByRole('heading',{name:'Fixture Student Invite'}).waitFor();
+ assert.equal(posts('student-invitations/register'),0);
+ assert.equal(await page.locator('#dashboard,#invitePreview,#representativeForm').count(),0,'legacy student owner survived React admission');
+ await page.getByRole('button',{name:'Принять приглашение',exact:true}).click();
+ await page.getByLabel('Логин',{exact:true}).fill('synthetic.student');
+ await page.getByLabel('Пароль',{exact:true}).fill(pupilPassword);
+ await page.getByRole('button',{name:'Зарегистрироваться',exact:true}).click();
+ await shell(page,'student').waitFor();
+ assert.equal(await shell(page,'student').count(),1);
+ assert.equal(posts('student-invitations/register'),1);
+ assert.equal(new URL(page.url()).hash,'');
+ await page.getByRole('heading',{name:'Fixture Student Invite',exact:true}).waitFor(); // authenticated class banner without board feature
+ const card=page.locator('[data-work-card="'+pupilAssignmentId+'"]');
+ const response=card.getByRole('textbox',{name:'Ваш ответ'});
+ const submit=card.getByRole('button',{name:'Отправить ответ'});
+ await response.waitFor();assert.equal(await submit.isDisabled(),true);
+ await response.fill('Синтетический ответ');const node=await response.elementHandle();
+ const learnerTheme=await appearanceOf(page,{theme:'jade',pair:'tall',finish:'marble'});
+ await assertTheme(card,learnerTheme);
+ assert.ok(await node.evaluate(el=>el.isConnected&&el.value==='Синтетический ответ'));
+ await goto(page,'files');await goto(page,'works');
+ assert.ok(await node.evaluate(el=>el.isConnected&&el.value==='Синтетический ответ'),'unsent draft lost between routes');
+ let releaseSubmit,entered;const pending=new Promise(resolve=>{entered=resolve;});const hold=new Promise(resolve=>{releaseSubmit=resolve;});
+ const submitUrl=fixture.origin+'/api/v1/homework/native/submissions';
+ await page.route(submitUrl,async route=>{entered();await hold;await route.continue();});
+ try{await submit.click();await Promise.race([pending,new Promise((_,reject)=>setTimeout(()=>reject(Error('Fixture POST did not start')),5000))]);await goto(page,'files');await goto(page,'works');await card.getByRole('button',{name:'Отправляем ответ…'}).waitFor();assert.ok(await node.evaluate(el=>el.isConnected&&el.readOnly));await goto(page,'files');}finally{releaseSubmit();}
+ await goto(page,'works');await page.unroute(submitUrl);
+ await card.getByRole('button',{name:'Обновить результат'}).click();
+ assert.equal(posts('homework/native/submissions'),1);
+ const history=page.locator('details.tas-student-history');
+ if(!await history.evaluate(el=>el.open))await history.locator('summary').click();
+ await page.getByText('Синтетический ответ',{exact:true}).waitFor();
+ await goto(page,'files');
+ const files=page.getByRole('region',{name:'Файлы от преподавателя',exact:true});
+ await files.waitFor();
+ await assertTheme(files,learnerTheme);
+ assert.ok(n(r=>r.path==='files'&&r.method==='GET')>0,'student protected files not read');
+ assert.equal(n(r=>r.path==='teacher/profile/appearance'&&r.side===undefined),0,'student must not contact teacher settings');
+ for(const width of [320,390,1440])await noOverflow(page,width);
+ await sensitive(page);report.push('Student canonical invitation title without boards → one register; theme and tab keep draft node; held POST across tabs, one submit and GET-only recovery when refresh fails');
+}
+async function fallback(){
+ const app=await makeIntegrationFixture({react:false});
+ const {context,page}=await tab(app);
+ try{
+  const assets=[];page.on('request',r=>assets.push(new URL(r.url()).pathname));
+  await page.goto(app.url+'teacher.html?tas-react=1#formula17-no-op');
+  await page.getByLabel('Почта преподавателя',{exact:true}).waitFor();
+  assert.equal(await page.locator('#tas-react-cabinet-root').count(),0);
+  assert.ok(!assets.some(a=>a.includes('/react/')));
+  report.push('Canonical marker absent: native unchanged even with query/hash');
+ }finally{await context.close();await app.close();}
+ const {context:failContext,page:fail}=await tab();
+ try{
+  await fail.route('**/react/teacher-react.css',route=>route.fulfill({status:404,body:''}));
+  await fail.goto(fixture.url+'teacher.html');
+  await fail.getByLabel('Почта преподавателя',{exact:true}).waitFor();
+  assert.equal(await fail.locator('#tas-react-cabinet-root').count(),0);
+  assert.ok(await fail.locator('#loginForm').isVisible());
+  report.push('Canonical package CSS missing: pre-auth native fallback with no duplicate owner');
+ }finally{await failContext.close();}
+}
+try{
+ const scenarioFailures=[];
+ const run=async(name,scenario)=>{try{await scenario();}catch(error){scenarioFailures.push(new Error(name+': '+String(error?.message||error)));}};
+ const cases=new Set((process.env.TAS_QA_CASES||'teacher,student,fallback').split(','));
+ assert.ok(cases.size&&[...cases].every(k=>['teacher','teacher-remaining','student','fallback','legacy-pupil','library-assign','class-statistics'].includes(k)));
+ if(cases.has('library-assign'))await run('Library native assignment targets',async()=>{const t=await tab();try{await libraryAssignPass(t.page);}finally{await t.context.close();}});
+ if(cases.has('class-statistics'))await run('Class Statistics',statisticsPass);
+ if(cases.has('teacher'))await run('Teacher canonical',async()=>{const teacher=await tab();try{await teacherPass(teacher.page);}finally{await teacher.context.close();}});
+ if(cases.has('teacher-remaining'))await run('Teacher classes/results and role boundary',async()=>{const teacher=await tab();try{await teacherRemaining(teacher.page);}finally{await teacher.context.close();}});
+ if(cases.has('legacy-pupil'))await run('Legacy learner native actions',legacyPupilPass);
+ if(cases.has('student'))await run('Student canonical',async()=>{const pupil=await tab();try{await pupilPass(pupil.page);}finally{await pupil.context.close();}});
+ if(cases.has('fallback'))await run('Canonical native fallback',fallback);
+ for(const row of report)console.log('PASS '+row);
+ if(scenarioFailures.length)throw new AggregateError(scenarioFailures,'Candidate scenarios failed');
+ assert.deepEqual(errors,[]);
+ assert.deepEqual(unexpected,[]);
+ assert.deepEqual(fixture.failures,[]);
+}catch(error){
+ console.error('Completed before failure:',report);
+ console.error('Last fixture names:',fixture.requests.slice(-12).map(r=>[r.method,r.path,r.query]));
+ console.error('Fixture failures:',fixture.failures);
+ console.error('Browser errors:',errors);
+ throw error;
+}finally{await browser.close();await fixture.close();}

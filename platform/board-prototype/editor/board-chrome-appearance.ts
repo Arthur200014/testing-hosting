@@ -1,0 +1,9 @@
+import {THEMES,PAIRS} from '../../frontend/src/appearance/preferences';
+import '../../frontend/src/assets/fonts/fonts.css';
+import '../../frontend/src/appearance/tokens.css';
+import './board-chrome-appearance.css';
+// Fixed approved identity values only; never receive styles, HTML, token or scene data.
+const names=['ink','muted','accent','focus','line','surface-edge','surface','surface-soft','dialog','field','field-hover','selected','primary','primary-ink','shadow','surface-texture','font','font-heading','wait','wait-bg','late','late-bg','radius-control','radius-panel'];
+let donor:HTMLElement|null=null;
+export function applyBoardChromeAppearance(value:unknown){if(!value||typeof value!=='object'||Array.isArray(value))return false;const record=value as Record<string,unknown>;const keys=['type','version','themeId','fontPairId','finish'];if(Object.keys(record).length!==keys.length||keys.some(k=>!Object.hasOwn(record,k))||record.type!=='tas:board-chrome-appearance'||record.version!==1)return false;const theme=THEMES.find(t=>t.id===record.themeId),font=PAIRS.find(p=>p.id===record.fontPairId);if(!theme||!font||(record.finish!=='glass'&&record.finish!=='marble'))return false;
+ if(!donor){donor=document.createElement('div');donor.hidden=true;donor.setAttribute('aria-hidden','true');donor.setAttribute('data-tas-appearance','');document.body.append(donor);}donor.dataset.themeId=theme.id;donor.dataset.typeBody=font.body;donor.dataset.typeHeading=font.heading;donor.dataset.finish=record.finish;const styles=getComputedStyle(donor),root=document.documentElement;for(const name of names){const val=styles.getPropertyValue('--tas-'+name).trim();if(val)root.style.setProperty('--tas-board-chrome-'+name,val);else root.style.removeProperty('--tas-board-chrome-'+name);}const scheme=styles.colorScheme;root.dataset.tasBoardChromeScheme=scheme==='light'?'light':'dark';root.dataset.tasBoardChrome=theme.id;return true;}

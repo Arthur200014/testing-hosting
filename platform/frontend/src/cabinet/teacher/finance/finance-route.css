@@ -1,0 +1,42 @@
+.tas-fin-route{font-family:var(--tas-font);color:var(--tas-ink);display:grid;gap:20px;min-width:0}
+.tas-fin-route *{box-sizing:border-box}
+.tas-fin-route :is(h1,h2,h3),.tas-fin-dialog h2{font-family:var(--tas-font-heading);line-height:1.2;margin:0}
+.tas-fin-route h1{font-size:clamp(2rem,4vw,2.7rem)}
+.tas-fin-route h2,.tas-fin-dialog h2{font-size:1.45rem}
+.tas-fin-route p,.tas-fin-route small{color:var(--tas-muted);line-height:1.5;overflow-wrap:anywhere;margin:0}
+.tas-fin-header,.tas-fin-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tas-fin-header{justify-content:space-between}
+.tas-fin-route button,.tas-fin-dialog button{font:inherit;min-height:44px;min-width:44px;padding:8px 14px;color:var(--tas-ink);background:var(--tas-surface-soft);border:1px solid var(--tas-line);border-radius:14px;cursor:pointer}
+.tas-fin-route button[aria-pressed=true]{background:var(--tas-selected);border-color:var(--tas-accent)}
+.tas-fin-route button:disabled,.tas-fin-dialog button:disabled{opacity:.55;cursor:not-allowed}
+.tas-fin-route :is(button,input,select):focus-visible,.tas-fin-dialog :is(button,input,select):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-fin-route .tas-fin-primary,.tas-fin-dialog .tas-fin-primary{background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent;font-weight:600}
+.tas-fin-panel{display:grid;gap:16px;min-width:0;padding:24px;border-radius:24px;border:1px solid var(--tas-surface-edge);background:var(--tas-surface)}
+.tas-fin-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:16px}
+.tas-fin-metrics>div{display:grid;gap:6px;min-width:0;padding:12px;border-inline-start:2px solid var(--tas-line)}
+.tas-fin-metrics span{color:var(--tas-muted);font-size:.875rem}
+.tas-fin-metrics strong{font-family:var(--tas-font-heading);font-size:clamp(1.3rem,2.5vw,2rem);overflow-wrap:anywhere}
+.tas-fin-chart{display:grid;grid-template-columns:repeat(12,minmax(20px,1fr));gap:10px;overflow:auto;min-width:0}
+.tas-fin-chart>div{display:grid;gap:8px;text-align:center;min-width:20px}
+.tas-fin-chart>div>span{display:flex;align-items:end;height:200px;background:var(--tas-surface-soft);border-radius:8px;overflow:hidden}
+.tas-fin-chart i{display:block;width:100%;border-radius:8px;background:var(--tas-accent)}
+.tas-fin-heat{overflow:auto;display:grid;gap:4px}
+.tas-fin-heat>div{display:grid;grid-template-columns:32px repeat(13,minmax(20px,1fr));gap:4px;min-width:390px}
+.tas-fin-heat i{min-height:24px;background:var(--tas-surface-soft);border-radius:5px;border:1px solid var(--tas-line)}
+.tas-fin-heat i.filled{background:var(--tas-accent)}
+.tas-fin-heat small{text-align:center}
+.tas-fin-route label,.tas-fin-dialog label{display:grid;gap:4px;min-width:0}
+.tas-fin-route :is(input,select),.tas-fin-dialog :is(input,select){min-height:44px;max-width:100%;min-width:0;color:var(--tas-ink);font:inherit;background:var(--tas-field);border:1px solid var(--tas-line);border-radius:12px;padding:8px}
+.tas-fin-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+.tas-fin-list{list-style:none;padding:0;margin:0}
+.tas-fin-list li{display:flex;align-items:center;gap:16px;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--tas-line)}
+.tas-fin-list li>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.tas-fin-dialog{width:min(580px,calc(100% - 24px));max-height:90vh;padding:24px;border-radius:24px;border:1px solid var(--tas-line);background:var(--tas-dialog,var(--tas-surface));color:var(--tas-ink);font-family:var(--tas-font)}
+.tas-fin-dialog::backdrop{background:rgb(0 0 0/.45)}
+.tas-fin-dialog form,.tas-fin-dialog fieldset{display:grid;gap:16px;border:0;padding:0;margin:0;min-width:0}
+.tas-fin-dialog form{margin-top:20px}
+.tas-fin-dialog footer{justify-content:flex-end}
+@media(max-width:980px){.tas-fin-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.tas-fin-panel{padding:14px}.tas-fin-list li{flex-wrap:wrap}.tas-fin-metrics{grid-template-columns:minmax(0,1fr)}.tas-fin-chart{grid-template-columns:repeat(12,minmax(28px,1fr))}}
+.tas-fin-price-row{display:grid;gap:12px;padding:16px 0;border-top:1px solid var(--tas-line)}
+.tas-fin-price-row fieldset{margin:0;padding:0;border:0;min-width:0}

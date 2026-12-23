@@ -108,7 +108,7 @@ async function permissionGranted(nav,name) {
   try{return (await nav?.permissions?.query({name:name==='mic'?'microphone':'camera'}))?.state==='granted';}
   catch{return false;}
 }
-export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch,sdkLoader=loadLiveKit,openBoard}) {
+export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch,sdkLoader=loadLiveKit,openBoard,mountPresentation=null}) {
   if(!['teacher','student'].includes(role))throw new TypeError('Unknown cabinet role');
   // The explicitly marked ordinary production cabinet and staging cabinet
   // both use same-origin assets and authenticated same-origin API requests.
@@ -146,10 +146,31 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   function showClosure(t) {
     if(t.closeFence)show(t,t.closeFence.phase,endCopy[t.closeFence.phase]);
   }
+  // The actual engine remains the sole owner of availability, write fences,
+  // device preferences, media tracks and Room. React reads this immutable view.
+  function publishReact(t) {
+    if(!active(t)||!t.ui?.react)return;const ui=t.ui,phase=t.uiPhase||'ready',fenced=!!t.closeFence;
+    const canJoin=joinable(t.availability),canStart=!!t.availability?.canStart,connected=phase==='connected',busy=['requesting','granted','reconnecting','leaving'].includes(phase);
+    const shareVisible=!fenced&&role==='teacher'&&canJoin;if(!shareVisible)t.shareHref=null;
+    const networkAllowed=privatePilot||production,weakVisible=networkAllowed&&connected&&!fenced&&t.camera&&t.handle?.weakLink===true;
+    const control=(visible,disabled=false)=>({visible:!!visible,disabled:!!disabled});
+    const deviceState=name=>({enabled:!!t[name],preference:!!prefs[name],selectedId:prefs[name+'Id'],devices:ui.devices[name],selectDisabled:!!(t.devicePending||t[name]||busy)});
+    ui.snapshot={admitted:!!t.availability,role,layout:t.boardFooter?'dock':'inline',phase,message:t.uiText||'',
+      primary:{...control(!fenced&&!busy&&!connected&&phase!=='leaveFailed'&&(canJoin||canStart)),label:canJoin?'Подключиться':'Начать звонок'},
+      refresh:{...control(fenced?t.closeFence.phase!=='ended'&&!t.endWrite&&!t.closeReading&&!busy:!busy&&!connected&&!canJoin&&!canStart,phase==='checkingRecovery'),label:fenced?'Проверить состояние':t.recovery?'Проверить связь':'Проверить звонок'},
+      mic:{...control(connected&&!fenced,t.devicePending),state:deviceState('mic')},camera:{...control(connected&&!fenced,t.devicePending),state:deviceState('camera')},
+      leave:{...control(connected||phase==='leaveFailed'||phase==='reconnecting'||fenced&&t.handle&&!busy),label:phase==='leaveFailed'?'Повторить выход':'Выйти из звонка'},
+      settingsVisible:!fenced&&!busy&&phase!=='leaveFailed',network:{text:weakVisible?weakLinkCopy:'',action:control(networkAllowed&&(weakVisible||connected&&!fenced&&t.networkCameraPending),t.devicePending)},
+      play:control(t.playVisible),board:control(typeof openBoard==='function'&&connected&&!fenced&&!t.boardSlot),end:control(role==='teacher'&&!fenced&&!busy&&phase!=='leaveFailed'&&t.availability?.canEnd&&canRemember(t,t.availability.session)),
+      share:control(shareVisible),shareHref:t.shareHref||null,shareRevision:t.shareRevision||0,roomEmpty:!!t.boardSlot&&!ui.media.querySelector('video')};
+    ui.wrap.dataset.callState=phase;ui.dock.dataset.callState=phase;for(const listener of ui.listeners)listener();
+  }
+  function setPlay(t,visible){if(t.ui?.react){t.playVisible=!!visible;publishReact(t);}else if(t.ui?.play)t.ui.play.hidden=!visible;}
   function show(t,phase,message) {
     if(!active(t))return;
     const {wrap,label,primary,mic,camera,leave,refresh,share,shareLink,end,board}=t.ui;
     t.uiPhase=phase;t.uiText=message;
+    if(t.ui.react){publishReact(t);return;}
     wrap.dataset.callState=phase;t.ui.dock.dataset.callState=phase;label.textContent=message;
     const fenced=!!t.closeFence;
     const canJoin=joinable(t.availability),canStart=!!t.availability?.canStart;
@@ -178,6 +199,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     renderWeakLink(t);
   }
   function renderWeakLink(t) {
+    if(t.ui?.react){publishReact(t);return;}
     if(!t.ui?.networkHint)return;
     const {networkHint:hint,networkAction:action,camera}=t.ui;
     const connected=t.uiPhase==='connected'&&!t.closeFence;
@@ -223,7 +245,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   function hide(t) {
     if(!active(t))return;
     t.ui?.wrap.remove();t.ui?.dock.remove();t.slot.hidden=true;if(t.boardSlot)t.boardSlot.hidden=true;
-    if(t.boardFooter)t.boardFooter.hidden=true;t.availability=null;t.recovery=false;
+    if(t.boardFooter)t.boardFooter.hidden=true;t.availability=null;t.recovery=false;publishReact(t);
   }
   function offerRecovery(t,error) {
     // Only keep a previously verified observed-pilot panel. No old credentials,
@@ -235,8 +257,17 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     show(t,'recovery',recoveryCopy);
     return true;
   }
+  function placeReact(t){
+    const ui=t.ui,slot=t.boardSlot||t.slot;
+    if(t.boardFooter&&ui.dock.parentNode!==t.boardFooter){
+      t.boardFooter.append(ui.dock);ui.dock.append(ui.statusBox,ui.dockControls,ui.shareLink);ui.dockControls.append(ui.play,ui.controls);t.boardFooter.hidden=false;
+    }else if(!t.boardFooter&&ui.controls.parentNode===ui.dockControls){ui.wrap.insertBefore(ui.statusBox,ui.remote);ui.wrap.append(ui.controls,ui.shareLink);ui.remote.append(ui.play);ui.dock.remove();}
+    if(ui.wrap.parentNode!==slot){if(ui.wrap.isConnected&&slot.isConnected&&typeof slot.moveBefore==='function')slot.moveBefore(ui.wrap,null);else slot.append(ui.wrap);}
+    t.slot.hidden=slot!==t.slot;slot.hidden=false;publishReact(t);
+  }
   function place(t) {
     if(!active(t)||!t.ui||!t.availability)return;
+    if(t.ui.react){placeReact(t);return;}
     const slot=t.boardSlot||t.slot;
     const {dock,statusBox,controls,shareLink,play,remote,wrap}=t.ui;
     if(t.boardFooter&&dock.parentNode!==t.boardFooter){
@@ -286,7 +317,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     }
     h.tracks.clear();
     t.ui.remote.hidden=t.ui.media.childElementCount===0;
-    if(!t.ui.media.querySelector('audio'))t.ui.play.hidden=true;
+    if(!t.ui.media.querySelector('audio'))setPlay(t,false);else publishReact(t);
   }
   async function disconnect(t,h) {
     if(!h)return;
@@ -359,7 +390,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   }
   function showAvailability(t,state) {
     t.recovery=false;t.availability=state;
-    if(!t.ui){installStyle(doc);t.ui=build(t);}
+    if(!t.ui){installStyle(doc);t.ui=typeof mountPresentation==='function'?buildReact(t):build(t);}
     place(t);
     const saved=state.state!==undefined&&state.session&&closureHistory.get(closureKey(t,state.session));
     if(saved)t.closeFence={...saved};
@@ -405,6 +436,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     for(const name of ['mic','camera']){
       const devices=await availableDevices(name);
       if(!active(t)||!t.ui)return;
+      if(t.ui.react){t.ui.devices[name]=devices.map(d=>({id:d.deviceId,label:d.label}));publishReact(t);continue;}
       const select=t.ui.deviceSelects[name],chosen=prefs[name+'Id'];
       select.replaceChildren();
       const def=element(doc,'option','По умолчанию');def.value='';select.append(def);
@@ -480,14 +512,14 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
         node.dataset.lessonCallTrack=track.kind;
         node.setAttribute('aria-label',track.kind==='video'?'Камера участника':'Звук участника');
         handle.tracks.set(pub.trackSid,{track,node});
-        t.ui.media.append(node);t.ui.remote.hidden=false;
-        node.play().catch(()=>{if(active(t)&&!handle.closed&&!handle.closing&&track.kind==='audio')t.ui.play.hidden=false;});
+        t.ui.media.append(node);t.ui.remote.hidden=false;publishReact(t);
+        node.play().catch(()=>{if(active(t)&&!handle.closed&&!handle.closing&&track.kind==='audio')setPlay(t,true);});
       });
       room.on(sdk.RoomEvent.TrackUnsubscribed,(track,pub)=>{
         const item=handle.tracks.get(pub.trackSid);
         if(item){track.detach(item.node);item.node.remove();handle.tracks.delete(pub.trackSid);}
         t.ui.remote.hidden=t.ui.media.childElementCount===0;
-        if(!t.ui.media.querySelector('audio'))t.ui.play.hidden=true;
+        if(!t.ui.media.querySelector('audio'))setPlay(t,false);else publishReact(t);
       });
       if(sdk.RoomEvent.Reconnecting&&sdk.RoomEvent.Reconnected){
         room.on(sdk.RoomEvent.Reconnecting,()=>{
@@ -572,6 +604,24 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       else if(handle.closed)try{await handle.room.disconnect();}catch{}
     }
   }
+  function buildReact(t){
+    const wrap=element(doc,'section');wrap.className='card tas-lesson-video';wrap.dataset.tasReactMedia='1';wrap.setAttribute('aria-label','Видеозвонок на занятии');
+    const heading=element(doc,'h2','Видеозвонок'),root=element(doc,'div');root.hidden=true;
+    const statusBox=element(doc,'div'),settings=element(doc,'div'),empty=element(doc,'div'),controls=element(doc,'div'),shareLink=element(doc,'div'),play=element(doc,'div');
+    const remote=element(doc,'div'),media=element(doc,'div');remote.className='tas-lesson-video-remote';remote.hidden=true;remote.append(media,play);
+    const dock=element(doc,'div');dock.className='tas-lesson-video-dock';dock.dataset.tasReactMedia='1';const dockControls=element(doc,'div');dockControls.className='tas-react-media-dock-controls';
+    wrap.append(root,heading,statusBox,settings,empty,remote,controls,shareLink);
+    const disabled={visible:false,disabled:true},initialDevice={enabled:false,preference:false,selectedId:'',devices:[],selectDisabled:true};
+    const ui={react:true,wrap,dock,dockControls,statusBox,settings,empty,controls,shareLink,play,remote,media,devices:{mic:[],camera:[]},listeners:new Set(),snapshot:{admitted:false,role,layout:'inline',phase:'ready',message:'',primary:{...disabled,label:'Подключиться'},refresh:{...disabled,label:'Проверить звонок'},mic:{...disabled,state:initialDevice},camera:{...disabled,state:initialDevice},leave:{...disabled,label:'Выйти из звонка'},settingsVisible:false,network:{text:'',action:disabled},play:disabled,board:disabled,end:disabled,share:disabled,shareHref:null,shareRevision:0,roomEmpty:false}};
+    const controller={role,getSnapshot:()=>ui.snapshot,subscribe:fn=>{ui.listeners.add(fn);return()=>ui.listeners.delete(fn);},primary:()=>void join(t),discover:()=>void discovery(t),toggleDevice:name=>{if(name==='mic'||name==='camera')void deviceAction(name);},
+      selectDevice:(name,id)=>{if(!active(t)||!['mic','camera'].includes(name)||ui.snapshot[name].state.selectDisabled||id&&!ui.devices[name].some(d=>d.id===id))return;savePrefs({[name+'Id']:id});publishReact(t);},
+      setPreference:(name,enabled)=>{if(!active(t)||!['mic','camera'].includes(name)||!ui.snapshot.settingsVisible)return;savePrefs({[name]:!!enabled});publishReact(t);},refreshDevices:()=>void refreshDevices(t),leave:()=>void leave(t),disableCameraForNetwork:()=>{if(ui.snapshot.network.action.visible&&!ui.snapshot.network.action.disabled)void deviceAction('camera',false,true);},
+      playRemoteAudio:()=>{if(active(t))Promise.all([...media.querySelectorAll('audio')].map(node=>node.play())).then(()=>setPlay(t,false),()=>{});},openBoard:()=>{if(typeof openBoard==='function')showBoard(t);},
+      ...(role==='teacher'?{endForEveryone:()=>void endForEveryone(t),showShareLink:()=>{if(!active(t)||t.closeFence||!joinable(t.availability))return;const href=new URL('./student.html',doc.location.href);href.hash='lesson-call='+t.id;t.shareHref=href.href;t.shareRevision=(t.shareRevision||0)+1;publishReact(t);}}:{})};
+    function deviceAction(name,next,fromWeakLink){return device(t,name,next,fromWeakLink);}
+    ui.dispose=mountPresentation({root,status:statusBox,controls,settings,play,share:shareLink,empty},controller);
+    return ui;
+  }
   function build(t) {
     const wrap=element(doc,'section');wrap.className='card tas-lesson-video';
     wrap.setAttribute('aria-label','Видеозвонок на занятии');
@@ -650,6 +700,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(fence)rememberClosure(old,old.endWrite&&fence.phase==='ending'&&!fence.accepted
       ?{...fence,phase:'endUnknown'}:fence);
     old.controller.abort();
+    try{old.ui?.dispose?.();}catch{}
     old.ui?.wrap.remove();old.ui?.dock.remove();old.slot.hidden=true;if(old.boardSlot)old.boardSlot.hidden=true;
     if(old.boardFooter)old.boardFooter.hidden=true;
     if(old.handle)void disconnect(old,old.handle).catch(()=>{});
