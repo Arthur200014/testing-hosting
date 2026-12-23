@@ -1,4 +1,6 @@
 using System.Buffers;
+using System.Globalization;
+using System.Numerics;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -105,11 +107,32 @@ internal static partial class StudioDocument
             !InRange(rubric.GetProperty("tolerance"), 0, MaxMagnitude, out var tolerance))
             return false;
         if (tolerance == 0) return answer == correct;
-        var error = Math.Abs(answer - correct);
-        // Same IEEE-754 policy as the teacher's local preview. Exact answers are not widened.
-        const double unitRoundoff = 2.220446049250313e-16; // JS Number.EPSILON
-        var slack = 4 * unitRoundoff * Math.Max(Math.Max(Math.Abs(answer), Math.Abs(correct)), tolerance);
-        return error <= tolerance || error - tolerance <= slack;
+        // The v1 contract is binary64 on the wire, with decimal-distance grading
+        // over each value's shortest round-tripping form. Compare at a common
+        // decimal scale without floating epsilon or fixed-width rounding.
+        return BigInteger.Abs(ScaleDecimal(answer) - ScaleDecimal(correct)) <= ScaleDecimal(tolerance);
+    }
+
+    internal static bool TryNumericAnswer(JsonElement value, out double result) =>
+        InRange(value, -MaxMagnitude, MaxMagnitude, out result);
+
+    private static BigInteger ScaleDecimal(double value)
+    {
+        var raw = value.ToString("R", CultureInfo.InvariantCulture);
+        var digits = raw.AsSpan();
+        var negative = digits[0] == '-';
+        if (negative) digits = digits[1..];
+        var exponentAt = digits.IndexOfAny('e', 'E');
+        var exponent = exponentAt < 0 ? 0 : int.Parse(digits[(exponentAt + 1)..], CultureInfo.InvariantCulture);
+        if (exponentAt >= 0) digits = digits[..exponentAt];
+        var point = digits.IndexOf('.');
+        var fractionLength = point < 0 ? 0 : digits.Length - point - 1;
+        var significand = BigInteger.Zero;
+        foreach (var character in digits)
+            if (character != '.') significand = significand * 10 + (character - '0');
+        // ±1e9, minimum nonzero 1e-12, and binary64's shortest form (≤17 significant digits).
+        var scaled = significand * BigInteger.Pow(10, 28 + exponent - fractionLength);
+        return negative ? -scaled : scaled;
     }
 
     private static StudioDocumentIssue? ValidateGraph(JsonElement block, string path)
@@ -245,9 +268,18 @@ internal static partial class StudioDocument
     private static bool InRange(JsonElement value, double min, double max, out double result)
     {
         result = default;
-        return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out result) &&
-            double.IsFinite(result) && result >= min && result <= max &&
-            (result == 0 || Math.Abs(result) >= 1e-12);
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out result) ||
+            !double.IsFinite(result) || result < min || result > max)
+            return false;
+        if (result != 0) return Math.Abs(result) >= 1e-12;
+        // Reject nonzero tokens that underflowed during binary64 parsing. Rewriting
+        // one as zero would change the author's rubric or an exact pupil answer.
+        foreach (var digit in value.GetRawText())
+        {
+            if (digit is 'e' or 'E') break;
+            if (digit is >= '1' and <= '9') return false;
+        }
+        return true;
     }
     private static bool IsV1(JsonElement value) => InRange(value, 1, 1, out _);
     private static StudioDocumentIssue Issue(string code, string path) => new(code, path);

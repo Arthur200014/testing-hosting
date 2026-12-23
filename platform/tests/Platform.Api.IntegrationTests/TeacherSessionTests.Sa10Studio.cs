@@ -20,9 +20,11 @@ public sealed partial class TeacherSessionTests
     {
         var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")
             ?? throw new InvalidOperationException("The disposable Studio test database is required."));
-        if (connection.Host is not ("127.0.0.1" or "localhost" or "::1") ||
-            connection.Database?.Contains("test", StringComparison.OrdinalIgnoreCase) != true)
-            throw new InvalidOperationException("Studio test requires an isolated local database with test in its name.");
+        var loopback = connection.Host is "127.0.0.1" or "localhost" or "::1";
+        var composeFixture = connection.Host == "test-db" && connection.Database == "platform_tests" &&
+            connection.Username == "platform_tests";
+        if ((!loopback || connection.Database?.Contains("test", StringComparison.OrdinalIgnoreCase) != true) && !composeFixture)
+            throw new InvalidOperationException("Studio test requires the isolated loopback or Compose fixture database.");
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         var ct = lifetime.Token;
         await using (var scope = factory.Services.CreateAsyncScope())

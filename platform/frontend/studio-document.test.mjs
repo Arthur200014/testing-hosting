@@ -99,6 +99,10 @@ test('teacher numeric preview decimal comma, exact zero tolerance, and borderlin
  assert.equal(matchesStudioPreviewRubric(.3,{correctAnswer:.2,tolerance:.1}),true);
  assert.equal(matchesStudioPreviewRubric(.3001,{correctAnswer:.2,tolerance:.1}),false);
  assert.equal(matchesStudioPreviewRubric(1.0001,{correctAnswer:1,tolerance:0}),false);
+ assert.equal(matchesStudioPreviewRubric(999999999.9999999,{correctAnswer:1e9,tolerance:1e-12}),false);
+ assert.equal(matchesStudioPreviewRubric(-1e-12,{correctAnswer:1e9,tolerance:1e9}),false);
+ assert.equal(matchesStudioPreviewRubric(1e-12,{correctAnswer:1e9,tolerance:1e9}),true);
+ assert.equal(matchesStudioPreviewRubric(1.0000000000000002e-12,{correctAnswer:0,tolerance:1e-12}),false);
 });
 
 test('structural schema and renderer share the same allowlisted v1 component types',async()=>{

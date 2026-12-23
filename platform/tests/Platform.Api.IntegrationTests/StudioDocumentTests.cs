@@ -43,6 +43,7 @@ public sealed class StudioDocumentTests
     [InlineData("\"step\":0.25", "\"step\":0.000001", "invalid_parameter")]
     [InlineData("\"x\":1,\"y\":1", "\"x\":0,\"y\":1", "unordered_points")]
     [InlineData("\"correctAnswer\":1", "\"correctAnswer\":1e-20", "invalid_number")]
+    [InlineData("\"correctAnswer\":1", "\"correctAnswer\":1e-90000", "invalid_number")]
     [InlineData("\"correctAnswer\":1", "\"correctAnswer\":1e1000", "invalid_number")]
     [InlineData("\"tolerance\":0", "\"tolerance\":-1", "invalid_number")]
     [InlineData("\"tolerance\":0", "\"tolerance\":0,\"secret\":42", "unexpected_field")]
@@ -83,5 +84,17 @@ public sealed class StudioDocumentTests
         Assert.False(StudioDocument.MatchesNumericRubric(0.3001, tolerant.RootElement));
         Assert.False(StudioDocument.MatchesNumericRubric(1.0001, exact.RootElement));
         Assert.False(StudioDocument.MatchesNumericRubric(double.NaN, exact.RootElement));
+        using var narrow = JsonDocument.Parse("""{"correctAnswer":1000000000,"tolerance":1e-12}""");
+        Assert.False(StudioDocument.MatchesNumericRubric(999999999.9999999, narrow.RootElement));
+        using var wide = JsonDocument.Parse("""{"correctAnswer":1000000000,"tolerance":1000000000}""");
+        Assert.False(StudioDocument.MatchesNumericRubric(-1e-12, wide.RootElement));
+        Assert.True(StudioDocument.MatchesNumericRubric(1e-12, wide.RootElement));
+        using var tiny = JsonDocument.Parse("""{"correctAnswer":0,"tolerance":1e-12}""");
+        Assert.False(StudioDocument.MatchesNumericRubric(1.0000000000000002e-12, tiny.RootElement));
+        using var underflow = JsonDocument.Parse("1e-90000");
+        Assert.False(StudioDocument.TryNumericAnswer(underflow.RootElement, out _));
+        using var zero = JsonDocument.Parse("-0.000e-90000");
+        Assert.True(StudioDocument.TryNumericAnswer(zero.RootElement, out var answer));
+        Assert.Equal(0d, answer);
     }
 }

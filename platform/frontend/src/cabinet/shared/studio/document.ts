@@ -156,11 +156,16 @@ export function parseStudioNumericAnswer(value:string):number|null{
  const n=Number(normalized);
  return range(n,-magnitude,magnitude)?n:null;
 }
+function scaleStudioDecimal(value:number):bigint{
+ const [mantissa,exponent='0']=Math.abs(value).toString().split('e');
+ const [integer,fraction='']=mantissa.split('.');
+ // At most 17 significant digits, and the smallest allowed nonzero value is 1e-12.
+ const scaled=BigInt(integer+fraction)*10n**BigInt(28+Number(exponent)-fraction.length);
+ return value<0?-scaled:scaled;
+}
 export function matchesStudioPreviewRubric(value:number,rubric:StudioRubric):boolean{
- if(!range(value,-magnitude,magnitude))return false;
+ if(!range(value,-magnitude,magnitude)||!range(rubric.correctAnswer,-magnitude,magnitude)||!range(rubric.tolerance,0,magnitude))return false;
  if(rubric.tolerance===0)return value===rubric.correctAnswer;
- const error=Math.abs(value-rubric.correctAnswer);
- // Handle representation of decimal boundaries, without widening exact answers.
- const slack=4*Number.EPSILON*Math.max(Math.abs(value),Math.abs(rubric.correctAnswer),rubric.tolerance);
- return error<=rubric.tolerance||error-rubric.tolerance<=slack;
+ const difference=scaleStudioDecimal(value)-scaleStudioDecimal(rubric.correctAnswer);
+ return (difference<0n?-difference:difference)<=scaleStudioDecimal(rubric.tolerance);
 }
