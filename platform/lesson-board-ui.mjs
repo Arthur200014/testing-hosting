@@ -99,7 +99,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       const pending=typeof pendingCheck==='function'?pendingCheck():status&&!['Сохранено','Загрузка доски','Нет доступа к занятию'].includes(status);
       if (pending && !window.confirm('На доске могут быть несохранённые правки. Закрыть доску?')) return false;
       close();
-      if (classTarget) history.replaceState(null, '', location.pathname + location.search);
+      if (classTarget) history.replaceState(history.state, '', location.pathname + location.search);
       const focusTargets = [opener?.matches(openerSelector) ? opener : null,
         ...document.querySelectorAll(openerSelector), opener,
         document.getElementById(role === 'student' ? 'dashboard' : 'teacherMain'),
@@ -284,7 +284,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
   function openClass(id, kind, backLabel = 'Назад к классу', sourceSelector = null) {
     if (!boardIdPattern.test(id) || !['individual','group'].includes(kind)) return false;
     const opened = open(id, backLabel, false, kind, sourceSelector);
-    if (opened) history.replaceState(null, '', '#class-board=' + kind + '/' + id);
+    if (opened) history.replaceState(history.state, '', '#class-board=' + kind + '/' + id);
     return opened;
   }
   function restoreClass() {

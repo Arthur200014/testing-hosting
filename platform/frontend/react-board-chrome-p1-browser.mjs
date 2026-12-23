@@ -97,10 +97,11 @@ try {
   await chooseSelect(settings.getByRole('combobox',{name:'Отделка'}), 'marble');
   await settings.getByRole('button',{name:'Готово'}).click();
   await page.locator('[data-cabinet-nav="boards"]').click();
+  const boardHistory=await page.evaluate(()=>history.state?.tasTeacherNav);assert.ok(boardHistory&&boardHistory.v===1);
   const openButton=page.getByRole('button',{name:'Открыть доску: '+teacherRows.north.className});
   await openButton.click();
   const modal=page.getByRole('dialog',{name:'Доска класса'}), iframe=modal.locator('iframe'), back=modal.getByRole('button',{name:'Назад к доскам'});
-  await modal.waitFor();assert.ok(await back.evaluate(n=>n===document.activeElement));
+  await modal.waitFor();assert.deepEqual(await page.evaluate(()=>history.state?.tasTeacherNav),boardHistory);assert.ok(new URL(page.url()).hash.startsWith('#class-board='));assert.ok(await back.evaluate(n=>n===document.activeElement));
   assert.equal(await iframe.count(),1);assert.equal(await iframe.getAttribute('src'),boardPath);
   const editor=await (await iframe.elementHandle()).contentFrame();assert.ok(editor);
   await editor.getByText('Редактирование',{exact:true}).waitFor();await editor.locator('html[data-tas-board-chrome=rose]').waitFor();
@@ -193,9 +194,10 @@ try {
    const fb=await filesDialog.boundingBox();assert.ok(fb.x>=0&&fb.x+fb.width<=width+1);
    await dismiss.click();assert.ok(await files.evaluate(n=>n===document.activeElement));
   }
-  await back.click();await modal.waitFor({state:'detached'});
+  await back.click();await modal.waitFor({state:'detached'});assert.deepEqual(await page.evaluate(()=>history.state?.tasTeacherNav),boardHistory);assert.equal(new URL(page.url()).hash,'');
   assert.ok(await openButton.evaluate(n=>n===document.activeElement));
   assert.equal(await page.locator('dialog iframe').count(),0);
+  await page.evaluate(()=>history.back());await page.locator('[data-tas-react-shell][data-cabinet-route="home"]').waitFor();assert.equal(new URL(page.url()).searchParams.get('tas-view'),'home');
   assert.equal(allowedFonts.size>=8,true);
   assert.deepEqual(failures,[]);assert.deepEqual(fixture.failures,[]);
   console.log('P1_BOARD_CHROME_PASS: actual canonical cabinet/editor, benign route fixtures only, 1440/390/320; untouched workspace and real services not tested');

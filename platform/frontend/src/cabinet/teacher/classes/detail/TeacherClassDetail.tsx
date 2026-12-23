@@ -98,9 +98,10 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    {item.members.length?<ul className="tas-detail-list">{item.members.map(m=><li key={m.membershipId}><div className="tas-detail-identity">
     <i aria-hidden="true">{initials(m.name)}</i><div>{navigation.student?<button type="button" className="tas-detail-text" onClick={()=>navigation.student?.(m.membershipId,target)}>{m.name} ↗</button>:<strong>{m.name}</strong>}
     <span>{m.programName}{group?' · '+(m.approved?'Допущен':'Ожидает подтверждения'):''}</span></div></div>
-    {group?<div className="tas-detail-row">
-     {editable&&!m.approved?<button type="button" onClick={()=>{writer.setError('');setOpened({kind:'approve',membershipId:m.membershipId});}}>Подтвердить</button>:null}
-     {canInvite?<button type="button" onClick={()=>openInvite(m.membershipId)}>Личная ссылка</button>:null}
+    {(group||m.approved&&navigation.studentLearning)?<div className="tas-detail-row">
+     {m.approved&&navigation.studentLearning?<><button type="button" aria-label={'ДЗ ученика: '+m.name} onClick={()=>{if(form.discard())navigation.studentLearning?.(m.membershipId,target,'tasks',showTab);}}>ДЗ</button><button type="button" aria-label={'Результаты ученика: '+m.name} onClick={()=>{if(form.discard())navigation.studentLearning?.(m.membershipId,target,'results',showTab);}}>Результаты</button></>:null}
+     {group&&editable&&!m.approved?<button type="button" onClick={()=>{writer.setError('');setOpened({kind:'approve',membershipId:m.membershipId});}}>Подтвердить</button>:null}
+     {group&&canInvite?<button type="button" onClick={()=>openInvite(m.membershipId)}>Личная ссылка</button>:null}
     </div>:null}
    </li>)}</ul>:<p>В классе пока нет учеников.</p>}
  </DetailPanel>;

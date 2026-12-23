@@ -80,7 +80,7 @@
   border-bottom:1px solid var(--tas-line);
   background:var(--tas-dialog-background);
 }
-[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :last-child {padding-bottom:14px}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :nth-last-child(1 of :not(.tas-action-tooltip)) {padding-bottom:14px}
 [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > form {margin:0;padding:0;min-block-size:0;grid-auto-rows:max-content;align-content:start}
 [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] :is(form>footer,form>.tas-classes-actions,.tas-classes-actions:last-child) {
   position:sticky;bottom:0;z-index:4;
@@ -132,3 +132,5 @@ html:has([data-tas-appearance]:is([data-theme-id=copper],[data-theme-id=pearl],[
 html:has([data-tas-appearance] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet,.tas-dz-drawer)[open]) {
   overflow:hidden;
 }
+
+[data-tas-appearance][data-theme-id] button[data-confirm-danger=true]{color:var(--tas-late);background:var(--tas-late-bg);border-color:var(--tas-late)}

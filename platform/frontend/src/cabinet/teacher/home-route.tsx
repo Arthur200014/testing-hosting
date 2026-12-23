@@ -1,3 +1,5 @@
+import {LoadingState,ErrorState} from '../shared/ReadState';
+import {Button,IconButton} from '../shared/Button';
 import {ActionIcon,type ActionIconName} from "../action-icon";
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
@@ -10,8 +12,8 @@ const formatDay=(day:string)=>new Intl.DateTimeFormat('ru-RU',{timeZone:moscow,w
 const formatDate=(date:string|null)=>date&&Number.isFinite(Date.parse(date))?new Intl.DateTimeFormat('ru-RU',{timeZone:moscow,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(date)):'Срок не указан';
 const money=(n:number)=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(n);
 function ReadState<T>({section,retry,children}:{section:HomeSection<T>;retry:()=>void;children:(value:T)=>ReactNode}){
- if(section.status==='loading')return <p role="status" className="tas-home-message">Загружаем данные…</p>;
- if(section.status==='error')return <div className="tas-home-message" role="alert">Не удалось загрузить данные. <button type="button" className="tas-home-link" onClick={retry}>Повторить</button></div>;
+ if(section.status==='loading')return <LoadingState className="tas-home-message">Загружаем данные…</LoadingState>;
+ if(section.status==='error')return <ErrorState className="tas-home-message">Не удалось загрузить данные. <button type="button" className="tas-home-link" onClick={retry}>Повторить</button></ErrorState>;
  return section.value!==null?children(section.value):null;
 }
 type Props={reader:TeacherHomeReader;onAction:(action:TeacherHomeAction)=>void|Promise<void>};
@@ -31,7 +33,10 @@ export function TeacherHomeRoute({reader,onAction}:Props){
   setBusy(true);setError('');
   try{await onAction(action);}catch{setError('Не удалось открыть раздел. Попробуйте ещё раз.');}finally{setBusy(false);}
  };
- const button=(label:string,action:TeacherHomeAction,primary=false,icon?:ActionIconName)=><button type="button" disabled={busy} className={(primary?'tas-home-primary':'tas-home-secondary')+(icon?' tas-action-icon':'')} aria-label={icon?label:undefined} title={icon?label:undefined} data-home-action={action.kind} {...(action.kind==='lesson'?{'data-home-lesson':action.id}:{})} onClick={()=>void invoke(action)}>{icon?<ActionIcon name={icon}/>:label}</button>;
+ const button=(label:string,action:TeacherHomeAction,primary=false,icon?:ActionIconName)=>{
+  const props={disabled:busy,className:primary?'tas-home-primary':'tas-home-secondary','data-home-action':action.kind,...(action.kind==='lesson'?{'data-home-lesson':action.id}:{}),onClick:()=>void invoke(action)};
+  return icon?<IconButton {...props} icon={icon} label={label} variant={primary?'primary':'secondary'}/>:<Button {...props} variant={primary?'primary':'secondary'}>{label}</Button>;
+ };
  const retry=()=>void reader.refresh();
  const assignmentRows=(rows:HomeAssignment[],kind:'review'|'pending')=>
   <ul className="tas-home-work-list">{rows.slice(0,3).map(row=><li key={row.id} data-status={kind==='review'?'review':row.overdue?'late':'pending'}><div className="tas-home-work-label"><strong>{row.name}</strong><span>{row.title}</span><small>{kind==='review'?'Сдано '+formatDate(row.submitted):row.overdue?'Срок прошёл · '+formatDate(row.deadline):row.deadline?'Срок · '+formatDate(row.deadline):'Срок не указан'}</small></div>{button(kind==='review'?'Проверить':'Открыть',{kind:'review',key:row.key,assignmentId:row.id},false,kind==='pending'?'open':undefined)}</li>)}</ul>;
@@ -46,7 +51,7 @@ export function TeacherHomeRoute({reader,onAction}:Props){
   {error&&<p role="alert" className="tas-home-error">{error}</p>}
   <div className="tas-home-agenda-grid" data-has-selection={Boolean(selected)}>
    <section data-tas-surface className="tas-home-panel tas-home-agenda" aria-label="Расписание">
-    <header className="tas-home-panel-head"><div><p className="tas-home-kicker">Расписание</p><h2>{day===today?'Сегодня':formatDay(day)}</h2></div><div className="tas-home-day-nav"><button className="tas-action-icon" type="button" aria-label="Предыдущий день" title="Предыдущий день" onClick={()=>reader.moveDay(-1)}><ActionIcon name="left"/></button><button type="button" onClick={reader.setToday} disabled={day===today}>Сегодня</button><button className="tas-action-icon" type="button" aria-label="Следующий день" title="Следующий день" onClick={()=>reader.moveDay(1)}><ActionIcon name="right"/></button></div></header>
+    <header className="tas-home-panel-head"><div><p className="tas-home-kicker">Расписание</p><h2>{day===today?'Сегодня':formatDay(day)}</h2></div><div className="tas-home-day-nav"><IconButton icon="left" label="Предыдущий день" type="button" onClick={()=>reader.moveDay(-1)}/><button type="button" onClick={reader.setToday} disabled={day===today}>Сегодня</button><IconButton icon="right" label="Следующий день" type="button" onClick={()=>reader.moveDay(1)}/></div></header>
     <ReadState section={lessons} retry={retry}>{items=><>
      {items.length>0?<><div className="tas-home-progress-label"><span>Проведено занятий</span><strong>{complete} из {items.length}</strong></div><progress aria-label="Проведено занятий" value={complete} max={items.length}/><ul className="tas-home-timeline">{items.map(row=><li key={row.id}><button className="tas-home-lesson-row" type="button" aria-pressed={selected?.id===row.id} data-home-select={row.id} data-completed={row.completed} onClick={()=>setSelection({day,id:row.id})}><span className="tas-home-time">{row.time}</span><span className="tas-home-line-dot" aria-hidden="true"/><span className="tas-home-lesson-label"><strong>{row.name}</strong><small>{row.completed?'Проведено':'Запланировано'}</small></span><span className="tas-home-arrow" aria-hidden="true">›</span></button></li>)}</ul></>:<div className="tas-home-empty"><strong>Свободный день</strong><p className="tas-home-message">На этот день занятий пока нет.</p></div>}
     </>}</ReadState>

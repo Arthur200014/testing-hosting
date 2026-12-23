@@ -57,7 +57,7 @@ function Confirmation({item,close}:{item:Confirm;close:()=>void}){
   </dialog>;
 }
 
-function ScopedProfile({controller,initialTab}:{controller:TeacherProfileHost;initialTab:Tab}){
+function ScopedProfile({controller,initialTab,shellNavigation}:{controller:TeacherProfileHost;initialTab:Tab;shellNavigation?:boolean}){
   const host=useRef(controller);host.current=controller;
   const [tab,setTab]=useState<Tab>(initialTab==='team'&&controller.role!=='owner'?'personal':initialTab);
   const mounted=useRef(true),operation=useRef(false),dirtyNow=useRef(false);
@@ -183,7 +183,7 @@ function ScopedProfile({controller,initialTab}:{controller:TeacherProfileHost;in
         <button type="button" disabled={!dirty} onClick={()=>{finishEditing();setNotice(null);}}>Отменить</button></div>
       </fieldset>
     </form>;
-  const listTabs=[['personal','Личные данные'],['reminders','Уведомления'],['payment','Реквизиты'],['password','Пароль'],...(canOwn?[['team','Доступ команды']]:[])] as [Tab,string][];
+  const listTabs=[['personal','Личные данные'],['reminders','Уведомления'],['payment','Реквизиты'],['password','Пароль'],...(canOwn&&!shellNavigation?[['team','Доступ команды']]:[])] as [Tab,string][];
   function teamView(){
     if(!canOwn)return <Panel title="Доступ команды"><p>Управление доступно только владельцу рабочего пространства.</p><button onClick={()=>leave('personal')}>В профиль</button></Panel>;
     if(!team.value&&!invitation)return <Loading title="Доступ команды" error={team.phase==='error'} retry={readTeam}/>;
@@ -243,18 +243,18 @@ function ScopedProfile({controller,initialTab}:{controller:TeacherProfileHost;in
   return <section className="tas-account-route" aria-label="Профиль преподавателя">
     <header className="tap-heading"><h1 tabIndex={-1} ref={heading}>{tab==='team'?'Доступ команды':'Профиль'}</h1>
       {account.value&&<p>{roleName(account.value.role)} · {account.value.workspace}</p>}</header>
-    <nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
-      <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>
+    {(!shellNavigation||initialTab!=='team')&&<nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
+      <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>}
     <Status notice={notice}/>
     <div className="tap-layout"><div className="tap-work">{content}</div><aside className="tas-account-context" aria-label="Сведения о кабинете">
       <Panel title="Кабинет ученика"><p className="tap-muted">Вход для ученика и представителя.</p><a href="./student.html">Открыть кабинет ученика</a></Panel>
-      {controller.onSubscriptions&&<Panel title="Абонементы учеников"><p className="tap-muted">Управляйте пакетами занятий в разделе «Оплата».</p>
+      {controller.onSubscriptions&&<Panel title="Абонементы учеников"><p className="tap-muted">Управляйте пакетами занятий в разделе «Абонементы».</p>
       <button disabled={busy} onClick={()=>{if(guard())controller.onSubscriptions?.();}}>К абонементам</button></Panel>}
     </aside></div>
     {confirm&&<Confirmation item={confirm} close={()=>setConfirm(null)}/>}
   </section>;
 }
 
-export function TeacherProfileRoute({controller,initialTab='personal'}:{controller:TeacherProfileHost;initialTab?:Tab}){
-  return <ScopedProfile key={controller.scopeKey+':'+controller.role+':'+initialTab} controller={controller} initialTab={initialTab}/>;
+export function TeacherProfileRoute({controller,initialTab='personal',shellNavigation}:{controller:TeacherProfileHost;initialTab?:Tab;shellNavigation?:boolean}){
+  return <ScopedProfile key={controller.scopeKey+':'+controller.role+':'+initialTab} controller={controller} initialTab={initialTab} shellNavigation={shellNavigation}/>;
 }

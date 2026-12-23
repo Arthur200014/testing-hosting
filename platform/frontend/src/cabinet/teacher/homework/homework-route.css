@@ -69,6 +69,7 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
 .tas-dz-form legend{font-weight:600;padding-inline:5px}
 .tas-dz-form textarea{resize:vertical;min-block-size:85px}
 .tas-dz-form-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tas-dz-grade-actions{justify-content:flex-end}
 .tas-dz-grade{display:grid;gap:6px;color:var(--tas-ok,#bcedd9)}
 @media(max-width:700px){
   .tas-dz .tas-dz-stage-tabs button{padding:8px 12px;gap:4px;flex-direction:column;justify-content:center;text-align:center;min-block-size:60px;font-size:.875rem}

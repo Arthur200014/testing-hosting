@@ -90,11 +90,11 @@ export function atlasPresenters(options:AtlasOptions={}){
  };
  const profile:TeacherRoutePresenter=(_snapshot,controller)=>{
   const host=profileHost(controller);
-  return host?<TeacherProfileRoute controller={host}/>:null;
+  return host?<TeacherProfileRoute shellNavigation controller={host}/>:null;
  };
  const workspaceAccess:TeacherRoutePresenter=(_snapshot,controller)=>{
   const host=profileHost(controller);
-  return host?.role==='owner'?<TeacherProfileRoute controller={host} initialTab="team"/>:null;
+  return host?.role==='owner'?<TeacherProfileRoute shellNavigation controller={host} initialTab="team"/>:null;
  };
  const boards:TeacherRoutePresenter=(snapshot,controller)=>{
   const engine=options.board;

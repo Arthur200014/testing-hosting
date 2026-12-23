@@ -1,3 +1,4 @@
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
@@ -22,15 +23,7 @@ const adminTitles={catalog:'Добавить внешнюю работу',templa
 function Drawer({label,close,busy,children}:{label:string;close:()=>void;busy:boolean;children:ReactNode}) {
   const node=useRef<HTMLDialogElement>(null);
   const title=useId();
-  useEffect(()=>{
-    const dialog=node.current;
-    const trigger=document.activeElement instanceof HTMLElement ? document.activeElement:null;
-    if(dialog&&!dialog.open)dialog.showModal();
-    return ()=>{
-      if(dialog?.open)dialog.close();
-      if(trigger?.isConnected) trigger.focus({preventScroll:true});
-    };
-  },[]);
+  useNativeDialog(node);
   return <dialog ref={node} className="tas-dz-drawer" aria-labelledby={title} aria-busy={busy}
     onCancel={e=>{e.preventDefault();close();}}>
     <header className="tas-dz-drawer-head"><h2 id={title}>{label}</h2><button type="button" className="tas-action-icon tas-dz-close" aria-label="Закрыть" onClick={close} disabled={busy} title="Закрыть"><ActionIcon name="close"/></button></header>
@@ -242,8 +235,8 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard}:P
             <label><span>Оценка, %</span><input required type="number" inputMode="numeric" min="0" max="100" step="1" value={gradeScore}
               disabled={busy||locked} onChange={e=>{setGradeScore(e.currentTarget.value);setDirty(true);}}/></label>
             <label><span>Комментарий</span><textarea rows={3} maxLength={2000} value={feedback} disabled={busy||locked} onChange={e=>{setFeedback(e.currentTarget.value);setDirty(true);}}/></label>
-            <div className="tas-dz-form-actions"><button type="submit" className="tas-dz-primary" disabled={busy}>{busy?'Сохраняем…':locked?'Повторить проверку':'Сохранить оценку'}</button>
-              <button type="button" disabled={busy||locked} onClick={()=>{setGradeScore('');setFeedback('');setDirty(false);setError('');}}>Сбросить</button></div>
+            <div className="tas-dz-form-actions tas-dz-grade-actions"><button type="button" disabled={busy||locked} onClick={()=>{setGradeScore('');setFeedback('');setDirty(false);setError('');}}>Сбросить</button>
+              <button type="submit" className="tas-dz-primary" disabled={busy}>{busy?'Сохраняем…':locked?'Повторить проверку':'Сохранить оценку'}</button></div>
           </form>}
           {selected.scorePercent!=null&&<div className="tas-dz-grade"><strong>{selected.scorePercent}%</strong>{selected.teacherFeedback&&<p className="tas-dz-text">{selected.teacherFeedback}</p>}</div>}
         </>:<p>Внешняя работа. Её результат доступен в истории, ручная проверка не нужна. {safeExternal(selected.url)&&<a href={safeExternal(selected.url)} target="_blank" rel="noopener noreferrer">Открыть материал ↗</a>}</p>}

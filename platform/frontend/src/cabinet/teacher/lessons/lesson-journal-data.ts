@@ -10,7 +10,7 @@ export const REACTIONS = {positive:'Хорошо',neutral:'Обычно',negativ
 export type Reaction=keyof typeof REACTIONS;
 type Resource='materials'|'homework'|'recordings'|'program'|'interactive'|'call'|'board';
 export type LessonNavigation = {kind:'back';lessonId:string} | {kind:'class';lessonId:string;classId:string;classKind:'group'|'individual'} |
-  {kind:'student';lessonId:string;membershipId:string} | {kind:Resource;lessonId:string};
+  {kind:'student';lessonId:string;membershipId:string;tab?:'tasks'|'results'} | {kind:Resource;lessonId:string};
 export type LessonContext={
   classId:string|null;classKind:'group'|'individual'|null;classLabel:string;isArchived:boolean;canNavigateClass:boolean;
   canEditAttendance:boolean;canEditResults:boolean;canNavigateStudent:boolean;

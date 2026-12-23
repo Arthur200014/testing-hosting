@@ -103,3 +103,5 @@
 .tas-period-week-head>div.is-today{border-color:var(--tas-emphasis-edge,var(--tas-accent))}
 .tas-period-route .tas-period-week-nav button{min-width:44px}
 @container(max-width:350px){.tas-period-week-nav>div{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.tas-period-route .tas-period-month-cell>div>button:first-child:not([aria-pressed=true],[aria-current=date]):not(:hover,:focus-visible){background:transparent;border-color:transparent}

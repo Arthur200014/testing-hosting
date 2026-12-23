@@ -165,8 +165,8 @@ function Journal({snapshot,host,selection,options}:{snapshot:TeacherSnapshot;hos
   const classId=record.context.classId,classKind=record.context.classKind;
   if(action.kind==='student'){
     if(!record.lesson.participants.some(x=>x.membershipId===action.membershipId))throw Error('Ученик не участвует в занятии.');
-    if(classId&&classKind)await host.openStudentFromClass(action.membershipId,{classId,classKind,lessonId:id,tab:'schedule'});
-    else await host.studentAction({kind:'card',membershipId:action.membershipId});
+    if(classId&&classKind)await host.openStudentFromClass(action.membershipId,{classId,classKind,lessonId:id,tab:'schedule'},action.tab??'attendance');
+    else await host.studentAction({kind:'card',membershipId:action.membershipId,...(action.tab?{tab:action.tab}:{})});
     return;
   }
   if(!classId||!classKind)throw Error('Сначала откройте доступный класс.');

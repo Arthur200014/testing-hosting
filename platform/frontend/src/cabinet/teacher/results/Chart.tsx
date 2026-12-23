@@ -18,14 +18,14 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
  if(!count)return <div className="tas-results-chart-empty" role={busy?'status':undefined}>
    {busy?'Загружаем результаты…':error?'Данные этого графика недоступны.':'Нет оценённых работ за этот период.'}
  </div>;
- const narrow=width<530,h=count===1?(narrow?185:220):narrow?245:kind==='mock'?335:310;
+ const narrow=width<530,h=count===1?145:narrow?245:kind==='mock'?335:310;
  const left=narrow?35:53,right=width-(narrow?29:41),top=26,bottom=h-42;
  const start=resultDate(points[0].when), stop=resultDate(points[count-1].when), span=stop-start;
  const x=(p:ChartPoint)=>span?left+(resultDate(p.when)-start)/span*(right-left):(left+right)/2;
  const y=(value:number)=>bottom-value/max*(bottom-top);
  const text=(value:number)=>value+(kind==='test'?'%':'');
  const series=points.map(p=>x(p)+','+y(p.value)).join(' ');
- const grid=[...new Set((narrow?[1,.5,0]:[1,.75,.5,.25,0]).map(n=>Math.round(max*n)))].sort((a,b)=>b-a);
+ const grid=[...new Set((narrow||count===1?[1,.5,0]:[1,.75,.5,.25,0]).map(n=>Math.round(max*n)))].sort((a,b)=>b-a);
  const label=(p:ChartPoint,short=true)=>monthly?formatResultMonth(p.when):formatResultDate(p.when,short);
  const show=[] as ChartPoint[];
  for(const p of points){

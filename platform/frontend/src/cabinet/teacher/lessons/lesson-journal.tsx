@@ -1,3 +1,4 @@
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
@@ -31,12 +32,7 @@ const reactionName=(value:string)=>Object.hasOwn(REACTIONS,value)?REACTIONS[valu
 function EditorSheet({title,close,busy,children}:{title:string;close:()=>void;busy:boolean;children:ReactNode}){
   const node=useRef<HTMLDialogElement>(null);
   const titleId=useId();
-  useEffect(()=>{
-    const dialog=node.current;
-    const trigger=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    if(dialog&&!dialog.open)dialog.showModal();
-    return ()=>{if(dialog?.open)dialog.close();if(trigger?.isConnected)trigger.focus({preventScroll:true});};
-  },[]);
+  useNativeDialog(node);
   return <dialog ref={node} className="tas-lj-dialog" aria-labelledby={titleId} aria-busy={busy}
      onCancel={event=>{event.preventDefault();close();}}>
     <header><h2 id={titleId}>{title}</h2><button type="button" aria-label="Закрыть" onClick={close} disabled={busy}>×</button></header>
@@ -203,7 +199,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
                   <p>{attendanceLabel(row.attendanceStatus)} · {row.durationMinutes} мин</p>
                   {(row.reaction||row.feedback)&&<div className="tas-lj-person-result">
                     {row.reaction&&<strong>{reactionName(row.reaction)}</strong>}{row.feedback&&<p className="tas-lj-text">{row.feedback}</p>}</div>}
-                </div>{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
+                </div>{named&&named.canOpenProfile!==false&&context.canNavigateStudent&&<button type="button" aria-label={'Результаты ученика: '+name} onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId,tab:'results'})}>Результаты</button>}{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
                   aria-label={`Изменить результат: ${name}`} onClick={()=>openResult(row.membershipId)} disabled={blockWrite}><ActionIcon name="edit"/></button>}</li>;
               })}
             </ul>}

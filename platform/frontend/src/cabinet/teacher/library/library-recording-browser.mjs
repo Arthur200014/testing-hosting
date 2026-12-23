@@ -5,17 +5,17 @@ import {build} from 'esbuild';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {dirname} from 'node:path';
-const {chromium}=createRequire(import.meta.url)('playwright');
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
 import {TeacherLibraryRoute} from './index';import {performTeacherMutation} from '../../../../../teacher-mutation.mjs';
-window.calls=[];window.actions=[];let fail=false;const pending={pending:{}};
+window.calls=[];window.actions=[];let fail=true;const pending={pending:{}};
 const material={id:'m',title:'Материал',url:'https://example.com/material',fileId:null,revision:7,folderId:null,createdAt:'2030-01-01',canManage:true,canReuse:true};
 const lesson={id:'l',title:'Урок',lessonAt:'2030-01-01T10:00:00Z',individualClassId:'c',participants:[]},other={...lesson,id:'other'};
 const baseline={materials:[material],nativeTasks:[],libraryFolders:[{id:'f',title:'Папка',revision:2}],classes:[{id:'c',kind:'individual',title:'Класс',studentMembershipId:'a',isArchived:false}],lessons:[lesson,other],classMaterialLinks:[{id:'bind',materialId:'m',individualClassId:'c'}],recordings:[{id:'rec',lessonId:'l',title:'Запись текущая',sourceUrl:'https://example.com/recording',revision:3,isAvailable:true,accessUntil:null,lessonAt:lesson.lessonAt,individualClassId:'c'},{id:'outside',lessonId:'other',title:'Чужая запись контекста',sourceUrl:'https://example.com/other',revision:1,isAvailable:true,lessonAt:lesson.lessonAt,individualClassId:'c'}]};
 function App(){const [data,setData]=useState(baseline),[section,setSection]=useState('recordings'),[context,setContext]=useState({classId:'c',classKind:'individual',lessonId:'l'}),[filters,setFilters]=useState({query:'',kind:'all',programId:'',sort:'newest',folderId:'',selected:''});
- const write=cmd=>performTeacherMutation(pending,cmd.kind,()=>cmd.body,async payload=>{window.calls.push({path:cmd.path,payload});if(cmd.path.endsWith('/unlink'))setData(d=>({...d,classMaterialLinks:[]}));if(cmd.path.endsWith('/move'))setData(d=>({...d,materials:d.materials.map(m=>({...m,folderId:payload.folderId,revision:m.revision+1}))}));if(cmd.path.endsWith('/delete'))setData(d=>({...d,materials:[]}));if(cmd.path==='library-folders')setData(d=>({...d,libraryFolders:[...d.libraryFolders,{id:'new-folder',title:payload.title,revision:1}]}));if(cmd.path==='recordings')setData(d=>({...d,recordings:[...d.recordings,{...payload,id:'new-rec',revision:1,lessonAt:lesson.lessonAt,individualClassId:'c'}]}));if(cmd.path==='recordings/rec/edit')setData(d=>({...d,recordings:d.recordings.map(r=>r.id==='rec'?{...r,...payload,revision:4}:r)}));return {id:'saved'};},()=> 'synthetic-request-id');
+ const write=cmd=>performTeacherMutation(pending,cmd.kind,()=>cmd.body,async payload=>{window.calls.push({path:cmd.path,payload});if(cmd.path.endsWith('/unlink'))setData(d=>({...d,classMaterialLinks:[]}));if(cmd.path.endsWith('/move'))setData(d=>({...d,materials:d.materials.map(m=>({...m,folderId:payload.folderId,revision:m.revision+1}))}));if(cmd.path.endsWith('/delete')){if(fail){fail=false;throw Error('network');}setData(d=>({...d,materials:[]}));}if(cmd.path==='library-folders')setData(d=>({...d,libraryFolders:[...d.libraryFolders,{id:'new-folder',title:payload.title,revision:1}]}));if(cmd.path==='recordings')setData(d=>({...d,recordings:[...d.recordings,{...payload,id:'new-rec',revision:1,lessonAt:lesson.lessonAt,individualClassId:'c'}]}));if(cmd.path==='recordings/rec/edit')setData(d=>({...d,recordings:d.recordings.map(r=>r.id==='rec'?{...r,...payload,revision:4}:r)}));return {id:'saved'};},()=> 'synthetic-request-id');
  return <TeacherLibraryRoute data={data} filters={filters} page={1} section={section} status="ready" interactiveEnabled={false} recordingContext={context} onAction={a=>{window.actions.push(a);if(a.kind==='section'){setSection(a.section);if(a.section==='materials')setContext(null);}if(a.kind==='recording-all')setContext(null);if(a.kind==='select')setFilters(f=>({...f,selected:a.key}));if(a.kind==='filter')setFilters(f=>({...f,...a.patch}));}} write={write} upload={async()=>{}} download={async()=>{}} recordingSource={async id=>{window.calls.push({source:id});return 'https://example.com/recording';}} refresh={async()=>{}}/>;
 }
 createRoot(document.getElementById('root')).render(<App/>);
@@ -59,9 +59,17 @@ try{
  await page.getByRole('button',{name:'Создать папку'}).click();const folder=page.getByRole('dialog',{name:'Создать папку'});
  await folder.getByLabel('Название').fill('Новая папка');await folder.getByRole('button',{name:'Сохранить'}).click();await folder.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'library-folders');
- await page.getByRole('button',{name:'Удалить',exact:true}).click();const del=page.getByRole('dialog',{name:'Удалить материал'});
- page.once('dialog',d=>d.dismiss());await del.getByRole('button',{name:'Удалить'}).click();assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'library-folders');
- await del.getByRole('button',{name:'Отмена'}).click();await del.waitFor({state:'hidden'});
+ const deleteOpen=page.getByRole('button',{name:'Удалить',exact:true}),del=page.getByRole('dialog',{name:'Удалить материал?'});
+ const before=await page.evaluate(()=>window.calls.length);
+ await deleteOpen.click();await del.waitFor();assert(await del.getByRole('button',{name:'Отмена'}).evaluate(el=>el===document.activeElement));assert(await del.getByText('Материал',{exact:true}).isVisible());
+ await page.keyboard.press('Escape');await del.waitFor({state:'hidden'});assert(await deleteOpen.evaluate(el=>el===document.activeElement));
+ await deleteOpen.click();await del.getByRole('button',{name:'Отмена'}).click();await del.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>window.calls.length),before);
+ await deleteOpen.click();await del.getByRole('button',{name:'Удалить'}).click();await del.getByRole('alert').waitFor();
+ assert.equal(await page.evaluate(()=>window.calls.length),before+1);
+ assert.equal(await del.getByRole('button',{name:'Отмена'}).isDisabled(),true);
+ await del.getByRole('button',{name:'Повторить'}).click();await del.waitFor({state:'hidden'});
+ const deletes=await page.evaluate(()=>window.calls.filter(c=>c.path?.endsWith('/delete')));assert.equal(deletes.length,2);assert.deepEqual(deletes[0],deletes[1]);assert.equal(deletes[0].path,'materials/m/delete');assert.equal(deletes[0].payload.expectedRevision,8);
+ await page.getByRole('heading',{name:'Библиотека'}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Библиотека');
  assert.deepEqual(errors,[]);
- console.log('PASS: assigned lesson recording isolation, ACL source callback, locked lesson create/edit revision, return/all context, material unlink protection, move/folder create, cancel delete unchanged; synthetic memory only.');
+ console.log('PASS: assigned lesson recording isolation, ACL source callback, locked lesson create/edit revision, return/all context, material unlink protection, move/folder create, single delete confirmation, Cancel/Escape zero writes and scoped same-request retry; synthetic memory only.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

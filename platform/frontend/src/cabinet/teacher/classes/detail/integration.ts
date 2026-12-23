@@ -10,7 +10,7 @@ type CalendarIntent=Readonly<{day:string;minute:number;classId?:string;classKind
 type HomeworkIntent=Readonly<{
   kind:'compose';key:string;recipientKind:ClassKind;recipientId:string;templateId?:string;
 }>|Readonly<{kind:'open';key:string;memberId:string}>;
-type PupilIntent=Readonly<{kind:'card';membershipId:string;tab?:'results';classOrigin?:ClassPageIntent}>;
+type PupilIntent=Readonly<{kind:'card';membershipId:string;tab?:'tasks'|'results';classOrigin?:ClassPageIntent}>;
 type LessonIntent=Readonly<{kind:'lesson';id:string;classOrigin?:ClassPageIntent}>;
 export type ClassHostNavigation=Readonly<{
   // Commands below must bind to the existing, authenticated domain controllers.
@@ -75,6 +75,9 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
    catalog:{classDetail:host.classPage?(target,tab)=>host.classPage?.(intent(target,tab)):undefined,
      stats:host.classStatistics,student:toPupil,lesson:toLesson,schedule,board},
    detail:{back:host.listClasses,student:toPupil,lesson:toLesson,schedule,board,
+     studentLearning:host.pupil?(membershipId,target,tab,originTab)=>{
+       if(isId(membershipId)&&validTarget(target))host.pupil?.({kind:'card',membershipId,tab,classOrigin:intent(target,originTab)});
+     }:undefined,
      tabChanged:host.replaceClassTab?(target,tab)=>host.replaceClassTab?.(intent(target,tab)):undefined,
      assign:host.homework?(target,templateId)=>{
        if(!validTarget(target)||target.archived||templateId&&!isId(templateId))return;

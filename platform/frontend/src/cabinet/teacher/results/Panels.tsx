@@ -1,3 +1,5 @@
+import {IconButton} from '../../shared/Button';
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
 import {useEffect,useId,useRef,useState} from 'react';
@@ -10,21 +12,16 @@ export function Pager({page,total,size,onChange,label}:{page:number;total:number
  if(last===0)return null;
  return <nav className="tas-results-pager" aria-label={label}>
    <span role="status">{page*size+1}–{Math.min((page+1)*size,total)} из {total}</span>
-   <div><button className="tas-action-icon" type="button" disabled={page===0} aria-label="Предыдущая страница" title="Предыдущая страница" onClick={()=>onChange(page-1)}><ActionIcon name="left"/></button>
-     <button className="tas-action-icon" type="button" disabled={page===last} aria-label="Следующая страница" title="Следующая страница" onClick={()=>onChange(page+1)}><ActionIcon name="right"/></button></div>
+   <div><IconButton icon="left" label="Предыдущая страница" type="button" disabled={page===0} onClick={()=>onChange(page-1)}/>
+     <IconButton icon="right" label="Следующая страница" type="button" disabled={page===last} onClick={()=>onChange(page+1)}/></div>
  </nav>;
 }
 
 export function ResultSheet({title,children,onClose}:{title:string;children:ReactNode;onClose:()=>void}) {
  const ref=useRef<HTMLDialogElement>(null), id=useId();
- useEffect(()=>{
-   const el=ref.current, returnTo=document.activeElement;
-   if(!el)return;
-   if(!el.open)el.showModal();
-   return()=>{if(el.open)el.close();if(returnTo instanceof HTMLElement&&returnTo.isConnected)returnTo.focus();};
- },[]);
+ useNativeDialog(ref);
  return <dialog ref={ref} className="tas-results-sheet" aria-labelledby={id} onCancel={e=>{e.preventDefault();onClose();}}>
-  <header><h2 id={id}>{title}</h2><button className="tas-action-icon" type="button" aria-label="Закрыть" onClick={onClose} title="Закрыть"><ActionIcon name="close"/></button></header>{children}
+  <header><h2 id={id}>{title}</h2><IconButton icon="close" label="Закрыть" type="button" onClick={onClose}/></header>{children}
  </dialog>;
 }
 

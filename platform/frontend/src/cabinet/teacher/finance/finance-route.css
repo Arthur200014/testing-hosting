@@ -22,6 +22,7 @@
 .tas-fin-route label,.tas-fin-dialog label{display:grid;gap:4px;min-width:0}
 .tas-fin-route :is(input,select),.tas-fin-dialog :is(input,select){min-height:44px;max-width:100%;min-width:0;color:var(--tas-ink);font:inherit;background:var(--tas-field);border:1px solid var(--tas-line);border-radius:12px;padding:8px}
 .tas-fin-columns{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+.tas-fin-placeholder{align-self:start;padding:12px 0;display:grid;gap:8px}.tas-fin-placeholder h2{font-size:1.1rem;color:var(--tas-muted)}
 .tas-fin-list{list-style:none;padding:0;margin:0}
 .tas-fin-list li{display:flex;align-items:center;gap:16px;justify-content:space-between;padding:14px 0;border-bottom:1px solid var(--tas-line)}
 .tas-fin-list li>div{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
