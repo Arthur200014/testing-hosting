@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
 using Microsoft.Extensions.DependencyInjection;
 using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Lessons;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentSessions;
