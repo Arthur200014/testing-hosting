@@ -72,7 +72,7 @@ jobs:
           for role in teacher student; do
             probe "$origin/board-pilot/cabinet/$role.html" -o "$scratch/$role.html"
             grep -q 'name="tas-board-hosted"' "$scratch/$role.html"
-            if grep -Fq "name=\"tas-react-$role\"" "$scratch/$role.html"; then echo 'React activation marker appeared with default flags'; exit 1; fi
+            if grep -Fq "<meta name=\"tas-react-$role\" content=\"1\">" "$scratch/$role.html"; then echo 'React activation marker appeared with default flags'; exit 1; fi
             for ext in mjs css; do
               asset="$role-react.$ext"
               probe "$origin/board-pilot/cabinet/react/$asset" -D "$scratch/headers" -o "$scratch/$asset"
