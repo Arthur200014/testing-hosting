@@ -1,0 +1,48 @@
+name: TAS student read audit
+on:
+  push:
+    branches: ['codex/tas-student-learning-audit-c']
+permissions:
+  contents: read
+jobs:
+  student-reads:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: platform_tests
+          POSTGRES_USER: platform_tests
+          POSTGRES_PASSWORD: integration-test-password-123
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U platform_tests"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_CONNECTION_STRING: Host=127.0.0.1;Port=5432;Database=platform_tests;Username=platform_tests;Password=integration-test-password-123
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.404'
+      - run: dotnet restore platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --source https://api.nuget.org/v3/index.json
+      - run: >-
+          dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
+          --no-restore -c Release
+          --filter 'FullyQualifiedName~StudentUpcomingLessons|FullyQualifiedName~StudentProgressTests'
+          --logger 'trx;LogFileName=student-c.trx' --results-directory "$RUNNER_TEMP/student-c"
+          -- RunConfiguration.TreatNoTestsAsError=true
+      - run: |
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          r=ET.parse(os.path.join(os.environ['RUNNER_TEMP'],'student-c/student-c.trx'))
+          c=r.find('.//{*}Counters')
+          assert c is not None and c.get('total')=='3' and c.get('passed')=='3' and c.get('failed')=='0', c.attrib if c is not None else None
+          print('STUDENT_READS_3_OF_3_PASS')
+          PY

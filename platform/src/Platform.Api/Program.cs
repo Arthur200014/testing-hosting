@@ -330,6 +330,7 @@ HomeworkEndpoints.Register(builder.Services);
 builder.Services.AddSingleton(serviceProvider => new TeacherInviteCodeIssuer(
     StartupConfiguration.GetPepper(serviceProvider.GetRequiredService<IConfiguration>())));
 ResultEndpoints.Register(builder.Services);
+StudentProgressEndpoints.Register(builder.Services);
 PupilHistoryEndpoints.Register(builder.Services);
 AnnouncementEndpoints.Register(builder.Services);
 RepresentativeEndpoints.Register(builder.Services);
@@ -589,6 +590,7 @@ IndividualClassEndpoints.Map(app);
 StudentEndpoints.MapLifecycle(app);
 
 LessonEndpoints.Map(app);
+StudentUpcomingLessonEndpoints.Map(app);
 TestingHosting.Platform.VideoConferencing.LessonVideoPreviewEndpoints.Map(app);
 TestingHosting.Platform.VideoConferencing.LessonVideoPreviewCabinet.Map(app);
 
@@ -617,6 +619,7 @@ ResultEndpoints.MapTeacherResults(app);
 SessionEndpoints.MapTeacherLogout(app);
 
 ResultEndpoints.MapStudentAttempt(app);
+StudentProgressEndpoints.Map(app);
 
 HomeworkEndpoints.MapStudentLegacy(app);
 
