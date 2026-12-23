@@ -32,25 +32,39 @@ try {
   const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const errors=[], external=[];
-  async function pageAt(w, reducedMotion, fallback=false) {
-    const page=await browser.newPage({viewport:{width:w,height:820},reducedMotion});
+  const syntheticGl=process.env.TAS_TEST_SYNTHETIC_GL==='1';
+  async function pageAt(w, reducedMotion, fallback=false, hasTouch=false) {
+    const page=await browser.newPage({viewport:{width:w,height:820},reducedMotion,hasTouch});
     page.setDefaultTimeout(7500);
     page.on('pageerror',err=>errors.push(err.message));
     page.on('request',req=>{if(!req.url().startsWith(origin))external.push(req.url());});
-    await page.addInitScript(({fallback})=>{
+    await page.addInitScript(({fallback,syntheticGl})=>{
       const original=HTMLCanvasElement.prototype.getContext;
       const draw=WebGLRenderingContext.prototype.drawArrays;
       const rAF=window.requestAnimationFrame.bind(window), cancel=window.cancelAnimationFrame.bind(window);
       const watched=new Set();
-      window.coreTest={frames:0,maxPending:0,contexts:0};
+      window.coreTest={frames:0,maxPending:0,contexts:0,waveFrames:0,drawTimes:[]};
       WebGLRenderingContext.prototype.drawArrays=function(...args){
-        if(this.canvas.hasAttribute('data-tas-liquid'))window.coreTest.frames++;
+        if(this.canvas.hasAttribute('data-tas-liquid')){window.coreTest.frames++;window.coreTest.drawTimes.push(performance.now());}
         return draw.apply(this,args);
       };
       HTMLCanvasElement.prototype.getContext=function(...args){
         if(args[0]==='webgl'&&this.hasAttribute('data-tas-liquid')){
           window.coreTest.contexts++;
           if(fallback)return null;
+          if(syntheticGl){
+            // Explicit opt-in renderer test double: no raster output and no claim of GPU success.
+            let wave=false;
+            const stub={};
+            for(const name of ['VERTEX_SHADER','FRAGMENT_SHADER','COMPILE_STATUS','LINK_STATUS','ARRAY_BUFFER','STATIC_DRAW','FLOAT','TEXTURE0','TEXTURE_2D','TEXTURE_MIN_FILTER','TEXTURE_MAG_FILTER','LINEAR','TEXTURE_WRAP_S','TEXTURE_WRAP_T','CLAMP_TO_EDGE','RGBA','UNSIGNED_BYTE','TRIANGLES'])stub[name]=Object.keys(stub).length+1;
+            for(const name of ['createShader','createProgram','createBuffer','createTexture'])stub[name]=()=>({});
+            for(const name of ['deleteBuffer','deleteTexture','deleteProgram','deleteShader','shaderSource','compileShader','attachShader','linkProgram','useProgram','bindBuffer','bufferData','enableVertexAttribArray','vertexAttribPointer','uniform1f','activeTexture','bindTexture','texParameteri','texImage2D','uniform1i','viewport','uniform2f','uniform3f','uniform4f'])stub[name]=()=>{};
+            stub.getShaderParameter=stub.getProgramParameter=()=>true;
+            stub.getAttribLocation=()=>0;stub.getUniformLocation=(_program,name)=>name;
+            stub.uniform4fv=(key,data)=>{if(key==='waves[0]')wave=Array.from(data).some((v,i)=>i%4===3&&v>0);};
+            stub.drawArrays=()=>{window.coreTest.frames++;window.coreTest.drawTimes.push(performance.now());if(wave)window.coreTest.waveFrames++;};
+            return stub;
+          }
         }
         return original.apply(this,args);
       };
@@ -61,7 +75,7 @@ try {
         return id;
       };
       window.cancelAnimationFrame=function(id){watched.delete(id);return cancel(id);};
-    },{fallback});
+    },{fallback,syntheticGl});
     await page.goto(origin);
     await page.waitForSelector('[data-tas-liquid][data-engine="'+(fallback?'fallback':'webgl')+'"]');
     return page;
@@ -107,6 +121,7 @@ try {
   await p.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Оформление');
   assert.equal(await draft.inputValue(),'неизменный черновик');
   assert(await p.evaluate(()=>window.originalSurface===document.querySelector('[data-tas-surface]')&&window.originalCanvas===document.querySelector('[data-tas-liquid]')));
+  assert.equal(await root.getAttribute('data-ui-motion-effective'),'off');
   const n=await p.evaluate(()=>window.coreTest.frames);
   await p.evaluate(()=>new Promise(r=>setTimeout(r,110)));
   assert((await p.evaluate(()=>window.coreTest.frames))-n<=1,'paused canvas rendered repeatedly');
@@ -122,6 +137,7 @@ try {
   await p.getByRole('button',{name:'Доска / кабинет'}).click();
   await p.waitForSelector('[data-tas-liquid][data-running=false]',{state:'attached'});
   assert.equal(await root.getAttribute('data-background-active'),'false');
+  assert.equal(await root.getAttribute('data-ui-motion-effective'),'on');
   await p.getByRole('button',{name:'Доска / кабинет'}).click();
   await p.waitForSelector('[data-tas-liquid][data-running=true]');
   await p.evaluate(()=>{Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
@@ -133,6 +149,27 @@ try {
   await p.evaluate(()=>window.dispatchEvent(new Event('afterprint')));
   assert.equal(await canvas.getAttribute('data-running'),'true');
   assert.equal(await p.evaluate(()=>window.coreTest.maxPending),1);
+  // One persistent canvas follows an existing native modal; changing tabs cannot restart it.
+  await p.evaluate(()=>{
+    window.beforeLessonCanvas=document.querySelector('[data-tas-liquid]');
+    const dialog=document.createElement('dialog');dialog.className='tas-react-lesson-dialog';
+    const shell=document.createElement('div');shell.className='tas-react-lesson-shell';
+    const area=document.createElement('div');area.className='tas-react-lesson-area';area.dataset.workspaceView='board';shell.append(area);dialog.append(shell);document.body.append(dialog);dialog.showModal();
+    document.dispatchEvent(new Event('tas:lesson-backdrop-change'));
+  });
+  await p.waitForSelector('dialog [data-tas-liquid][data-running=false]');
+  await p.waitForTimeout(100);
+  const staticFrames=await p.evaluate(()=>window.coreTest.frames);
+  for(const view of ['room','materials','tasks','board','room','tasks','materials','board']){
+    await p.evaluate(view=>{document.querySelector('.tas-react-lesson-area').dataset.workspaceView=view;document.dispatchEvent(new Event('tas:lesson-backdrop-change'));},view);
+    assert.equal(await canvas.getAttribute('data-running'),'false');
+    assert(await p.evaluate(()=>window.beforeLessonCanvas===document.querySelector('dialog [data-tas-liquid]')));
+  }
+  await p.waitForTimeout(120);
+  assert.equal(await p.evaluate(()=>window.coreTest.frames),staticFrames,'tab switch caused a redundant decorative frame');
+  await p.evaluate(()=>{const dialog=document.querySelector('.tas-react-lesson-dialog');dialog.close();dialog.remove();document.dispatchEvent(new Event('tas:lesson-backdrop-change'));});
+  await p.waitForSelector('[data-tas-liquid][data-running=true]');
+  assert(await p.evaluate(()=>window.beforeLessonCanvas===document.querySelector('[data-tas-liquid]')));
   await p.getByRole('button',{name:'Выйти'}).click();
   assert(await control.isDisabled());
   assert.equal(await root.getAttribute('data-theme-id'),'mirror');
@@ -144,6 +181,7 @@ try {
   const md=m.getByRole('dialog',{name:'Оформление'});
   await chooseSelect(md.getByRole('combobox',{name:'Фон'}), 'on');
   assert.equal(await mroot.getAttribute('data-motion-effective'),'off');
+  assert.equal(await mroot.getAttribute('data-ui-motion-effective'),'off');
   assert.equal(await m.locator('[data-tas-liquid]').getAttribute('data-running'),'false');
   assert.equal(await m.evaluate(()=>document.documentElement.scrollWidth===innerWidth),true);
   await md.getByRole('button',{name:'Готово'}).click();
@@ -153,9 +191,31 @@ try {
   await o.getByRole('button',{name:'Оформление',exact:true}).click();
   await chooseSelect(o.getByRole('combobox',{name:'Цветовая тема'}), 'sand');
   assert.equal(await o.locator('[data-tas-appearance]').getAttribute('data-theme-id'),'sand');
+  if(syntheticGl){
+    // Touch-enabled wide viewport models a tablet/convertible; cadence, not raster FPS.
+    const touch=await pageAt(1024,'no-preference',false,true);
+    assert.equal(await touch.evaluate(()=>matchMedia('(pointer: coarse)').matches),true);
+    await touch.waitForTimeout(150);
+    const before=await touch.evaluate(()=>window.coreTest.drawTimes.length);
+    await touch.waitForTimeout(650);
+    const after=await touch.evaluate(()=>window.coreTest.drawTimes.length);
+    assert(after-before>=8&&after-before<=23,'coarse pointer draw count exceeded 30 fps budget');
+    const event=async(type,x=100,y=120,primary=true,id=1)=>touch.evaluate(({type,x,y,primary,id})=>document.body.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerType:'touch',pointerId:id,isPrimary:primary,button:0,clientX:x,clientY:y})),{type,x,y,primary,id});
+    const waves=()=>touch.evaluate(()=>window.coreTest.waveFrames);
+    const noWave=await waves();
+    await event('pointerdown');await touch.waitForTimeout(180);assert.equal(await waves(),noWave,'touch down alone emits a wave');
+    await event('pointermove',140,120);await event('pointerup',100,120);
+    await event('pointerdown');await event('pointercancel');await event('pointerup');
+    await event('pointerdown');await touch.evaluate(()=>document.dispatchEvent(new Event('scroll')));await event('pointerup');
+    await event('pointerdown');await event('pointerdown',100,120,false,2);await event('pointerup');await event('pointerup',100,120,false,2);
+    await touch.waitForTimeout(160);assert.equal(await waves(),noWave,'scroll/travel/cancel/multiple touches emit a wave');
+    await event('pointerdown');await event('pointerup',103,122);
+    await touch.waitForFunction(n=>window.coreTest.waveFrames>n,noWave);
+    console.log('PASS synthetic (not GPU) scheduler: touch confirmed-tap-only, coarse cadence, single static lesson canvas.');
+  }
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
-  console.log('PASS React appearance: 12 palettes, 12 font pairs; one persistent canvas / max one RAF; scope, stale/failed storage, draft, focus, reduced motion, paused/hidden/board/print and static fallback.');
+  console.log(syntheticGl?'PASS synthetic (not GPU) React appearance: 12 palettes, 12 font pairs; one persistent canvas / max one RAF; scope, stale/failed storage, draft, focus, reduced motion, paused/hidden/board/print and static fallback.':'PASS React appearance: 12 palettes, 12 font pairs; one persistent canvas / max one RAF; scope, stale/failed storage, draft, focus, reduced motion, paused/hidden/board/print and static fallback.');
 } finally {
   await browser?.close();
   await new Promise(resolve=>server ? server.close(resolve) : resolve());

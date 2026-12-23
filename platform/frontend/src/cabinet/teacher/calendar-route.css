@@ -12,8 +12,12 @@
 .tas-day-route .tas-day-slot{border:0;border-bottom:1px solid var(--tas-line);border-radius:0;background:transparent;min-height:0;padding:0;position:relative;text-align:left;width:100%;font-size:.75rem}
 .tas-day-route .tas-day-slot:nth-child(4n+1){border-top:1px solid var(--tas-hour-line)}
 .tas-day-route .tas-day-slot span{opacity:0;position:absolute;left:8px;top:-.65em;background:var(--tas-surface);border-radius:8px;padding:2px 6px;z-index:1}
-.tas-day-route .tas-day-slot:hover,.tas-day-route .tas-day-slot:focus-visible{border-top:2px solid var(--tas-focus);background:var(--tas-selected);outline:2px solid var(--tas-focus);outline-offset:-2px;z-index:1}
-.tas-day-route .tas-day-slot:hover span,.tas-day-route .tas-day-slot:focus-visible span{opacity:1}
+.tas-day-route .tas-day-slot:focus-visible,.tas-day-route .tas-day-slot:active{background:var(--tas-selected);outline:2px solid var(--tas-focus);outline-offset:-2px;z-index:1}
+.tas-day-route .tas-day-slot:focus-visible span,.tas-day-route .tas-day-slot:active span{opacity:1}
+@media(hover:hover) and (pointer:fine){.tas-day-route .tas-day-slot:hover{background:var(--tas-selected);outline:2px solid var(--tas-focus);outline-offset:-2px;z-index:1}.tas-day-route .tas-day-slot:hover span{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) .tas-day-slot{transition:background-color var(--tas-motion-fast,120ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1))}
+}
 .tas-day-route .tas-day-event{position:absolute;top:var(--event-top);height:var(--event-height);left:calc(var(--event-lane)*100%/var(--event-lanes) + 4px);width:calc(100%/var(--event-lanes) - 8px);min-height:0;border-radius:12px;border:1px solid var(--tas-accent);text-align:left;padding:4px 12px;display:grid;align-content:center;overflow:hidden}
 .tas-day-event strong,.tas-day-event span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
 .tas-day-event span{font-size:.75rem;color:var(--tas-muted)}

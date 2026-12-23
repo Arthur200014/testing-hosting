@@ -34,13 +34,6 @@
 [data-tas-appearance][data-theme-id] dialog::backdrop {background:var(--tas-overlay)}
 [data-tas-appearance][data-theme-id] dialog :is(button[aria-pressed=true],[role=tab][aria-selected=true]) {color:var(--tas-choice-foreground);background:var(--tas-choice-background);border-color:var(--tas-choice-background)}
 
-/* Native dialogs remain modal and focusable from the first frame; animate only
-   their opacity when the shared appearance engine allows motion. */
-@media (prefers-reduced-motion:no-preference) {
-  [data-tas-appearance][data-motion-effective=on] dialog[open] {animation:tas-dialog-enter 160ms ease-out both}
-}
-@keyframes tas-dialog-enter {from{opacity:.92}to{opacity:1}}
-
 /* Cabinet scroll contract. Only named scroll regions are affected: ordinary
    page flow, board/media engine portals and the PDF canvas remain untouched. */
 [data-tas-appearance][data-theme-id] {

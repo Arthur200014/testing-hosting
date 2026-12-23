@@ -1,3 +1,6 @@
+import {noticeReadState} from '../../../shared/ReadState';
+import {useSectionMotion} from '../../../shared/motion';
+import {useReadReveal} from '../../../shared/ReadState';
 import {useEffect,useRef,useState} from 'react';
 import {ClassForm} from '../ClassForm.js';
 import {InviteSheet} from '../InviteSheet.js';
@@ -50,6 +53,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const item=isId(requested.id)?buildClasses({...data,...roots},Date.now(),false).find(x=>x.target?.id===requested.id&&x.target.kind===requested.kind):undefined;
  const target=item?.target, contextReady=status==='ready'&&!!target;
  const showTab=tab==='payment'&&!policy.finance?'summary':tab;
+ const tabRef=useRef<HTMLElement>(null);useSectionMotion(showTab,tabRef,{kind:'panel'});
  const wantRules=contextReady&&(showTab==='summary'||showTab==='schedule');
  const wantMaterials=contextReady&&showTab==='materials';
  const wantProgram=contextReady&&showTab==='program';
@@ -65,6 +69,9 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const templates=useScoped({key:k+' templates',cached:cached.templates,load:wantProgram&&policy.homework&&reads?s=>reads.listNativeTasks(s):undefined});
  const hw=useScoped({key:k+' homework',version:revision,cached:cached.homework?.key===classKey(requested)?cached.homework.rows:undefined,
   load:wantHomework&&reads?s=>requested.kind==='group'?reads.listGroupHomework(requested.id,s):reads.listClassHomework(requested.id,s):undefined});
+ const tabReads=showTab==='summary'||showTab==='schedule'?[rules]:showTab==='materials'?[materials,...(wantLibrary?[library]:[])]:showTab==='program'?[topics,topicMaterials,topicTasks,...(wantLibrary?[library]:[]),...(policy.homework?[templates]:[])]:showTab==='homework'?[hw]:[];
+ const firstPending=contextReady&&tabReads.some(r=>r.loading&&!r.data);
+ useReadReveal(firstPending?'loading':tabReads.some(r=>r.error&&!r.data)?'error':'ready',tabRef,showTab);
  function switchTab(next:ClassDetailTab) {
    if(!target||next===showTab||!form.discard())return;
    setOpened(null);setTab(next);navigation.tabChanged?.(target,next);
@@ -75,10 +82,10 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    onRosterChanged?.(value);refresh([target.kind==='group'?'groups':'classes'],onRefresh);
  }
  const doneBack=()=>{if(form.discard())navigation.back();};
- if(status!=='ready'||!item||!target)return <section className="tas-class-detail" aria-label="Класс">
+ if(status!=='ready'||!item||!target)return <section ref={tabRef} className="tas-class-detail" aria-label="Класс">
   <button type="button" onClick={doneBack}>← Мои классы</button>
   <DetailPanel title={status==='loading'?'Открываем класс':'Класс недоступен'}>
-   <p role={status==='error'?'alert':'status'}>{status==='loading'?'Загружаем данные…':status==='error'?'Не удалось получить данные класса.':'Класс не найден или нет доступа.'}</p>
+   <p role={status==='error'?'alert':'status'} data-tas-read-state={status==='loading'?'loading':status==='error'?'error':undefined}>{status==='loading'?'Загружаем данные…':status==='error'?'Не удалось получить данные класса.':'Класс не найден или нет доступа.'}</p>
    {status==='error'&&onRefresh?<button type="button" onClick={()=>refresh(['classes','groups','students','lessons'],onRefresh)}>Повторить</button>:null}
   </DetailPanel>
  </section>;
@@ -105,7 +112,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
     </div>:null}
    </li>)}</ul>:<p>В классе пока нет учеников.</p>}
  </DetailPanel>;
- return <section className="tas-class-detail" aria-label="Класс">
+ return <section ref={tabRef} className="tas-class-detail" aria-label="Класс">
   <header className="tas-detail-hero" data-tas-surface=""><button type="button" onClick={doneBack}>← Мои классы</button>
    <div><p>{group?'Групповое обучение':'Индивидуальное обучение'}</p><h1>{item.title}</h1></div>
    <div className="tas-detail-row">
@@ -123,7 +130,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
      aria-current={showTab===id?'page':undefined} onClick={()=>switchTab(id)}>{label}</button>)}
   </nav>
   {item.archived?<p role="status">Класс в архиве. Сохранённая история остаётся доступной.</p>:null}
-  {notice?<p role="status">{notice}</p>:null}
+  {notice?<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
   {showTab==='summary'?<>
     <Upcoming item={item} lessons={ownedLessons} navigation={policy.planning?navigation:{...navigation,schedule:undefined}} changeTab={()=>switchTab('schedule')}/>
     {roster}

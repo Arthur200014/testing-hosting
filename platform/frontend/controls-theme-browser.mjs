@@ -49,21 +49,21 @@ async function dialogMotion(p){
  // first and repeat opening from its real keyboard trigger, not fake fixtures.
  const trigger=p.getByRole('button',{name:'Оформление',exact:true});
  const d=p.getByRole('dialog',{name:'Оформление'});
- const animation=()=>d.evaluate(e=>({name:getComputedStyle(e).animationName,duration:getComputedStyle(e).animationDuration,focused:e.contains(document.activeElement)}));
+ const animation=()=>d.evaluate(e=>({name:getComputedStyle(e).animationName,duration:getComputedStyle(e).animationDuration,transition:getComputedStyle(e).transitionDuration,focused:e.contains(document.activeElement),discrete:CSS.supports('transition-behavior','allow-discrete')&&CSS.supports('overlay','auto')}));
  await p.emulateMedia({reducedMotion:'no-preference'});
  await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='on');
- await p.evaluate(()=>{window.__tasDialogStarts=0;document.addEventListener('animationstart',e=>{if(e.animationName==='tas-dialog-enter'&&e.target.matches('dialog[open]'))window.__tasDialogStarts++},true)});
+ await p.evaluate(()=>{window.__tasDialogStarts=0;document.addEventListener('animationstart',e=>{if(e.animationName==='tas-overlay-enter'&&e.target.matches('.tas-appearance-dialog[open]'))window.__tasDialogStarts++},true);document.addEventListener('transitionrun',e=>{if(e.propertyName==='opacity'&&!e.pseudoElement&&e.target.matches('.tas-appearance-dialog[open]'))window.__tasDialogStarts++},true);});
  for(let i=1;i<=2;i++){
-  await trigger.press('Enter');await d.waitFor();const a=await animation();assert.equal(a.name,'tas-dialog-enter');assert.equal(a.duration,'0.16s');assert.ok(a.focused,'focus must enter modal immediately');
-  await p.waitForFunction(i=>window.__tasDialogStarts===i,i);await close(p,d);assert.ok(await trigger.evaluate(e=>e===document.activeElement),'Escape must return focus to appearance trigger');
+  await trigger.press('Enter');await d.waitFor();const a=await animation();const token=await d.evaluate(e=>getComputedStyle(e).getPropertyValue('--tas-motion-dialog').trim()||'180ms');const seconds=token.endsWith('ms')?parseFloat(token)/1000:parseFloat(token);assert(seconds>=.18&&seconds<=.20);if(a.discrete){assert.equal(a.name,'none');assert.equal(parseFloat(a.transition),seconds);}else{assert.equal(a.name,'tas-overlay-enter');assert.equal(parseFloat(a.duration),seconds);}assert.ok(a.focused,'focus must enter modal immediately');
+  await p.waitForFunction(i=>window.__tasDialogStarts>=i,i);await close(p,d);assert.ok(await trigger.evaluate(e=>e===document.activeElement),'Escape must return focus to appearance trigger');
  }
  await p.emulateMedia({reducedMotion:'reduce'});await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='off');
- await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','reduced motion must not animate modal');await close(p,d);
+ await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','reduced motion must not animate modal');assert((await animation()).transition.split(',').every(v=>parseFloat(v)===0));await close(p,d);
  await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='on');
  await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await close(p,d);
- await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='off');await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','paused motion must not animate modal');await close(p,d);
+ await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='off');await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','paused motion must not animate modal');assert((await animation()).transition.split(',').every(v=>parseFloat(v)===0));await close(p,d);
  await p.emulateMedia({reducedMotion:'reduce'});await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'system');await close(p,d);
- checks.push('native dialog keyboard open/reopen (2 animations, 160 ms, immediate focus), Escape restore, reduced and paused motion no animation');
+ checks.push('native dialog keyboard open/reopen (shared duration, immediate focus), Escape restore, reduced and paused motion no animation');
 }
 try{
  const p=await tab();await p.goto(fixture.url+'teacher.html');await p.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();await p.getByRole('button',{name:'Повторить',exact:true}).click();await p.getByLabel('Почта преподавателя',{exact:true}).waitFor();await fields(p.locator('[data-tas-appearance]'),'teacher entry');await p.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');await p.getByLabel('Пароль',{exact:true}).fill(teacherPassword);await p.getByRole('button',{name:'Войти',exact:true}).click();const pick=p.getByRole('combobox',{name:'Выберите кабинет'});await pick.waitFor();await chooseSelect(pick, 'north');await p.getByRole('button',{name:'Войти',exact:true}).click();await p.locator('[data-cabinet-role=teacher]').waitFor();

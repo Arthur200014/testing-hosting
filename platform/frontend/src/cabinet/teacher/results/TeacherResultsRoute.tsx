@@ -1,3 +1,4 @@
+import {DataNumber} from '../../shared/data-motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
 import {useEffect,useMemo,useState} from 'react';
@@ -34,7 +35,7 @@ export function TeacherResultsRoute(props:TeacherResultsRouteProps) {
  // Key restricts old data/rendering to the current authenticated workspace and role.
  return <ResultsPage key={props.scopeKey} {...props}/>;
 }
-function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initialMembershipId='',onRetryRoster,now=Date.now()}:TeacherResultsRouteProps) {
+function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initialMembershipId='',onRetryRoster,now=Date.now(),scopeKey}:TeacherResultsRouteProps) {
  const [selected,setSelected]=useState(initialMembershipId),[classId,setClassId]=useState(''),[period,setPeriod]=useState<Period>('all');
  const [monthly,setMonthly]=useState(true),[revision,setRevision]=useState(0),[details,setDetail]=useState<Detail|null>(null);
  const [rosterPage,setRosterPage]=useState(0);
@@ -62,6 +63,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
  const testsError=readError('tests','live'),hwError=readError('native','imported');
  const scoredRecords=rows.filter(x=>x.kind==='test'&&x.score!==null).length;
  const scopePrefix=(member?.membershipId??classId)+':'+period;
+ const motionScope='teacher-results:'+scopeKey+':'+scopePrefix;
  function changePupil(id:string) {
    setSelected(id);setDetail(null);navigation.selectionChanged?.(id);
  }
@@ -70,8 +72,8 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
   <header className="tas-results-hero"><div><h1>Результаты</h1><p>Пробники, тесты и история работ</p></div>
     {workspace&&member&&navigation.pupilReport?<button type="button" className="tas-results-primary" onClick={()=>navigation.pupilReport?.(member.membershipId)}>Отчёт ученика ↗</button>:null}
   </header>
-  {status==='loading'?<p className="tas-results-empty" role="status">Загружаем список учеников…</p>:null}
-  {status==='error'?<div className="tas-results-empty" role="alert">Не удалось загрузить список учеников. {onRetryRoster?<button type="button" onClick={onRetryRoster}>Повторить</button>:null}</div>:null}
+  {status==='loading'?<p className="tas-results-empty" role="status" data-tas-read-state="loading">Загружаем список учеников…</p>:null}
+  {status==='error'?<div className="tas-results-empty" role="alert" data-tas-read-state="error">Не удалось загрузить список учеников. {onRetryRoster?<button type="button" onClick={onRetryRoster}>Повторить</button>:null}</div>:null}
   {ready&&!workspace?<section className="tas-results-panel" data-tas-surface="" aria-label="Доступные ученики">
     <header className="tas-results-section-heading"><div><h2>Ученики</h2><p>История доступна по ученикам назначенных классов.</p></div></header>
     {roster.length?<div className="tas-results-roster">{roster.slice(actualRosterPage*10,(actualRosterPage+1)*10).map(p=>
@@ -100,13 +102,13 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
       <header className="tas-results-section-heading"><div><h2 id="results-mock-heading">Пробники</h2><p>Первичные баллы по одной шкале</p></div>
       </header>
       <div className="tas-results-mock-lead"><div>
-        {mock.latest?<><p className="tas-results-figure"><strong>{mock.latest.value}</strong><span> / {mock.max}</span></p>
+        {mock.latest?<><p className="tas-results-figure"><strong><DataNumber value={mock.latest.value} motionKey={motionScope+':mock-score'}/></strong><span> / {mock.max}</span></p>
           <p>Последний пробник · {formatResultDate(mock.latest.when)}</p>
           {mock.points.length>1&&mock.points[0].value!==mock.latest.value?<p className="tas-results-delta">
             {mock.latest.value>mock.points[0].value?'+':''}{mock.latest.value-mock.points[0].value} б. с {formatResultDate(mock.points[0].when,true)}
           </p>:null}</>:<p className="tas-results-muted">Оценённого пробника нет</p>}
       </div>
-      <Chart key={scopePrefix+'-mock'} busy={inFlight('mocks')} error={readError('mocks')} points={mock.points} max={mock.max??1} kind="mock" onSelect={p=>setDetail({type:'record',id:p.id})}/>
+      <Chart key={scopePrefix+'-mock'} motionKey={motionScope+':mock-line'} busy={inFlight('mocks')} error={readError('mocks')} points={mock.points} max={mock.max??1} kind="mock" onSelect={p=>setDetail({type:'record',id:p.id})}/>
       </div>
       {mock.omitted?<p className="tas-results-muted">На графике шкала последнего пробника. Работ с другой шкалой в истории: {mock.omitted}.</p>:null}
     </section>
@@ -119,13 +121,13 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
         </div>
       </header>
       <div className="tas-results-test-surface" data-tas-surface="" data-tas-tone="results">
-        {tests.length>0?<div className="tas-results-test-lead"><p className="tas-results-figure"><strong>{tests[tests.length-1].value}</strong><span>%</span></p><p>{monthly?'Среднее за последний месяц с данными':'Последняя оценённая попытка'}<small>{monthly?tests[tests.length-1].label:formatResultDate(tests[tests.length-1].when)}</small></p></div>:null}
-        <Chart key={scopePrefix+'-test-'+monthly} points={tests}
+        {tests.length>0?<div className="tas-results-test-lead"><p className="tas-results-figure"><strong><DataNumber value={tests[tests.length-1].value} motionKey={motionScope+':test-score:'+monthly}/></strong><span>%</span></p><p>{monthly?'Среднее за последний месяц с данными':'Последняя оценённая попытка'}<small>{monthly?tests[tests.length-1].label:formatResultDate(tests[tests.length-1].when)}</small></p></div>:null}
+        <Chart key={scopePrefix+'-test-'+monthly} motionKey={motionScope+':test-line:'+monthly} points={tests}
         max={100} kind="test" busy={inFlight('tests')||inFlight('live')} error={testsError} monthly={monthly}
         onSelect={monthly?undefined:p=>setDetail({type:'record',id:p.id})}/></div>
     </section>
-    <NumberPanel key={scopePrefix+'-numbers'} marks={markList} error={testsError} onOpen={mark=>setDetail({type:'number',number:mark.number})}/>
-    <HomeworkPanel key={scopePrefix+'-homework'} rows={tasks} pending={inFlight('native')||inFlight('imported')}
+    <NumberPanel key={scopePrefix+'-numbers'} motionKey={motionScope+':number'} marks={markList} error={testsError} onOpen={mark=>setDetail({type:'number',number:mark.number})}/>
+    <HomeworkPanel key={scopePrefix+'-homework'} motionKey={motionScope+':homework-stack'} rows={tasks} pending={inFlight('native')||inFlight('imported')}
       error={hwError} canOpen={navigation.canOpenHomework} truncated={sources.native.value?.truncated??false} onOpen={navigation.homework?row=>navigation.homework?.({id:row.id,source:row.source,membershipId:row.membershipId}):undefined}/>
   </div>:<p className="tas-results-overview-hint">{roster.length?'Выберите ученика в фильтре выше, чтобы открыть его прогресс, динамику тестов и домашние задания.':'В выбранном классе нет доступных учеников.'}</p>}
   <Journal key={scopePrefix+'-journal'} rows={rows} names={names} busy={pending} partial={readError('tests','live','mocks','sessions','practice')}

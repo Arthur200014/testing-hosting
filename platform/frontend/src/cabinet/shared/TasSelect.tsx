@@ -1,6 +1,7 @@
 import {Children, isValidElement, forwardRef, useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {ReactNode, SelectHTMLAttributes, KeyboardEvent, ReactElement, CSSProperties} from 'react';
 import {createPortal} from 'react-dom';
+import {visualMotionAllowed} from './visual-motion';
 import './tas-select.css';
 
 type Choice={value:string;label:string;disabled:boolean};
@@ -32,6 +33,7 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
  const uid=useId(),listId=uid+'-list',errorId=uid+'-error',hintId=uid+'-hint',triggerId=id?id+'-trigger':uid+'-trigger';
  const native=useRef<HTMLSelectElement|null>(null),trigger=useRef<HTMLButtonElement>(null),popup=useRef<HTMLDivElement>(null),searchInput=useRef<HTMLInputElement>(null);
  const [selected,setSelected]=useState(String(value??defaultValue??'')),[open,setOpen]=useState(false),[active,setActive]=useState(''),[query,setQuery]=useState(''),[label,setLabel]=useState(explicitLabel||''),[invalid,setInvalid]=useState(false),[searchFocused,setSearchFocused]=useState(false);
+ const [closing,setClosing]=useState(false),exitTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
  const [portal,setPortal]=useState<HTMLElement|null>(null),[placement,setPlacement]=useState<CSSProperties>({});
  const typeahead=useRef({value:'',at:0}), controlledValue=useRef(value);controlledValue.current=value;
  const options=choicesFrom(children), current=String(value??selected), visible=options.filter(x=>!query||norm(x.label).includes(norm(query))), searchable=options.length>MAX_ITEMS_BEFORE_SEARCH;
@@ -54,18 +56,38 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
  },[value,defaultValue,children,explicitLabel,labelledBy]);
  useEffect(()=>{
    const el=native.current,form=el?.form;
-   const reset=()=>{setTimeout(()=>{if(el&&controlledValue.current!==undefined)el.value=String(controlledValue.current);syncNative();setInvalid(false);setOpen(false);});};
+   const reset=()=>{setTimeout(()=>{if(el&&controlledValue.current!==undefined)el.value=String(controlledValue.current);syncNative();setInvalid(false);setOpen(false);setClosing(false);});};
    form?.addEventListener('reset',reset);
    return ()=>form?.removeEventListener('reset',reset);
  },[]);
  useEffect(()=>{if(autoFocus)trigger.current?.focus();},[autoFocus]);
- useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
- const close=(focus=false)=>{setOpen(false);setQuery('');setSearchFocused(false);if(focus)trigger.current?.focus({preventScroll:true});};
+ useEffect(()=>{if(disabled){setOpen(false);setClosing(false);}},[disabled]);
+ const cancelExit=()=>{if(exitTimer.current!==null){clearTimeout(exitTimer.current);exitTimer.current=null;}setClosing(false);};
+ const close=(focus=false)=>{
+   // Focus and ARIA state change now. Any remaining layer is inert decoration.
+   setOpen(false);setSearchFocused(false);
+   if(focus)trigger.current?.focus({preventScroll:true});
+   if(popup.current&&visualMotionAllowed(popup.current)){
+     if(exitTimer.current!==null)clearTimeout(exitTimer.current);
+     setClosing(true);exitTimer.current=setTimeout(()=>{exitTimer.current=null;setClosing(false);},90);
+   }else cancelExit();
+ };
+ useLayoutEffect(()=>{
+   if(!closing)return;const node=popup.current;if(!node)return;
+   node.inert=true;
+   const frame=node.closest('[data-tas-appearance]'),media=node.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)');
+   const check=()=>{if(!visualMotionAllowed(node))cancelExit();};
+   const observer=frame?new MutationObserver(check):null;
+   observer?.observe(frame!,{attributes:true,attributeFilter:['data-ui-motion-effective','data-motion-effective']});media?.addEventListener('change',check);
+   check();
+   return ()=>{node.inert=false;observer?.disconnect();media?.removeEventListener('change',check);};
+ },[closing]);
+ useEffect(()=>()=>{if(exitTimer.current!==null)clearTimeout(exitTimer.current);},[]);
  const unavailable=()=>!!native.current?.matches(':disabled');
  const show=(initial=current)=>{
    if(disabled||unavailable()||options.length===0)return;
    const node=trigger.current;if(!node)return;
-   setQuery('');setActive(options.find(x=>x.value===initial&&!x.disabled)?.value??options.find(x=>!x.disabled)?.value??'');
+   cancelExit();setQuery('');setActive(options.find(x=>x.value===initial&&!x.disabled)?.value??options.find(x=>!x.disabled)?.value??'');
    setPortal(node.closest('dialog[open]') as HTMLElement|null??node.closest('[data-tas-appearance]') as HTMLElement|null??node.ownerDocument.body);
    setOpen(true);
  };
@@ -161,7 +183,7 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
    </button>
    {searchable&&<span id={hintId} className="tas-select-hint">Откройте список и нажмите Tab для поиска.</span>}
    {invalid&&<span id={errorId} role="alert" className="tas-select-error">Выберите допустимый вариант.</span>}
-   {open&&portal&&createPortal(<div ref={popup} className="tas-select-popup" style={{visibility:'hidden',...placement}}>
+   {(open||closing)&&portal&&createPortal(<div ref={popup} className="tas-select-popup" data-visual-state={open?'open':'closing'} aria-hidden={!open||undefined} style={{visibility:'hidden',...placement}}> 
      {searchable&&<input ref={searchInput} className="tas-select-search" type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-haspopup="listbox" aria-label="Поиск вариантов" aria-controls={listId} aria-activedescendant={activeIndex>=0?listId+'-'+activeIndex:undefined} placeholder="Поиск вариантов" tabIndex={-1} onFocus={()=>setSearchFocused(true)} onBlur={()=>setSearchFocused(false)} value={query} onChange={event=>{const text=event.target.value;setQuery(text);setActive(options.find(x=>!x.disabled&&norm(x.label).includes(norm(text)))?.value??'');}} onKeyDown={event=>key(event,true)}/>}
      <div id={listId} role="listbox" aria-label={explicitLabel||label||'Варианты'} className="tas-select-list">
        {visible.map((choice,i)=><div id={listId+'-'+i} key={choice.value} role="option" data-value={choice.value} aria-selected={choice.value===current} aria-disabled={choice.disabled||undefined} data-active={choice.value===active}

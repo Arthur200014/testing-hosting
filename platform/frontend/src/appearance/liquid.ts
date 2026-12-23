@@ -114,7 +114,9 @@ export function startLiquid(canvas: HTMLCanvasElement, interactionRoot: HTMLElem
   const waveState=new Float32Array(16), waves: Array<Wave|null>=[null,null,null,null];
   let raf: number|null=null, dead=false, printing=false, inputs=false, updateViewport=true, repaint=true;
   let running=false, runningSince=0, accumulated=0, deadline=0, lastFrame=0;
-  let width=1,height=1,mobile=false;
+  const coarse=window.matchMedia('(pointer: coarse)');
+  let width=1,height=1,mobile=coarse.matches;
+  let touchTap:{id:number;x:number;y:number;at:number}|null=null;
   let cx=.44,cy=.63,targetX=cx,targetY=cy,lastWave=-10000;
 
   const canPaint=()=>!dead&&config.active&&!printing&&!document.hidden;
@@ -122,31 +124,60 @@ export function startLiquid(canvas: HTMLCanvasElement, interactionRoot: HTMLElem
   const revokeFrame=()=>{if(raf!==null){cancelAnimationFrame(raf);raf=null;}};
   const schedule=()=>{if(raf===null&&canPaint()&&(running||repaint||updateViewport))raf=requestAnimationFrame(loop);};
   const resize=()=>{updateViewport=true;schedule();};
+  const clearTap=()=>{touchTap=null;};
+  const movedTooFar=(e:PointerEvent,p:{x:number;y:number})=>Math.hypot(e.clientX-p.x,e.clientY-p.y)>10;
   const pointer=(e: PointerEvent)=>{
-    if(!running||mobile||e.pointerType==='touch')return;
+    if(e.pointerType==='touch'){
+      if(touchTap?.id===e.pointerId&&movedTooFar(e,touchTap))clearTap();
+      return;
+    }
+    if(!running||mobile)return;
     targetX=clamp(e.clientX/width,0,1);
     targetY=clamp(1-e.clientY/height,0,1);
   };
-  const press=(e: PointerEvent)=>{
-    // Intentional pointer-only feedback; no pseudo-click for keyboard, no scroll/drag handling.
-    if(!running||!e.isPrimary||e.button!==0)return;
+  const emitWave=(clientX:number,clientY:number)=>{
+    if(!running)return;
     const at=performance.now();
     if(at-lastWave<75)return;
     const slot=waves.findIndex(w=>!w||at-w.born>=1750);
     if(slot<0)return;
-    const x=clamp(e.clientX,0,width),y=clamp(e.clientY,0,height);
+    const x=clamp(clientX,0,width),y=clamp(clientY,0,height);
     waves[slot]={x,y,born:at,speed:(Math.hypot(Math.max(x,width-x),Math.max(y,height-y))+58)/1.50};
     lastWave=at;
+  };
+  const press=(e: PointerEvent)=>{
+    if(!running)return;
+    // Touch start alone is not a tap: cancel on scroll, travel, timeout, multi-touch or pointercancel.
+    if(e.pointerType==='touch'){
+      if(!e.isPrimary||e.button!==0||touchTap){clearTap();return;}
+      touchTap={id:e.pointerId,x:e.clientX,y:e.clientY,at:performance.now()};
+      return;
+    }
+    if(e.isPrimary&&e.button===0)emitWave(e.clientX,e.clientY);
+  };
+  const release=(e:PointerEvent)=>{
+    if(e.pointerType!=='touch'||touchTap?.id!==e.pointerId)return;
+    const tap=touchTap;clearTap();
+    if(e.isPrimary&&e.button===0&&performance.now()-tap.at<=500&&!movedTooFar(e,tap))emitWave(e.clientX,e.clientY);
   };
   const bindInputs=(enabled: boolean)=>{
     if(inputs===enabled)return;
     inputs=enabled;
     if(enabled){
-      interactionRoot.addEventListener('pointermove',pointer,{passive:true});
+      interactionRoot.addEventListener('pointermove',pointer,{passive:true,capture:true});
       interactionRoot.addEventListener('pointerdown',press,{capture:true,passive:true});
+      interactionRoot.addEventListener('pointerup',release,{capture:true,passive:true});
+      interactionRoot.addEventListener('pointercancel',clearTap,{capture:true,passive:true});
+      document.addEventListener('scroll',clearTap,{capture:true,passive:true});
+      window.addEventListener('blur',clearTap);
     }else{
-      interactionRoot.removeEventListener('pointermove',pointer);
+      clearTap();
+      interactionRoot.removeEventListener('pointermove',pointer,true);
       interactionRoot.removeEventListener('pointerdown',press,true);
+      interactionRoot.removeEventListener('pointerup',release,true);
+      interactionRoot.removeEventListener('pointercancel',clearTap,true);
+      document.removeEventListener('scroll',clearTap,true);
+      window.removeEventListener('blur',clearTap);
     }
   };
   const refresh=()=>{
@@ -185,13 +216,13 @@ export function startLiquid(canvas: HTMLCanvasElement, interactionRoot: HTMLElem
     raf=null;
     if(!canPaint())return;
     const dt=lastFrame?clamp((ts-lastFrame)/1000,0,.064):0;
-    const interval=1000/(mobile?30:60);
+    const interval=1000/((updateViewport?(window.innerWidth<740||coarse.matches):mobile)?30:60);
     if(!repaint&&!updateViewport&&(!running||ts+1<deadline)){schedule();return;}
     lastFrame=ts;
     deadline=deadline?deadline+interval*Math.max(1,Math.floor((ts-deadline)/interval)+1):ts+interval;
     if(updateViewport){
       width=Math.max(1,window.innerWidth);height=Math.max(1,window.innerHeight);
-      mobile=width<740;
+      mobile=width<740||coarse.matches;
       const ratio=Math.min(mobile?.64:.68,Math.sqrt((mobile?139000:284000)/(width*height)),760/width,565/height);
       canvas.width=Math.max(2,Math.round(width*ratio));
       canvas.height=Math.max(2,Math.round(height*ratio));
@@ -228,6 +259,7 @@ export function startLiquid(canvas: HTMLCanvasElement, interactionRoot: HTMLElem
   }
 
   window.addEventListener('resize',resize,{passive:true});
+  coarse.addEventListener('change',resize);
   window.addEventListener('beforeprint',startPrint);
   window.addEventListener('afterprint',endPrint);
   document.addEventListener('visibilitychange',visibility);
@@ -241,6 +273,7 @@ export function startLiquid(canvas: HTMLCanvasElement, interactionRoot: HTMLElem
       dead=true;running=false;revokeFrame();bindInputs(false);
       canvas.dataset.running='false';
       window.removeEventListener('resize',resize);
+      coarse.removeEventListener('change',resize);
       window.removeEventListener('beforeprint',startPrint);
       window.removeEventListener('afterprint',endPrint);
       document.removeEventListener('visibilitychange',visibility);

@@ -1,3 +1,4 @@
+import {noticeReadState} from '../shared/ReadState';
 import {useNativeDialog} from '../shared/useNativeDialog';
 import {TasSelect} from '../shared/TasSelect';
 import {ActionIcon} from '../action-icon';
@@ -25,21 +26,35 @@ export function TeacherCalendarDay({model,onAction,save,refresh,seed,onSeedConsu
  const grid=useRef<HTMLDivElement>(null);
  const hours=useRef<HTMLDivElement>(null);
  const consumed=useRef<CalendarPlanSeed|null>(null);
- const initialized=useRef<string|null>(null),scrollTop=useRef(0);
+ const initialized=useRef<string|null>(null),scrollTop=useRef(0),scaleHeight=useRef(0);
  const occurrences=model.status==='ready'?calendarOccurrences(model):[];
  const now=calendarNow();
- const jump=(minute:number)=>{const node=hours.current;if(node)node.scrollTop=minute*node.querySelector<HTMLElement>('.tas-day-timeline')!.offsetHeight/1440;setActive(Math.min(95,Math.max(0,Math.floor(minute/15))));};
+ const jump=(minute:number)=>{const node=hours.current;if(node){node.scrollTop=minute*node.querySelector<HTMLElement>('.tas-day-timeline')!.offsetHeight/1440;scrollTop.current=node.scrollTop;}setActive(Math.min(95,Math.max(0,Math.floor(minute/15))));};
  useLayoutEffect(()=>{if(model.status==='ready'&&hours.current){if(initialized.current!==model.day){initialized.current=model.day;jump(calendarInitialMinute(model.day,occurrences));scrollTop.current=hours.current.scrollTop;}else hours.current.scrollTop=scrollTop.current;}},[model.day,model.status]);
+ // Preserve logical time when the responsive quarter-hour density changes.
+ useLayoutEffect(()=>{
+   const node=hours.current,timeline=node?.querySelector<HTMLElement>('.tas-day-timeline');
+   if(!node||!timeline)return;
+   scaleHeight.current=timeline.offsetHeight;
+   const observer=new ResizeObserver(()=>{
+     const height=timeline.offsetHeight,previous=scaleHeight.current;
+     if(height&&previous&&height!==previous){
+       node.scrollTop=scrollTop.current*height/previous;
+       scaleHeight.current=height;scrollTop.current=node.scrollTop;
+     }
+   });
+   observer.observe(timeline);return()=>observer.disconnect();
+ },[model.status]);
  useEffect(()=>{if(seed&&seed!==consumed.current){consumed.current=seed;setEditing(seed);onSeedConsumed?.();}},[seed,onSeedConsumed]);
  const fire=async(action:CalendarAction)=>{setNotice('');try{await onAction(action);}catch{setNotice('Не удалось открыть выбранное действие.');}};
  const open=(minute:number)=>{setNotice('');setEditing({day:model.day,minute});};
  const completed=async()=>{setEditing(null);setNotice('Занятие сохранено.');try{await refresh();}catch{setNotice('Занятие сохранено. Не удалось обновить расписание; обновите список.');}};
  return <div data-tas-react-calendar-day className="tas-day-route">
   <header className="tas-day-header"><div><p>Расписание · МСК</p><h1>{label(model.day)}</h1></div><div className="tas-day-controls"><div role="group" aria-label="Режим календаря"><button type="button" aria-pressed="true">День</button><button type="button" onClick={()=>void fire({kind:'mode',mode:'week',day:model.day})}>Неделя</button><button type="button" onClick={()=>void fire({kind:'mode',mode:'month',day:model.day})}>Месяц</button></div><button type="button" onClick={()=>{const today=calendarNow();if(model.day===today.day)jump(Math.max(0,today.minute-60));else void fire({kind:'day',day:today.day});}}>Сегодня</button><button type="button" className="tas-action-icon" aria-label="Предыдущий день" title="Предыдущий день" onClick={()=>void fire({kind:'day',day:shiftCalendarDay(model.day,-1)})}><ActionIcon name="left"/></button><button type="button" className="tas-action-icon" aria-label="Следующий день" title="Следующий день" onClick={()=>void fire({kind:'day',day:shiftCalendarDay(model.day,1)})}><ActionIcon name="right"/></button><button type="button" disabled={model.status!=='ready'} className="tas-day-primary" onClick={()=>{setNotice('');setEditing(calendarDefaultPlanSeed(model.day));}}>Добавить занятие</button></div></header>
-  {notice&&<p role="status">{notice}</p>}
-  {model.status==='loading'?<p role="status">Загружаем расписание…</p>:model.status==='error'?<div role="alert">Расписание недоступно. <button type="button" onClick={()=>void fire({kind:'retry'})}>Повторить</button></div>:<section className="tas-day-surface" data-tas-surface aria-label="Дневное расписание">
+  {notice&&<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
+  {model.status==='loading'?<p role="status" data-tas-read-state="loading">Загружаем расписание…</p>:model.status==='error'?<div role="alert" data-tas-read-state="error">Расписание недоступно. <button type="button" onClick={()=>void fire({kind:'retry'})}>Повторить</button></div>:<section className="tas-day-surface" data-tas-surface aria-label="Дневное расписание">
    {!occurrences.length&&<p className="tas-day-hint">Нет занятий. Выберите время в календаре.</p>}
-   <div className="tas-day-scroll" ref={hours} onScroll={e=>{scrollTop.current=e.currentTarget.scrollTop;}} role="region" aria-label="Дневное расписание, доступна прокрутка">
+   <div className="tas-day-scroll" ref={hours} onScroll={e=>{const height=e.currentTarget.querySelector<HTMLElement>('.tas-day-timeline')?.offsetHeight;if(!scaleHeight.current||height===scaleHeight.current)scrollTop.current=e.currentTarget.scrollTop;}} role="region" aria-label="Дневное расписание, доступна прокрутка">
     <div className="tas-day-timeline"><div aria-hidden="true" className="tas-day-axis">{Array.from({length:24},(_,i)=><span key={i}>{clock(i*60)}</span>)}</div>
     <div className="tas-day-grid" ref={grid} role="group" aria-label="Время занятия, интервалы 15 минут">
      {Array.from({length:96},(_,i)=><button key={i} type="button" className="tas-day-slot" data-slot-minute={i*15} tabIndex={active===i?0:-1} aria-label={'Добавить занятие, '+clock(i*15)} onFocus={()=>setActive(i)} onClick={()=>open(i*15)} onKeyDown={e=>{const delta=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:e.key==='PageDown'?4:e.key==='PageUp'?-4:0;if(!delta)return;e.preventDefault();const pos=Math.min(95,Math.max(0,i+delta));setActive(pos);grid.current?.querySelector<HTMLButtonElement>('[data-slot-minute="'+pos*15+'"]')?.focus();}}><span>{clock(i*15)} ＋</span></button>)}

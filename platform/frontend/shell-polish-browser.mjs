@@ -126,27 +126,31 @@ try{
  if(await canvas.getAttribute('data-engine')==='webgl')await p.waitForSelector('[data-tas-liquid][data-running="true"]');
  else console.log('WebGL unavailable in this browser: only CSS fallback and effective motion state verified');
  await p.mouse.click(1000,190);await grab('animated-copper');
- // Only a committed change of route triggers the bounded entrance under enabled motion.
- const entries=()=>p.evaluate(()=>window.shellEntrances.filter(x=>x.target==='main'));
+ // The new content and focus are immediate. Only a pointer route selection animates its heading.
+ const entries=()=>p.evaluate(()=>window.shellEntrances);
  assert.equal((await entries()).length,0,'reduced-motion initial login unexpectedly animated');
  await nav.locator('[data-cabinet-nav=overview]').press('Enter');
  await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
- assert.equal((await entries()).length,1);assert.equal((await entries())[0].options.duration,180);
- assert.deepEqual((await entries())[0].frames,[{opacity:.9},{opacity:1}]);
- const transforms=await p.evaluate(()=>window.shellEntrances.filter(x=>x.target!=='main').map(x=>x.frames));
- assert(transforms.length>0&&transforms.every(f=>f[0].transform==='translateY(5px)'&&f[1].transform==='translateY(0px)'));
+ assert.equal((await entries()).length,0,'keyboard route must not animate');
  assert.equal(await p.locator('.tas-cab-main').evaluate(e=>e===document.activeElement),true,'keyboard route focus not immediate');
+ await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
+ assert.equal((await entries()).length,1);const [entrance]=await entries();
+ assert.equal(entrance.target,'H1');assert.equal(entrance.options.duration,160);
+ assert.deepEqual(entrance.frames,[{opacity:.94,transform:'translateY(3px)'},{opacity:1,transform:'translateY(0px)'}]);
+ await nav.locator('[data-cabinet-nav=overview]').click();
+ await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
+ assert.equal((await entries()).length,2);
  await p.getByRole('button',{name:'Обновить данные',exact:true}).click();
- await p.waitForTimeout(300);assert.equal((await entries()).length,1,'data refresh replayed entrance');
+ await p.waitForTimeout(300);assert.equal((await entries()).length,2,'data refresh replayed entrance');
  await p.emulateMedia({reducedMotion:'reduce'});
  await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
- assert.equal((await entries()).length,1,'reduced-motion route animated');
+ assert.equal((await entries()).length,2,'reduced-motion route animated');
  await p.emulateMedia({reducedMotion:'no-preference'});
  await control.click();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();
  await nav.locator('[data-cabinet-nav=overview]').click();
- await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,1,'paused theme route animated');
+ await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,2,'paused theme route animated');
  await p.emulateMedia({reducedMotion:'reduce'});
  await p.waitForSelector('[data-tas-liquid][data-running="false"]');
  assert.deepEqual(external,[]);
- console.log('PASS shell polish: 13 routes; desk 1024/1440/2047; sticky compact nav 320/390/768 via touch; 180ms route entrance/no refresh replay; 44px, Escape/focus, all themes contrast tokens, marble/font, motion on/off.');
+ console.log('PASS shell polish: 13 routes; desk 1024/1440/2047; sticky compact nav 320/390/768 via touch; 160ms pointer heading / keyboard and refresh static; 44px, Escape/focus, all themes contrast tokens, marble/font, motion on/off.');
 }finally{await ctx.close();await browser.close();await fixture.close();}

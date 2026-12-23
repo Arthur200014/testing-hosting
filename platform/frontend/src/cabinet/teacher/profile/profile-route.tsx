@@ -1,3 +1,5 @@
+import {useSectionMotion} from '../../shared/motion';
+import {useReadReveal} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode,type RefObject} from 'react';
@@ -37,14 +39,14 @@ function useResource<T>(enabled:boolean, path:string, host:RefObject<TeacherProf
 }
 
 function Status({notice}:{notice:Notice|null}){
-  return notice?<p className={notice.error?'tap-status tap-error':'tap-status'} role={notice.error?'alert':'status'}>{notice.text}</p>:null;
+  return notice?<p className={notice.error?'tap-status tap-error':'tap-status'} role={notice.error?'alert':'status'} data-tas-read-state={notice.error?'error':'success'}>{notice.text}</p>:null;
 }
 function Panel({title,children}:{title:string;children:ReactNode}){
   const id=useId();
   return <section className="tap-panel" data-tas-surface aria-labelledby={id}><h2 id={id}>{title}</h2>{children}</section>;
 }
 function Loading({title,retry,error}:{title:string;retry:()=>void;error:boolean}){
-  return <Panel title={title}>{error?<><p role="alert">Не удалось загрузить данные.</p><button onClick={retry}>Повторить</button></>:<p role="status">Загружаем данные…</p>}</Panel>;
+  return <Panel title={title}>{error?<><p role="alert" data-tas-read-state="error">Не удалось загрузить данные.</p><button onClick={retry}>Повторить</button></>:<p role="status" data-tas-read-state="loading">Загружаем данные…</p>}</Panel>;
 }
 function Confirmation({item,close}:{item:Confirm;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null),id=useId();
@@ -65,10 +67,12 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   const [notice,setNotice]=useState<Notice|null>(null),[confirm,setConfirm]=useState<Confirm|null>(null);
   const [invitation,setInvitation]=useState<NewInvitation|null>(null),[formKey,resetForm]=useState(0);
   const heading=useRef<HTMLHeadingElement>(null);
+  const workRef=useRef<HTMLDivElement>(null);useSectionMotion(tab,workRef,{kind:'panel'});
   const [account,readAccount]=useResource<TeacherProfile>(true,PROFILE,host);
   const canOwn=controller.role==='owner'&&account.value?.role==='owner';
   const [settings,readSettings]=useResource<Settings>(tab==='reminders'||tab==='payment',SETTINGS,host);
   const [team,readTeam]=useResource<WorkspaceAccess>(canOwn&&tab==='team',TEAM,host);
+  const activeResource=tab==='team'?team:tab==='reminders'||tab==='payment'?settings:account;useReadReveal(activeResource.value?'ready':activeResource.phase,workRef,tab);
   function touch(value:boolean){dirtyNow.current=value;setDirty(value);}
   function guard(){
     if(operation.current)return false;
@@ -246,7 +250,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     {(!shellNavigation||initialTab!=='team')&&<nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
       <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>}
     <Status notice={notice}/>
-    <div className="tap-layout"><div className="tap-work">{content}</div><aside className="tas-account-context" aria-label="Сведения о кабинете">
+    <div className="tap-layout"><div ref={workRef} className="tap-work">{content}</div><aside className="tas-account-context" aria-label="Сведения о кабинете">
       <Panel title="Кабинет ученика"><p className="tap-muted">Вход для ученика и представителя.</p><a href="./student.html">Открыть кабинет ученика</a></Panel>
       {controller.onSubscriptions&&<Panel title="Абонементы учеников"><p className="tap-muted">Управляйте пакетами занятий в разделе «Абонементы».</p>
       <button disabled={busy} onClick={()=>{if(guard())controller.onSubscriptions?.();}}>К абонементам</button></Panel>}

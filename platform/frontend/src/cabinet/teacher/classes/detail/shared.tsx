@@ -24,7 +24,7 @@ export function useScoped<T>({key,cached,load,version=0}:{key:string;cached?:T;l
  return {data,error,loading:able&&data===undefined&&!error,retry:()=>setRetry(n=>n+1),available:able||cached!==undefined};
 }
 export function LoadState({loading,error,available,retry}:{loading:boolean;error?:string;available:boolean;retry:()=>void}) {
- if(loading)return <p role="status">Загружаем данные…</p>;
+ if(loading)return <p role="status" data-tas-read-state="loading">Загружаем данные…</p>;
  if(error)return <div className="tas-class-detail-notice" role="alert"><p>{error}</p><button type="button" onClick={retry}>Повторить</button></div>;
  if(!available)return <p>Раздел недоступен для текущего кабинета.</p>;
  return null;

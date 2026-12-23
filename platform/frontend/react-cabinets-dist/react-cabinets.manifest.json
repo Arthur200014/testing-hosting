@@ -1,0 +1,188 @@
+{
+  "schema": 2,
+  "roles": {
+    "teacher": {
+      "script": "teacher-react.mjs",
+      "stylesheet": "teacher-react.css",
+      "imports": [
+        "../lesson-board-ui.mjs",
+        "../lesson-video-call.mjs"
+      ]
+    },
+    "student": {
+      "script": "student-react.mjs",
+      "stylesheet": "student-react.css",
+      "imports": [
+        "../lesson-board-ui.mjs",
+        "../lesson-video-call.mjs"
+      ]
+    }
+  },
+  "files": [
+    {
+      "fileName": "FONT_NOTICES.txt",
+      "bytes": 48625,
+      "sha256": "7c35caebde60597c2fda484e1be827f2fc98115af837252865723715fd4642eb",
+      "kind": "notice"
+    },
+    {
+      "fileName": "caveat-700-Dwdjqb6r.woff2",
+      "bytes": 94768,
+      "sha256": "c154f80a9bc9b496cd5ce702a329e501a8bf9d64b7a6f189a1e4b84e5bbcf979",
+      "kind": "font"
+    },
+    {
+      "fileName": "cormorant-garamond-700-DGtrk9wX.woff2",
+      "bytes": 56916,
+      "sha256": "16b909acb1889aef2cd26364f7bddedcc434ba97548b559e88e593515a74c076",
+      "kind": "font"
+    },
+    {
+      "fileName": "ibm-plex-sans-400-tMR8QgGc.woff2",
+      "bytes": 51960,
+      "sha256": "5de5fd1f2c52def58d02766dbc1004b662104b38c30bc3de6b9d2c15a8367574",
+      "kind": "font"
+    },
+    {
+      "fileName": "ibm-plex-sans-700-BYB2ry6x.woff2",
+      "bytes": 43552,
+      "sha256": "782d710a81c040582aa025755d751621b66e760a1536f7ce1bc5eb88a5b84e4e",
+      "kind": "font"
+    },
+    {
+      "fileName": "jost-400-CZey5vHx.woff2",
+      "bytes": 11012,
+      "sha256": "c8b6fc1335ee1f38baa5faeef52c4687e3376f8de7e0dea91a739e5f679931b1",
+      "kind": "font"
+    },
+    {
+      "fileName": "jost-700-UWS7akFy.woff2",
+      "bytes": 12372,
+      "sha256": "39fa5289e754813ab5460db1195aa6717fb7c5d9fe38c2325fedd19e066ecff5",
+      "kind": "font"
+    },
+    {
+      "fileName": "lora-700-ButbV-DI.woff2",
+      "bytes": 33560,
+      "sha256": "4a42ef45a1dd33f55d11b866b770c38d7326a12e474ce53be3cfdbc99f5b84db",
+      "kind": "font"
+    },
+    {
+      "fileName": "manrope-400-BLCjjhx9.woff2",
+      "bytes": 21960,
+      "sha256": "fb00ec0b079620bd35480ef39d4cf401ac60844cf3c1c833cce8d11b1a58a84a",
+      "kind": "font"
+    },
+    {
+      "fileName": "manrope-700-SIiZ0Sbi.woff2",
+      "bytes": 22072,
+      "sha256": "4faeb4c3f1c947c030838af8f59f5abf69cbd1c8050bef18d15aab0980bc5100",
+      "kind": "font"
+    },
+    {
+      "fileName": "montserrat-700-D4dJaLJr.woff2",
+      "bytes": 38956,
+      "sha256": "ca56cbd329cf4bf33ca9aa30afba445ef97ff0d6e46f02094f807a11f49b6a0d",
+      "kind": "font"
+    },
+    {
+      "fileName": "nunito-400-DVeiuE26.woff2",
+      "bytes": 25620,
+      "sha256": "579ff6d3c1bdd9e067e25e1c76badcb3a613794093c0b7003523e4f8ed2f2740",
+      "kind": "font"
+    },
+    {
+      "fileName": "nunito-700-BQA_4XC9.woff2",
+      "bytes": 25528,
+      "sha256": "c10c62f31bd145d054bded29775f0e57c1f66da85d07d9a2d5d4673a04e4776d",
+      "kind": "font"
+    },
+    {
+      "fileName": "oswald-700-CpPxF3kc.woff2",
+      "bytes": 20276,
+      "sha256": "1910f6e6e54964aa64913c3f3d69b112233c787342487c2cb6d4352028a525bc",
+      "kind": "font"
+    },
+    {
+      "fileName": "pdf-preview-5-6-205.mjs",
+      "bytes": 430304,
+      "sha256": "2221020ea508479dcc1221f36f2731656339230097c69ba1f78802832c0ad685",
+      "kind": "pdf-reader"
+    },
+    {
+      "fileName": "pdf-preview-license-5-6-205.txt",
+      "bytes": 10174,
+      "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+      "kind": "pdf-license"
+    },
+    {
+      "fileName": "pdf-preview-worker-5-6-205.mjs",
+      "bytes": 1244253,
+      "sha256": "51a2fd1ea47f1a9b0814e65e0c336c739c54957795ee774e8f93cb81e8028dd1",
+      "kind": "pdf-worker"
+    },
+    {
+      "fileName": "playfair-display-700-1tKBqtXD.woff2",
+      "bytes": 45976,
+      "sha256": "15b658dab77dc494d719396ad65775cc000d0a7dc4775b66d8f97fe926b25ccf",
+      "kind": "font"
+    },
+    {
+      "fileName": "raleway-700-CP7KRzbk.woff2",
+      "bytes": 43208,
+      "sha256": "423f2639972b4365c530b3a13d51b52d0319a70886dd1d6bf87439ecd80063a2",
+      "kind": "font"
+    },
+    {
+      "fileName": "student-react.css",
+      "bytes": 71908,
+      "sha256": "8b387b5fe5aa482830a03c6cfd586df9b22cc52fd7496a7e030562de1eec83d3",
+      "kind": "css"
+    },
+    {
+      "fileName": "student-react.mjs",
+      "bytes": 344068,
+      "sha256": "225548c4134406bc52648c906b1989de408ebc71c73ef51a8e293c842c92ff8d",
+      "kind": "script"
+    },
+    {
+      "fileName": "teacher-react.css",
+      "bytes": 178103,
+      "sha256": "d7db7bb5b440acc404533a46729820a794f79a22af86c59fc37a33320bd229a6",
+      "kind": "css"
+    },
+    {
+      "fileName": "teacher-react.mjs",
+      "bytes": 892074,
+      "sha256": "23bf58e65655d4c2fbce64cda98e126c92033b73bd6565af7157e8443ec5933b",
+      "kind": "script"
+    }
+  ],
+  "dependencies": [
+    {
+      "fileName": "lesson-board-ui.mjs",
+      "bytes": 21740,
+      "sha256": "7a6c7836b700509dd646700398733a8208c1eb69764b249e97af5cc8815e4900"
+    },
+    {
+      "fileName": "lesson-video-call.css",
+      "bytes": 6004,
+      "sha256": "6e11368e3ba933bd1100956254a7a49f8ba069f7c7ea097e191aaabc7ee6eae2"
+    },
+    {
+      "fileName": "lesson-video-call.mjs",
+      "bytes": 45107,
+      "sha256": "9e5031cc6b279475bdd835a00c262b0ccef03575c31f5c1f9b67e1f201dc2111"
+    },
+    {
+      "fileName": "lesson-video-livekit-2-18-6.mjs",
+      "bytes": 524783,
+      "sha256": "84a005b2ed5aed6ca96ca7b3e9f76ac1a81fb7a06ab34718e1d84c771eab119b"
+    },
+    {
+      "fileName": "lesson-video-livekit-license.mjs",
+      "bytes": 10202,
+      "sha256": "6c61a5f714cb36a3c5236c5745912749d8b3fd349dfe13b8f77b581fa16eaf6a"
+    }
+  ]
+}

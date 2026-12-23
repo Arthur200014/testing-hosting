@@ -66,7 +66,7 @@ export function PdfPreview({fileId,read}:{fileId:string;read:(id:string,signal?:
  return <section className="tas-lib-pdf" aria-label="Предпросмотр PDF">
    {!active?<button type="button" onClick={()=>setActive(true)}>Предпросмотр PDF</button>:<>
     <div className="tas-lib-pdf-tools"><button type="button" onClick={()=>{setActive(false);setState({kind:'closed'});}}>Закрыть PDF</button></div>
-    <p role="status">{state.kind==='loading'?'Загружаем первую страницу…':state.kind==='ready'?'Страница 1 из '+state.pages:state.kind==='error'?'Предпросмотр недоступен. Полный PDF можно скачать.':''}</p>
+    <p role="status" data-tas-read-state={state.kind==='loading'?'loading':state.kind==='error'?'error':undefined}>{state.kind==='loading'?'Загружаем первую страницу…':state.kind==='ready'?'Страница 1 из '+state.pages:state.kind==='error'?'Предпросмотр недоступен. Полный PDF можно скачать.':''}</p>
     <canvas ref={ref} role="img" aria-label="Первая страница PDF" style={{display:state.kind==='ready'?'block':'none'}}/>
     {state.kind==='error'&&<button type="button" onClick={()=>setRetry(n=>n+1)}>Повторить предпросмотр</button>}
     {state.kind==='ready'&&<p>Предпросмотр первой страницы. Для чтения полного документа скачайте файл.</p>}

@@ -1,3 +1,5 @@
+import {noticeReadState} from '../../shared/ReadState';
+import {useSectionMotion} from '../../shared/motion';
 import {DateReadout} from '../../shared/DateReadout';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {Button,IconButton} from '../../shared/Button';
@@ -6,6 +8,7 @@ import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
 import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {useFloatingFilters} from '../../shared/useFloatingFilters';
 import type {FormEvent,ReactNode} from 'react';
 import type {TeacherRecordingView} from '../../../../../contracts/teacher-read.generated';
 import type {LibraryData,LibraryAction,Write,Filters,UploadDraft,Folder,Entry,RecordingContext} from './library-data';
@@ -46,9 +49,11 @@ export function TeacherLibraryRoute(p:Props){
  const {data,filters,status,section,page}=p;
  const [density,setDensity]=useState<'grid'|'list'>('grid');
  const [advanced,setAdvanced]=useState(false),[addExpanded,setAddExpanded]=useState(false);
+ const advancedId=useId(),floatingFilters=useFloatingFilters(advanced,setAdvanced,540);
  const addId=useId(),addTrigger=useRef<HTMLButtonElement>(null);
  const closeAdd=()=>{if(addExpanded){setAddExpanded(false);if(addTrigger.current?.offsetWidth)addTrigger.current.focus();}};
- const detailRef=useRef<HTMLElement>(null);
+ const detailRef=useRef<HTMLElement>(null),sectionRef=useRef<HTMLDivElement>(null);
+ useSectionMotion(section,sectionRef,{kind:'panel'});useSectionMotion(filters.selected,detailRef,{kind:'panel'});
  const [modal,setModal]=useState<Modal|null>(null),[linkPicker,setLinkPicker]=useState(false);
  const [notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const [recordQuery,setRecordQuery]=useState(''),[recordClass,setRecordClass]=useState('');
@@ -68,18 +73,21 @@ export function TeacherLibraryRoute(p:Props){
  const unlink=async(entry:Entry,binding:string)=>{if(!window.confirm('Снять эту привязку? Доступ через неё будет закрыт.'))return;await run(async()=>{await p.write(manageCommand(entry,data,'unlink',{binding}));await complete();});};
  const context=recordingContext(data,p.recordingContext);
  const records=data.recordings?.filter(r=>(!p.recordingContext||!!context&&r.lessonId===context.lesson.id)&&(!recordClass||recordClass===(r.groupClassId?'group:'+r.groupClassId:'individual:'+r.individualClassId))&&(!recordQuery||[r.title,r.lessonTitle].filter(Boolean).join(' ').toLocaleLowerCase('ru').includes(recordQuery.toLocaleLowerCase('ru'))))??[];
+ const folderOperations=<><IconButton icon="folderAdd" label="Создать папку" onClick={()=>setModal({kind:'folder',folder:null})}/>{folder&&<IconButton icon="edit" label={'Переименовать папку: '+folder.title} onClick={()=>setModal({kind:'folder',folder})}/>}</>;
  const openSource=(id:string)=>void run(async()=>{setSource(null);const url=validateRecordingSource(await p.recordingSource(id));if(!url)throw Error('Недопустимый источник');setSource({id,url});});
- return <div data-tas-react-library className="tas-lib-route">
+ return <div ref={sectionRef} data-tas-react-library className="tas-lib-route">
   <header className="tas-lib-header"><div><h1 ref={routeHeading} tabIndex={-1}>Библиотека</h1><p>Учебные материалы и записи занятий.</p></div><div className="tas-lib-controls tas-lib-header-actions">{section==='materials'&&(p.canCreateLink||p.canCreateTemplate)&&<button ref={addTrigger} type="button" className="tas-lib-add-toggle" aria-expanded={addExpanded} aria-controls={addId} onClick={()=>setAddExpanded(v=>!v)} disabled={busy||status!=='ready'}>Добавить <span aria-hidden="true">⌄</span></button>}<div id={addId} className="tas-lib-add-actions" data-expanded={addExpanded} onKeyDown={e=>{if(e.key==='Escape'&&addExpanded){e.preventDefault();closeAdd();}}}>{section==='materials'&&p.canCreateLink&&<Button type="button" disabled={busy||status!=='ready'} onClick={()=>{closeAdd();setLinkPicker(true);}}>Добавить ссылку</Button>}{section==='materials'&&p.canCreateTemplate&&<button type="button" disabled={busy||status!=='ready'} onClick={()=>{closeAdd();dispatch({kind:'create-template'});}}>Создать шаблон</button>}</div><Button variant="primary" type="button" className="tas-lib-primary" disabled={status!=='ready'||section==='recordings'&&!!p.recordingContext&&!context?.canWrite} onClick={()=>setModal(section==='materials'?{kind:'upload'}:{kind:'recording',row:null})}>{section==='materials'?'Загрузить файл':'Добавить ссылку на запись'}</Button></div></header>
   <div className="tas-lib-controls" role="group" aria-label="Раздел библиотеки">{(['materials','recordings',...(p.interactiveEnabled?['interactives']:[])] as ('materials'|'recordings'|'interactives')[]).map(s=><button type="button" key={s} aria-pressed={section===s} disabled={busy} onClick={()=>dispatch({kind:'section',section:s})}>{s==='materials'?'Материалы':s==='recordings'?'Записи занятий':'Интерактивы'}</button>)}</div>
-  {notice&&<p role="status">{notice}</p>}
-  {section==='materials'&&<section data-tas-surface className={"tas-lib-tools"+(advanced?" show-advanced":"")}><div className="tas-lib-filter-heading"><div className="tas-lib-controls tas-lib-categories" role="group" aria-label="Категории материалов">{Object.entries(labels).map(([id,label])=><button type="button" key={id} aria-pressed={filters.kind===id} onClick={()=>dispatch({kind:'filter',patch:{kind:id as Filters['kind'],selected:''}})}>{label}</button>)}</div><div className="tas-lib-controls tas-lib-folder-actions"><IconButton icon="folderAdd" label="Создать папку" onClick={()=>setModal({kind:'folder',folder:null})}/>{folder&&<IconButton icon="edit" label={'Переименовать папку: '+folder.title} onClick={()=>setModal({kind:'folder',folder})}/>}</div></div><div className="tas-lib-controls tas-lib-search">
+  {notice&&<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
+  {section==='materials'&&<section data-tas-surface className={"tas-lib-tools"+(advanced?" show-advanced":"")}><div className="tas-lib-filter-heading"><div className="tas-lib-controls tas-lib-categories" role="group" aria-label="Категории материалов">{Object.entries(labels).map(([id,label])=><button type="button" key={id} aria-pressed={filters.kind===id} onClick={()=>dispatch({kind:'filter',patch:{kind:id as Filters['kind'],selected:''}})}>{label}</button>)}</div><div className="tas-lib-controls tas-lib-folder-actions">{folderOperations}</div></div><div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tas-lib-controls tas-lib-search tas-filter-anchor">
    <label>Поиск<input type="search" value={filters.query} onChange={e=>{void Promise.resolve(p.onAction({kind:'filter',patch:{query:e.target.value,selected:''}})).catch(()=>setNotice('Не удалось выполнить поиск.'));}} placeholder="Название, условие или ссылка"/></label>
-   <button type="button" className="tas-lib-mobile-filter" aria-label={'Дополнительные фильтры'+([filters.folderId,filters.programId,filters.sort!=='newest'].some(Boolean)?' · активны':'')} aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'Скрыть':'Фильтры'+([filters.folderId,filters.programId,filters.sort!=='newest'].filter(Boolean).length?' · активны':'')}</button>
+   <button ref={floatingFilters.toggle} type="button" className="tas-lib-mobile-filter" aria-controls={advancedId} aria-label={'Дополнительные фильтры'+([filters.folderId,filters.programId,filters.sort!=='newest'].some(Boolean)?' · активны':'')} aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'Скрыть':'Фильтры'+([filters.folderId,filters.programId,filters.sort!=='newest'].filter(Boolean).length?' · активны':'')}</button>
+   <div id={advancedId} className="tas-lib-advanced tas-filter-float">
    <label>Папка<TasSelect value={filters.folderId} onChange={e=>dispatch({kind:'filter',patch:{folderId:e.target.value,selected:''}})}><option value="">Все папки</option><option value="unfiled">Без папки</option>{data.libraryFolders?.map(f=><option key={f.id} value={f.id}>{f.title}</option>)}</TasSelect></label>
    <label>Программа<TasSelect value={filters.programId} onChange={e=>dispatch({kind:'filter',patch:{programId:e.target.value,selected:''}})}><option value="">Все программы</option><option value="unlinked">Без программы</option>{data.programs?.map(x=><option key={x.id} value={x.id}>{x.displayName}</option>)}</TasSelect></label>
    <label>Сортировка<TasSelect value={filters.sort} onChange={e=>dispatch({kind:'filter',patch:{sort:e.target.value as Filters['sort']}})}><option value="newest">Сначала новые</option><option value="title">По названию</option></TasSelect></label>
    <div role="group" aria-label="Вид каталога"><IconButton icon="grid" label="Плитки" aria-pressed={density==='grid'} onClick={()=>setDensity('grid')}/><IconButton icon="list" label="Список" aria-pressed={density==='list'} onClick={()=>setDensity('list')}/></div>
+   <div className="tas-lib-mobile-folders">{folderOperations}</div></div>
   </div></section>}
   {status==='loading'?<LoadingState>Загружаем библиотеку…</LoadingState>:status==='error'?<ErrorState>Библиотека недоступна. <button type="button" onClick={()=>dispatch({kind:'retry'})}>Повторить</button></ErrorState>:section==='materials'?<>
   <div className={"tas-lib-columns"+(selected?" has-selection":"")}><section className="tas-lib-catalog" aria-label="Каталог материалов"><header className="tas-lib-header tas-lib-catalog-heading"><h2>Каталог</h2><span role="status">Найдено: {model?.total??0}</span></header>

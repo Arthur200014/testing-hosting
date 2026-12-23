@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'vite';
+import {readFile} from 'node:fs/promises';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const built=await build({configFile:false,logLevel:'error',build:{write:false,cssCodeSplit:false,rollupOptions:{input:'tests/action-interaction.fixture.tsx',output:{format:'iife',inlineDynamicImports:true}}},define:{'process.env.NODE_ENV':'"production"'}});
-const js=built.output.find(x=>x.type==='chunk').code,css=built.output.find(x=>x.type==='asset'&&x.fileName.endsWith('.css')).source;
+const js=built.output.find(x=>x.type==='chunk').code,css=await readFile(new URL('../tas-experience.css',import.meta.url),'utf8')+'\n'+built.output.find(x=>x.type==='asset'&&x.fileName.endsWith('.css')).source;
 const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM,headless:true,args:['--disable-dev-shm-usage']});
 const page=await browser.newPage({viewport:{width:320,height:844},reducedMotion:'reduce'}), errors=[];page.on('pageerror',e=>errors.push(e.message));
 try {

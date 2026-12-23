@@ -29,8 +29,8 @@ export function MockTasks({reader,row,programId}:{reader:MockTasksReader;row:Res
  const failed=(loaded?.page===page&&loaded.failed)||!!value&&!typed;
  return <section aria-label="Задания пробника">
    <h3>Задания пробника</h3>
-   {failed?<><p role="alert">Не удалось загрузить задания этого пробника.</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Повторить</button></>
-   :!value?<p role="status">Загружаем задания…</p>
+   {failed?<><p role="alert" data-tas-read-state="error">Не удалось загрузить задания этого пробника.</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>Повторить</button></>
+   :!value?<p role="status" data-tas-read-state="loading">Загружаем задания…</p>
    :typed&&value.items.length?<><ul className="tas-results-evidence">{value.items.map(x=><li key={x.id}><span>
      № {x.details.taskNumber} · {x.title||'Без названия'}
      <small className="tas-results-muted"> · {taskLabel(x.details.answered,x.details.isCorrect)}</small>

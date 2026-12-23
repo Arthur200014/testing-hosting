@@ -32,15 +32,15 @@ export function useAppearance() {
 
 // The lesson presenter has an existing native top-layer dialog. A single
 // owned backdrop follows that shell, rather than starting a second renderer.
-function LiquidBackdrop({ready, config, allowMotion}:{ready:boolean;config:LiquidConfig;allowMotion:boolean}) {
+function LiquidBackdrop({ready, config}:{ready:boolean;config:LiquidConfig}) {
   const anchor=useRef<HTMLSpanElement>(null);
   const canvas=useRef<HTMLCanvasElement|null>(null);
-  const current=useRef({config,allowMotion});
+  const current=useRef(config);
   const sync=useRef<()=>void>(()=>{});
   useLayoutEffect(()=>{
-    current.current={config,allowMotion};
+    current.current=config;
     sync.current();
-  },[config,allowMotion]);
+  },[config]);
   useLayoutEffect(()=>{
     const home=anchor.current;
     if(!home)return;
@@ -62,12 +62,12 @@ function LiquidBackdrop({ready, config, allowMotion}:{ready:boolean;config:Liqui
       if(shell&&view){
         const moved=target.parentElement!==shell;
         if(moved)shell.prepend(target);
-        // Static paint while drawing or calling: no decorative RAF competing with ink or video.
-        process.set({...current.current.config,active:true,enabled:current.current.allowMotion&&view!=='board'&&view!=='room'},moved);
+        // One static paint throughout a lesson: audio/call and board ownership survive all four tabs.
+        process.set({...current.current,active:true,enabled:false},moved);
       } else {
         const moved=target.parentElement!==home;
         if(moved)home.append(target);
-        process.set(current.current.config,moved);
+        process.set(current.current,moved);
       }
     };
     sync.current=apply;
@@ -107,9 +107,10 @@ function AppearanceFrame({children, className='', backgroundActive, mirrorPortal
     data-finish={a.finish}
     data-motion={a.motion}
     data-motion-effective={enabled?'on':'off'}
+    data-ui-motion-effective={accountBound&&allowMotion?'on':'off'}
     data-background-active={active?'true':'false'}
   >
-    <LiquidBackdrop ready={accountBound} config={{themeId:a.themeId,enabled,active}} allowMotion={allowMotion}/>
+    <LiquidBackdrop ready={accountBound} config={{themeId:a.themeId,enabled,active}}/>
     {children}
   </div>;
 }
@@ -137,21 +138,28 @@ export function AppearanceControl({className=''}:{className?:string}) {
   const [open,setOpen]=useState(false);
   const titleId=useId(), dialogId=useId();
   const control=useRef<HTMLButtonElement>(null), dialog=useRef<HTMLDialogElement>(null);
-  const close=()=>dialog.current?.close();
+  // The dialog stays mounted for CSS-only visual exit. Restore native
+  // semantics/focus now, not after that transition, and ignore stale close
+  // events when the same dialog was already reopened.
+  const finishClose=()=>{
+    const node=dialog.current;if(!node||node.open)return;
+    node.inert=true;node.setAttribute('aria-hidden','true');setOpen(false);
+    if(control.current&&!control.current.disabled)control.current.focus({preventScroll:true});
+  };
+  const close=()=>{if(dialog.current?.open)dialog.current.close();finishClose();};
   useEffect(()=>{
-    if(!accountBound&&dialog.current?.open)dialog.current.close();
+    if(!accountBound&&dialog.current?.open)close();
   },[accountBound]);
   const handleOpen=()=>{
     if(!accountBound||!dialog.current||dialog.current.open)return;
+    dialog.current.inert=false;dialog.current.removeAttribute('aria-hidden');
     dialog.current.showModal();
     setOpen(true);
   };
   return <>
     <button className={`tas-appearance-control ${className}`} type="button" aria-haspopup="dialog" aria-controls={dialogId} aria-expanded={open} onClick={handleOpen} disabled={!accountBound}>Оформление</button>
-    <dialog ref={dialog} id={dialogId} className="tas-appearance-dialog" aria-labelledby={titleId} onClose={()=>{
-      setOpen(false);
-      if(control.current&&!control.current.disabled)control.current.focus();
-    }}>
+    <dialog ref={dialog} id={dialogId} className="tas-appearance-dialog" aria-labelledby={titleId} aria-hidden={!open||undefined}
+      onCancel={event=>{event.preventDefault();close();}} onClose={finishClose}>
       <div className="tas-appearance-header"><h2 id={titleId}>Оформление</h2>
        <button className="tas-appearance-close" type="button" aria-label="Закрыть" onClick={close}>×</button></div>
       <div className="tas-appearance-fields">

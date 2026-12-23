@@ -1,3 +1,4 @@
+import {DataNumber,DataProgress} from '../shared/data-motion';
 import {LoadingState,ErrorState} from '../shared/ReadState';
 import {Button,IconButton} from '../shared/Button';
 import {Icon} from '../shared/Icon';
@@ -47,7 +48,7 @@ export function TeacherHomeRoute({reader,onAction}:Props){
   <ul className="tas-home-work-list">{rows.slice(0,3).map(row=><li key={row.id} data-status={kind==='review'?'review':row.overdue?'late':'pending'}><div className="tas-home-work-label"><strong>{row.name}</strong><span>{row.title}</span><small>{kind==='review'?'Сдано '+formatDate(row.submitted):row.overdue?'Срок прошёл · '+formatDate(row.deadline):row.deadline?'Срок · '+formatDate(row.deadline):'Срок не указан'}</small></div>{button(kind==='review'?'Проверить':'Открыть',{kind:'review',key:row.key,assignmentId:row.id},false,kind==='pending'?'open':undefined)}</li>)}</ul>;
  const review=homework.value?.review??[], pending=homework.value?.pending??[];
  const overdue=pending.filter(row=>row.overdue), awaiting=pending.filter(row=>!row.overdue);
- const count=(n:number,label:string,tone:string)=><span className="tas-home-count" data-tone={tone} aria-label={label+': '+n}>{n}</span>;
+ const count=(n:number,label:string,tone:string)=><span className="tas-home-count" data-tone={tone} aria-label={label+': '+n}><DataNumber value={n} motionKey={'teacher-home:'+label}/></span>;
  return <div data-tas-react-teacher-home className="tas-home-route">
   <header className="tas-home-hero">
    <div><p className="tas-home-kicker">{formatDay(today)}</p><h1>День учителя</h1><p className="tas-home-hero-note">Занятия, сроки сдачи и работы на проверку.</p></div>
@@ -59,7 +60,7 @@ export function TeacherHomeRoute({reader,onAction}:Props){
    <section data-tas-surface className="tas-home-panel tas-home-agenda" aria-label="Расписание">
     <header className="tas-home-panel-head"><div><p className="tas-home-kicker">Расписание</p><h2 style={{fontFamily:"var(--tas-font)"}}>{day===today?'Сегодня':formatDay(day)}</h2></div><div className="tas-home-day-nav"><IconButton icon="left" label="Предыдущий день" type="button" onClick={()=>reader.moveDay(-1)}/><button type="button" onClick={reader.setToday} disabled={day===today}>Сегодня</button><IconButton icon="right" label="Следующий день" type="button" onClick={()=>reader.moveDay(1)}/></div></header>
     <ReadState section={lessons} retry={retry}>{items=><>
-     {items.length>0?<><div className="tas-home-progress-label"><span>Проведено занятий</span><strong>{complete} из {items.length}</strong></div><progress aria-label="Проведено занятий" value={complete} max={items.length}/><ul className="tas-home-timeline">{items.map(row=><li key={row.id}><button className="tas-home-lesson-row" type="button" aria-pressed={selected?.id===row.id} data-home-select={row.id} data-completed={row.completed} onClick={()=>setSelection({day,id:row.id})}><span className="tas-home-time">{row.time}</span><span className="tas-home-line-dot" aria-hidden="true"/><span className="tas-home-lesson-label"><strong>{row.name}</strong><small>{status(row)}</small></span><span className="tas-home-arrow" aria-hidden="true">›</span></button></li>)}</ul></>:<div className="tas-home-empty"><strong>Свободный день</strong><p className="tas-home-message">На этот день занятий пока нет.</p></div>}
+     {items.length>0?<><div className="tas-home-progress-label"><span>Проведено занятий</span><strong><DataNumber value={complete} motionKey={'teacher-home:'+day+':completed'}/> из {items.length}</strong></div><DataProgress label="Проведено занятий" motionKey={'teacher-home:'+day+':progress'} value={complete} max={items.length}/><ul className="tas-home-timeline">{items.map(row=><li key={row.id}><button className="tas-home-lesson-row" type="button" aria-pressed={selected?.id===row.id} data-home-select={row.id} data-completed={row.completed} onClick={()=>setSelection({day,id:row.id})}><span className="tas-home-time">{row.time}</span><span className="tas-home-line-dot" aria-hidden="true"/><span className="tas-home-lesson-label"><strong>{row.name}</strong><small>{status(row)}</small></span><span className="tas-home-arrow" aria-hidden="true">›</span></button></li>)}</ul></>:<div className="tas-home-empty"><strong>Свободный день</strong><p className="tas-home-message">На этот день занятий пока нет.</p></div>}
     </>}</ReadState>
     <footer>{button('В расписание',{kind:'calendar',day})}</footer>
    </section>

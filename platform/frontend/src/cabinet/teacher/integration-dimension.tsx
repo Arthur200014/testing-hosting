@@ -173,7 +173,7 @@ function useCanonicalGuard(c:TeacherCabinetController){
 function ClassCreation({s,c,data,preselect,onSaved}:{s:TeacherSnapshot;c:TeacherCabinetController;data:ClassesData;preselect?:string;onSaved:(r:SavedClass)=>void}){
  const [kind,setKind]=useState<'individual'|'group'|null>(preselect?'individual':null);
  const close=()=>void c.navigate('overview').catch(()=>{});
- if(s.status!=='ready')return <p role="status">Загружаем данные класса…</p>;
+ if(s.status!=='ready')return s.status==='loading'?<p role="status" data-tas-read-state="loading">Загружаем данные класса…</p>:<p role="alert" data-tas-read-state="error">Данные класса недоступны. <button type="button" onClick={()=>void c.refresh(true)}>Повторить</button></p>;
  return kind?<ClassForm kind={kind} data={data} commands={ports(c).commands} initialMembershipId={preselect}
    onClose={close} onStudentCreated={()=>void c.featureRead('students',true).catch(()=>{})} onSaved={onSaved}/>
   :<Sheet title="Создать класс" onClose={close}><div className="tas-class-choice">

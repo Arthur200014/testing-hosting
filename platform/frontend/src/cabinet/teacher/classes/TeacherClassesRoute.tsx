@@ -1,6 +1,9 @@
+import {noticeReadState} from '../../shared/ReadState';
+import {useSectionMotion} from '../../shared/motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {useFloatingFilters} from '../../shared/useFloatingFilters';
 import type {ClassCard,ClassCommands,ClassesData,ClassesPolicy,ClassNavigation,ClassKind,Format,ReadStatus,SavedClass} from './types.js';
 import {buildClasses,CLASS_FORMATS,filterClasses,FORMAT_LABELS,formatLesson,initials,plural,todayLesson} from './model.js';
 import type {ClassesFilters} from './model.js';
@@ -38,7 +41,9 @@ export function TeacherClassesRoute(props:TeacherClassesRouteProps){
 function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetry,statistics,now=Date.now()}:TeacherClassesRouteProps) {
   const [statsOpen,setStatsOpen]=useState(false),[statsVisited,setStatsVisited]=useState(false);
   const [filters,setFilters]=useState<ClassesFilters>(defaultFilters);
+  const modeRef=useRef<HTMLElement>(null);useSectionMotion(statsOpen?'statistics':filters.archived?'archive':'active',modeRef,{kind:'panel'});
   const [advancedFilters,setAdvancedFilters]=useState(false),advancedId=useId();
+  const floatingFilters=useFloatingFilters(advancedFilters,setAdvancedFilters,690);
   const [visible,setVisible]=useState<Partial<Record<Format,number>>>({});
   const [modal,setModal]=useState<Modal>(null);
   const [notice,setNotice]=useState(''),[archiveError,setArchiveError]=useState(''),[archiveBusy,setArchiveBusy]=useState(false);
@@ -104,7 +109,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     }catch(reason){if(alive.current)setArchiveError(reason instanceof Error?reason.message:'Не удалось изменить статус класса.');}
     finally{archiving.current=false;if(alive.current)setArchiveBusy(false);}
   }
-  return <section className="tas-classes" aria-label="Мои классы">
+  return <section ref={modeRef} className="tas-classes" aria-label="Мои классы">
     <header className="tas-classes-hero"><div><h1>Мои классы</h1><p>Класс — занятия одного ученика или группы, их расписание и материалы.</p></div>
       {canCreate?<button className="tas-class-primary" type="button" onClick={()=>setModal({type:'choose'})}>+ Создать класс</button>:null}
     </header>
@@ -113,17 +118,17 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       {statistics?<button type="button" aria-pressed={statsOpen} onClick={()=>{setStatsVisited(true);setStatsOpen(true);setModal(null);}}>Статистика</button>:navigation.stats?<button type="button" onClick={navigation.stats}>Статистика</button>:null}
       <button type="button" aria-pressed={!statsOpen&&filters.archived} onClick={()=>switchTab(true)}>Архив</button>
     </div>
-    {notice?<p role="status" className="tas-classes-notice">{notice}</p>:null}
-    {status==='loading'?<p className="tas-classes-state" role="status" data-tas-surface="">Загружаем классы…</p>:null}
-    {status==='error'?<div className="tas-classes-state" role="alert" data-tas-surface="">Не удалось загрузить классы.
+    {notice?<p role="status" className="tas-classes-notice" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
+    {status==='loading'?<p className="tas-classes-state" role="status" data-tas-surface="" data-tas-read-state="loading">Загружаем классы…</p>:null}
+    {status==='error'?<div className="tas-classes-state" role="alert" data-tas-surface="" data-tas-read-state="error">Не удалось загрузить классы.
       <button type="button" onClick={()=>onRetry?onRetry():void Promise.resolve().then(onRefresh).catch(()=>{})}>Повторить</button>
     </div>:null}
     {status==='ready'&&statistics&&statsVisited?<ClassStatistics data={merged} options={statistics} includeLegacy={policy.includeLegacy}
       navigation={navigation} query={filters.query} setQuery={query=>setFilter('query',query)} active={statsOpen} now={now}/>:null}
-    {status==='ready'&&!statsOpen?<><div className="tas-classes-filter" data-expanded={advancedFilters}>
+    {status==='ready'&&!statsOpen?<><div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tas-classes-filter tas-filter-anchor" data-expanded={advancedFilters}>
       <label className="tas-classes-query"><span>Поиск</span><input type="search" placeholder="Класс, ученик или программа" value={filters.query} onChange={e=>setFilter('query',e.currentTarget.value)}/></label>
-      <button type="button" className="tas-class-filter-toggle" aria-expanded={advancedFilters} aria-controls={advancedId} onClick={()=>setAdvancedFilters(v=>!v)}>Фильтры{(filters.format!=='all'||filters.program||filters.schedule!=='all'||(!filters.archived&&filters.sort!=='nearest'))?' •':''}</button>
-      <div id={advancedId} className="tas-class-advanced">
+      <button ref={floatingFilters.toggle} type="button" className="tas-class-filter-toggle" aria-expanded={advancedFilters} aria-controls={advancedId} onClick={()=>setAdvancedFilters(v=>!v)}>Фильтры{(filters.format!=='all'||filters.program||filters.schedule!=='all'||(!filters.archived&&filters.sort!=='nearest'))?' •':''}</button>
+      <div id={advancedId} className="tas-class-advanced tas-filter-float">
       <label>Формат<TasSelect value={filters.format} onChange={e=>setFilter('format',e.currentTarget.value as ClassesFilters['format'])}><option value="all">Все форматы</option>{CLASS_FORMATS.map(k=><option key={k} value={k}>{FORMAT_LABELS[k]}</option>)}</TasSelect></label>
       <label>Программа<TasSelect value={filters.program} onChange={e=>setFilter('program',e.currentTarget.value)}><option value="">Все программы</option>{programs.map(p=><option key={p} value={p}>{p}</option>)}</TasSelect></label>
       {!filters.archived?<label>Занятия<TasSelect value={filters.schedule} onChange={e=>setFilter('schedule',e.currentTarget.value as ClassesFilters['schedule'])}><option value="all">Любые даты</option><option value="today">Сегодня</option><option value="none">Не запланированы</option></TasSelect></label>:null}
@@ -131,7 +136,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       </div>
     </div>
     <div className="tas-classes-filter-status"><p role="status">{plural(filtered.length,'класс','класса','классов')}{filterActive?' по фильтрам':''}</p>{filterActive&&<button type="button" onClick={resetFilters}>Сбросить фильтры</button>}</div>
-    {!filtered.length?<div className="tas-classes-state" data-tas-surface=""><strong>{filterActive?'Классы не найдены':filters.archived?'Архив пуст':'Активных классов пока нет'}</strong>
+    {!filtered.length?<div className="tas-classes-state" data-tas-read-state="empty" data-tas-surface=""><strong>{filterActive?'Классы не найдены':filters.archived?'Архив пуст':'Активных классов пока нет'}</strong>
       {!filterActive&&!filters.archived&&canCreate?<button type="button" onClick={()=>setModal({type:'choose'})}>Создать первый класс</button>:null}
     </div>:null}
     {CLASS_FORMATS.map(format=>{

@@ -131,7 +131,7 @@ function LessonMaterials({record,host,scope}:{record:JournalRecord;host:TeacherC
  function safeLink(raw:string){try{const url=new URL(raw);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null;}catch{return null;}}
  return <div className="tas-lj-panel" data-tas-surface><h2>Материалы занятия</h2>{notice&&<p role="status">{notice}</p>}
    {error&&<p role="alert">{error} <button type="button" onClick={()=>void load()} disabled={busy}>Обновить список</button></p>}
-   {rows===null&&!error?<p role="status">Загружаем материалы…</p>:rows?.length?
+   {rows===null&&!error?<p role="status" data-tas-read-state="loading">Загружаем материалы…</p>:rows?.length?
    <ul className="tas-lj-people">{rows.map(item=><li key={item.id}><strong>{item.title}</strong>
     {item.fileId?<button type="button" onClick={()=>void host.download(item.fileId!,item.fileName??item.title).catch(()=>setError('Не удалось скачать материал.'))}>Скачать</button>:
     safeLink(item.url)?<a href={safeLink(item.url)!} target="_blank" rel="noopener noreferrer">Открыть ↗</a>:null}</li>)}</ul>:

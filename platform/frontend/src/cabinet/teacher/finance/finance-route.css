@@ -8,7 +8,7 @@
 .tas-fin-panel{display:grid;gap:16px;min-width:0;padding:24px;border-radius:24px;border:1px solid var(--tas-surface-edge);background:var(--tas-surface)}
 .tas-fin-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:16px}
 .tas-fin-metrics>div{display:grid;gap:6px;min-width:0;padding:12px;border-inline-start:2px solid var(--tas-line)}
-.tas-fin-metrics span{color:var(--tas-muted);font-size:.875rem}
+.tas-fin-metrics>div>span{color:var(--tas-muted);font-size:.875rem}
 .tas-fin-metrics strong{font-family:var(--tas-font);font-size:clamp(1.3rem,2.5vw,2rem);overflow-wrap:anywhere}
 .tas-fin-chart{display:grid;grid-template-columns:repeat(12,minmax(20px,1fr));gap:10px;overflow:auto;min-width:0}
 .tas-fin-chart>div{display:grid;gap:8px;text-align:center;min-width:20px}

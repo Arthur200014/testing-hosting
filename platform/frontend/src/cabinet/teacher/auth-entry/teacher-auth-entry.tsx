@@ -83,7 +83,7 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
   if(host.phase!=='sign-in')return <main className="tas-teacher-entry" aria-labelledby={title}>
     <section className="tae-panel" data-tas-surface>
       <p className="tae-brand">Teacher AI Student</p><h1 id={title}>{host.phase==='restoring'?'Открываем кабинет…':'Не удалось восстановить вход'}</h1>
-      {host.phase==='restoring'?<p role="status">Проверяем текущую сессию.</p>:
+      {host.phase==='restoring'?<p role="status" data-tas-read-state="loading">Проверяем текущую сессию.</p>:
         <><p role="alert">{host.sessionNotice||'Проверьте подключение и повторите попытку.'}</p><button className="tae-primary" onClick={host.onRestoreRetry}>Повторить</button></>}
     </section>
   </main>;

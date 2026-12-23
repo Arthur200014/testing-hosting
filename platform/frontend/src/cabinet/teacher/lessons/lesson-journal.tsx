@@ -1,3 +1,6 @@
+import {noticeReadState} from '../../shared/ReadState';
+import {useSectionMotion} from '../../shared/motion';
+import {useReadReveal} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from '../../action-icon';
@@ -51,6 +54,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
   const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   const [failure,setFailure]=useState<Feedback|null>(null),[refreshing,setRefreshing]=useState(false);
   const lock=useRef(false),opening=useRef(false),mounted=useRef(false),root=useRef<HTMLDivElement>(null);
+  const tabRef=useRef<HTMLElement|null>(null);useSectionMotion(active,tabRef,{kind:'panel'});useReadReveal(state.record?'ready':state.status,root);
   useEffect(()=>{mounted.current=true;controller.start();return()=>{mounted.current=false;};},[controller]);
   const approveLeave=()=>{
     if(lock.current||refreshing)return false;
@@ -159,8 +163,8 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
       {presentation?.context.classId&&presentation.context.classKind&&presentation.context.canNavigateClass&&<button type="button"
         onClick={()=>void navigate({kind:'class',lessonId:controller.lessonId,classId:presentation.context.classId!,classKind:presentation.context.classKind!})}>К классу</button>}
       <span>Журнал занятия</span></nav>
-    {notice&&<p role="status" className="tas-lj-message">{notice}</p>}
-    {state.status==='loading'&&<p role="status" className="tas-lj-message">Загружаем занятие…</p>}
+    {notice&&<p role="status" className="tas-lj-message" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
+    {state.status==='loading'&&<p role="status" className="tas-lj-message" data-tas-read-state="loading">Загружаем занятие…</p>}
     {state.status==='missing'&&<p role="alert" className="tas-lj-message">Занятие недоступно или больше не относится к вашему кабинету. <button type="button" onClick={()=>void read()}>Обновить</button></p>}
     {state.status==='error'&&<p role="alert" className="tas-lj-message">Не удалось обновить журнал. {state.stale?'Показана последняя известная запись. ':''}
       <button type="button" onClick={()=>void read()} disabled={refreshing}>Повторить</button></p>}
@@ -186,7 +190,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
         {enabledSections.length>0&&<nav className="tas-lj-tabs" aria-label="Разделы занятия"><button type="button" aria-pressed={active==='journal'} onClick={()=>changeSection('journal')}>Журнал</button>
           {enabledSections.map(section=><button type="button" key={section} aria-pressed={sections?.[section]?active===section:undefined}
             onClick={()=>changeSection(section)}>{sectionNames[section]}</button>)}</nav>}
-        <div className="tas-lj-workspace" hidden={active!=='journal'}>
+        <div ref={active==='journal'?node=>{tabRef.current=node;}:undefined} className="tas-lj-workspace" hidden={active!=='journal'}>
           <section className="tas-lj-panel" data-tas-surface aria-labelledby="tas-lj-people">
             <h2 id="tas-lj-people">Участники</h2>
             <p className="tas-lj-muted">{lesson.participants.length?`Присутствовали ${attended} из ${lesson.participants.length}${notMarked?' · Не отмечено: '+notMarked:''}`:'Нет сохранённых отметок.'}</p>
@@ -215,7 +219,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
           </aside>
         </div>
         {enabledSections.filter(section=>opened.has(section)&&sections?.[section]).map(section=>
-          <section key={section} id={section==='materials'?'lessonMaterialSection':section==='homework'?'lessonHomeworkSection':undefined} className="tas-lj-section" hidden={active!==section} aria-label={sectionNames[section]}>{sections?.[section]?.(presentation)}</section>)}
+          <section ref={active===section?node=>{tabRef.current=node;}:undefined} key={section} id={section==='materials'?'lessonMaterialSection':section==='homework'?'lessonHomeworkSection':undefined} className="tas-lj-section" hidden={active!==section} aria-label={sectionNames[section]}>{sections?.[section]?.(presentation)}</section>)}
         {editor&&<EditorSheet title={editor.kind==='correction'?'Исправить занятие':'Результат ученика'} close={()=>close(editor)} busy={busy||refreshing}>
           {editorError&&<p role="alert" className="tas-lj-message">{editorError}</p>}
           {(failure?.kind==='conflict'||resultOrConflict)&&<div className="tas-lj-actions">

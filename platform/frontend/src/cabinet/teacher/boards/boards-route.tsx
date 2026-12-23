@@ -82,8 +82,8 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
       </TasSelect></label>
       {(query||current)&&<button className="tas-action-icon" aria-label="Сбросить фильтры" title="Сбросить фильтры" onClick={()=>filter('','')}><ActionIcon name="reset"/></button>}
     </div>}
-    {host.status==='error'&&<div className="tbc-message" role="alert">Не удалось загрузить список досок. <button onClick={host.retry}>Повторить загрузку</button></div>}
-    {host.status==='loading'&&<p className="tbc-message" role="status">Загружаем доски…</p>}
+    {host.status==='error'&&<div className="tbc-message" role="alert" data-tas-read-state="error">Не удалось загрузить список досок. <button onClick={host.retry}>Повторить загрузку</button></div>}
+    {host.status==='loading'&&<p className="tbc-message" role="status" data-tas-read-state="loading">Загружаем доски…</p>}
     {openingError&&<p className="tbc-message" role="alert">{openingError}</p>}
     {host.status==='ready'&&host.data&&!entries.length&&<div className="tbc-message"><p>Доска появится после создания класса.</p><button onClick={host.openClasses}>Мои классы</button></div>}
     {host.status==='ready'&&host.data&&Boolean(entries.length)&&!paging.total&&<p className="tbc-message" role="status">Доски по этим условиям не найдены.</p>}

@@ -1,4 +1,6 @@
-import type {ReactNode} from 'react';
+import {useRef,type ReactNode} from 'react';
+import {useSectionMotion} from '../shared/motion';
+import {useReadReveal} from '../shared/ReadState';
 import type {TeacherHomeAction} from './home-data';
 import type {CalendarAction} from './calendar-route';
 import type {PeriodAction} from './calendar-period-route';
@@ -29,6 +31,22 @@ export type MountTeacherOptions=Omit<TeacherControllerOptions,'features'>&{
  wrapAppearance?:(content:ReactNode,snapshot:TeacherSnapshot,controller:TeacherCabinetController)=>ReactNode;
  printReport:(membershipId:string)=>void;connectController?:(controller:TeacherCabinetController)=>(()=>void)|void;
 };
+function NestedRoute({snapshot:s,children}:{snapshot:TeacherSnapshot;children:ReactNode}){
+ const ref=useRef<HTMLDivElement>(null),feature=s.feature;
+ // Do not fade the board/video/interactive DOM or replay on modal intent, typing, or response refresh.
+ const semantic=s.routeId==='overview'?(feature?.kind==='class'?feature.target.classKind+':'+feature.target.classId:feature?.kind==='lesson'?'lesson:'+feature.lessonId:'list'):
+  s.routeId==='lessons'?s.calendar.mode:
+  s.routeId==='students'?s.student.card?s.student.card.membershipId+':'+s.student.card.tab+':'+(s.student.card.workSource??''):'list':'fixed';
+ const safe=s.routeId!=='boards'&&s.routeId!=='formula17'&&feature?.kind!=='board'&&!(s.routeId==='library'&&s.library.section==='interactives');
+ const view=useRef({route:s.routeId,semantic,serial:0});
+ // The shell already animates principal navigation. Preserve the existing
+ // presenter identity (notably shared FinanceRoute across its own pages).
+ if(view.current.route!==s.routeId)view.current={route:s.routeId,semantic,serial:view.current.serial};
+ else if(view.current.semantic!==semantic)view.current={route:s.routeId,semantic,serial:view.current.serial+(safe?1:0)};
+ useSectionMotion(view.current.serial,ref,{kind:'panel'});
+ useReadReveal(safe?s.status:'ready',ref,s.routeId+':'+semantic);
+ return <div ref={ref} data-tas-route-outlet>{children}</div>;
+}
 const mounted=new WeakMap<HTMLElement,()=>void>();
 let activeTeacherMount:HTMLElement|null=null;
 function Unavailable({message,retry}:{message:string;retry?:()=>void}){return <section aria-label="Состояние раздела"><p role="status">{message}</p>{retry&&<button type="button" onClick={retry}>Повторить</button>}</section>;}
@@ -70,7 +88,7 @@ export function mountTeacherCabinet(root:HTMLElement,options:MountTeacherOptions
  const controller=createTeacherCabinetController({...options,features:Object.keys(options.features) as TeacherFeatureRoute[]});
  const shellController:ShellController={subscribe:controller.subscribe,getSnapshot:controller.getSnapshot,navigate:route=>{void controller.navigate(route).catch(()=>{});},retry:()=>void controller.retry(),logout:()=>void controller.logout().catch(()=>{})};
  let unmount:()=>void;let disconnect:(()=>void)|void=undefined;
- try{disconnect=options.connectController?.(controller);unmount=options.mountShell(root,{controller:shellController,renderRoute:s=><>{s.notice==='Раздел или запись недоступны.'&&<p role="status">{s.notice}</p>}{choosePresenter(s,controller,options)}</>,renderEntry:s=>options.authEntry(s,controller),renderError:s=>options.authEntry(s,controller),renderAppearanceControl:options.renderAppearanceControl?s=>options.renderAppearanceControl!(s,controller):undefined,wrapAppearance:options.wrapAppearance?(content,s)=>options.wrapAppearance!(content,s,controller):undefined});}
+ try{disconnect=options.connectController?.(controller);unmount=options.mountShell(root,{controller:shellController,renderRoute:s=><>{s.notice==='Раздел или запись недоступны.'&&<p role="status">{s.notice}</p>}<NestedRoute snapshot={s}>{choosePresenter(s,controller,options)}</NestedRoute></>,renderEntry:s=>options.authEntry(s,controller),renderError:s=>options.authEntry(s,controller),renderAppearanceControl:options.renderAppearanceControl?s=>options.renderAppearanceControl!(s,controller):undefined,wrapAppearance:options.wrapAppearance?(content,s)=>options.wrapAppearance!(content,s,controller):undefined});}
  catch(error){disconnect?.();controller.dispose();throw error;}
  let active=true;
  const dispose=()=>{if(!active)return;active=false;try{unmount();}finally{disconnect?.();controller.dispose();mounted.delete(root);if(activeTeacherMount===root)activeTeacherMount=null;}};

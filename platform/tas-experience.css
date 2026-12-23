@@ -123,3 +123,136 @@ html[data-tas-input=keyboard] body:is(.teacher-cabinet,.student-cabinet) :is(.ta
 /* The source artwork is on white: blend white into the new panel rather than showing a rectangle. */
 body.teacher-cabinet #content .home-illustration{mix-blend-mode:multiply}
 body.teacher-cabinet #content .home-journey-card{isolation:isolate}
+
+/* Canonical React bootstrap: no legacy violet splash while exact cabinet assets
+   load. The account theme is unknown until restoration; default mirror is used.
+   Server-only activation markers keep legacy and EGA pages untouched. */
+html:has(meta[name="tas-react-teacher"][content="1"]):not([data-tas-react-role]) body:has(#sessionStartup:not([hidden])),
+html:has(meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) body:has(#sessionStartup:not([hidden])) {
+  margin:0;padding:0;min-height:100vh;background:#152233;color:#f4f8fc;font:16px/1.5 system-ui,sans-serif;
+}
+html:has(meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) body:has(#sessionStartup:not([hidden])) > main {
+  display:grid;place-items:center;max-width:none;min-height:100vh;margin:0;padding:24px;
+}
+html:has(meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) body:has(#sessionStartup:not([hidden])) > main > :is(.entry-link,#studentHeading,#notice) {display:none!important}
+html:has(meta[name="tas-react-teacher"][content="1"]):not([data-tas-react-role]) #sessionStartup:not([hidden]) > .card,
+html:has(meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartup:not([hidden]) {
+  box-sizing:border-box;display:grid;place-items:center;gap:12px;width:min(100%,430px);margin:0;
+  padding:28px 24px;border:1px solid #42576b;border-radius:24px;background:#2c4358;color:#f4f8fc;box-shadow:none;
+}
+html:has(meta[name="tas-react-teacher"][content="1"],meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartup .tas-start-logo {
+  background:#e5f2fb;color:#142936;font:700 23px/1 system-ui,sans-serif;border-radius:14px;
+}
+html:has(meta[name="tas-react-teacher"][content="1"],meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartup .tas-load-orbit {
+  width:26px;height:18px;animation:none;border:none;border-radius:4px;
+  background:linear-gradient(#b4d9f0,#b4d9f0) 0 0/100% 3px no-repeat,linear-gradient(#c4d5e2,#c4d5e2) 0 7px/72% 3px no-repeat,linear-gradient(#c4d5e2,#c4d5e2) 0 14px/45% 3px no-repeat;
+}
+html:has(meta[name="tas-react-teacher"][content="1"],meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartupStatus {color:#f4f8fc;font:inherit}
+html:has(meta[name="tas-react-teacher"][content="1"],meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartupRetry {background:#e5f2fb;color:#142936;border:0;border-radius:12px;padding:12px 18px;font:inherit;min-height:44px}
+html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-error] {display:grid;align-content:center;justify-items:center;gap:12px;min-height:100vh;padding:24px;background:#152233;color:#f4f8fc;font:16px/1.5 system-ui,sans-serif}
+html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-error] button {background:#e5f2fb;color:#142936;border:0;border-radius:12px;padding:12px 18px;min-height:44px}
+
+
+/* Shared React cabinet presentation. Both cabinet HTML entries load this
+   stylesheet before their role bundle. These selectors belong to the shared
+   appearance/overlay/data components, not the legacy loading scene. */
+
+/* Shared timing vocabulary: existing theme roles and contrast stay authoritative. */
+[data-tas-appearance]{
+ --tas-motion-fast:120ms;--tas-motion-state:160ms;--tas-motion-dialog:180ms;--tas-motion-drawer:220ms;
+ --tas-motion-ease:cubic-bezier(.22,1,.36,1);
+}
+/* Stable hit geometry, immediate static states. Only the glyph changes scale. */
+@media(prefers-reduced-motion:no-preference){
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) :is([data-tas-button],.tas-action-icon,.tas-cab-nav [data-cabinet-nav],.tas-cab-menu,.tas-cab-icon-button){
+  transition-property:background-color,border-color,color;transition-duration:var(--tas-motion-fast);transition-timing-function:var(--tas-motion-ease)
+ }
+}
+/* Visible pointer press even without movement; focus outlines stay independent. */
+:where([data-tas-appearance][data-tas-motion-input=pointer]) :is(button[data-tas-button],.tas-action-icon,.tas-cab-nav [data-cabinet-nav],.tas-cab-menu,.tas-cab-icon-button):active:not(:disabled):not(:focus-visible){
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tas-ink) 24%,transparent)
+}
+
+/* One matte, theme-derived read marker. No legacy purple orbit or full-screen
+   blocking layer; actual requests own the lifecycle, including cached reads. */
+[data-tas-appearance] [data-tas-read-state] {
+  box-sizing:border-box;color:var(--tas-ink);font-family:var(--tas-font);
+  min-inline-size:0;overflow-wrap:anywhere;line-height:1.55;
+}
+[data-tas-appearance] [data-tas-read-state=loading] {
+  display:flex;align-items:center;gap:12px;min-block-size:56px;
+  padding:12px 16px;margin-block:8px;
+  border:1px solid var(--tas-line);border-radius:var(--tas-radius-control,12px);
+  background:var(--tas-dialog);color:var(--tas-ink);
+}
+[data-tas-appearance] [data-tas-read-state=loading]::before {
+  content:"";display:inline-block;flex:none;inline-size:26px;block-size:18px;border-radius:4px;
+  background:linear-gradient(var(--tas-accent),var(--tas-accent)) 0 0/100% 3px no-repeat,
+             linear-gradient(var(--tas-muted),var(--tas-muted)) 0 7px/72% 3px no-repeat,
+             linear-gradient(var(--tas-muted),var(--tas-muted)) 0 14px/45% 3px no-repeat;
+}
+[data-tas-appearance] [data-tas-read-state=error] {
+  border-inline-start:3px solid var(--tas-late);color:var(--tas-ink);
+  padding:10px 12px;border-radius:8px;background:var(--tas-dialog);margin-block:8px;
+}
+[data-tas-appearance] [data-tas-read-state=success] {
+  border-inline-start:3px solid var(--tas-ok);padding:8px 12px;
+  border-radius:8px;background:var(--tas-dialog);color:var(--tas-ink);
+}
+@media (prefers-reduced-motion:no-preference){
+  [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=loading]::before,
+  [data-tas-appearance]:not([data-ui-motion-effective])[data-motion-effective=on] [data-tas-read-state=loading]::before {animation:tas-read-marker 1.2s ease-in-out infinite alternate}
+  [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=success],
+  [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=error] {animation:tas-read-message var(--tas-motion-state,160ms) ease-out both}
+}
+@keyframes tas-read-marker {from{opacity:.64}to{opacity:1}}
+@keyframes tas-read-message {from{opacity:.92}to{opacity:1}}
+
+.tas-data-number{position:relative;display:inline-block;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}.tas-data-number-visual{display:none;position:absolute;inset:0;text-align:end;pointer-events:none}.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:0}.tas-data-number[data-motion-running]>.tas-data-number-visual{display:block}.tas-data-progress{position:relative;display:block;width:100%;height:8px}.tas-data-progress>progress{position:absolute;inset:0;width:100%;height:100%;opacity:0}.tas-data-progress-track{display:block;width:100%;height:100%;border-radius:999px;overflow:hidden;background:var(--tas-line)}.tas-data-progress-track>i{height:100%;display:block;background:var(--tas-accent);border-radius:inherit}
+@media (prefers-reduced-motion:reduce){.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1}.tas-data-number[data-motion-running]>.tas-data-number-visual{display:none}}
+@media print{.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1!important}.tas-data-number-visual{display:none!important}.tas-data-progress>progress{opacity:1}.tas-data-progress-track{display:none}}
+
+@media print{[data-tas-data-motion=fill],[data-tas-data-motion=stack]{transform:none!important}[data-tas-data-motion=line]{stroke-dasharray:none!important;stroke-dashoffset:0!important}}
+
+/* Position the compact filter panel without changing the catalog's layout. */
+.tas-filter-anchor[data-floating=true]{position:relative}
+[data-floating=true]>.tas-filter-float{position:absolute;inset-inline:0;top:calc(100% + 6px);z-index:4;max-height:min(65dvh,420px);overflow:auto;overscroll-behavior:contain;padding:12px;background:var(--tas-dialog);border:1px solid var(--tas-control-border);border-radius:var(--tas-radius-panel);box-shadow:0 8px 24px var(--tas-shadow)}
+@media(prefers-reduced-motion:no-preference){
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) [data-floating=true]>.tas-filter-float{animation:tas-filter-enter var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1))}
+}
+@keyframes tas-filter-enter{from{opacity:.86}to{opacity:1}}
+
+/* Motion permission flows from the appearance frame to portals. No transform
+   on a native dialog: its fixed select/tooltip geometry must remain stable. */
+@media(prefers-reduced-motion:no-preference){
+ [data-tas-appearance]:is([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])){
+  --cabinet-overlay-in:tas-overlay-enter var(--tas-motion-dialog,180ms) var(--tas-motion-ease,ease-out) both;
+  --cabinet-backdrop-in:tas-overlay-enter var(--tas-motion-state,160ms) ease-out both;
+  --cabinet-popup-in:tas-popup-enter var(--tas-motion-fast,120ms) ease-out both;--cabinet-popup-out:tas-popup-exit 90ms ease-in both;
+  --cabinet-appearance-in:var(--tas-motion-dialog,180ms);--cabinet-appearance-out:120ms;--cabinet-appearance-start:0;
+ }
+}
+[data-tas-appearance] dialog[open]{animation:var(--cabinet-overlay-in,none)}
+[data-tas-appearance] :is(.tas-day-dialog,.tas-dz-drawer)[open]{animation-duration:var(--tas-motion-drawer,220ms)}
+[data-tas-appearance] dialog[open]::backdrop{animation:var(--cabinet-backdrop-in,none)}
+/* Persistent native appearance dialog can transition out with overlay/display.
+   Conditional route dialogs are removed immediately: native close owns focus. */
+@supports(transition-behavior:allow-discrete) and (overlay:auto){
+ [data-tas-appearance] .tas-appearance-dialog{
+  opacity:0;transition:opacity var(--cabinet-appearance-out,0ms) ease-out,display var(--cabinet-appearance-out,0ms) allow-discrete,overlay var(--cabinet-appearance-out,0ms) allow-discrete;
+ }
+ [data-tas-appearance] .tas-appearance-dialog[open]{opacity:1;animation:none;transition-duration:var(--cabinet-appearance-in,0ms)}
+ [data-tas-appearance] .tas-appearance-dialog:not([open]),[data-tas-appearance] .tas-appearance-dialog:not([open])::backdrop{pointer-events:none}
+ [data-tas-appearance] .tas-appearance-dialog::backdrop{opacity:0;transition:opacity var(--cabinet-appearance-out,0ms) ease-out,display var(--cabinet-appearance-out,0ms) allow-discrete,overlay var(--cabinet-appearance-out,0ms) allow-discrete}
+ [data-tas-appearance] .tas-appearance-dialog[open]::backdrop{opacity:1;animation:none}
+ @starting-style{
+  [data-tas-appearance] .tas-appearance-dialog[open],[data-tas-appearance] .tas-appearance-dialog[open]::backdrop{opacity:var(--cabinet-appearance-start,1)}
+ }
+}
+.tas-action-tooltip[data-visual-state=open]{animation:var(--cabinet-popup-in,none)}
+.tas-dialog-backdrop-exit,.tas-action-tooltip[data-visual-state=closing]{animation:var(--cabinet-popup-out,none);pointer-events:none}
+.tas-dialog-backdrop-exit{position:fixed;inset:0;z-index:9999;background:var(--tas-overlay)}
+@keyframes tas-overlay-enter{from{opacity:.86}to{opacity:1}}
+@keyframes tas-popup-enter{from{opacity:0}to{opacity:1}}
+@keyframes tas-popup-exit{from{opacity:1}to{opacity:0}}
+

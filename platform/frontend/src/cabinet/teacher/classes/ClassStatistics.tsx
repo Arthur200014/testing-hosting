@@ -1,3 +1,4 @@
+import {DataFill,DataNumber} from '../../shared/data-motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {NativeAssignmentView,TeacherHomeworkAssignmentView,TeacherGroupClassView} from '../../../../../contracts/teacher-read.generated';
@@ -56,11 +57,11 @@ function scopeRows(data:ClassesData,includeLegacy:boolean):ScopeRow[]{
   })),
  ];
 }
-function StatMeter({value,label,note}:{value:Meter;label:string;note?:string}){
+function StatMeter({value,label,note,motionKey}:{value:Meter;label:string;note?:string;motionKey:string}){
  const caption=note??value.label;
  return <span className="tas-class-stat-meter" data-stat-metric={label}>
   <span>{label}</span><strong aria-label={value.value==='—'?'Нет данных':undefined}>{value.value}</strong>
-  {value.value!=='—'?<span className="tas-class-stat-track" aria-hidden="true"><i style={{width:value.width+'%'}}/></span>:null}
+  {value.value!=='—'?<span className="tas-class-stat-track" aria-hidden="true"><DataFill amount={value.width} motionKey={motionKey}/></span>:null}
   {caption?<small>{caption}</small>:null}
  </span>;
 }
@@ -96,7 +97,10 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
  const viewDate=new Date(now),currentMonth=monthLabel.format(viewDate);
  const input:ReadInput={students:data.students,lessons:data.lessons,
   assignments:loading==='ready'?assignments:undefined,nativeAssignments:loading==='ready'?nativeAssignments:undefined};
- const view=classStatsViewModel(buildClassStats(scoped,input,filter,viewDate),filter) as View;
+ const statsModel=buildClassStats(scoped,input,filter,viewDate);
+ const view=classStatsViewModel(statsModel,filter) as View;
+ const motionScope='class-statistics:'+ui.month;
+ const kpiValues=[statsModel.summary.classes,statsModel.summary.attendance,statsModel.summary.homework,statsModel.summary.attention] as (number|null)[];
  const selected=view.detail, owner=selected?scoped.find(row=>row.id===selected.id):undefined;
  useEffect(()=>{
   if(focusDetail.current){focusDetail.current=false;detail.current?.focus();}
@@ -119,9 +123,9 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
    </div>
   </header>
   <div className="tas-class-stat-summary" data-tas-surface="">
-   {view.kpis.map(k=><div key={k.label} data-stat-summary={k.label}><span>{k.label}</span><strong>{k.value}</strong><small>{k.detail}</small></div>)}
+   {view.kpis.map((k,i)=><div key={k.label} data-stat-summary={k.label}><span>{k.label}</span><strong><DataNumber value={kpiValues[i]} motionKey={motionScope+':kpi:'+i} format={n=>String(Math.round(n))+(i===1||i===2?'%':'')}/></strong><small>{k.detail}</small></div>)}
   </div>
-  {loading==='loading'?<p className="tas-class-stat-caption" role="status">Загружаем данные ДЗ…</p>:null}
+  {loading==='loading'?<p className="tas-class-stat-caption" role="status" data-tas-read-state="loading">Загружаем данные ДЗ…</p>:null}
   {loading==='error'||loading==='ready'&&(!assignments||!nativeAssignments)?
    <div className="tas-class-stat-message"><p role="status">Данные ДЗ недоступны. Посещаемость по-прежнему видна.</p><button type="button" onClick={()=>retry(x=>x+1)}>Повторить загрузку ДЗ</button></div>:null}
   <div className="tas-class-stat-tools" data-tas-surface="">
@@ -140,7 +144,7 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
     {view.rows.map(row=><button type="button" key={row.id} className="tas-class-stat-row" data-stat-class={row.id}
      aria-pressed={row.active} onClick={()=>{if(row.active){detail.current?.focus();return;}focusDetail.current=true;setUI(value=>({...value,selected:row.id,memberPage:1}));}}>
      <span className="tas-class-stat-name"><strong>{row.title}</strong><small>{row.subtitle}</small></span>
-     <StatMeter value={row.attendance} label="Посещение"/><StatMeter value={row.homework} label="ДЗ"/>
+     <StatMeter motionKey={motionScope+':row:'+row.id+':attendance'} value={row.attendance} label="Посещение"/><StatMeter motionKey={motionScope+':row:'+row.id+':homework'} value={row.homework} label="ДЗ"/>
     </button>)}
     {!view.rows.length?<div className="tas-class-stat-empty"><p>Классы не найдены.</p>
      {query||ui.type!=='all'||ui.attention?<button type="button" onClick={reset}>Сбросить фильтры</button>:null}
@@ -149,8 +153,8 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
    </section>
    {selected?<section ref={detail} className="tas-class-stat-detail" data-tas-surface="" tabIndex={-1} aria-label="Статистика выбранного класса">
     <header><span>Выбранный класс</span><h3>{selected.title}</h3><p>{selected.subtitle}</p></header>
-    <div className="tas-class-stat-detail-metrics"><StatMeter value={selected.attendance} label="Посещение" note={selected.attendanceNote}/>
-     <StatMeter value={selected.homework} label="Сдано ДЗ" note={selected.homeworkNote}/></div>
+    <div className="tas-class-stat-detail-metrics"><StatMeter motionKey={motionScope+':detail:'+selected.id+':attendance'} value={selected.attendance} label="Посещение" note={selected.attendanceNote}/>
+     <StatMeter motionKey={motionScope+':detail:'+selected.id+':homework'} value={selected.homework} label="Сдано ДЗ" note={selected.homeworkNote}/></div>
     <p>{selected.lessonNote} · {selected.insight}</p>
     <h4>Ученики</h4>
     {selected.members.length?<ul>{selected.members.map(m=><li key={m.id}>

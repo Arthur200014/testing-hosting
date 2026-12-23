@@ -18,3 +18,7 @@
 .tas-select-error{display:block;color:var(--tas-control-invalid,var(--tas-late,#c83030));font:inherit;font-size:.875rem;margin-block-start:5px}
 
 .tas-select-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Visual exit remains inert; the actual combobox and portal position stay synchronous. */
+.tas-select-popup[data-visual-state=open]{animation:var(--cabinet-popup-in,none)}
+.tas-select-popup[data-visual-state=closing]{animation:var(--cabinet-popup-out,none);pointer-events:none}
