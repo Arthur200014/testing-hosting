@@ -1,4 +1,5 @@
 import {TeacherHomeworkPdfText} from './TeacherHomeworkPdfText';
+import {TeacherHomeworkPrintedOcr} from './TeacherHomeworkPrintedOcr';
 import {useEffect,useState} from 'react';
 import {parseHomeworkAttachments,attachmentMessage,type HomeworkAttachment,type HomeworkAttachmentReader} from '../../shared/homework/attachments';
 import {AttachmentContent} from '../../shared/homework/AttachmentContent';
@@ -19,6 +20,7 @@ export function TeacherHomeworkAttachment({assignmentId,transport}:{assignmentId
   <h4>Вложение ученика</h4>
   <AttachmentContent key={attachment.id} assignmentId={assignmentId} attachment={attachment} read={transport.read}/>
   {attachment.contentType==='application/pdf'&&<TeacherHomeworkPdfText key={attachment.id} assignmentId={assignmentId} attachment={attachment} read={transport.read}/>}
+  {(attachment.contentType==='image/png'||attachment.contentType==='image/jpeg')&&<TeacherHomeworkPrintedOcr key={assignmentId+':'+attachment.id+':'+attachment.sha256} assignmentId={assignmentId} attachment={attachment} read={transport.read}/>}
   <p className="tas-dz-muted">Файл проверяется преподавателем. Числовая рекомендация не учитывает содержимое изображения или PDF.</p>
  </section>;
 }

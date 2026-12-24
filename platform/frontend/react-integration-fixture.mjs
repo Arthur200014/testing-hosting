@@ -85,7 +85,7 @@ async function requestBody(req){
  return chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};
 }
 function receipt(type){return {items:[],total:0,page:0,pageSize:20,...type};}
-export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[]}={}){
+export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null}={}){
  const manifest=JSON.parse(await readFile(join(dist,'react-cabinets.manifest.json'),'utf8'));
  const files=new Map(manifest.files.map(row=>[row.fileName,row]));
  assert.ok(files.has('teacher-react.mjs')&&files.has('student-react.mjs'));
@@ -329,6 +329,17 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
    }
    if(!path.startsWith(canonical))return reply(res,404);
    const asset=path.slice(canonical.length),isReact=asset.startsWith('react/');
+   // Optional exact pinned OCR pack for synthetic canonical-role browser tests.
+   // Worker scripts get the separate, fixed same-origin WASM CSP, not the page.
+   if(asset.startsWith('ocr/')){
+    const name=asset.slice('ocr/'.length),file=printedOcr?.files.get(name);
+    if(method!=='GET'||!file||req.headers.authorization)return reply(res,404);
+    await printedOcr.onAsset?.(name);
+    res.writeHead(200,{'content-type':name.endsWith('.js')?'application/javascript':name.endsWith('.wasm')?'application/wasm':'application/octet-stream',
+     'cache-control':'no-store','x-content-type-options':'nosniff',
+     'content-security-policy':"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'"});
+    return res.end(file);
+   }
    const name=isReact?asset.slice('react/'.length):asset;
    if(!/^[a-zA-Z0-9._-]+$/.test(name)||name.includes('..'))return reply(res,404);
    const suffix=name.split('.').at(-1);if(!mime[suffix])return reply(res,404);
@@ -341,6 +352,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
     // Exact transform shape of HostedSignalRBoard; do not insert React JS here.
     let markers='<meta name="tas-board-hosted" content="'+origin+'"><meta name="tas-board-transport" content="signalr">';
     if(react)markers+='<meta name="tas-react-'+role+'" content="1">';
+    if(react&&role==='teacher'&&printedOcr?.enabled)markers+='<meta name="tas-homework-printed-ocr" content="'+printedOcr.version+'">';
     file=raw.replaceAll(deployed,origin).replace(charset,charset+markers);
    }
    res.writeHead(200,{'content-type':mime[suffix],'cache-control':'no-store','x-content-type-options':'nosniff',

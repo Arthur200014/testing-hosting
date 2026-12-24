@@ -105,6 +105,8 @@ internal static class HostedSignalRBoard
         // admit either React role, and no query/cookie can select admission.
         var reactTeacher = react is not null && string.Equals(app.Configuration["ReactCabinet:TeacherEnabled"], "true", StringComparison.OrdinalIgnoreCase);
         var reactStudent = react is not null && string.Equals(app.Configuration["ReactCabinet:StudentEnabled"], "true", StringComparison.OrdinalIgnoreCase);
+        // Missing or corrupted optional OCR never prevents the ordinary teacher cabinet.
+        var printedOcr = reactTeacher && app.Configuration.GetValue<bool>("ReactCabinet:PrintedOcrEnabled", true) ? PrintedOcrAssets.TryLoad(root) : null;
         async Task<IResult> Serve(HttpContext http, string? asset, bool cabinet)
         {
             if (stage is not null && !stage.Admitted(http)) return Results.NotFound();
@@ -164,6 +166,8 @@ internal static class HostedSignalRBoard
                     LessonVideoPreviewCabinet.ProductionAccessMarker, StringComparison.OrdinalIgnoreCase);
             if (cabinet && name == "teacher.html" && reactTeacher)
                 html = html.Replace(charset, charset + "<meta name=\"tas-react-teacher\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
+            if (cabinet && name == "teacher.html" && printedOcr is not null)
+                html = html.Replace(charset, charset + PrintedOcrAssets.Marker, StringComparison.OrdinalIgnoreCase);
             if (cabinet && name == "student.html" && reactStudent)
                 html = html.Replace(charset, charset + "<meta name=\"tas-react-student\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             if (cabinet && app.Configuration.GetValue<bool>("InteractiveLessons:Enabled"))
@@ -173,6 +177,9 @@ internal static class HostedSignalRBoard
         if (react is not null)
             app.MapGet(ReactCabinetAssets.Route, (HttpContext http, string name) => react.Serve(http, name))
                 .RequireHost(origin.Authority);
+        if (printedOcr is not null)
+            app.MapGet(PrintedOcrAssets.Route, (HttpContext http, string? name) => printedOcr.Serve(http, name))
+                .RequireHost(origin.Authority).RequireRateLimiting("printed-ocr-assets");
         if (stage is null)
             app.MapGet("/board-pilot/cabinet/{**asset}", (HttpContext http, string? asset) => Serve(http, asset, true))
                 .RequireHost(origin.Authority);

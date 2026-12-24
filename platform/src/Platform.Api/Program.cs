@@ -414,6 +414,8 @@ builder.Services.AddRateLimiter(options =>
         limit.QueueLimit = 0;
     });
     options.AddConcurrencyLimiter("file-uploads", limiter => { limiter.PermitLimit=2;limiter.QueueLimit=0; });
+    // Public, immutable OCR artifacts have a separate bounded streaming lane.
+    options.AddConcurrencyLimiter("printed-ocr-assets", limiter => { limiter.PermitLimit=8;limiter.QueueLimit=0; });
     options.AddPolicy("teacher-signups", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions

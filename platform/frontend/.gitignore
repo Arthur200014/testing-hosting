@@ -2,3 +2,5 @@ node_modules/
 dist/
 
 react-cabinets-dist/
+
+/ocr-assets-dist/
