@@ -940,6 +940,9 @@ footer{text-align:center; padding:20px; font-size:13px; color:var(--muted)}
 </div>
 
 <script>
+window.__derivative12TasMode=new URLSearchParams(location.search).get('tas')==='1';window.__derivative12TasEvent=null;
+function captureDerivative12TasEvent(event){if(window.__derivative12TasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;window.__derivative12TasEvent=event;}
+if(window.__derivative12TasMode)window.addEventListener('message',captureDerivative12TasEvent);
 /* ============ ТЕОРИЯ ПО 7 ПРОТОТИПАМ ============ */
 const PROTOS=[
   {
@@ -1150,7 +1153,9 @@ document.querySelectorAll('.animate-proto').forEach(btn=>{
     const next=(Number(card.dataset.step)+1)%4;
     card.dataset.step=String(next);
     btn.textContent=protoButtons[next];
+    if(window.__derivative12TasMode)window.dispatchEvent(new CustomEvent('tas:derivative12-step',{detail:{proto:card.id,step:next}}));
   });
+  if(window.__derivative12TasMode)btn.disabled=true;
 });
 const protoReveal=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting)e.target.classList.add('seen')}),{threshold:.12});
 document.querySelectorAll('.proto-card').forEach(card=>protoReveal.observe(card));
@@ -1240,10 +1245,11 @@ const DECK=[
   ['(1/x)′','−1 / x²'],['ln(x+a)<sup>k</sup>','k · ln(x+a)'],['(u·v)′','u′v + uv′'],['(u/v)′','(u′v − uv′)/v²']
 ];
 const deck=document.getElementById('deck');
-DECK.forEach(([q,a])=>{
+DECK.forEach(([q,a],index)=>{
   const b=document.createElement('button'); b.className='flip'; b.type='button';
   b.innerHTML='<div class="flip-in"><div class="side front">'+q+'</div><div class="side back">'+a+'</div></div>';
-  b.addEventListener('click',()=>b.classList.toggle('open'));
+  b.addEventListener('click',()=>{const open=b.classList.toggle('open');if(window.__derivative12TasMode)window.dispatchEvent(new CustomEvent('tas:derivative12-flip',{detail:{index,open}}));});
+  if(window.__derivative12TasMode){b.disabled=true;b.dataset.tasFlashcard=String(index);}
   deck.appendChild(b);
 });
 
@@ -1340,6 +1346,10 @@ document.getElementById('clearBtn').addEventListener('click',()=>{
   else document.getElementById('notepad').value='';
 });
 document.getElementById('penBtn').classList.add('on');
+if(window.__derivative12TasMode){
+ window.Derivative12Tas={setStep(id,step){const card=document.getElementById(id);if(!card)return;card.dataset.step=String(step);card.querySelector('.animate-proto').textContent=protoButtons[step];},setFlip(index,open){document.querySelector('[data-tas-flashcard="'+index+'"]')?.classList.toggle('open',open);}};
+ import('../../shared/interactive/v1/derivative12-tas-page.mjs').then(m=>m.startDerivative12TasPage()).catch(()=>{const status=document.createElement('p');status.setAttribute('role','status');status.textContent='TAS · Подключение недоступно';document.querySelector('.hud').append(status);});
+}
 </script>
 </body>
 </html>
