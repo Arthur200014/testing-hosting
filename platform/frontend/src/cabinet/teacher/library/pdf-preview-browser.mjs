@@ -14,7 +14,7 @@ const xref=Buffer.byteLength(body);body+='xref\n0 '+offsets.length+'\n0000000000
 const bytes=Buffer.from(body);
 const fixture=await makeIntegrationFixture({pdfSamples:[{title:'Synthetic good PDF',bytes},{title:'Synthetic denied PDF',bytes,status:403},{title:'Synthetic empty PDF',bytes:Buffer.alloc(0)},{title:'Synthetic invalid PDF',bytes:Buffer.from('not pdf')},{title:'Synthetic slow PDF',bytes,delay:600}]});
 assert.equal(fixture.manifest.schema,3);assert.equal(fixture.manifest.files.length,25);
-for(const [name,size,hash] of [['pdf-preview-5-6-205.mjs',430304,'2221020ea508479dcc1221f36f2731656339230097c69ba1f78802832c0ad685'],['pdf-preview-worker-5-6-205.mjs',1244253,'51a2fd1ea47f1a9b0814e65e0c336c739c54957795ee774e8f93cb81e8028dd1'],['pdf-preview-license-5-6-205.txt',10174,'0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594']]){
+for(const [name,size,hash] of [['pdf-preview-6-2-108.mjs',454669,'e0be3863c23c8af2305b16548febd58e7f8874a460253317d7771cddbc1c0f6d'],['pdf-preview-worker-6-2-108.mjs',1262398,'0613f41490dd6aaceed7a93fbbd38c85e6d6aa60474b6588c6e7709cfbe18cb3'],['pdf-preview-license-6-2-108.txt',10174,'0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594']]){
  const row=fixture.manifest.files.find(f=>f.fileName===name);assert.equal(row.bytes,size);assert.equal(row.sha256,hash);
  const value=await readFile(new URL('../../../../react-cabinets-dist/'+name,import.meta.url));assert.equal(createHash('sha256').update(value).digest('hex'),hash);
 }

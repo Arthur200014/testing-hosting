@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {PDFDocumentLoadingTask,RenderTask} from 'pdfjs-dist';
 
-const readerName='pdf-preview-5-6-205.mjs',workerName='pdf-preview-worker-5-6-205.mjs';
+const readerName='pdf-preview-6-2-108.mjs',workerName='pdf-preview-worker-6-2-108.mjs';
 function asset(name:string){
  // Exact published, manifest-verified assets alongside the teacher module.
  const url=new URL(name,import.meta.url);
@@ -11,7 +11,7 @@ function asset(name:string){
 export async function pdfReader(){
  const readerUrl=asset(readerName);
  const pdf:typeof import('pdfjs-dist')=await import(/* @vite-ignore */ readerUrl);
- if(pdf.version!=='5.6.205')throw Error('Viewer version');
+ if(pdf.version!=='6.2.108')throw Error('Viewer version');
  pdf.GlobalWorkerOptions.workerSrc=asset(workerName);
  return pdf;
 }
@@ -44,7 +44,7 @@ export function PdfPreview({fileId,read}:{fileId:string;read:(id:string,signal?:
     if(new TextDecoder().decode(data.slice(0,5))!=='%PDF-')throw Error('Invalid PDF');
     const pdf=await pdfReader();signal.throwIfAborted();
     // Nothing from the PDF is loaded as DOM, JS, a link, XFA or a remote URL.
-    load=pdf.getDocument({data,isEvalSupported:false,enableXfa:false,useWasm:false,disableFontFace:true,
+    load=pdf.getDocument({data,enableXfa:false,useWasm:false,disableFontFace:true,
       disableAutoFetch:true,disableStream:true,disableRange:true,maxImageSize:8_000_000,stopAtErrors:true});
     const doc=await load.promise;signal.throwIfAborted();
     const page=await doc.getPage(1);signal.throwIfAborted();
