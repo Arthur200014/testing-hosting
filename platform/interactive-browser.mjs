@@ -22,6 +22,7 @@ const equationsId='ege13-guide-corporation-equations-v9',equationsPath='/testing
 const swampId='ege07-swamp-guide-shrek-scroll-v3',swampPath='/testing-hosting/EGA/7/gaid.html';
 const derivativeId='ege-task12-derivatives-guide-v1',derivativePath='/testing-hosting/EGA/12/gaid.html';
 const vector2Id='ege-task02-vector-worksheets-v1',vector2Path='/testing-hosting/EGA/2/prototip.html';
+const finance16Id='ege-task16-finance-worksheets-v1',finance16Path='/testing-hosting/EGA/16/prot.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -78,7 +79,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,14);
+ assert.equal(catalog.length,15);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
@@ -92,6 +93,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(catalog.find(x=>x.id===swampId&&x.launchReady===true).path,'EGA/7/gaid.html');
  assert.equal(catalog.find(x=>x.id===derivativeId&&x.launchReady===true).path,'EGA/12/gaid.html');
  assert.equal(catalog.find(x=>x.id===vector2Id&&x.launchReady===true).path,'EGA/2/prototip.html');
+ assert.equal(catalog.find(x=>x.id===finance16Id&&x.launchReady===true).path,'EGA/16/prot.html');
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -121,8 +123,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
-   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path,mcPath,equationsPath,swampPath,derivativePath,vector2Path].includes(decodeURIComponent(u.pathname)))
-    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===vector2Path?'../EGA/2/prototip.html':decodeURIComponent(u.pathname)===derivativePath?'../EGA/12/gaid.html':decodeURIComponent(u.pathname)===swampPath?'../EGA/7/gaid.html':decodeURIComponent(u.pathname)===equationsPath?'../EGA/13/gaid.html':decodeURIComponent(u.pathname)===mcPath?'../EGA/10/gaid.html':decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
+   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path,mcPath,equationsPath,swampPath,derivativePath,vector2Path,finance16Path].includes(decodeURIComponent(u.pathname)))
+    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===finance16Path?'../EGA/16/prot.html':decodeURIComponent(u.pathname)===vector2Path?'../EGA/2/prototip.html':decodeURIComponent(u.pathname)===derivativePath?'../EGA/12/gaid.html':decodeURIComponent(u.pathname)===swampPath?'../EGA/7/gaid.html':decodeURIComponent(u.pathname)===equationsPath?'../EGA/13/gaid.html':decodeURIComponent(u.pathname)===mcPath?'../EGA/10/gaid.html':decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
    // The original diary imports public font CSS; keep static typography separate
    // from Firebase/GAS credentials/results. The CI itself never loads it.
    if(finiteGuide&&(u.hostname==='fonts.googleapis.com'||u.hostname==='cdn.jsdelivr.net'))return route.fulfill({contentType:u.pathname.endsWith('.js')?'text/javascript':'text/css',body:''});
@@ -142,7 +144,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId,derivativeId,vector2Id].includes(s.materialId));
+  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId,derivativeId,vector2Id,finance16Id].includes(s.materialId));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -719,6 +721,21 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await vecLearner.c.close();const vecRestore=await open('student',students[0].accessToken,vectors,null,true);await vecRestore.f.getByRole('button',{name:'Свой экран'}).click();await vecSheet(vecRestore,2,1).waitFor();
   for(const x of [vecTeacher,vecRestore]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 vector worksheet responsive task ink, shared and private sheets, no score writer');
+  const finance16=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:finance16Id,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const finTeacher=await open('teacher',north.token,finance16,null,true),finLearner=await open('student',students[0].accessToken,finance16,null,true);
+  const finSheet=(x,s)=>x.f.locator('.sheet#s'+s+'.active');
+  const finSelect=async(x,s)=>{await clickContent(x.f.locator('.tab[data-index="'+s+'"]'));await finSheet(x,s).waitFor();await ready(x);};
+  await finLearner.p.setViewportSize({width:390,height:900});await finSelect(finTeacher,11);await finSheet(finLearner,11).waitFor();
+  assert.equal(await finSheet(finTeacher,11).locator('.tasks').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2);
+  assert.equal(await finSheet(finLearner,11).locator('.tasks').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1);
+  await finTeacher.f.locator('[data-board-tool="pen"]').click();const finArea=finTeacher.f.locator('#s11-t5');await finArea.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));const finBox=await finArea.boundingBox();
+  const finPoint=await finArea.evaluate(el=>{const r=el.getBoundingClientRect(),ink=document.querySelector('#globalBoard');for(const fy of [.35,.45,.55,.65])for(const fx of [.45,.55,.65]){const x=r.left+r.width*fx,y=r.top+r.height*fy,x2=x+45,y2=y+15;if(x2<=r.right&&y2<=r.bottom&&document.elementFromPoint(x,y)===ink&&document.elementFromPoint(x2,y2)===ink)return {x:x-r.left,y:y-r.top,x2:x2-r.left,y2:y2-r.top};}return null;});assert.ok(finPoint,'Actual finance worksheet ink surface');
+  await finTeacher.p.mouse.move(finBox.x+finPoint.x,finBox.y+finPoint.y);await finTeacher.p.mouse.down();await finTeacher.p.mouse.move(finBox.x+finPoint.x2,finBox.y+finPoint.y2,{steps:10});await finTeacher.p.mouse.up();await ready(finTeacher);await finLearner.f.locator('#globalBoard .board-stroke[d^="M"]').first().waitFor({state:'attached',timeout:15000});
+  await clickContent(finTeacher.f.locator('#s11-t5 .solve'));await finTeacher.f.locator('#solutionModal.open').waitFor();assert.equal(await finLearner.f.locator('#solutionModal.open').count(),0);await finTeacher.f.locator('#closeModal').click();
+  await finLearner.f.getByRole('button',{name:'Свой экран'}).click();await ready(finLearner);await finSheet(finLearner,0).waitFor();await finSelect(finLearner,3);assert.ok(await finSheet(finTeacher,11).isVisible());
+  await finLearner.c.close();const finRestore=await open('student',students[0].accessToken,finance16,null,true);await finRestore.f.getByRole('button',{name:'Свой экран'}).click();await finSheet(finRestore,3).waitFor();
+  for(const x of [finTeacher,finRestore]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 finance worksheet task ink, local solutions, personal navigation and no score writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});

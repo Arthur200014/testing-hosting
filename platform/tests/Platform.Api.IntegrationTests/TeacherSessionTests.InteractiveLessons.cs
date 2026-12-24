@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(14,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(15,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -417,6 +417,33 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(3,(await RtCall(v2B,"Replay","shared",0)).GetProperty("result").GetProperty("events").GetArrayLength());
             await Join(v2Teacher,teacher,v2Led);await Join(v2A,a,v2Led);await Error(v2A,"Submit",V2Act("shared",0,vectorView));
             Assert.Equal(1,(await RtCall(v2A,"Submit",V2Act("personal",0,vectorView))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync());
+        }
+        const string finance16Id="ege-task16-finance-worksheets-v1";
+        Assert.Equal("EGA/16/prot.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==finance16Id).GetProperty("path").GetString());
+        var f16Room=Guid.NewGuid();var f16Led=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(f16Room,"shared"),(f16Led,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=finance16Id,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var before=await db.TestAttempts.CountAsync();
+            using var f16Teacher=await InteractiveConnect(host);using var f16A=await InteractiveConnect(host);using var f16B=await InteractiveConnect(host);
+            await Join(f16Teacher,teacher,f16Room);var f16Slot=(await Join(f16A,a,f16Room)).GetProperty("participantSlot").GetInt32();await Join(f16B,b,f16Room);
+            object F16Act(string stream,int revision,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="finance16:action",value};
+            var financeView=new{type="view",sheet=11};
+            Assert.Equal(1,(await RtCall(f16Teacher,"Submit",F16Act("shared",0,financeView))).GetProperty("result").GetProperty("revision").GetInt32());
+            var financeFocus=new{type="focus",anchor="s11-t5",ratio=100};await Error(f16A,"Submit",F16Act("shared",1,financeFocus));
+            Assert.Equal(2,(await RtCall(f16Teacher,"Submit",F16Act("shared",1,financeFocus))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(f16A,"Submit",F16Act("shared",2,new{type="solution",html="private"}));
+            await Error(f16A,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="ink",target=$"finance16:stroke:{f16Slot}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="s11",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20}}}});
+            var f16Ink=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="ink",target=$"finance16:stroke:{f16Slot}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="s11-t5",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20},new[]{30,40}}}};
+            await Error(f16B,"Submit",f16Ink);Assert.Equal(3,(await RtCall(f16A,"Submit",f16Ink)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(f16B,"Submit",F16Act("personal",0,financeView))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(f16A,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            Assert.Equal(3,(await RtCall(f16B,"Replay","shared",0)).GetProperty("result").GetProperty("events").GetArrayLength());
+            await Join(f16Teacher,teacher,f16Led);await Join(f16A,a,f16Led);await Error(f16A,"Submit",F16Act("shared",0,financeView));
+            Assert.Equal(1,(await RtCall(f16A,"Submit",F16Act("personal",0,financeView))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
