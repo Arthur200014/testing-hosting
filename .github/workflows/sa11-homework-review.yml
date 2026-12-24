@@ -10,6 +10,10 @@ on:
       - 'platform/src/Platform.Api/Classes/TeacherFileCopyVerifier.cs'
       - 'platform/frontend/src/cabinet/student/**'
       - 'platform/frontend/*homework-attachment*'
+      - 'platform/frontend/*homework-printed-ocr*'
+      - 'platform/frontend/ocr-assets/**'
+      - 'platform/src/Platform.Api/Boards/PrintedOcrAssets.cs'
+      - 'platform/tests/PrintedOcrAssets.Proof/**'
       - 'platform/src/Platform.Api/BackgroundJobs/**'
       - 'platform/src/Platform.Api/Persistence/**'
       - 'platform/src/Platform.Api/Program.cs'
@@ -99,3 +103,15 @@ jobs:
           node homework-attachment-nested-browser.mjs
           node homework-attachments-browser.mjs
           node homework-pdf-text-browser.mjs
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Pinned same-origin printed OCR assets and actual local recognition
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node platform/frontend/ocr-assets/build.mjs
+          dotnet run --project platform/tests/PrintedOcrAssets.Proof/PrintedOcrAssets.Proof.csproj -- platform/frontend/ocr-assets-dist
+          cd platform/frontend
+          node --test homework-printed-ocr.test.mjs
+          node homework-printed-ocr-browser.mjs
