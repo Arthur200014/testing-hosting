@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(13,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(14,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -389,6 +389,33 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(4,(await RtCall(dB,"Replay","shared",0)).GetProperty("result").GetProperty("events").GetArrayLength());
             await Join(dT,teacher,derivativeLed);await Join(dA,a,derivativeLed);await Error(dA,"Submit",DAct("shared",0,step));
             Assert.Equal(1,(await RtCall(dA,"Submit",DAct("personal",0,step))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync());
+        }
+        const string vector2Id="ege-task02-vector-worksheets-v1";
+        Assert.Equal("EGA/2/prototip.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==vector2Id).GetProperty("path").GetString());
+        var v2Room=Guid.NewGuid();var v2Led=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(v2Room,"shared"),(v2Led,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=vector2Id,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var before=await db.TestAttempts.CountAsync();
+            using var v2Teacher=await InteractiveConnect(host);using var v2A=await InteractiveConnect(host);using var v2B=await InteractiveConnect(host);
+            await Join(v2Teacher,teacher,v2Room);var v2Slot=(await Join(v2A,a,v2Room)).GetProperty("participantSlot").GetInt32();await Join(v2B,b,v2Room);
+            object V2Act(string stream,int revision,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="vector2:action",value};
+            var vectorView=new{type="view",prototype=4,sheet=1};
+            Assert.Equal(1,(await RtCall(v2Teacher,"Submit",V2Act("shared",0,vectorView))).GetProperty("result").GetProperty("revision").GetInt32());
+            var vectorFocus=new{type="focus",anchor="p4-s1-t5",ratio=100};await Error(v2A,"Submit",V2Act("shared",1,vectorFocus));
+            Assert.Equal(2,(await RtCall(v2Teacher,"Submit",V2Act("shared",1,vectorFocus))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(v2A,"Submit",V2Act("shared",2,new{type="view",prototype=4,sheet=1,score=100}));
+            await Error(v2A,"Submit",new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="ink",target=$"vector2:stroke:{v2Slot}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="p4-s1",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20}}}});
+            var v2Ink=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="ink",target=$"vector2:stroke:{v2Slot}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="p4-s1-t5",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20},new[]{30,40}}}};
+            await Error(v2B,"Submit",v2Ink);Assert.Equal(3,(await RtCall(v2A,"Submit",v2Ink)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(v2B,"Submit",V2Act("personal",0,vectorView))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(v2A,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            Assert.Equal(3,(await RtCall(v2B,"Replay","shared",0)).GetProperty("result").GetProperty("events").GetArrayLength());
+            await Join(v2Teacher,teacher,v2Led);await Join(v2A,a,v2Led);await Error(v2A,"Submit",V2Act("shared",0,vectorView));
+            Assert.Equal(1,(await RtCall(v2A,"Submit",V2Act("personal",0,vectorView))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
