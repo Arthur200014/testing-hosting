@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(11,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(12,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -333,6 +333,34 @@ public sealed partial class TeacherSessionTests
             Assert.Empty((await RtCall(ea,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
             var replay=(await RtCall(eb,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(4,replay.GetArrayLength());Assert.Equal(135,replay[0].GetProperty("value").GetProperty("patch").GetProperty("angleRange").GetInt32());Assert.Equal(1800,replay[3].GetProperty("value").GetProperty("points")[0][1].GetInt32());
             await Join(et,teacher,eqLed);await Join(ea,a,eqLed);await Error(ea,"Submit",EqPatch("shared",0,new{angleRange=90}));Assert.Equal(1,(await RtCall(ea,"Submit",EqPatch("personal",0,new{angleRange=90}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync());
+        }
+        const string swampId="ege07-swamp-guide-shrek-scroll-v3";
+        Assert.Equal("EGA/7/gaid.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==swampId).GetProperty("path").GetString());
+        var swampRoom=Guid.NewGuid();var swampGuided=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(swampRoom,"shared"),(swampGuided,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=swampId,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var before=await db.TestAttempts.CountAsync();
+            using var swT=await InteractiveConnect(host);using var swA=await InteractiveConnect(host);using var swB=await InteractiveConnect(host);
+            await Join(swT,teacher,swampRoom);var swSlot=(await Join(swA,a,swampRoom)).GetProperty("participantSlot").GetInt32();await Join(swB,b,swampRoom);
+            object SwAct(string stream,int revision,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="swamp7:action",value};
+            var pair=new{type="pair",topic="powers",kind=1,seeds=new[]{23,24}};
+            Assert.Equal(1,(await RtCall(swT,"Submit",SwAct("shared",0,pair))).GetProperty("result").GetProperty("revision").GetInt32());
+            var reveal=new{type="solution",slot="powers-a",kind=1,seed=23,count=2};
+            await Error(swA,"Submit",SwAct("shared",1,reveal));
+            Assert.Equal(2,(await RtCall(swT,"Submit",SwAct("shared",1,reveal))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(swA,"Submit",SwAct("shared",2,new{type="slot",slot="powers-a",kind=1,seed=37,answer="private"}));
+            Assert.Equal(3,(await RtCall(swA,"Submit",SwAct("shared",2,new{type="slot",slot="powers-a",kind=1,seed=37}))).GetProperty("result").GetProperty("revision").GetInt32());
+            var swInk=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=3,stream="shared",kind="ink",target=$"swamp7:stroke:{swSlot}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="practice-powers",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20},new[]{30,40}}}};
+            await Error(swB,"Submit",swInk);Assert.Equal(4,(await RtCall(swA,"Submit",swInk)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(swB,"Submit",SwAct("personal",0,pair))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(swA,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            Assert.Equal(4,(await RtCall(swB,"Replay","shared",0)).GetProperty("result").GetProperty("events").GetArrayLength());
+            await Join(swT,teacher,swampGuided);await Join(swA,a,swampGuided);await Error(swA,"Submit",SwAct("shared",0,pair));
+            Assert.Equal(1,(await RtCall(swA,"Submit",SwAct("personal",0,pair))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
