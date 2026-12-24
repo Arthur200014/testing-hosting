@@ -5,7 +5,8 @@ const catalog=Object.freeze({
   'ege-task17-geometry-freehand-v2':'EGA/17/picture.html',
   'ege-task17-planimetry-tasks-v1':'EGA/17/tasks.html',
   'ege-task14-stereo-mini-v1':'EGA/14/stereo-mini.html',
-  'ege-task17-planimetry-kitchen-v1':'EGA/17/formula.html'
+  'ege-task17-planimetry-kitchen-v1':'EGA/17/formula.html',
+  'ege13-trig-diary-shared-guide-v1':'EGA/6/триг-теория.html'
 });
 const lessonOrigin='https://arthur200014.github.io';
 const targetPattern=/^[A-Za-z0-9_:.\-]{1,128}$/;
@@ -35,6 +36,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
   interactiveLessonUrl(session.materialId,session.materialVersion);
   const {participantCount,participantSlot}=session;
   if(!Number.isSafeInteger(participantCount)||participantCount<1||participantCount>100||
+    session.materialId==='ege13-trig-diary-shared-guide-v1'&&participantCount>2||
     !Number.isSafeInteger(participantSlot)||(role==='teacher'?participantSlot!==0:participantSlot<1||participantSlot>participantCount))
     throw new Error('Invalid participant slot');
   if(inspection!==null&&(role!=='teacher'||!uuid.test(inspection.membershipId||'')||
@@ -50,7 +52,10 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
       new Set(teacherRoster.map(x=>x.slot)).size!==participantCount||
       teacherRoster.some(x=>!uuid.test(x.membershipId||'')||!Number.isSafeInteger(x.slot)||x.slot<1||x.slot>participantCount))
       throw new Error('Invalid teacher roster');
-    for(const member of teacherRoster)privateSources.set('participant:'+member.slot,'student/'+member.membershipId.replaceAll('-','').toLowerCase());
+    // The ungraded trigonometry diary has explicit private inspection only.
+    // Do not feed unused pupil streams into the live teacher iframe backlog.
+    if(session.materialId!=='ege13-trig-diary-shared-guide-v1')
+      for(const member of teacherRoster)privateSources.set('participant:'+member.slot,'student/'+member.membershipId.replaceAll('-','').toLowerCase());
   }
   const capabilities=inspection?{streams:standard.streams,writable:{}}:{streams:[...standard.streams,...privateSources.keys()],writable:standard.writable};
   let closed=false,started=false,windowStart=now(),count=0,pdfPending=false;

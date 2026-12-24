@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(4,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(5,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -125,6 +125,49 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(2,events.GetArrayLength());
             Assert.Equal("sheet:157",events[0].GetProperty("value").GetString());
             Assert.Equal(ink.target,events[1].GetProperty("target").GetString());
+        }
+        const string trigId = "ege13-trig-diary-shared-guide-v1";
+        var trigMaterial=Assert.Single(catalog,item=>item.GetProperty("id").GetString()==trigId);
+        Assert.Equal("EGA/6/триг-теория.html",trigMaterial.GetProperty("path").GetString());
+        var trig=Guid.NewGuid();var trigLed=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(trig,"shared"),(trigLed,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=trigId,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var before=await db.TestAttempts.CountAsync();
+            using var tt=await InteractiveConnect(host);using var ta=await InteractiveConnect(host);using var tb=await InteractiveConnect(host);using var outsiderSocket=await InteractiveConnect(host);
+            await Join(tt,teacher,trig);var aSlot=(await Join(ta,a,trig)).GetProperty("participantSlot").GetInt32();
+            var bSlot=(await Join(tb,b,trig)).GetProperty("participantSlot").GetInt32();
+            Assert.Equal(new[]{1,2},new[]{aSlot,bSlot}.Order().ToArray());
+            await Error(outsiderSocket,"Join",non,trig);await Error(outsiderSocket,"Join",foreign,trig);
+            object Act(string stream,int revision,object value,Guid? op=null)=>new{protocolVersion=1,operationId=op??Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="trig:action",value};
+            var start=Act("shared",0,new{type="startLevel",level=5});
+            Assert.Equal(1,(await RtCall(tt,"Submit",start)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(tt,"Submit",start)).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(ta,"Submit",Act("shared",1,new{type="startLevel",level=6}));
+            await Error(ta,"Submit",Act("shared",1,new{type="clearBoard"}));
+            await Error(ta,"Submit",Act("shared",1,new{type="angles",values=new[]{"<svg/>"}}));
+            Assert.Equal(2,(await RtCall(ta,"Submit",Act("shared",1,new{type="axis",axis="Y"}))).GetProperty("result").GetProperty("revision").GetInt32());
+            var target=$"trig:stroke:{aSlot}:{Guid.NewGuid():D}";
+            object Ink(string stream,int revision,string id,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="ink",target=id,value};
+            var stroke=new{epoch=0,rev=1,color="#b0392b",width=6,done=false,points=new[]{new[]{10,20},new[]{30,40}}};
+            await Error(tb,"Submit",Ink("shared",2,target,stroke)); // peer cannot rewrite another seat's stroke
+            Assert.Equal(3,(await RtCall(ta,"Submit",Ink("shared",2,target,stroke))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(4,(await RtCall(ta,"Submit",Ink("shared",3,target,stroke with {rev=2,done=true}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(tb,"Submit",Act("personal",0,new{type="startLevel",level=4}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(ta,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            await Error(ta,"Replay","student/"+second.ToString("N"),0);
+            using var rejoin=await InteractiveConnect(host);await Join(rejoin,a,trig);
+            var events=(await RtCall(rejoin,"Replay","shared",0)).GetProperty("result").GetProperty("events");
+            Assert.Equal(4,events.GetArrayLength());Assert.True(events[3].GetProperty("value").GetProperty("done").GetBoolean());
+            Assert.Equal(5,(await RtCall(tt,"Submit",Ink("shared",4,target,new{epoch=0,rev=3,deleted=true}))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Join(ta,a,trigLed);await Join(tt,teacher,trigLed);
+            await Error(ta,"Submit",Act("shared",0,new{type="startLevel",level=1}));
+            Assert.Equal(1,(await RtCall(tt,"Submit",Act("shared",0,new{type="startLevel",level=1}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(ta,"Submit",Act("personal",0,new{type="startLevel",level=3}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync()); // ungraded: never writes general results
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         var teacherJoin=await Join(t,teacher,shared);
