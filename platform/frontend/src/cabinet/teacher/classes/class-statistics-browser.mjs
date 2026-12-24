@@ -41,9 +41,34 @@ export async function checkClassCatalog(page,env){
    assert(await catalog.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth+1),'width '+width);
   }
  }finally{if(original)await page.setViewportSize(original);}
- await catalog.getByRole('button',{name:'Открыть: '+env.dimensions.className,exact:true}).click();
- await page.getByRole('dialog',{name:env.dimensions.className,exact:true}).waitFor();
- await page.keyboard.press('Escape');
+ await chooseSelect(program,'Fixture Program');
+ await search.fill('fixture class');
+ const open=catalog.getByRole('button',{name:'Открыть: '+env.dimensions.className,exact:true});
+ await open.click();
+ const detail=page.locator('section.tas-class-detail');
+ await detail.getByRole('heading',{name:env.dimensions.className,exact:true,level:1}).waitFor();
+ await page.waitForFunction(()=>document.activeElement?.matches('.tas-class-detail h1'));
  assert.equal(await page.getByRole('dialog').count(),0);
- assert.equal(env.requests.slice(first).filter(r=>r.method!=='GET').length,0,'catalog filtering and detail peek are read-only');
+ assert.equal(new URL(page.url()).searchParams.get('tas-class'),env.dimensions.classId);
+ await detail.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Информация',exact:true}).click();
+ await detail.getByRole('heading',{name:'О классе',exact:true}).waitFor();
+ await detail.getByRole('button',{name:'К списку классов',exact:true}).click();
+ await catalog.getByText('1 класс',{exact:true}).waitFor();
+ assert.equal(await search.inputValue(),'fixture class');
+ assert.equal(await selectValue(program),'Fixture Program');
+ assert.equal(await open.evaluate(el=>document.activeElement===el),true,'keyboard focus returns to original class card');
+ assert.equal(new URL(page.url()).searchParams.get('tas-class'),null);
+ await search.fill('');
+ await chooseSelect(program,'');
+ const groupOpen=catalog.getByRole('button',{name:'Открыть: Fixture Group',exact:true});
+ await groupOpen.click();
+ await detail.getByRole('heading',{name:'Fixture Group',exact:true,level:1}).waitFor();
+ await detail.getByRole('heading',{name:'Участники класса',exact:true}).waitFor();
+ assert.equal(new URL(page.url()).searchParams.get('tas-kind'),'group');
+ assert.equal(new URL(page.url()).searchParams.get('tas-class'),env.dimensions.groupId);
+ await page.reload();
+ await detail.getByRole('heading',{name:'Fixture Group',exact:true,level:1}).waitFor();
+ await detail.getByRole('button',{name:'К списку классов',exact:true}).click();
+ await catalog.getByText('2 класса',{exact:true}).waitFor();
+ assert.equal(env.requests.slice(first).filter(r=>r.method!=='GET').length,0,'catalog and class page navigation are read-only');
 }

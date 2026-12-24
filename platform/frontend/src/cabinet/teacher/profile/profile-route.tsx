@@ -1,3 +1,4 @@
+import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
 import {TeacherReminders} from '../reminders/TeacherReminders';
 import {WorkspaceUsage} from '../usage/WorkspaceUsage';
@@ -249,7 +250,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     </div>}
   </Panel>;
   return <section className="tas-account-route" aria-label="Профиль преподавателя">
-    <header className="tap-heading"><h1 tabIndex={-1} ref={heading}>{tab==='team'?'Доступ команды':tab==='usage'?'Использование и лимиты':'Профиль'}</h1>
+    <header className="tap-heading"><ChapterTitle headingRef={heading} tabIndex={-1} icon={tab==='team'?'students':tab==='usage'?'navReport':'settings'} tone={tab==='usage'?'results':'neutral'}>{tab==='team'?'Доступ команды':tab==='usage'?'Использование и лимиты':'Профиль'}</ChapterTitle>
       {account.value&&<p>{roleName(account.value.role)} · {account.value.workspace}</p>}</header>
     {(!shellNavigation||initialTab!=='team')&&<nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
       <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>}

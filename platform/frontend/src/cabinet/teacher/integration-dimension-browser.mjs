@@ -7,6 +7,8 @@ const guid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const btn=(page,name)=>page.getByRole('button',{name,exact:true});
 const openClass=(page,title)=>btn(page,'Открыть: '+title).click();
 const dialog=page=>page.getByRole('dialog',{exact:true});
+const classPage=page=>page.locator('section.tas-class-detail');
+const listBack=page=>btn(classPage(page),'К списку классов').click();
 const apiRows=(env,path,method='POST',start=0)=>env.requests.slice(start).filter(r=>r.path===path&&r.method===method);
 async function waitGone(locator){await locator.waitFor({state:'hidden'});}
 async function go(page,id){await page.locator('[data-cabinet-nav="'+id+'"]').click();}
@@ -62,7 +64,8 @@ export async function checkDimension(page,env){
  // Legitimate class controller events, not direct fixture calls.
  await search.fill('');
  await openClass(page,className);
- await btn(dialog(page),'Все разделы класса ↗').click();
+ await classPage(page).getByRole('heading',{name:className,exact:true}).waitFor(options);
+ assert.equal(await dialog(page).count(),0,'class opens as a page rather than a dialog');
  const sections=page.getByRole('navigation',{name:'Разделы класса',exact:true});
  await sections.waitFor(options);
  assert.deepEqual(await sections.getByRole('button').allTextContents(),['Сводка','Расписание','Материалы','Программа','Задания','Оплата','Информация']);
@@ -80,7 +83,7 @@ export async function checkDimension(page,env){
  await page.getByRole('heading',{name:'О классе',exact:true}).waitFor(options);
  assert.equal(await background.count(),1);
  assert.equal(await background.evaluate(el=>el===window.__tasDimensionEdges.canvas),true);
- await btn(page,'← Мои классы').click();
+ await listBack(page);
  await btn(page,'+ Создать класс').waitFor(options);
 
  const before=env.requests.length,createdTitle=fixture.retryClassTitle??'Fixture Created via React';
@@ -94,6 +97,7 @@ export async function checkDimension(page,env){
  await dialog(page).getByRole('textbox',{name:'Название класса',exact:true}).fill(createdTitle);
  const classForm=dialog(page);
  assert.equal(await classForm.getByText('Лаванда',{exact:true}).count(),0);
+ assert.equal(await classForm.getByLabel('Валюта',{exact:true}).count(),0);
  assert.equal(await classForm.getByRole('textbox',{name:'Имя ученика',exact:true}).count(),0);
  assert.equal(await btn(classForm,'Индивидуальный').getAttribute('aria-pressed'),'true');
  await btn(classForm,'Групповой').click();
@@ -120,7 +124,7 @@ export async function checkDimension(page,env){
  // Use a single test invitation in the synthetic owner's existing class;
  // just opening the dialog and copying the local fragment sends nothing.
  await openClass(page,className);
- await btn(dialog(page),'Создать ссылку').click();
+ await btn(classPage(page),'Пригласить ученика').click();
  await dialog(page).getByRole('heading',{name:'Приглашение в класс',exact:true}).waitFor(options);
  const invitePath='teacher/classes/'+classId+'/invitation';
  assert.equal(apiRows(env,invitePath,'POST',before).length,0);
@@ -135,31 +139,39 @@ export async function checkDimension(page,env){
  await btn(dialog(page),'Подтвердить отзыв').click();
  await dialog(page).getByText('Ссылка отозвана.',{exact:true}).waitFor(options);
  await page.keyboard.press('Escape');
- await dialog(page).getByRole('heading',{name:className,exact:true}).waitFor(options);
- await page.keyboard.press('Escape');
  await waitGone(dialog(page));
+ await classPage(page).getByRole('heading',{name:className,exact:true}).waitFor(options);
+ await listBack(page);
 
  await openClass(page,createdTitle);
- await dialog(page).getByText('Ученик появится после регистрации по ссылке.',{exact:true}).waitFor(options);
- await btn(dialog(page),'Создать ссылку').click();
+ await classPage(page).getByText('Ученик появится после регистрации по ссылке.',{exact:true}).waitFor(options);
+ await btn(classPage(page),'Пригласить ученика').click();
  await dialog(page).getByRole('combobox',{name:'Программа',exact:true}).waitFor(options);
  await btn(dialog(page),'Создать ссылку').click();
  await dialog(page).getByRole('textbox',{name:'Ссылка для ученика',exact:true}).waitFor(options);
  const pendingLink=env.requests.slice(before).find(r=>r.path!==invitePath&&/teacher\/classes\/[^/]+\/invitation$/.test(r.path)&&r.method==='POST');
  assert.equal(pendingLink?.body.programId,fixture.programId);
  await page.keyboard.press('Escape');
- await dialog(page).getByRole('heading',{name:createdTitle,exact:true}).waitFor(options);
- await btn(dialog(page),'В архив').click();
+ await waitGone(dialog(page));
+ await classPage(page).getByRole('heading',{name:createdTitle,exact:true}).waitFor(options);
+ await classPage(page).getByText('Действия с классом',{exact:true}).click();
+ await btn(classPage(page),'В архив').click();
  await btn(dialog(page),'В архив').click();
  await page.getByText('Класс перемещён в архив.',{exact:true}).waitFor(options);
+ await listBack(page);
+ await search.waitFor(options);
  assert.equal(await btn(page,'Архив').count(),0);
  assert.equal(await btn(page,'Открыть: '+createdTitle).count(),0);
  await search.fill(createdTitle);
  await openClass(page,createdTitle);
- assert.equal(await btn(dialog(page),'Создать ссылку').count(),0);
- await btn(dialog(page),'Восстановить').click();
+ await classPage(page).getByRole('heading',{name:createdTitle,exact:true}).waitFor(options);
+ assert.equal(await btn(classPage(page),'Пригласить ученика').count(),0);
+ await classPage(page).getByText('Действия с классом',{exact:true}).click();
+ await btn(classPage(page),'Восстановить').click();
  await btn(dialog(page),'Восстановить').click();
  await page.getByText('Класс восстановлен.',{exact:true}).waitFor(options);
+ await listBack(page);
+ await search.waitFor(options);
  assert.equal(await btn(page,'Активные').count(),0);
  await search.fill('');
  await btn(page,'Открыть: '+createdTitle).waitFor(options);
@@ -206,8 +218,10 @@ export async function checkDimensionRestricted(page,env){
  await page.getByRole('heading',{name:'Мои классы',exact:true}).waitFor(options);
  assert.equal(await btn(page,'+ Создать класс').count(),0);
  await openClass(page,className);
- for(const name of ['Создать ссылку','Изменить','В архив','Восстановить'])assert.equal(await btn(dialog(page),name).count(),0);
- await page.keyboard.press('Escape');
+ await classPage(page).getByRole('heading',{name:className,exact:true}).waitFor(options);
+ for(const name of ['Пригласить ученика','Редактировать','В архив','Восстановить'])assert.equal(await btn(classPage(page),name).count(),0);
+ assert.equal(await classPage(page).getByText('Действия с классом',{exact:true}).count(),0);
+ await listBack(page);
  const start=env.requests.length;
  await go(page,'results');
  await page.getByRole('heading',{name:'Результаты',exact:true}).waitFor(options);

@@ -15,7 +15,7 @@ export function safeContentTargets(scope:HTMLElement,route=false):HTMLElement[]{
  const result:HTMLElement[]=[];
  const visit=(node:HTMLElement)=>{
   if(!visible(node)||node.matches(protectedContent)||node.closest(protectedContent))return;
-  if(node.matches('.tas-cab-main,[data-tas-react-shell],[data-tas-route-outlet],.tas-student-cabinet-route')||node.querySelector(protectedContent)){
+  if(node.matches('.tas-cab-main,.tas-cab-scroll,.tas-cab-content,[data-tas-react-shell],[data-tas-route-outlet],.tas-student-cabinet-route')||node.querySelector(protectedContent)){
    for(const child of node.children)if(child instanceof HTMLElement)visit(child);
   }else if(typeof node.animate==='function')result.push(node);
  };

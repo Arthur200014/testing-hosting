@@ -1,4 +1,4 @@
-import type { DashboardStudentName, TeacherLessonView, NativeAssignmentView, StudentHomeworkPage } from '../../../../contracts/teacher-read.generated';
+import type { DashboardStudentName, TeacherClassView, TeacherGroupClassView, TeacherLessonView, NativeAssignmentView, StudentHomeworkPage } from '../../../../contracts/teacher-read.generated';
 // @ts-expect-error Shared legacy module has no declaration; deliberately reuse its read cache.
 import {loadTeacherKey, pruneCalendarReads, invalidateTeacherData, invalidateTeacherKeys} from '../../../../teacher-data.mjs';
 // @ts-expect-error Shared calendar projection (Moscow day).
@@ -19,7 +19,7 @@ export type TeacherHomeAction =
 
 type ReadStatus='loading'|'ready'|'error';
 export type HomeSection<T>={status:ReadStatus; value:T|null};
-export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number; durationMinutes:number;classId:string|null;classKind:'individual'|'group'|null};
+export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number; durationMinutes:number;classId:string|null;classKind:'individual'|'group'|null;classMembershipId?:string};
 export type HomePayment={membershipId:string;name:string;remaining:number;classId:string|null;classKind:'individual'|'group'|null};
 export type HomePayments={total:number;unknown:number;items:HomePayment[]};
 export type HomeAssignment={key:string; id:string; membershipId:string; title:string; name:string; openable:boolean; deadline:string|null; submitted:string|null; scorePercent:number|null; overdue:boolean};
@@ -34,6 +34,21 @@ export type TeacherHomeReader={
 type ReaderOptions={scopeId:string; restricted:boolean; financeRead:boolean; request:(resourcePath:string)=>Promise<unknown>; now?:()=>Date};
 type Cache={generation:number; data:Record<string,unknown>; loadedAt:Record<string,number>; inflight:Record<string,Promise<void>>; keyVersions:Record<string,number>; loadErrors:Record<string,unknown>; restrictedPilot:boolean};
 type AssignmentCard={key:string;rows:NativeAssignmentView[]};
+type LegacyClassTarget={classId:string;classKind:'individual'|'group';classMembershipId:string};
+const classlessPupil=(lesson:TeacherLessonView)=>!lesson.groupClassId&&!lesson.individualClassId&&lesson.participants.length===1?lesson.participants[0].membershipId:null;
+function uniqueClassByPupil(classes:TeacherClassView[],groups:TeacherGroupClassView[]){
+ // Historical single-pupil lessons have no class FK. Link only when both
+ // authorized rosters loaded and exactly one active class claims the pupil.
+ const index=new Map<string,LegacyClassTarget|null>();
+ const add=(member:string,classId:string,classKind:LegacyClassTarget['classKind'])=>{
+  const existing=index.get(member);
+  if(existing===undefined)index.set(member,{classId,classKind,classMembershipId:member});
+  else if(existing&&(existing.classId!==classId||existing.classKind!==classKind))index.set(member,null);
+ };
+ for(const c of classes)if(c.isArchived===false&&c.studentMembershipId)add(c.studentMembershipId,c.id,'individual');
+ for(const g of groups)if(g.isArchived===false)for(const m of g.members)if(m.isApproved)add(m.membershipId,g.id,'group');
+ return index;
+}
 
 export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader {
  if(!options.scopeId)throw new Error('Authenticated teacher scope is required');
@@ -65,11 +80,13 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
   const lessons=section([lessonKey,'homeStudents'],()=>{
    const all=cache.data[lessonKey] as TeacherLessonView[];
    const byId=new Map(all.map(l=>[l.id,l]));
+   const fallback=Array.isArray(cache.data.classes)&&Array.isArray(cache.data.groups)&&!cache.loadErrors.classes&&!cache.loadErrors.groups?uniqueClassByPupil(cache.data.classes as TeacherClassView[],cache.data.groups as TeacherGroupClassView[]):null;
    const model=homeAgendaModel({lessons:all},name,new Date(day+'T12:00:00+03:00')) as {rows:{id:string;time:string}[]};
    return model.rows.map(r=>{
     const row=byId.get(r.id)!;
     const people=row.participants.map(p=>name(p.membershipId));
-    return {id:row.id,day,name:people.join(' · ')||(row.groupClassId?'Групповое занятие':'Занятие'),time:r.time,completed:Boolean(row.completedAt),participantCount:people.length,startsAt:Date.parse(row.lessonAt),durationMinutes:row.participants.reduce((max,p)=>Math.max(max,p.durationMinutes),0),classId:row.groupClassId??row.individualClassId??null,classKind:row.groupClassId?'group' as const:row.individualClassId?'individual' as const:null};
+    const member=classlessPupil(row),target=member?fallback?.get(member):null;
+    return {id:row.id,day,name:people.join(' · ')||(row.groupClassId?'Групповое занятие':'Занятие'),time:r.time,completed:Boolean(row.completedAt),participantCount:people.length,startsAt:Date.parse(row.lessonAt),durationMinutes:row.participants.reduce((max,p)=>Math.max(max,p.durationMinutes),0),classId:row.groupClassId??row.individualClassId??null,classKind:row.groupClassId?'group' as const:row.individualClassId?'individual' as const:null,...target};
    });
   });
   const toAssignment=(r:NativeAssignmentView,key:string,openable=true):HomeAssignment=>({key,id:r.id,membershipId:r.membershipId,title:r.title,name:name(r.membershipId),openable,deadline:r.deadlineAt??null,submitted:r.submittedAt??null,scorePercent:r.scorePercent??null,overdue:nativeHomeworkDeadlineStatus(r,now().getTime()).key==='overdue'});
@@ -106,6 +123,8 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
  const emit=()=>{if(disposed)return;snapshot=project();listeners.forEach(f=>f());};
  const request=async(path:string)=>{
   const data=await options.request(path);
+  if(path==='classes'&&(!Array.isArray(data)||data.some(r=>!r||typeof r.id!=='string'||typeof r.isArchived!=='boolean'||(r.studentMembershipId!==null&&typeof r.studentMembershipId!=='string'))))throw Error('Invalid individual classes');
+  if(path==='groups'&&(!Array.isArray(data)||data.some(r=>!r||typeof r.id!=='string'||typeof r.isArchived!=='boolean'||!Array.isArray(r.members)||r.members.some((m:unknown)=>!m||typeof (m as {membershipId?:unknown}).membershipId!=='string'||typeof (m as {isApproved?:unknown}).isApproved!=='boolean'))))throw Error('Invalid group classes');
   if(path==='homework/native/assignments'&&(!Array.isArray(data)||data.some(r=>!r||typeof r.id!=='string'||typeof r.membershipId!=='string'||typeof r.title!=='string')))
    throw new Error('Invalid assignment response');
   if(path.startsWith('lessons?')&&(!Array.isArray(data)||data.some(r=>!r||!Array.isArray(r.participants)||r.participants.some((p:unknown)=>!p||typeof (p as {membershipId?:unknown}).membershipId!=='string'))))throw Error('Invalid calendar response');
@@ -123,9 +142,13 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
  };
  const read=async(force:boolean)=>{
   if(disposed)return;
-  const jobs=keys().map(key=>loadTeacherKey(cache,key,request,emit,force,()=>now().getTime()) as Promise<void>);
+  const scopedDay=day,lessonKey=homeLessonReadKey(scopedDay);
+  const load=(key:string)=>loadTeacherKey(cache,key,request,emit,force,()=>now().getTime()) as Promise<void>;
+  const jobs=keys().map(load);
   emit();
   await Promise.allSettled(jobs);
+  const dayLessons=cache.data[lessonKey] as TeacherLessonView[]|undefined;
+  const fallbackLoad=!disposed&&scopedDay===day&&dayLessons?.some(row=>classlessPupil(row)&&Number.isFinite(Date.parse(row.lessonAt))&&calendarDay(new Date(row.lessonAt))===scopedDay)?Promise.allSettled(['classes','groups'].map(load)):null;
   if(!disposed&&fullFeed()&&Array.isArray(cache.data[todayKey()])){
    const ids=todayMembers(), prefix=new Set(ids.map(id=>'studentHomework:'+id+':tasks:'));
    const known=[...new Set([...Object.keys(cache.data),...Object.keys(cache.inflight),...Object.keys(cache.loadErrors)])];
@@ -139,6 +162,7 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
    await load(ids.map(id=>pupilKey(id,0)));
    if(!disposed&&scopedDay===todayKey())await load(ids.flatMap(id=>pupilPages(id).slice(1)));
   }
+  if(fallbackLoad)await fallbackLoad;
   emit();
  };
  const changeDay=(next:string)=>{

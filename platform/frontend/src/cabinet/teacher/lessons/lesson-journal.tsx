@@ -1,3 +1,4 @@
+import {BackButton} from '../../shared/BackButton';
 import {FormHeading} from '../../shared/FormPresentation';
 import {noticeReadState} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
@@ -159,8 +160,8 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
   const goBack=()=>void navigate({kind:'back',lessonId:controller.lessonId});
   const getSections=Object.keys(sectionNames) as Section[];
   const enabledSections=getSections.filter(section=>sections?.[section]||linkedSections?.includes(section));
-  return <div ref={root} className="tas-lj" data-tas-react-lesson-journal>
-    <nav className="tas-lj-path" aria-label="Путь к занятию"><button className="tas-action-icon" aria-label="Назад" title="Назад" type="button" data-lj-back onClick={goBack}><ActionIcon name="back"/></button>
+  return <div ref={root} className="tas-lj" data-tas-react-lesson-journal data-tas-nested-page={'lesson:'+controller.lessonId}>
+    <nav className="tas-lj-path" aria-label="Путь к занятию"><BackButton label="Назад" iconOnly data-lj-back onBack={goBack}/>
       {presentation?.context.classId&&presentation.context.classKind&&presentation.context.canNavigateClass&&<button type="button"
         onClick={()=>void navigate({kind:'class',lessonId:controller.lessonId,classId:presentation.context.classId!,classKind:presentation.context.classKind!})}>К классу</button>}
       </nav>

@@ -5,7 +5,7 @@ export const clock=(minute:number)=>String(Math.floor(minute/60)).padStart(2,'0'
 export type CalendarStudent=Pick<TeacherStudentView,'membershipId'|'studentName'|'programId'|'programName'>;
 export type CalendarClass=Pick<TeacherClassView,'id'|'title'|'isArchived'|'durationMinutes'|'studentMembershipId'> & {kind:'individual'} | Pick<TeacherGroupClassView,'id'|'title'|'isArchived'|'durationMinutes'|'members'> & {kind:'group'};
 export type CalendarModel={day:string;status:'loading'|'ready'|'error';restricted:boolean;students:readonly CalendarStudent[];classes:readonly CalendarClass[];lessons:readonly TeacherLessonView[];rules:readonly TeacherScheduleRuleView[];nativeTasks:readonly Pick<NativeTaskView,'id'|'programId'|'title'>[]};
-export type CalendarOccurrence={id:string;kind:'lesson'|'rule';name:string;detail:string;time:string;start:number;end:number;top:number;fraction:number;lane:number;lanes:number;classId?:string;classKind?:'individual'|'group'};
+export type CalendarOccurrence={id:string;kind:'lesson'|'rule';name:string;monthName:string;detail:string;time:string;start:number;end:number;top:number;fraction:number;lane:number;lanes:number;classId?:string;classKind?:'individual'|'group'};
 type LegacyOccurrence={id:string;kind:'lesson'|'rule';lesson?:TeacherLessonView;item?:CalendarClass;start:number;end:number;hour:number;offset:number;hours:number;lane:number;lanes:number};
 export function calendarOccurrenceView(r:LegacyOccurrence,classes:readonly CalendarClass[],names:ReadonlyMap<string,string>):CalendarOccurrence{
  const item=r.item??classes.find(c=>c.id===(r.lesson?.individualClassId??r.lesson?.groupClassId));
@@ -13,7 +13,8 @@ export function calendarOccurrenceView(r:LegacyOccurrence,classes:readonly Calen
  const members=ids.map(id=>names.get(id)||'Ученик').join(' · ');
  const name=item?.title||members||'Занятие';
  const detail=members&&members!==name?members:item?.kind==='individual'?'Индивидуальное занятие':item?.kind==='group'?'Групповое занятие':'Разовое занятие';
- return {id:r.id,kind:r.kind,start:r.start,end:r.end,name,detail,time:calendarTime(r.start)+'–'+calendarTime(r.end),top:(r.hour+r.offset/100)*100/24,fraction:r.hours*100/24,lane:r.lane,lanes:r.lanes,classId:r.item?.id,classKind:r.item?.kind};
+ const monthName=item?.kind==='group'?name:ids.map(id=>names.get(id)).filter(Boolean).join(' · ')||name;
+ return {id:r.id,kind:r.kind,start:r.start,end:r.end,name,monthName,detail,time:calendarTime(r.start)+'–'+calendarTime(r.end),top:(r.hour+r.offset/100)*100/24,fraction:r.hours*100/24,lane:r.lane,lanes:r.lanes,classId:r.item?.id,classKind:r.item?.kind};
 }
 export function calendarOccurrences(model:CalendarModel):CalendarOccurrence[]{
  const byName=new Map(model.students.map(s=>[s.membershipId,s.studentName]));

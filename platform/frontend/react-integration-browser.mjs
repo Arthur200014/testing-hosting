@@ -62,7 +62,21 @@ async function assertShellGeometry(page,role) {
   }
   await page.setViewportSize({width:390,height:900});
   const mobile=shell(page,role);
-  assert.equal(await mobile.evaluate(el=>getComputedStyle(el).display),'block',role+' mobile shell layout');
+  assert.equal(await mobile.evaluate(el=>getComputedStyle(el).display),'grid',role+' mobile shell layout');
+  await page.setViewportSize({width:320,height:480});
+  const pane=mobile.locator('[data-tas-cabinet-scroll]');
+  const documentScroll=()=>page.evaluate(()=>({top:window.scrollY,height:document.documentElement.scrollHeight,viewport:innerHeight}));
+  const sidebarTop=await mobile.locator('.tas-cab-sidebar').evaluate(node=>node.getBoundingClientRect().top);
+  const clipped=await pane.boundingBox();
+  assert.ok(clipped&&clipped.height>160,role+' short mobile viewport still shows a usable work area');
+  await page.mouse.move(clipped.x+clipped.width/2,clipped.y+clipped.height/2);
+  await page.mouse.wheel(0,220);
+  await page.waitForFunction(()=>document.querySelector('[data-tas-cabinet-scroll]').scrollTop>0);
+  const doc=await documentScroll();
+  assert.ok(doc.top===0&&doc.height<=doc.viewport+1,role+' scrolling stays inside the work area');
+  assert.equal(await mobile.locator('.tas-cab-sidebar').evaluate(node=>node.getBoundingClientRect().top),sidebarTop,role+' mobile header remains stable');
+  await pane.evaluate(el=>{el.scrollTop=0;});
+  await page.setViewportSize({width:390,height:900});
   assert.equal(await mobile.locator('.tas-cab-sidebar-body').isVisible(),false,role+' mobile navigation starts collapsed');
   const menu=mobile.getByRole('button',{name:'Открыть меню',exact:true});await menu.click();
   assert.ok(await mobile.locator('.tas-cab-nav').isVisible(),role+' menu opens on mobile');
@@ -351,7 +365,7 @@ async function libraryAssignPass(page){
  assert.equal(fixture.requests.filter(r=>r.method==='POST'&&r.path==='teacher/homework/native/tasks').length,0,'regional template must not be recreated');
  // Direct class action, without preselected task: starts on task step, not recipient.
  await goto(page,'overview');await page.getByRole('button',{name:'Открыть: '+teacherRows.north.className,exact:true}).click();
- await page.getByRole('button',{name:'Все разделы класса ↗',exact:true}).click();await page.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Задания',exact:true}).click();
+ await page.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Задания',exact:true}).click();
  await page.getByRole('button',{name:'Назначить ДЗ ↗',exact:true}).click();compose=page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
  await compose.getByRole('heading',{name:'2. Задание',exact:true}).waitFor();await compose.getByLabel('Название задания').fill('Новый черновик класса');
  await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);

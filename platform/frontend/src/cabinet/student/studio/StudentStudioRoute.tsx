@@ -1,3 +1,5 @@
+import {BackButton} from '../../shared/BackButton';
+import {ChapterTitle} from '../../shared/ChapterTitle';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
@@ -125,9 +127,9 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson}:{
  const renderArgs:StudioAttemptRenderArgs={readMedia:(blockId,type,signal)=>api.readMedia(item.id,blockId,type,signal),document:item.document,version:item.version,answerValues:values,readOnly:finished||busy||uncertain||conflict,onAnswerChange:(blockId,raw)=>{
   if(!running.current&&!finished&&!uncertain&&!conflict&&questions.includes(blockId)){setValues(prev=>({...prev,[blockId]:raw}));setError('');setNotice('');}
  }};
- return <div data-tas-studio-assignment-id={item.id} className="tas-studio-editor">
+ return <div data-tas-studio-assignment-id={item.id} data-tas-nested-page={'studio-attempt:'+item.id} className="tas-studio-editor">
   <header className="tas-studio-actions"><div>
-   <Button disabled={busy} onClick={()=>{if(guard.current())back();}}>К списку уроков</Button>
+   <BackButton label="К списку уроков" disabled={busy} onBack={()=>{if(guard.current())back();}}/>
    <h1 ref={heading} tabIndex={-1}>{item.title}</h1>
    <p>Версия {item.version} · {finished?'Сдано':item.attempt?'Черновик':'Не начат'}</p>
   </div></header>
@@ -166,7 +168,7 @@ function OpenStudentStudio({api,id,back,registerExitGuard,renderLesson,expectedV
  },[api,id,attempt,expectedVersion]);
  if(state.phase==='ready')return <StudioAttemptEditor api={api} initial={state.value} back={back} registerExitGuard={registerExitGuard} renderLesson={renderLesson}/>;
  return <>
-  <Button onClick={back}>К списку уроков</Button>
+  <BackButton label="К списку уроков" onBack={back}/>
   {state.phase==='loading'?<LoadingState>Открываем урок…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(n=>n+1)}>Повторить</Button></ErrorState>}
  </>;
 }
@@ -188,7 +190,7 @@ function StudentStudio({session,registerExitGuard,initialAssignment,onBackToList
  const api=useMemo(()=>createStudentStudioApi(session),[session]),[selected,setSelected]=useState(initialAssignment??'');
  return <section className="tas-studio" aria-label="Уроки Studio" data-tas-studio-student>{selected?
   <OpenStudentStudio api={api} key={selected} id={selected} back={()=>{setSelected('');onBackToList();}} registerExitGuard={registerExitGuard}/>:
-  <><header><h1>Уроки Studio</h1></header>
+  <><header><ChapterTitle icon="classes" tone="library">Уроки Studio</ChapterTitle></header>
    {openRoom&&<StudentStudioLiveList session={session} open={openRoom}/>}<StudentList api={api} open={setSelected}/></>}
  </section>;
 }

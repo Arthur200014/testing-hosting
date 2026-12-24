@@ -1,3 +1,5 @@
+import {BackButton} from '../../shared/BackButton';
+import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
 import {RouteSearch} from '../route-search';
 import {StudioGenerationDialog} from './StudioGenerationDialog';
@@ -52,7 +54,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  const pages=Math.max(1,Math.ceil(matching.length/cataloguePageSize)),current=Math.min(page,pages-1),start=current*cataloguePageSize,visible=matching.slice(start,start+cataloguePageSize);
  return <>
   <header className="tas-studio-actions tas-studio-panel" data-tas-surface="">
-   <div><h1>TAS Studio</h1></div>
+   <div><ChapterTitle icon="edit" tone="library">TAS Studio</ChapterTitle></div>
    {state.status==='ready'&&<div className="tas-studio-actions">
     <section aria-label="Цель урока" className="tas-studio-actions">
      <Button variant="primary" aria-label="Новый урок" onClick={()=>onNew('explain')}>Новый урок</Button>
@@ -96,7 +98,7 @@ function OpenStudioDraft({api,lessonId,onBack,host}:{api:StudioApi;lessonId:stri
  },[api,lessonId,attempt]);
  if(state.status==='ready')return <StudioEditor api={api} initial={state.value} host={host} onBack={onBack}/>;
  return <>
-  <Button onClick={onBack}>К списку уроков</Button>
+  <BackButton label="К списку уроков" onBack={onBack}/>
   {state.status==='loading'?<LoadingState>Открываем черновик…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
  </>;
 }
@@ -204,7 +206,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
 
  return <div data-tas-studio-document-id={saved.id} className="tas-studio-editor">
   <header className="tas-studio-actions">
-   <div><Button onClick={()=>{if(mayLeave())onBack();}} disabled={!!busy||mediaBusy}>К списку уроков</Button>
+   <div><BackButton label="К списку уроков" onBack={()=>{if(mayLeave())onBack();}} disabled={!!busy||mediaBusy}/>
     <h1 ref={heading} tabIndex={-1}>Редактор урока</h1><p>{saved.draftRevision===0?'Новый черновик':dirty?'Есть несохранённые изменения':'Черновик сохранён'}{latest?' · Опубликована версия '+latest:''}</p>
    </div>
    <div className="tas-studio-actions">
@@ -303,7 +305,7 @@ export function TeacherStudioRoute({host}:{host:TeacherCabinetController}){
   }
   setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});
  }
- return <div data-tas-studio className="tas-studio">
+ return <div data-tas-studio data-tas-nested-page={room?'studio-live:'+room:selected?'studio:'+(selected.kind==='new'?selected.draft.id:selected.id):undefined} className="tas-studio">
   {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)} query={catalogueQuery} page={cataloguePage} onQuery={value=>{setCatalogueQuery(value);setCataloguePage(0);}} onPage={setCataloguePage}/>:selected.kind==='new'?
    <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back}/>:
    <OpenStudioDraft key={selected.id} api={api} lessonId={selected.id} host={host} onBack={back}/>}

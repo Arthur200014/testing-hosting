@@ -19,14 +19,20 @@
 .tpsi{color:inherit;display:grid;align-content:start;gap:20px;min-height:0}
 .tpsi section{display:grid;gap:10px}
 .tcp .tpse{display:grid;gap:3px;text-align:left;overflow-wrap:anywhere}
-.tpms{overflow:auto;overscroll-behavior:contain}
-.tpmg{display:grid;gap:4px;grid-template-columns:repeat(7,minmax(100px,1fr));min-width:720px}
-.tpmc{min-height:112px;border:1px solid var(--cl);border-radius:12px;padding:4px;display:grid;align-content:start;gap:4px}
-.tpmc.is-selected{border-color:var(--ca)}
+.tpms{max-block-size:min(75dvh,748px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.tpmg{display:grid;gap:4px;grid-template-columns:repeat(7,minmax(78px,1fr));grid-auto-rows:114px;grid-template-rows:auto;min-width:570px}
+.tpmc{min-width:0;min-height:0;border:1px solid var(--cl);border-radius:12px;padding:3px;display:grid;grid-template-rows:34px repeat(3,24px)}
+.tpmc[data-has-lessons]{border-color:color-mix(in srgb,var(--ca) 70%,var(--cl));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ca) 15%,transparent)}
+.tpmc.is-today{border-color:var(--ct)}
+.tpmc.is-selected{border-color:var(--ca);background:var(--cti)}
 .tpmc>div{display:flex;justify-content:space-between;align-items:center}
-.tcp .tpmc button{padding:4px 6px;font-size:.8rem}
-.tcp .tppv{display:grid;text-align:left;min-width:0;max-width:100%;overflow:hidden}
-.tpwd{text-align:center;color:var(--cm);padding:8px}
+.tcp .tpmc button{padding:2px 4px;min-height:0;font-size:.75rem;line-height:1.15;border-radius:8px}
+.tcp .tpmc>div>button{height:34px;min-width:34px}
+.tcp .tpmc button:focus-visible{outline-offset:-2px}
+.tcp .tppv{display:grid;align-items:center;text-align:left;min-width:0;overflow:hidden}
+.tcp .tpmo{background:transparent;border-color:transparent;color:var(--ci);text-align:left}
+.tpwd{position:sticky;top:0;z-index:1;background:var(--cs);text-align:center;color:var(--cm);padding:8px}
+.tpml{display:grid;grid-auto-rows:max-content;align-content:start;gap:6px;max-block-size:min(65dvh,620px);min-width:0;padding:2px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 
 /* Seven equal weekday columns on wide teacher desktops. Keep horizontal
    scrolling only on narrow screens so the touch targets remain usable. */
@@ -36,10 +42,8 @@
 .tpwh>span{z-index:4}
 .tpmc .tpma{opacity:0}
 .tpmc:is(:hover,:focus-within,.is-selected) .tpma{opacity:1}
-.tpmc .tppv strong{white-space:normal;overflow-wrap:anywhere;line-height:1.2}
 @media(hover:none){.tpmc:not(.is-selected) .tpma{visibility:hidden}}
-@media(max-width:600px){.tpws{max-height:68dvh}.tpsi{padding:10px}.tpmc{min-height:100px}}
-@media(max-width:900px),(pointer:coarse){.tpms{max-height:min(67dvh,620px)}.tpwd{position:sticky;top:0;z-index:1;background:var(--cs)}}
+@media(max-width:600px){.tpws{max-height:68dvh}.tpsi{padding:10px}}
 .tpwh,.tpwh>span,.tpa{background:var(--tas-dialog,var(--cs))}
 
 /* The calendar's content width (not the viewport) decides whether the week
@@ -80,7 +84,7 @@
 .tpe[data-short=true] .tped{display:none}
 .tcp .tpmc .tppv:not(.is-rule){background:var(--csx);border-inline-start:2px solid var(--tas-lesson-accent,var(--ca))}
 @container(max-width:1140px){.tcp[data-tas-react-calendar-period=week] .tpl{grid-template-columns:minmax(0,1fr)}}
-@container(max-width:1100px){.tpl{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:1100px){.tpl{grid-template-columns:minmax(0,1fr)}.tpms{max-block-size:min(53dvh,640px)}.tpml{max-block-size:min(29dvh,260px)}}
 
 /* Current time is a trace in the canvas, never over a lesson label. */
 .tpn{position:absolute;height:2px;inset-inline:0;pointer-events:none;z-index:1;background:var(--ct)}

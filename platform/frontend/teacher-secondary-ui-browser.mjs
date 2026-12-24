@@ -43,7 +43,11 @@ try {
   const classCard=page.locator('.tas-class-card').filter({has:btn(page,'Открыть: '+teacherRows.north.className)});assert.equal(await classCard.count(),1);
   const cardBox=await classCard.boundingBox();assert.ok(cardBox&&cardBox.height>=165,'approved C3-B card height');
   assert.equal(await classCard.getByRole('button').count(),1,'one actionable Open per card');
-  await btn(classCard,'Открыть: '+teacherRows.north.className).click();const classDetail=dialog(teacherRows.north.className);await fit('Class detail@'+width,classDetail);await closeEscape(classDetail);
+  await btn(classCard,'Открыть: '+teacherRows.north.className).click();const classDetail=page.locator('section.tas-class-detail');
+  await heading(teacherRows.north.className,classDetail).waitFor();await fit('Class detail@'+width);
+  assert.equal(await dialog(teacherRows.north.className).count(),0,'class is a page, not a dialog');
+  assert.ok(await classDetail.evaluate(el=>el.clientWidth>=el.parentElement.clientWidth-48&&el.scrollWidth<=el.clientWidth+1),'page occupies the cabinet content width');
+  await btn(classDetail,'К списку классов').click();await heading('Мои классы').waitFor();
   const cta=btn(page,'+ Создать класс');await cta.click();const form=dialog('Создать класс');await form.waitFor();await fit('Class form@'+width,form);
   assert.ok(await form.locator('.tas-form-heading svg').evaluate(svg=>svg.getBoundingClientRect().width>=22));
   await form.getByLabel('Название класса',{exact:true}).fill('Синтетическое занятие');
