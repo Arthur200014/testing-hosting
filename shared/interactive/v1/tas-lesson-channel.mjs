@@ -2,7 +2,7 @@
 // configured TAS origin. The sandboxed lesson has no API token.
 const origins=new Set(['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081']);
 const knownKinds=new Set(['page','reveal','camera','object','ink','answer','progress']);
-export function acceptTasLessonChannel({window:win=globalThis.window,timeout=10000}={}){
+export function acceptTasLessonChannel({window:win=globalThis.window,timeout=10000,initialEvent=null}={}){
   return new Promise((resolve,reject)=>{
     if(!win||win.parent===win){reject(new Error('TAS parent required'));return;}
     let timer=setTimeout(()=>{win.removeEventListener('message',receive);reject(new Error('TAS channel unavailable'));},timeout);
@@ -96,6 +96,7 @@ export function acceptTasLessonChannel({window:win=globalThis.window,timeout=100
       port.start?.();
     }
     win.addEventListener('message',receive);
+    if(initialEvent)receive(initialEvent); // an offline-capable page may capture the one port before lazy imports finish
   });
 }
 
