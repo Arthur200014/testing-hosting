@@ -16,7 +16,21 @@ const file='EGA/10/gaid.html', subpath='/testing-hosting/', room='sharedGuides/e
 const teacherCode='SYNTHETIC-EGE10-'+randomUUID().toUpperCase(), hash=createHash('sha256').update(teacherCode).digest('hex');
 const original=await readFile(file),marker=Buffer.from('<script type="module">');
 const bridge=original.indexOf(marker);assert(bridge>0);
-assert.equal(createHash('sha256').update(original.subarray(0,bridge)).digest('hex'),'2d96fc2818962e065f920b2fcd7919922ce9986ab7be620cc7445ca93fd6d2cd');
+// Preserve the #521 protected prefix, admitting only the exact reviewed additions
+// made by RT-05 (37c5e8e) and the TAS-only pointer fix. Verify placement and uniqueness.
+const approvedTasAdditions=[
+  [224174, "37c5e8e RT-05 practice reset callback", Buffer.from("    if(window.__minecraftTasMode)lab.__tasClearEquation=()=>{eqOK=false;$$('.eq-choice',lab).forEach(x=>x.classList.remove('selected','correct','wrong'));$('.practice-finish',lab)?.classList.remove('show');eqMsg.className='practice-msg eq-msg';eqMsg.textContent='Сначала сделай всю таблицу зелёной.';refresh()};\n")],
+  [61454, "TAS-only passive collaboration pointer CSS", Buffer.from("\n/* TAS-only: passive collaboration chrome must not block lesson controls. */\n#collabPanel:has(>[data-tas-status]){pointer-events:none}#collabPanel:has(>[data-tas-status]) button{pointer-events:auto}")],
+  [41, "37c5e8e RT-05 hosted handshake bootstrap", Buffer.from("<script>\nwindow.__minecraftTasMode=new URLSearchParams(location.search).get('tas')==='1';\nwindow.__minecraftEarlyTas=null;\nwindow.__minecraftCaptureTas=e=>{if(!window.__minecraftEarlyTas&&e.source===parent&&['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(e.origin)&&e.data?.type==='tas:interactive-channel'&&e.data.protocolVersion===1&&e.ports?.length===1)window.__minecraftEarlyTas=e};\nif(window.__minecraftTasMode)addEventListener('message',window.__minecraftCaptureTas);\n</script>\n")],
+];
+let originalPrefix=original.subarray(0,bridge);
+// Descending offsets ensure removal never moves a not-yet-checked addition.
+for(const [at,label,bytes] of approvedTasAdditions){
+  assert.equal(originalPrefix.indexOf(bytes),at,label+' placement');
+  assert.equal(originalPrefix.lastIndexOf(bytes),at,label+' uniqueness');
+  originalPrefix=Buffer.concat([originalPrefix.subarray(0,at),originalPrefix.subarray(at+bytes.length)]);
+}
+assert.equal(createHash('sha256').update(originalPrefix).digest('hex'),'2d96fc2818962e065f920b2fcd7919922ce9986ab7be620cc7445ca93fd6d2cd');
 const moduleEnd=original.indexOf(Buffer.from('</script>'),bridge);assert(moduleEnd>bridge);
 assert.equal(createHash('sha256').update(original.subarray(moduleEnd+9)).digest('hex'),'abd842f49fe7cc6893456c6faac04a1e02c4b5f0b6200a07692f7f950fc84692');
 const raw=original.toString('utf8');
