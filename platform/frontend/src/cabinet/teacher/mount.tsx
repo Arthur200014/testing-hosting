@@ -7,7 +7,7 @@ import type {PeriodAction} from './calendar-period-route';
 import type {LibraryAction} from './library';
 import type {StudentAction} from './students';
 import {TeacherHomeRoute} from './home-route';
-import {TeacherCalendarDay} from './calendar-route';
+import {CalendarPlanner,TeacherCalendarDay} from './calendar-route';
 import {TeacherCalendarPeriod} from './calendar-period-route';
 import {TeacherLibraryRoute} from './library';
 import {TeacherStudentsRoute} from './students';
@@ -56,7 +56,10 @@ function choosePresenter(s:TeacherSnapshot,controller:TeacherCabinetController,o
  // Scope key changes unmount old local drafts and never reuse previous-account state.
  const key=s.scope.workspaceId+':'+s.scope.teacherId+':'+s.scope.role+':'+s.scope.restricted+':'+s.scope.financeRead+':'+s.scope.financeWrite;
  switch(s.routeId){
- case 'home':return s.homeReader?<TeacherHomeRoute key={key} reader={s.homeReader} reminders={controller.reminderApi} onReminderSettings={()=>void controller.navigate('profile')} onAction={async (a:TeacherHomeAction)=>{await controller.homeAction(a);}}/>:<Unavailable message="Главная ещё не загружена." retry={retry}/>;
+ case 'home':{
+  const plan=s.calendar.homePlan;
+  return s.homeReader?<>{s.calendar.homePlanSaved&&<p role="status" className="tas-home-plan-notice">Занятие запланировано.</p>}<TeacherHomeRoute key={key} reader={s.homeReader} reminders={controller.reminderApi} onReminderSettings={()=>void controller.navigate('profile')} onAction={async (a:TeacherHomeAction)=>{await controller.homeAction(a);}}/>{plan&&<CalendarPlanner model={plan.model} seed={plan.seed} save={controller.savePlan} onCancel={()=>controller.finishHomePlan()} onSaved={()=>controller.finishHomePlan(true)} onRetry={()=>void controller.loadHomePlan(true)} registerLeaveGuard={controller.registerLeaveGuard}/>}</>:<Unavailable message="Главная ещё не загружена." retry={retry}/>;
+ }
  case 'lessons':{
   const c=s.calendar;
   const props={model:c.model,registerLeaveGuard:controller.registerLeaveGuard,onAction:async(a:CalendarAction|PeriodAction)=>{await controller.calendarAction(a);},save:controller.savePlan,refresh:()=>controller.refresh()};
@@ -64,8 +67,7 @@ function choosePresenter(s:TeacherSnapshot,controller:TeacherCabinetController,o
  }
  case 'library':{
   const l=s.library;
-  if(l.section==='interactives')return options.features.libraryInteractives?.(s,controller)??<Unavailable message="Интерактивы ещё не подключены к React-кабинету."/>;
-  return <>{s.notice==='Шаблон создан.'&&<p role="status">{s.notice}</p>}<TeacherLibraryRoute key={key} data={l.data} filters={l.filters} page={l.page} section={l.section} recordingContext={l.recordingContext} canCreateTemplate={!s.scope.restricted&&!!options.features.homework} canCreateLink={!!options.features.overview} status={s.status} interactiveEnabled={!!options.features.libraryInteractives&&(typeof options.interactiveEnabled==='function'?options.interactiveEnabled():options.interactiveEnabled===true)} onAction={async(a:LibraryAction)=>{await controller.libraryAction(a);}} write={controller.write} upload={controller.upload} download={controller.download} readProtectedBlob={controller.readProtectedBlob} recordingSource={controller.recordingSource} registerLeaveGuard={controller.registerLeaveGuard} refresh={()=>controller.refresh()}/>{s.feature?.kind==='homework'&&s.feature.action==='create-template'&&options.features.homework?.(s,controller)}</>;
+  return <>{s.notice==='Шаблон создан.'&&<p role="status">{s.notice}</p>}<TeacherLibraryRoute key={key} data={l.data} filters={l.filters} page={l.page} section={l.section} interactives={l.section==='interactives'?options.features.libraryInteractives?.(s,controller):undefined} recordingContext={l.recordingContext} canCreateTemplate={!s.scope.restricted&&!!options.features.homework} canCreateLink={!!options.features.overview} status={s.status} interactiveEnabled={!!options.features.libraryInteractives&&(typeof options.interactiveEnabled==='function'?options.interactiveEnabled():options.interactiveEnabled===true)} onAction={async(a:LibraryAction)=>{await controller.libraryAction(a);}} write={controller.write} upload={controller.upload} download={controller.download} readProtectedBlob={controller.readProtectedBlob} recordingSource={controller.recordingSource} registerLeaveGuard={controller.registerLeaveGuard} refresh={()=>controller.refresh()}/>{s.feature?.kind==='homework'&&s.feature.action==='create-template'&&options.features.homework?.(s,controller)}</>;
  }
  case 'students':return <TeacherStudentsRoute key={key} data={s.data as StudentData} card={s.student.card} status={s.status} workStatus={s.student.workStatus} feedbackStatus={s.student.feedbackStatus} restricted={s.scope.restricted} financeRead={s.scope.financeRead} onAction={async(a:StudentAction)=>{await controller.studentAction(a);}} registerLeaveGuard={controller.registerLeaveGuard} write={controller.write} refresh={()=>controller.refresh()} homeworkAttachments={controller.homeworkAttachments}/>;
  case 'report':if(s.reportMode==='pupil')return <TeacherReportRoute key={key} data={s.data as ReportData} student={s.selectedReportStudent} restricted={s.scope.restricted} status={s.status} onStudent={controller.selectReportStudent} retry={retry} print={options.printReport} readExport={controller.readReportExport}/>;

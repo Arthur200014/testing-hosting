@@ -38,6 +38,8 @@ export function moscowDay(value:number) {
   const parts=dayFmt.formatToParts(value);
   return ['year','month','day'].map(name=>parts.find(p=>p.type===name)?.value??'').join('-');
 }
+/* A date label and a plotted same-day group use the same Moscow date. */
+export const thisChartDay=(value:string)=>resultDate(moscowDay(resultDate(value)));
 export const periodStart=(period:Period,now:number)=>period==='all'?'':moscowDay(now-(Number(period)-1)*spanDay);
 export function inPeriod(when:string,from:string,to:string) {
   const day=moscowDay(resultDate(when));
@@ -73,7 +75,7 @@ export function resultRows(data:SourceMap,allowed:ReadonlySet<string>,from:strin
    if(seen.has(id))continue;
    seen.add(id);
    add({id,kind:'practice',source:'Интерактивная практика',membershipId:x.membershipId,when:x.sessionCreatedAt,title:'Кухня формул · планиметрия',
-     score:x.answeredCount>0?percent(x.percent):null,detail:'Верно с первого раза: '+x.correctCount+' / '+x.answeredCount+' · освоено: '+x.completedCount+' · попыток: '+x.attemptCount,
+     score:x.answeredCount>0?percent(x.percent):null,detail:'Верно с первого раза: '+x.correctCount+' / '+x.answeredCount+' · завершено: '+x.completedCount+' · попыток: '+x.attemptCount,
      taskNumber:17,primary:null,maxPrimary:null});
  }
  return rows.sort((a,b)=>byNewest(a,b)||a.id.localeCompare(b.id));
@@ -96,15 +98,28 @@ export function trendTests(rows:readonly ResultRow[],monthly:boolean):ChartPoint
  }
  return [...months.entries()].sort(([a],[b])=>a.localeCompare(b)).slice(-6).map(([m,{sum,count}])=>({id:m,when:m+'-01',value:Math.round(sum/count),label:formatResultMonth(m+'-01'),count}));
 }
+const ogePattern=/(?:^|[^а-яёa-z0-9])(?:огэ|oge)(?:$|[^а-яёa-z0-9])/iu;
+const egePattern=/(?:^|[^а-яёa-z0-9])(?:егэ|ege)(?:$|[^а-яёa-z0-9])/iu;
+const mathPattern=/(?:математик|(?:^|[^a-z])math(?:s|ematics)?(?:$|[^a-z]))/iu;
+export function isExamProgram(code:string,name:string) {
+ const program=code+' '+name;
+ return ogePattern.test(program)||egePattern.test(program);
+}
+export function examTaskCount(programCode:string,programName:string) {
+ const program=programCode+' '+programName;
+ // Allow known maths exam ranges, otherwise only list actual numbered evidence.
+ // A different OGE subject does not necessarily have 25 items.
+ if(ogePattern.test(program)&&mathPattern.test(program))return 25;
+ if(/^ege[-_ ]?(?:profile|prof)$/i.test(programCode)||egePattern.test(program)&&mathPattern.test(program)&&/профил|profile/iu.test(program))return 19;
+ return 0;
+}
 export type NumberMark=Readonly<{number:number;score:number|null;label:string;count:number;evidence:readonly ResultRow[]}>;
 export function numberMarks(rows:readonly ResultRow[],programCode:string,programName:string):NumberMark[]{
  const build=new Map<number,ResultRow[]>();
  for(const row of rows)if(row.kind==='test'&&row.score!==null&&row.taskNumber){
    const group=build.get(row.taskNumber)??[];group.push(row);build.set(row.taskNumber,group);
  }
- const program=(programCode+' '+programName).toLocaleLowerCase('ru');
- // A range is shown only if the existing learner's program explicitly identifies the exam.
- const count=/огэ|\boge\b/u.test(program)?25:/профил|\bege[-_ ]?(profile|prof)\b/u.test(program)?19:0;
+ const count=examTaskCount(programCode,programName);
  const numbers=new Set([...Array.from({length:count},(_,i)=>i+1),...build.keys()]);
  return [...numbers].sort((a,b)=>a-b).map(number=>{
    const evidence=build.get(number)??[], best=[...evidence].sort((a,b)=>b.score!-a.score!||byNewest(a,b))[0];

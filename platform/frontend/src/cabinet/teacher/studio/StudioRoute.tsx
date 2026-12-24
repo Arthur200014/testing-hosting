@@ -2,6 +2,7 @@ import {StudioGenerationDialog} from './StudioGenerationDialog';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
+import {Icon} from '../../shared/Icon';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import {useNativeDialog} from '../../shared/useNativeDialog';
@@ -16,6 +17,7 @@ import {StudioHistory} from './StudioHistory';
 import {StudioSharedTeacherLauncher} from './StudioSharedTeacherLauncher';
 import {TeacherStudioLiveRoute} from './TeacherStudioLiveRoute';
 import {studioSessionId} from '../../shared/studio/location';
+import './studio-entry.css';
 
 type ReadState<T>={status:'loading'}|{status:'ready';value:T}|{status:'error';message:string};
 type Draft={id:string;document:StudioDocument;draftRevision:number;latestVersion:number|null};
@@ -33,7 +35,8 @@ function StudioDialog({title,children,onClose,busy=false}:{title:string;children
 }
 
 const cataloguePageSize=12;
-function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:boolean)=>void;onGenerate:()=>void;query:string;page:number;onQuery:(value:string)=>void;onPage:(value:number)=>void}){
+type Starter='explain'|'check'|'parameter';
+function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:Starter)=>void;onGenerate:()=>void;query:string;page:number;onQuery:(value:string)=>void;onPage:(value:number)=>void}){
  const [state,setState]=useState<ReadState<StudioLessonRow[]>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -49,9 +52,16 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  const pages=Math.max(1,Math.ceil(matching.length/cataloguePageSize)),current=Math.min(page,pages-1),start=current*cataloguePageSize,visible=matching.slice(start,start+cataloguePageSize);
  return <>
   <header className="tas-studio-actions">
-   <div><h1>TAS Studio</h1><p>Соберите интерактивный урок из объяснения, графика и вопроса.</p></div>
-   {state.status==='ready'&&<div className="tas-studio-actions"><Button onClick={onGenerate}>Сгенерировать урок</Button><Button onClick={()=>onNew(true)}>Урок с параметром</Button><Button variant="primary" onClick={()=>onNew(false)}>Новый урок</Button></div>}
+   <div><h1>TAS Studio</h1><p>Соберите интерактивный урок по своему предмету.</p></div>
   </header>
+  {state.status==='ready'&&<section aria-label="Цель урока" className="tas-studio-start">
+   <h2>С чего начнём?</h2>
+   <div className="tas-studio-goals">
+    <article data-studio-purpose="explain"><Icon name="classes"/><h3>Объяснить</h3><p>Добавьте объяснение и материалы к новой теме.</p><Button variant="primary" onClick={()=>onNew('explain')}>Новый урок</Button></article>
+    <article data-studio-purpose="practice"><Icon name="learningPath"/><h3>Потренировать</h3><p>Создайте упражнение из своих примеров. Подходит для любого предмета.</p><Button onClick={onGenerate}>Сгенерировать урок</Button></article>
+    <article data-studio-purpose="check"><Icon name="results"/><h3>Проверить понимание</h3><p>Предложите ученику соединить понятия с примерами или определениями.</p><Button onClick={()=>onNew('check')}>Настроить сопоставление</Button></article>
+   </div>
+  </section>}
   {state.status==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
   {state.status==='error'&&<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
   {state.status==='ready'&&<section data-tas-surface aria-label="Ваши уроки" className="tas-studio-panel">
@@ -63,12 +73,13 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
    {visible.length?<ul className="tas-studio-rows">{visible.map(lesson=><li key={lesson.id} className="tas-studio-actions">
     <div><strong>{lesson.title}</strong><p>{lesson.latestVersion?'Опубликована версия '+lesson.latestVersion:'Черновик'} · {moscowDate.format(new Date(lesson.updatedAt))}</p></div>
     <Button aria-label={'Открыть: '+lesson.title} onClick={()=>onOpen({kind:'saved',id:lesson.id})}>Открыть</Button>
-   </li>)}</ul>:state.value.length?<p>Уроки не найдены. <Button onClick={()=>onQuery('')}>Очистить поиск</Button></p>:<p>Здесь появятся сохранённые черновики. Чтобы попробовать конструктор, откройте урок с параметром или начните с пустого урока.</p>}
+   </li>)}</ul>:state.value.length?<p>Уроки не найдены. <Button onClick={()=>onQuery('')}>Очистить поиск</Button></p>:<p>Сохранённые уроки и черновики появятся здесь.</p>}
    {pages>1&&<nav className="tas-studio-actions" aria-label="Страницы каталога Studio">
     <Button disabled={current===0} onClick={()=>onPage(current-1)} aria-label="Предыдущая страница уроков">Предыдущие</Button><span>Страница {current+1} из {pages}</span>
     <Button disabled={current+1>=pages} onClick={()=>onPage(current+1)} aria-label="Следующая страница уроков">Следующие</Button>
    </nav>}
   </section>}
+  {state.status==='ready'&&<section data-tas-surface className="tas-studio-panel tas-studio-subject" aria-label="Предметные примеры"><div><h2>Для математики</h2><p>Готовый пример урока с графиком и вопросом.</p></div><Button onClick={()=>onNew('parameter')}>Урок с параметром</Button></section>}
  </>;
 }
 
@@ -284,8 +295,13 @@ export function TeacherStudioRoute({host}:{host:TeacherCabinetController}){
  },[]);
  const closeRoom=()=>{if(studioSessionId(location.hash))history.replaceState(history.state,'',location.pathname+location.search);setRoom(null);};
  const back=()=>setSelected(null);
- function start(template:boolean){
-  const page=id(),block=id(),document=template?createParameterLesson(page,[block,id(),id()]):createStudioDocument(page,block);
+ function start(template:Starter){
+  const page=id(),block=id();
+  const document=template==='parameter'?createParameterLesson(page,[block,id(),id()]):createStudioDocument(page,block,template==='check'?'Проверка понимания':undefined);
+  if(template==='check'){
+   // Start with a structure, not prefilled math facts or a pretend answer key.
+   document.pages[0]!.blocks=[{id:block,type:'matching',version:1,config:{prompt:'Соотнесите понятия и определения.',pairs:[{id:id(),left:'',right:''},{id:id(),left:'',right:''}]}}];
+  }
   setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});
  }
  return <div data-tas-studio className="tas-studio">

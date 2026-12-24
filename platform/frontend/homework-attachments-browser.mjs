@@ -177,7 +177,7 @@ try{
  // storage URL/credentials. A file-only numeric rubric stays manual-only.
  const staff=await context(true),t=await cabinet(staff);await t.locator('[data-cabinet-nav=homework]').click();await t.getByRole('heading',{name:'Домашние задания',exact:true}).waitFor();
  const stages=t.getByRole('navigation',{name:'Этапы сдачи'}),drawer=t.getByRole('dialog',{name:'Домашнее задание',exact:true});
- async function open(r){await button(t,'По этапам').click();await button(stages,/Сдано к проверке/).click();await t.locator('[data-tas-homework-card]').filter({hasText:r.title}).getByRole('button').click();await drawer.getByRole('heading',{name:r.title,exact:true}).waitFor();}
+ async function open(r){await t.getByRole('tab',{name:'По этапам',exact:true}).click();await button(stages,/Сдано к проверке/).click();await t.locator('[data-tas-homework-card]').filter({hasText:r.title}).getByRole('button').click();await drawer.getByRole('heading',{name:r.title,exact:true}).waitFor();}
  async function close(){await button(drawer,'Закрыть').click();await drawer.waitFor({state:'hidden'});}
  const score=()=>drawer.getByLabel('Оценка, %',{exact:true}),recommend=()=>button(drawer,'Получить рекомендацию');
  await open(a);await drawer.getByText(pdfFile.name,{exact:true}).waitFor();

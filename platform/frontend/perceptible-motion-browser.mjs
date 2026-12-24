@@ -40,7 +40,7 @@ try{
  assert(home.some(x=>String(x.class).includes('tas-home-route')||String(x.class).includes('tas-home-agenda-grid')),'only heading animated');assert(home.length>=2,'not simultaneous content groups');
  assert(Math.max(...home.map(x=>x.start))-Math.min(...home.map(x=>x.start))<50,'groups staggered');
  await clear();await nav('overview').click();await p.getByRole('heading',{name:'Мои классы'}).waitFor();await samples('classes content');
- await clear();await nav('homework').click();await p.getByRole('button',{name:'Шаблоны',exact:true}).waitFor();await p.waitForTimeout(300);await clear();await p.getByRole('button',{name:'Шаблоны',exact:true}).click();await samples('nested homework');
+ await clear();await nav('homework').click();await p.getByRole('tab',{name:'Шаблоны',exact:true}).waitFor();await p.waitForTimeout(300);await clear();await p.getByRole('tab',{name:'Шаблоны',exact:true}).click();await samples('nested homework');
  await clear();await nav('home').press('Enter');await p.getByRole('heading',{name:'День учителя'}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
  await p.emulateMedia({reducedMotion:'reduce'});await clear();await nav('overview').click();await p.getByRole('heading',{name:'Мои классы'}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
  await p.emulateMedia({reducedMotion:'no-preference'});await p.getByRole('button',{name:'Оформление',exact:true}).click();const dialog=p.getByRole('dialog',{name:'Оформление'});await dialog.waitFor();

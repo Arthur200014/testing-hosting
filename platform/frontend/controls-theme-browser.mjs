@@ -10,7 +10,7 @@ const themeIds=['mirror','copper','pearl','jade','rose','lavender','wine','frost
 const approved={
  mirror:{next:'#dcf684',nextInk:'#212126',button:'#222226',buttonInk:'#ffffff'},
  frost:{next:'#2049cb',nextInk:'#ffffff',button:'#ffffff',buttonInk:'#193bb0'},
- copper:{next:'#f4dac8',nextInk:'#30251e',button:'#b63c30',buttonInk:'#ffffff'},
+ copper:{next:'#f3d9c6',nextInk:'#2b251e',button:'#ae382d',buttonInk:'#ffffff'},
 };
 const fieldSelector=':is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),select,textarea):visible';
 const rgb=value=>{let c=value.match(/^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ 1)?\)$/);if(c)return c.slice(1,4).map(x=>Number(x)*255);let m=value.match(/^#([0-9a-f]{6})$/i);if(m)return m[1].match(/../g).map(x=>parseInt(x,16));m=value.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*1(?:\.0+)?)?\)$/);assert.ok(m,'expected opaque rgb/hex: '+value);return m.slice(1,4).map(Number);};
@@ -20,22 +20,30 @@ const same=(a,b,n)=>assert.deepEqual(rgb(a),rgb(b),n);
 function accessible(fg,bg,n){const ratio=contrast(fg,bg);min=Math.min(min,ratio);assert.ok(ratio>=4.5,`${n}: contrast ${ratio.toFixed(2)} (${fg} on ${bg})`);}
 function functional(fg,bg,n){const ratio=contrast(fg,bg);nonTextMin=Math.min(nonTextMin,ratio);assert.ok(ratio>=3,`${n}: non-text contrast ${ratio.toFixed(2)} (${fg} on ${bg})`);}
 async function palette(p,id){
- const roles=['ink','muted','accent','canvas','surface','surface-soft','surface-strong','surface-subtle','rail','dialog','selected','selected-ink','selected-muted','primary','primary-active','primary-ink','focus','emphasis-edge','control-border','ok','ok-bg','wait','wait-bg','late','late-bg','review','review-bg','chart-review','chart-submitted'];
+ const roles=['ink','muted','accent','canvas','surface','surface-soft','surface-strong','surface-subtle','rail','dialog','selected','selected-ink','selected-muted','primary','primary-active','primary-ink','focus','emphasis-edge','control-border','ok','ok-bg','wait','wait-bg','late','late-bg','review','review-bg','chart-review','chart-submitted','rail-current-ink','review-surface','review-accent','wait-surface','wait-accent','home-plan-surface','home-plan-ink'];
  const colors=await p.locator('[data-tas-appearance]').evaluate((frame,roles)=>{const probe=document.createElement('span');frame.append(probe);const samples={};for(const role of roles){probe.style.color='var(--tas-'+role+')';samples[role]=getComputedStyle(probe).color;}probe.remove();return samples;},roles);
  const test=(fg,bg)=>accessible(colors[fg],colors[bg],id+' '+fg+'/'+bg);
  const mark=(fg,bg)=>functional(colors[fg],colors[bg],id+' '+fg+'/'+bg);
  for(const bg of ['canvas','surface','surface-soft','surface-strong','surface-subtle','rail','dialog','selected'])for(const fg of ['ink','muted','accent','ok','wait','late','review'])test(fg,bg);
  for(const status of ['ok','wait','late','review'])test(status,status+'-bg');
+ test('rail-current-ink','selected');
+ test('home-plan-ink','home-plan-surface');
+ for(const status of ['review','wait']){
+   same(colors[status+'-surface'],colors[status+'-bg'],id+' '+status+' stable semantic surface');
+   same(colors[status+'-accent'],colors[status],id+' '+status+' stable semantic foreground');
+ }
  for(const bg of ['primary','primary-active'])test('primary-ink',bg);
  for(const fg of ['selected-ink','selected-muted'])test(fg,'selected');
  for(const bg of ['dialog','surface','rail','selected']){mark('focus',bg);mark('emphasis-edge',bg);mark('chart-review',bg);mark('chart-submitted',bg);}
  mark('control-border','dialog');
- // A white canvas and white content are permitted; separation uses the existing
- // structural panel edge and spacing, not a tinted full-screen background.
+ // The page, reader cards and navigation use distinct, quiet surfaces.
+ // This rejects both a paper-white page and a saturated full-screen tint.
  const canvas=rgb(colors.canvas);
  assert(Math.min(...canvas)>=235&&Math.max(...canvas)-Math.min(...canvas)<=24,id+' neutral light canvas: '+colors.canvas);
  assert(lum(colors.surface)>=.82&&lum(colors.dialog)>=.82,id+' light content / modal surfaces');
  assert.notEqual(colors.rail,colors.surface,id+' rail/surface separation');
+ assert.notEqual(colors.canvas,colors.surface,id+' canvas/surface separation');
+ assert.notEqual(colors.canvas,colors.rail,id+' canvas/rail separation');
  assert.notEqual(colors['surface-strong'],colors['surface-subtle'],id+' strong/subtle separation');
  checks.push(id+' palette: foreground, semantic, chart, selected and control contrast');
 }

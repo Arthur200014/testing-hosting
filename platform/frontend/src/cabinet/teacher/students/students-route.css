@@ -30,3 +30,8 @@
 .tas-stu-edit-grid label:last-child{grid-column:1/-1}
 @media(max-width:980px){.tas-stu-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.tas-stu-grid,.tas-stu-profile,.tas-stu-edit-grid{grid-template-columns:minmax(0,1fr)}.tas-stu-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tas-stu-panel,.tas-stu-dialog{padding:14px}.tas-stu-list li{flex-wrap:wrap}}
+.tas-stu-roster-card{gap:10px;align-content:start}
+.tas-stu-roster-card .tas-stu-controls button:not(.tas-action-icon){display:inline-flex;align-items:center;gap:6px;max-inline-size:100%}
+.tas-stu-secondary-actions{border-block-start:1px solid var(--tas-line)}
+.tas-stu-secondary-actions summary{min-block-size:44px;padding-block:10px;box-sizing:border-box;font-size:.875rem;color:var(--tas-muted);cursor:pointer}
+.tas-stu-secondary-actions summary:focus-visible{outline:2px solid var(--tas-focus);outline-offset:2px}

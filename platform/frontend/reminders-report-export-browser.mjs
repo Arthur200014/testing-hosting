@@ -97,7 +97,7 @@ function parseCsv(bytes){
 }
 try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
- const ctx=await context(),p=await cabinet(ctx);let inbox=panel(p);await inbox.getByText('Напоминания выключены. Их можно включить в профиле.',{exact:true}).waitFor();assert.equal(markWrites().length,0);
+ const ctx=await context(),p=await cabinet(ctx);let inbox=panel(p);await inbox.getByText('Напоминания выключены',{exact:true}).waitFor();assert.ok(await inbox.evaluate(node=>node.getBoundingClientRect().height<=60));assert.equal(await inbox.getByRole('button',{name:'Настройки',exact:true}).count(),1);assert.equal(await inbox.getByRole('button',{name:'Обновить',exact:true}).count(),0);assert.equal(markWrites().length,0);
  // Actual settings navigation and one scoped existing profile writer.
  await button(inbox,'Настройки').click();await p.getByRole('region',{name:'Профиль преподавателя'}).waitFor();await button(p,'Уведомления').click();
  await p.getByRole('checkbox',{name:'Занятие начнётся в ближайшие 30 минут'}).check();await p.getByRole('checkbox',{name:'Есть просроченные счета'}).check();

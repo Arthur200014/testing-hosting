@@ -16,6 +16,8 @@ import './classes.css';
 const defaultFilters:ClassesFilters={query:'',archived:false,format:'all',program:'',schedule:'all',sort:'nearest'};
 const pageSize=6;
 type Modal = {type:'choose'}|{type:'create';kind:ClassKind;membershipId?:string}|{type:'detail'|'edit'|'archive';key:string}|{type:'invite';key:string;membershipId?:string}|{type:'approve';key:string;membershipId:string}|null;
+type Lane=Format|'unlinked';
+const lanes:readonly Lane[]=[...CLASS_FORMATS,'unlinked'];
 export type TeacherClassesRouteProps=Readonly<{
   scopeKey:string;data:ClassesData;status:ReadStatus;policy:ClassesPolicy;
   commands?:ClassCommands;navigation?:ClassNavigation;
@@ -44,7 +46,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
   const modeRef=useRef<HTMLElement>(null);useSectionMotion(statsOpen?'statistics':filters.archived?'archive':'active',modeRef,{kind:'panel'});
   const [advancedFilters,setAdvancedFilters]=useState(false),advancedId=useId();
   const floatingFilters=useFloatingFilters(advancedFilters,setAdvancedFilters,690);
-  const [visible,setVisible]=useState<Partial<Record<Format,number>>>({});
+  const [visible,setVisible]=useState<Partial<Record<Lane,number>>>({});
   const [modal,setModal]=useState<Modal>(null);
   const [notice,setNotice]=useState(''),[archiveError,setArchiveError]=useState(''),[archiveBusy,setArchiveBusy]=useState(false);
   const [writes,setWrites]=useState<ReadonlyMap<string,SavedClass>>(()=>new Map());
@@ -61,6 +63,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
   const cards=useMemo(()=>buildClasses(merged,now,policy.includeLegacy),[merged,now,policy.includeLegacy]);
   const row=modal&&'key' in modal?cards.find(x=>x.key===modal.key)??null:null;
   const filtered=filterClasses(cards,filters.archived?{...filters,sort:'name'}:filters,now);
+  const unlinked=filtered.filter(x=>!x.target).length, savedCount=filtered.length-unlinked;
   const programs=[...new Set(cards.filter(x=>x.archived===filters.archived).flatMap(x=>x.programs))].sort((a,b)=>a.localeCompare(b,'ru-RU'));
   const close=()=>setModal(null);
   const canCreate=policy.create&&!!commands;
@@ -110,7 +113,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     finally{archiving.current=false;if(alive.current)setArchiveBusy(false);}
   }
   return <section ref={modeRef} className="tas-classes" aria-label="Мои классы">
-    <header className="tas-classes-hero"><div><h1>Мои классы</h1><p>Класс — занятия одного ученика или группы, их расписание и материалы.</p></div>
+    <header className="tas-classes-hero"><div><h1>Мои классы</h1></div>
       {canCreate?<button className="tas-class-primary" type="button" onClick={()=>setModal({type:'choose'})}>+ Создать класс</button>:null}
     </header>
     <div role="group" aria-label="Раздел классов" className="tas-classes-tabs">
@@ -135,20 +138,21 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       <label>Порядок<TasSelect value={filters.archived&&filters.sort==='nearest'?'name':filters.sort} onChange={e=>setFilter('sort',e.currentTarget.value as ClassesFilters['sort'])}>{!filters.archived?<option value="nearest">Ближайшие</option>:null}<option value="name">По названию</option></TasSelect></label>
       </div>
     </div>
-    <div className="tas-classes-filter-status"><p role="status">{plural(filtered.length,'класс','класса','классов')}{filterActive?' по фильтрам':''}</p>{filterActive&&<button type="button" onClick={resetFilters}>Сбросить фильтры</button>}</div>
+    <div className="tas-classes-filter-status"><p role="status">{plural(savedCount,'класс','класса','классов')}{unlinked>0?' · '+plural(unlinked,'ученик','ученика','учеников')+' без класса':''}{filterActive?' по фильтрам':''}</p>{filterActive&&<button type="button" onClick={resetFilters}>Сбросить фильтры</button>}</div>
     {!filtered.length?<div className="tas-classes-state" data-tas-read-state="empty" data-tas-surface=""><strong>{filterActive?'Классы не найдены':filters.archived?'Архив пуст':'Активных классов пока нет'}</strong>
       {!filterActive&&!filters.archived&&canCreate?<button type="button" onClick={()=>setModal({type:'choose'})}>Создать первый класс</button>:null}
     </div>:null}
-    {CLASS_FORMATS.map(format=>{
-      const list=filtered.filter(x=>x.format===format), limit=visible[format]??pageSize;
-      return list.length?<section className="tas-classes-lane" key={format} aria-label={FORMAT_LABELS[format]}>
-        <h2>{FORMAT_LABELS[format]} <span>{list.length}</span></h2>
+    {lanes.map(format=>{
+      const list=filtered.filter(x=>format==='unlinked'?!x.target:!!x.target&&x.format===format), limit=visible[format]??pageSize;
+      const label=format==='unlinked'?'Ученики без класса':FORMAT_LABELS[format];
+      return list.length?<section className="tas-classes-lane" key={format} aria-label={label}>
+        <h2>{label} <span>{list.length}</span></h2>
         <div className="tas-classes-grid">{list.slice(0,limit).map(item=><article className="tas-class-card" data-class-state={item.archived?'archived':item.nearest&&todayLesson(item.nearest.lessonAt,now)?'today':item.nearest?'scheduled':'unscheduled'} data-tas-surface="" key={item.key}>
           <div className="tas-class-card-title"><span className="tas-class-avatar" aria-hidden="true" data-cover={item.coverStyle}>{initials(item.title)}</span>
             <div><h3 title={item.title}>{item.title}</h3>{subtitle(item)?<p title={subtitle(item)}>{subtitle(item)}</p>:null}</div>
           </div>
-          <div className="tas-class-card-bottom"><div><span className="tas-class-muted">{item.archived?'Статус':!item.target?'Без оформленного класса':item.nearest?'Ближайшее занятие':'Расписание'}</span>
-            <strong className="tas-class-card-date"><span aria-hidden="true" className="tas-class-schedule-dot"/>{item.archived?'В архиве':item.nearest?classDate(item,now):'Не запланировано'}</strong></div>
+          <div className="tas-class-card-bottom"><div>
+            <strong className="tas-class-card-date"><span aria-hidden="true" className="tas-class-schedule-dot"/>{item.archived?'В архиве':item.nearest?classDate(item,now):'Нет в расписании'}</strong></div>
             <button type="button" aria-label={'Открыть: '+item.title} onClick={()=>setModal({type:'detail',key:item.key})}>Открыть <span aria-hidden="true">↗</span></button>
           </div>
         </article>)}</div>
@@ -163,7 +167,8 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       </div>
     </Sheet>:null}
     {modal?.type==='create'&&canCreate?<ClassForm key={modal.kind+':'+(modal.membershipId??'')} kind={modal.kind} data={data} initialMembershipId={modal.membershipId}
-      commands={commands!} onClose={close} onStudentCreated={()=>refreshAfterWrite('Ученик добавлен.')} onSaved={item=>save(item,'Класс создан.')}/>:null}
+      commands={commands!} onClose={close} onChooseFormat={modal.membershipId?undefined:()=>setModal({type:'choose'})}
+      onStudentCreated={()=>refreshAfterWrite('Ученик добавлен.')} onSaved={item=>save(item,'Класс создан.')}/>:null}
     {modal?.type==='edit'&&row?.target&&canManage?<ClassForm key={row.key} kind={row.target.kind} data={data} existing={row}
       commands={commands!} onClose={()=>setModal({type:'detail',key:row.key})} onStudentCreated={()=>{}} onSaved={item=>save(item,'Класс обновлён.')}/>:null}
     {modal?.type==='invite'&&row?.target&&canInvite?<InviteSheet key={row.key+':'+(modal.membershipId??'')} item={row} commands={commands!} data={data}

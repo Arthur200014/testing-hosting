@@ -1,58 +1,115 @@
-import {useEffect,useRef,useState} from 'react';
+import {useId,useLayoutEffect,useRef,useState} from 'react';
+import type {MouseEvent} from 'react';
 import {DataLine} from '../../shared/data-motion';
-import {formatResultDate,formatResultMonth,resultDate} from './model.js';
+import {ActionIcon} from '../../action-icon';
+import {formatResultDate,formatResultMonth,thisChartDay} from './model.js';
 import type {ChartPoint} from './model.js';
 
+type Group={key:string,day:number,value:number,points:ChartPoint[]};
+function plotGroups(points:readonly ChartPoint[]) {
+ const groups=new Map<string,Group>();
+ for(const point of points){
+   const day=thisChartDay(point.when), key=day+':'+point.value;
+   if(!Number.isFinite(day))continue;
+   const group=groups.get(key);
+   if(group)group.points.push(point);
+   else groups.set(key,{key,day,value:point.value,points:[point]});
+ }
+ return [...groups.values()];
+}
 export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSelect,motionKey}:
  {points:readonly ChartPoint[];max:number;kind:'mock'|'test';busy?:boolean;error?:boolean;monthly?:boolean;onSelect?:(p:ChartPoint)=>void;motionKey?:string}){
- const plot=useRef<HTMLDivElement>(null);
- const [width,setWidth]=useState(300),[focused,setFocused]=useState('');
+ const plot=useRef<HTMLDivElement>(null),popover=useRef<HTMLDivElement>(null), trigger=useRef<HTMLButtonElement|null>(null);
+ const disclosureId=useId(), buttons=useRef(new Map<string,HTMLButtonElement>());
+ const [size,setSize]=useState({width:300,height:246}),[activeKey,setActiveKey]=useState('');
  const count=points.length;
- useEffect(()=>{
+ useLayoutEffect(()=>{
    const el=plot.current;
    if(!el)return;
-   const update=()=>{const next=Math.round(el.clientWidth);if(next>0)setWidth(next);};
+   const update=()=>{
+     const width=Math.round(el.clientWidth),height=Math.round(el.clientHeight);
+     if(width>0&&height>0)setSize(prev=>prev.width===width&&prev.height===height?prev:{width,height});
+   };
    update();
    if(typeof ResizeObserver==='undefined')return;
    const observer=new ResizeObserver(update);observer.observe(el);return()=>observer.disconnect();
- },[count>0]);
- if(!count)return <div className="tas-results-chart-empty" role={busy?'status':error?'alert':undefined} data-tas-read-state={busy?'loading':error?'error':undefined}>
-   {busy?'Загружаем результаты…':error?'Данные этого графика недоступны.':'Нет оценённых работ за этот период.'}
- </div>;
- const narrow=width<530,h=count===1?145:narrow?245:kind==='mock'?335:310;
- const left=narrow?35:53,right=width-(narrow?29:41),top=26,bottom=h-42;
- const start=resultDate(points[0].when), stop=resultDate(points[count-1].when), span=stop-start;
- const x=(p:ChartPoint)=>span?left+(resultDate(p.when)-start)/span*(right-left):(left+right)/2;
- const y=(value:number)=>bottom-value/max*(bottom-top);
+ },[]);
+ const groups=plotGroups(points),active=groups.find(g=>g.key===activeKey);
+ useLayoutEffect(()=>{
+   if(activeKey)popover.current?.focus({preventScroll:true});
+ },[activeKey]);
+ const {width,height:h}=size, narrow=width<530;
+ const left=narrow?34:52,right=width-(narrow?27:40),top=29,bottom=h-38;
+ const start=groups[0]?.day??0, stop=groups.at(-1)?.day??0, span=stop-start;
+ const x=(day:number)=>span?left+(day-start)/span*(right-left):(left+right)/2;
+ const y=(value:number)=>bottom-value/Math.max(1,max)*(bottom-top);
  const text=(value:number)=>value+(kind==='test'?'%':'');
- const series=points.map(p=>x(p)+','+y(p.value)).join(' ');
- const grid=[...new Set((narrow||count===1?[1,.5,0]:[1,.75,.5,.25,0]).map(n=>Math.round(max*n)))].sort((a,b)=>b-a);
+ const result=(value:number)=>text(value)+(kind==='mock'?' / '+max:'');
+ const series=groups.map(g=>x(g.day)+','+y(g.value)).join(' ');
+ const grid=[...new Set((narrow||groups.length===1?[1,.5,0]:[1,.75,.5,.25,0]).map(n=>Math.round(max*n)))].sort((a,b)=>b-a);
  const label=(p:ChartPoint,short=true)=>monthly?formatResultMonth(p.when):formatResultDate(p.when,short);
- const show=[] as ChartPoint[];
- for(const p of points){
-   if(show.length&&x(p)-x(show[show.length-1])<(narrow?63:85))continue;
-   if(p!==points[count-1]&&right-x(p)<(narrow?56:76)&&count>1)continue;
-   show.push(p);
+ const show=[] as Group[];
+ for(const g of groups){
+   if(show.length&&x(g.day)-x(show[show.length-1].day)<(narrow?57:77))continue;
+   if(g.day!==stop&&right-x(g.day)<(narrow?52:70)&&groups.length>1)continue;
+   show.push(g);
  }
- if(!show.some(p=>p.id===points[count-1].id))show.push(points[count-1]);
- const active=points.find(p=>p.id===focused);
- const choose=(p:ChartPoint)=>{if(onSelect)onSelect(p);else setFocused(p.id===focused?'':p.id);};
- const accessible=(p:ChartPoint)=>p.label+' · '+label(p,false)+' · '+text(p.value)+(kind==='mock'?' из '+max:'')+(p.count?' · оценённых попыток: '+p.count:'');
- return <div ref={plot} className={'tas-results-chart tas-results-chart-'+kind}>
-   <svg width="100%" height={h} viewBox={'0 0 '+width+' '+h} role="group" aria-label={kind==='mock'?'Динамика первичных баллов':'Динамика результатов тестов'}>
+ if(groups.length&&show.at(-1)?.day!==stop)show.push(groups.at(-1)!);
+ const accessible=(p:ChartPoint)=>p.label+' · '+label(p,false)+' · '+result(p.value)+(p.count?' · оценённых попыток: '+p.count:'');
+ const groupName=(g:Group)=>g.points.length>1
+   ?'Работ: '+g.points.length+' · '+label(g.points[0],false)+' · '+result(g.value)
+   :accessible(g.points[0]);
+ function dismiss(){
+   setActiveKey('');trigger.current?.focus({preventScroll:true});
+ }
+ function choose(event:MouseEvent<HTMLButtonElement>,g:Group){
+   // 44px targets may overlap when distinct values are near. Keep native
+   // buttons for the keyboard and resolve a physical tap to its nearest dot.
+   let selected=g;
+   if(event.detail>0&&plot.current){
+     const rect=plot.current.getBoundingClientRect();
+     const px=(event.clientX-rect.left)*width/rect.width, py=(event.clientY-rect.top)*h/rect.height;
+     let distance=Infinity;
+     for(const candidate of groups){
+       const dx=px-x(candidate.day),dy=py-y(candidate.value);
+       if(Math.abs(dx)>22||Math.abs(dy)>22)continue;
+       const next=dx*dx+dy*dy;
+       if(next<distance){distance=next;selected=candidate;}
+     }
+   }
+   const button=buttons.current.get(selected.key)??event.currentTarget;
+   button.focus({preventScroll:true});
+   if(selected.points.length===1&&onSelect){onSelect(selected.points[0]);return;}
+   if(activeKey===selected.key){dismiss();return;}
+   trigger.current=button;setActiveKey(selected.key);
+ }
+ return <div className={'tas-results-chart tas-results-chart-'+kind}>
+   <div ref={plot} className="tas-results-chart-plot" role={count?'group':undefined}
+     aria-label={count?(kind==='mock'?'Динамика первичных баллов':'Динамика результатов тестов'):undefined}>
+   {count?<><svg width="100%" height={h} viewBox={'0 0 '+width+' '+h} aria-hidden="true">
      {grid.map(value=><g key={value}><path d={'M '+left+' '+y(value)+' H '+right} vectorEffect="non-scaling-stroke" className={'tas-results-grid-line'+(value===0?' tas-results-grid-zero':'')}/><text x="0" y={y(value)+4} className="tas-results-chart-axis">{text(value)}</text></g>)}
-     {count>1?<DataLine motionKey={motionKey} dataRevision={JSON.stringify(points.map(p=>[p.id,p.when,p.value]))+':'+max} points={series} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>:null}
-     {show.map(p=><text key={p.id} textAnchor="middle" x={x(p)} y={h-13} className="tas-results-chart-axis">{label(p)}</text>)}
-     {points.map(p=><g key={p.id} tabIndex={0} role="button" aria-label={accessible(p)} className="tas-results-dot"
-       onClick={()=>choose(p)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(p);}}}>
-       <title>{accessible(p)}</title>
-       <circle className="tas-results-plot-target" cx={x(p)} cy={y(p.value)} r={22}/>
-       <circle className="tas-results-plot-point" cx={x(p)} cy={y(p.value)} r={5} fill="currentColor"/>
-       {show.includes(p)?<text textAnchor="middle" x={x(p)} y={y(p.value)-11} className="tas-results-chart-value">{text(p.value)}</text>:null}
-     </g>)}
+     {groups.length>1?<DataLine motionKey={motionKey} dataRevision={JSON.stringify(points.map(p=>[p.id,p.when,p.value]))+':'+max} points={series} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>:null}
+     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={h-12} className="tas-results-chart-axis">{label(g.points[0])}</text>)}
+     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={y(g.value)-16} className="tas-results-chart-value">{text(g.value)}</text>)}
    </svg>
-   {count===1?<p className="tas-results-muted">Одна точка данных. Динамика появится после следующей оценённой работы.</p>:null}
-   {active?<p role="status" className="tas-results-muted">{accessible(active)}</p>:null}
-   <details className="tas-results-chart-data"><summary>Данные графика · {count}</summary><table><thead><tr><th scope="col">Дата</th><th scope="col">{monthly?'Месяц':'Работа'}</th><th scope="col">Результат</th></tr></thead><tbody>{points.map(p=><tr key={p.id}><td>{label(p,false)}</td><td>{p.label}{p.count?' · оценённых попыток: '+p.count:''}</td><td>{text(p.value)}{kind==='mock'?' / '+max:''}</td></tr>)}</tbody></table></details>
+   {groups.map(g=>{
+     const list=g.points.length>1||!onSelect;
+     return <button key={g.key} ref={button=>{if(button)buttons.current.set(g.key,button);else buttons.current.delete(g.key);}} type="button" className="tas-results-dot" aria-label={groupName(g)}
+       aria-expanded={list?activeKey===g.key:undefined} aria-controls={list&&activeKey===g.key?disclosureId:undefined}
+       style={{left:x(g.day)/width*100+'%',top:y(g.value)/h*100+'%'}} onClick={e=>choose(e,g)}>
+       <span aria-hidden="true" data-grouped={g.points.length>1}>{g.points.length>1?g.points.length:null}</span>
+     </button>;
+   })}</>:<div className="tas-results-chart-empty" role={busy?'status':error?'alert':undefined} data-chart-loading={busy||undefined}>
+     {busy?'Загружаем результаты…':error?'Данные этого графика недоступны.':'Нет оценённых работ за этот период.'}
+   </div>}
+   </div>
+   {active?<div ref={popover} className="tas-results-chart-choice" id={disclosureId} tabIndex={-1}
+       role="group" aria-label={groupName(active)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();dismiss();}}}>
+       <header><strong>{groupName(active)}</strong><button type="button" className="tas-action-icon" aria-label="Свернуть точку графика" title="Свернуть" onClick={dismiss}><ActionIcon name="close"/></button></header>
+       {onSelect?<ul className="tas-results-evidence">{active.points.map(p=><li key={p.id}><button className="tas-results-work-link" type="button" onClick={()=>onSelect(p)}>{p.label}<ActionIcon name="open"/></button></li>)}</ul>:null}
+   </div>:null}
+   <div className="tas-results-chart-foot">
+   {count?<details className="tas-results-chart-data"><summary>Данные графика · {count}{count===1?<small>Динамики пока нет</small>:null}</summary><table><thead><tr><th scope="col">Дата</th><th scope="col">{monthly?'Месяц':'Работа'}</th><th scope="col">Результат</th></tr></thead><tbody>{points.map(p=><tr key={p.id}><td>{label(p,false)}</td><td>{onSelect?<button className="tas-results-work-link" type="button" onClick={()=>onSelect(p)}>{p.label}<ActionIcon name="open"/></button>:p.label}{p.count?' · оценённых попыток: '+p.count:''}</td><td>{result(p.value)}</td></tr>)}</tbody></table></details>:null}
+   </div>
  </div>;
 }

@@ -3,7 +3,7 @@ import {createReminderApi} from './reminders/reminders-api';
 import type {HomeworkAttachmentReader} from '../shared/homework/attachments';
 import {readStudioMediaResponse,validStudioMediaId,validStudioMediaBlock} from '../shared/studio/media-binary';
 import type {StudioMediaType} from '../shared/studio/document';
-import {createRouteHistory,views,classTabs,type Address} from './route-location';
+import {createRouteHistory,views,classTabs,type Address,type LibrarySection} from './route-location';
 import {createTeacherHomeReader} from './home-data';
 import type {TeacherHomeAction,TeacherHomeReader} from './home-data';
 import {calendarDefaultPlanSeed,type CalendarModel,type CalendarPlanSeed,type PlanCommand} from './calendar-data';
@@ -47,7 +47,7 @@ type Access={teacherId?:string;workspaceId?:string;workspaceRole?:string;restric
 type BrowserSession={enabled:boolean;accept(session:Session):void;stop():void;restore():Promise<Session|null>;fresh():Promise<void>;watch(renew:(s:Session)=>void,end:()=>void,unavailable:()=>void):void};
 type Cache={generation:number;data:Record<string,unknown>;loadedAt:Record<string,number>;inflight:Record<string,Promise<void>>;keyVersions:Record<string,number>;loadErrors:Record<string,unknown>;restrictedPilot:boolean;pending:Record<string,unknown>;library?:unknown};
 type StateRead='loading'|'ready'|'error';
-type LibraryState=LibraryFilters&{section:'materials'|'recordings'|'interactives';recordingContext?:RecordingContext|null;recordingReturnState?:unknown;catalogIndex?:number;catalogCursors?:string[];[key:string]:unknown};
+type LibraryState=LibraryFilters&{section:LibrarySection;recordingContext?:RecordingContext|null;recordingReturnState?:unknown;catalogIndex?:number;catalogCursors?:string[];[key:string]:unknown};
 type ClassTarget={classId:string;classKind:'individual'|'group';lessonId?:string;isArchived?:boolean;legacy?:boolean;tab?:string};
 type WorkCard=Card&{historyReturn?:Partial<Card>|null};
 export type TeacherScope={teacherId:string;workspaceId:string;role:string;restricted:boolean;financeRead:boolean;financeWrite:boolean};
@@ -56,7 +56,7 @@ export type TeacherSnapshot={
  phase:'restoring'|'sign-in'|'ready'|'error';account:TeacherAccount|null;routeId:TeacherRoute;title:string;navigation:readonly TeacherNavItem[];
  scope:TeacherScope|null;today:string;status:StateRead;notice:string;data:Readonly<Record<string,unknown>>;
  homeReader:TeacherHomeReader|null;
- calendar:{day:string;mode:'day'|'week'|'month';miniDay:string;miniStatus:StateRead;seed:CalendarPlanSeed|null;model:CalendarModel};
+ calendar:{day:string;mode:'day'|'week'|'month';miniDay:string;miniStatus:StateRead;seed:CalendarPlanSeed|null;model:CalendarModel;homePlan:{seed:CalendarPlanSeed;model:CalendarModel}|null;homePlanSaved:boolean};
  library:{data:LibraryData;filters:LibraryFilters;page:number;section:LibraryState['section'];recordingContext:RecordingContext|null};
  student:{card:Card|null;workStatus:StateRead;feedbackStatus:StateRead};
  finance:{state:FinanceState;paymentsLoading:boolean;paymentsError:boolean;initialInvoiceId?:string;createInvoice?:boolean;initialLedger?:{membership?:string;status?:string}};
@@ -95,6 +95,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  let phase:TeacherSnapshot['phase']='restoring',session:Session|null=null,scope:TeacherScope|null=null,notice='',route:TeacherRoute='home';
  let epoch=0,loadId=0,disposed=false,cache=newCache(0),life=new AbortController(),homeReader:TeacherHomeReader|null=null;
  let calendarDate:string=calendarDay(now()),calendarMode:'day'|'week'|'month'='day',miniDate=calendarDate,seed:CalendarPlanSeed|null=null;
+ let homePlanSeed:CalendarPlanSeed|null=null,homePlanSaved=false;
  let library:LibraryState=newLibraryState(),libraryPage=1,studentCard:WorkCard|null=null,finance:FinanceState=newFinanceState(calendarDate),paymentsLoading=false,paymentsError=false,initialInvoiceId:string|undefined,createInvoice=false,selectedReportStudent='';
  let reportMode:'analytics'|'pupil'='analytics';let feature:FeatureSelection|null=null;let initialLedger:{membership?:string;status?:string}|undefined;
  let pendingRecordingReturn:ClassTarget|null=null;
@@ -119,11 +120,13 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(route==='overview'&&feature?.kind==='lesson'){const day=lessonDays.get(feature.lessonId);return {view,lessonId:feature.lessonId,...(day?{day}:{})};}
   if(route==='students'&&studentCard){const o=studentCard.origin;return {view,memberId:studentCard.membershipId,studentTab:studentCard.tab,...(o?{classId:o.classId,classKind:o.classKind,...(o.legacy?{legacy:true}:{}),...(classTabs.includes(o.tab as typeof classTabs[number])?{classTab:o.tab}:{}),...(o.lessonId?{lessonId:o.lessonId}:{}),...(studentCard.workClass===o.classKind+'~'+o.classId&&['tasks','results'].includes(studentCard.tab)&&!o.legacy?{classWork:true}:{})}:{})};}
   if(route==='lessons')return {view,day:calendarDate,mode:calendarMode};
+  if(route==='library'&&library.section!=='materials')return {view,librarySection:library.section};
   return {view};
  }
  function syncHistory(replace=false){if(routeHistory&&!historyBusy&&!boardOpen()&&phase==='ready')routeHistory.write(currentAddress(),replace);}
 
  const permitted=(r:TeacherRoute)=>!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(r))&&!(r==='workspaceAccess'&&scope?.role!=='owner')&&(r!=='boards'||(typeof options.boardEnabled==='function'?options.boardEnabled():options.boardEnabled===true))&&(r==='formula17'?options.formula17===true&&features.has('formula17'):ownRoutes.has(r)||features.has(r as TeacherFeatureRoute));
+ const interactiveAvailable=()=>features.has('libraryInteractives')&&(typeof options.interactiveEnabled==='function'?options.interactiveEnabled():options.interactiveEnabled===true);
  const required=():string[]=>{
   if(route==='home'||route==='formula17'||route==='homework'||route==='studio')return []; // Homework owns its bounded lesson-scoped feed.
   let keys=[...((teacherNeeds as Record<string,string[]>)[route]??[])];
@@ -145,20 +148,21 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(route==='report'&&reportMode==='pupil')keys=keys.filter(k=>k!=='invoices');
   return [...new Set(keys)].filter(k=>!(scope?.restricted&&!scope.financeRead&&financeKey(k)));
  };
- const calendarModel=():CalendarModel=>{
+ const plannerKeys=()=>['classes','groups','students',...(scope?.restricted?['nativeTasks']:[])];
+ const calendarModel=(plan?:CalendarPlanSeed):CalendarModel=>{
   const d=cache.data,arr=<T>(key:string)=>(Array.isArray(d[key])?d[key]:[]) as T[];
-  const active=calendarReadKeys(calendarDate,miniDate,calendarDay(now())) as string[];
-  const essential=['classes','groups','students','scheduleRules',calendarMonthReadKey(calendarDate)];
-  return {day:calendarDate,status:statusOf(cache,essential),restricted:!!scope?.restricted,students:arr<TeacherStudentView>('students'),classes:[...arr<TeacherClassView>('classes').map(c=>({...c,kind:'individual' as const})),...arr<TeacherGroupClassView>('groups').map(c=>({...c,kind:'group' as const}))],lessons:calendarReadRows(cache,active) as TeacherLessonView[],rules:arr<TeacherScheduleRuleView>('scheduleRules'),nativeTasks:arr<NativeTaskView>('nativeTasks')};
+  const active=plan?[]:calendarReadKeys(calendarDate,miniDate,calendarDay(now())) as string[];
+  const essential=plan?plannerKeys():['classes','groups','students','scheduleRules',calendarMonthReadKey(calendarDate)];
+  return {day:plan?.day??calendarDate,status:statusOf(cache,essential),restricted:!!scope?.restricted,students:arr<TeacherStudentView>('students'),classes:[...arr<TeacherClassView>('classes').map(c=>({...c,kind:'individual' as const})),...arr<TeacherGroupClassView>('groups').map(c=>({...c,kind:'group' as const}))],lessons:plan?[]:calendarReadRows(cache,active) as TeacherLessonView[],rules:plan?[]:arr<TeacherScheduleRuleView>('scheduleRules'),nativeTasks:arr<NativeTaskView>('nativeTasks')};
  };
  const snapshotOf=():TeacherSnapshot=>{
   const d=cache.data,profile=d.profile as ProfileRow|undefined;
   const account=scope&&phase==='ready'?{accountId:scope.workspaceId+':'+scope.teacherId,role:'teacher' as const,displayName:profile?.displayName??session?.workspace,roleLabel:roleTitle(scope.role)}:null;
   const card=studentCard;
-  const navigation=routeNav.filter(n=>(n.id!=='studio'||features.has('studio'))&&!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:n.id==='boards'?'Доски не включены для этого кабинета.':'Раздел недоступен в этом кабинете.'}:{}),...((route===n.id&&((n.id==='overview'&&feature!==null)||(n.id==='students'&&card!==null)||(n.id==='report'&&reportMode==='pupil')))?{reenter:true}:{})}));
+  const navigation=routeNav.filter(n=>(n.id!=='studio'||features.has('studio'))&&!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:n.id==='boards'?'Доски не включены для этого кабинета.':'Раздел недоступен в этом кабинете.'}:{}),...((route===n.id&&((n.id==='overview'&&feature!==null)||(n.id==='students'&&card!==null)||(n.id==='library'&&library.section!=='materials')||(n.id==='report'&&reportMode==='pupil')))?{reenter:true}:{})}));
   const routeStatus=phase==='ready'?statusOf(cache,required().filter(k=>k!=='practiceResults')):'loading';
   return {phase,account,routeId:route,title:routeNav.find(n=>n.id===route)?.label??'Кабинет',navigation,scope,today:calendarDay(now()),status:routeStatus,notice,data:{...d},homeReader,
-   calendar:{day:calendarDate,mode:calendarMode,miniDay:miniDate,miniStatus:statusOf(cache,[calendarMonthReadKey(miniDate)]),seed,model:calendarModel()},
+   calendar:{day:calendarDate,mode:calendarMode,miniDay:miniDate,miniStatus:statusOf(cache,[calendarMonthReadKey(miniDate)]),seed,model:calendarModel(),homePlan:homePlanSeed?{seed:homePlanSeed,model:calendarModel(homePlanSeed)}:null,homePlanSaved},
    library:{data:libraryCatalogData(d,library) as LibraryData,filters:{...library},page:libraryPage,section:library.section,recordingContext:library.recordingContext??null},
    student:{card:card?{...card}:null,workStatus:card?statusOf(cache,[studentHomeworkKey(card)]):'loading',feedbackStatus:card?statusOf(cache,['pupilFeedback:'+card.membershipId]):'loading'},
    finance:{state:{...finance},paymentsLoading,paymentsError,initialInvoiceId,createInvoice,initialLedger},selectedReportStudent,reportMode,feature};
@@ -167,6 +171,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  const emit=()=>{if(disposed)return;snapshot=snapshotOf();listeners.forEach(f=>f());};
  const reset=()=>{
   epoch++;loadId++;navSerial++;historyBusy=false;life.abort();life=new AbortController();homeReader?.dispose();homeReader=null;invalidateTeacherData(cache);cache=newCache(epoch);session=null;scope=null;
+  homePlanSeed=null;homePlanSaved=false;
   route='home';calendarDate=calendarDay(now());miniDate=calendarDate;calendarMode='day';seed=null;library=newLibraryState();libraryPage=1;studentCard=null;finance=newFinanceState(calendarDate);paymentsLoading=false;paymentsError=false;initialInvoiceId=undefined;createInvoice=false;initialLedger=undefined;selectedReportStudent='';reportMode='analytics';feature=null;pendingRecordingReturn=null;departureGuards.clear();lessonDays.clear();lessonReturn=null;readClient=null;writeClient=null;
  };
  const end=(message='')=>{if(session&&routeHistory){try{positionStore()?.setItem(markerKey(),'');routeHistory.clear();}catch{}historyMarker='';}browser.stop();reset();phase='sign-in';notice=message;emit();};
@@ -277,17 +282,19 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  async function navigate(r:string,keepFeature=false){if(phase!=='ready'||disposed||!guard())return false;return commitRoute(r as TeacherRoute,keepFeature);}
  async function commitRoute(next:TeacherRoute,keepFeature=false){
   admission(next);navSerial++;
+  if(route!==next){homePlanSeed=null;homePlanSaved=false;}
   if(!keepFeature){feature=null;studentCard=null;seed=null;initialInvoiceId=undefined;createInvoice=false;initialLedger=undefined;selectedReportStudent='';reportMode='analytics';}
-  if(route!==next&&route==='library'){library=leaveLessonRecordings(library);pendingRecordingReturn=null;}
+  if(route==='library'&&(route!==next||!keepFeature)){library=leaveLessonRecordings(library);pendingRecordingReturn=null;if(next==='library')library.section='materials';}
   route=next;notice='';persist();syncHistory();emit();await refresh();return true;
  }
- type AddressResolution={route:TeacherRoute;feature:FeatureSelection|null;card:WorkCard|null;day?:string;mode?:'day'|'week'|'month';unavailable?:boolean};
+ type AddressResolution={route:TeacherRoute;feature:FeatureSelection|null;card:WorkCard|null;day?:string;mode?:'day'|'week'|'month';librarySection?:LibrarySection;unavailable?:boolean};
  const unavailableAddress=(r:TeacherRoute='home'):AddressResolution=>({route:r,feature:null,card:null,unavailable:true});
  async function resolveAddress(input:Address|null|'invalid',expected:number):Promise<AddressResolution>{
   if(!input||input==='invalid'||!permitted(input.view))return unavailableAddress();
   const resolved:AddressResolution={route:input.view,feature:null,card:null};
   try{
    if(input.view==='lessons'){resolved.day=input.day;resolved.mode=input.mode;return resolved;}
+   if(input.view==='library'){resolved.librarySection=input.librarySection==='interactives'&&!interactiveAvailable()?'materials':input.librarySection;return resolved;}
    if(input.view==='overview'&&(input.classId||input.lessonId)){
     await Promise.all(['classes','groups','students'].map(k=>readKey(k)));ensureScope(expected);
     if(input.lessonId){
@@ -319,9 +326,11 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   }catch{return unavailableAddress(input.view);}
  }
  function applyAddress(result:AddressResolution){
+  homePlanSeed=null;homePlanSaved=false;
   if(route!==result.route&&route==='library'){library=leaveLessonRecordings(library);pendingRecordingReturn=null;}
   route=result.route;feature=result.feature;studentCard=result.card;seed=null;lessonReturn=null;initialInvoiceId=undefined;createInvoice=false;initialLedger=undefined;selectedReportStudent='';reportMode='analytics';
   if(route==='lessons'){calendarDate=miniDate=result.day??calendarDay(now());calendarMode=result.mode??'day';}
+  if(route==='library'){library=leaveLessonRecordings(library);library.section=result.librarySection??'materials';pendingRecordingReturn=null;}
   notice=result.unavailable?'Раздел или запись недоступны.':'';
  }
  async function onPop(event:PopStateEvent){
@@ -428,7 +437,20 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   ensureScope(expected);return receipt as T;
  }
   async function calendarAction(a:CalendarAction|PeriodAction){if(a.kind==='lesson')return openLesson(a.id);if(a.kind==='retry')return refresh(true);if(a.kind==='mini-date'){if(validDate(a.day)){miniDate=a.day;emit();await refresh();}return;}if(!validDate(a.day))throw Error('Некорректная дата.');calendarDate=a.day;if(a.kind==='mode')calendarMode=a.mode;miniDate=calendarDate;persist();syncHistory(true);emit();await refresh();}
- async function homeAction(a:TeacherHomeAction){switch(a.kind){case 'lesson':calendarDate=miniDate=a.day;return openLesson(a.id,a.day);case 'calendar':case 'add-lesson':seed=a.kind==='add-lesson'?calendarDefaultPlanSeed(a.day,now().getTime()):null;calendarDate=miniDate=seed?.day??a.day;calendarMode='day';return void await navigate('lessons',true);case 'students':return void await navigate('students');case 'invoices':case 'overdue':initialLedger=a.kind==='overdue'?{status:'overdue'}:undefined;return void await navigate('invoices',true);case 'homework':case 'add-homework':return void await showFeature({kind:'homework',action:a.kind==='homework'?'queue':'create'},'homework');case 'review':return void await showFeature({kind:'homework',action:'detail',key:a.key,memberId:a.assignmentId},'homework');}}
+ // Keep the initiating Home tree mounted across open, request, Esc and save.
+ // This modal has no URL or history entry and does not change Calendar's last day/view.
+ async function loadHomePlan(force=false){
+  if(!homePlanSeed||route!=='home'||phase!=='ready')return;
+  const expected=epoch,plan=homePlanSeed,keys=plannerKeys();
+  const reads=keys.map(key=>readKey(key,force));emit();
+  await Promise.allSettled(reads);
+  if(epoch===expected&&homePlanSeed===plan&&route==='home')emit();
+ }
+ function finishHomePlan(saved=false){if(route==='home'&&homePlanSeed){homePlanSeed=null;homePlanSaved=saved;emit();}}
+ async function homeAction(a:TeacherHomeAction){switch(a.kind){case 'lesson':calendarDate=miniDate=a.day;return openLesson(a.id,a.day);case 'calendar':seed=null;calendarDate=miniDate=a.day;calendarMode='day';return void await navigate('lessons',true);case 'add-lesson':
+  if(route!=='home'||phase!=='ready'||disposed||homePlanSeed||!guard())return;
+  homePlanSeed=calendarDefaultPlanSeed(a.day,now().getTime());homePlanSaved=false;void loadHomePlan();return;
+ case 'students':return void await navigate('students');case 'invoices':case 'overdue':initialLedger=a.kind==='overdue'?{status:'overdue'}:undefined;return void await navigate('invoices',true);case 'homework':case 'add-homework':return void await showFeature({kind:'homework',action:a.kind==='homework'?'queue':'create'},'homework');case 'review':return void await showFeature({kind:'homework',action:'detail',key:a.key,memberId:a.assignmentId},'homework');}}
  async function libraryAction(a:LibraryAction){
   if(!guard())return;
   if(a.kind==='link-class'){
@@ -445,7 +467,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    feature={kind:'homework',action:'create-template',key:crypto.randomUUID()};
    emit();return;
   }
-  if(a.kind==='retry')return refresh(true);if(a.kind==='filter'){Object.assign(library,a.patch);libraryPage=1;resetLibraryCatalog(library);}else if(a.kind==='page'){if(a.cursor){const result=cache.data[libraryCatalogKey(library)];if(!advanceLibraryCatalog(library,result,a.direction))return;}else libraryPage=Math.max(1,libraryPage+a.direction);}else if(a.kind==='select'){library.selected=a.key;}else if(a.kind==='section'){library=leaveLessonRecordings(library);library.section=a.section;pendingRecordingReturn=null;}else if(a.kind==='assign'){const kind=a.target.classKind;if(kind!=='individual'&&kind!=='group')throw Error('Класс недоступен.');const target=classTarget(a.target.classId,kind);if(!target||target.isArchived)throw Error('Класс недоступен.');const data=libraryCatalogData(cache.data,library) as LibraryData;const entry=libraryEntries(data).find(x=>x.kind==='task'&&x.id===a.taskId);const destination=entry&&libraryTargets(entry,data,true).find(t=>t.key===a.target.key&&t.classId===target.classId&&t.classKind===kind&&t.lessonId===a.target.lessonId);if(!destination)throw Error('Шаблон или получатель недоступен.');const key=crypto.randomUUID();if(destination.lessonId)return void await openLesson(destination.lessonId,undefined,undefined,{id:a.taskId,key,classId:target.classId,classKind:kind});feature={kind:'homework',action:'create',key,recipientId:target.classId,recipientKind:kind,templateId:a.taskId};return void await commitRoute('homework',true);}else if(a.kind==='recording-all'){library=leaveLessonRecordings(library);library.section='recordings';pendingRecordingReturn=null;}else if(a.kind==='recording-return'){const target=pendingRecordingReturn;if(!target?.lessonId)throw Error('Исходное занятие недоступно.');library=leaveLessonRecordings(library);pendingRecordingReturn=null;return openLesson(target.lessonId,lessonDays.get(target.lessonId),lessonReturn??undefined);}emit();await refresh();}
+  if(a.kind==='retry')return refresh(true);if(a.kind==='filter'){Object.assign(library,a.patch);libraryPage=1;resetLibraryCatalog(library);}else if(a.kind==='page'){if(a.cursor){const result=cache.data[libraryCatalogKey(library)];if(!advanceLibraryCatalog(library,result,a.direction))return;}else libraryPage=Math.max(1,libraryPage+a.direction);}else if(a.kind==='select'){library.selected=a.key;}else if(a.kind==='section'){if(a.section==='interactives'&&!interactiveAvailable())throw Error('Интерактивы недоступны.');library=leaveLessonRecordings(library);library.section=a.section;pendingRecordingReturn=null;syncHistory();}else if(a.kind==='assign'){const kind=a.target.classKind;if(kind!=='individual'&&kind!=='group')throw Error('Класс недоступен.');const target=classTarget(a.target.classId,kind);if(!target||target.isArchived)throw Error('Класс недоступен.');const data=libraryCatalogData(cache.data,library) as LibraryData;const entry=libraryEntries(data).find(x=>x.kind==='task'&&x.id===a.taskId);const destination=entry&&libraryTargets(entry,data,true).find(t=>t.key===a.target.key&&t.classId===target.classId&&t.classKind===kind&&t.lessonId===a.target.lessonId);if(!destination)throw Error('Шаблон или получатель недоступен.');const key=crypto.randomUUID();if(destination.lessonId)return void await openLesson(destination.lessonId,undefined,undefined,{id:a.taskId,key,classId:target.classId,classKind:kind});feature={kind:'homework',action:'create',key,recipientId:target.classId,recipientKind:kind,templateId:a.taskId};return void await commitRoute('homework',true);}else if(a.kind==='recording-all'){library=leaveLessonRecordings(library);library.section='recordings';pendingRecordingReturn=null;}else if(a.kind==='recording-return'){const target=pendingRecordingReturn;if(!target?.lessonId)throw Error('Исходное занятие недоступно.');library=leaveLessonRecordings(library);pendingRecordingReturn=null;return openLesson(target.lessonId,lessonDays.get(target.lessonId),lessonReturn??undefined);}emit();await refresh();}
  async function finishLibraryTemplate(saved:boolean){
   if(route!=='library'||feature?.kind!=='homework'||feature.action!=='create-template')return;
   feature=null;notice='';emit();if(saved){const expected=epoch,navigation=navSerial;await refresh();if(expected===epoch&&navigation===navSerial&&route==='library'&&!feature){notice='Шаблон создан.';emit();}}
@@ -509,6 +531,6 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(intent.kind==='open'&&!intent.key)throw Error('Работа недоступна.');
   return showFeature({kind:'homework',action:intent.kind==='open'?'detail':'create',key:intent.key,memberId:intent.memberId,recipientKind:intent.recipientKind,recipientId:intent.recipientId,templateId:intent.templateId},'homework');
  }
- return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,write,savePlan,refresh,upload,download,readProtectedBlob,readStudioMedia,readHomeworkAttachment,homeworkAttachments,reminderApi,readReportExport,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
+ return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,loadHomePlan,finishHomePlan,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,write,savePlan,refresh,upload,download,readProtectedBlob,readStudioMedia,readHomeworkAttachment,homeworkAttachments,reminderApi,readReportExport,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
 }
 export type TeacherCabinetController=ReturnType<typeof createTeacherCabinetController>;

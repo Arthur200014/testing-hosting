@@ -60,3 +60,6 @@ dialog.tas-lj-dialog::backdrop{background:var(--tas-overlay,rgba(0,0,0,.54))}
   dialog.tas-lj-dialog{inset:8px;inline-size:calc(100vw - 16px);max-inline-size:calc(100vw - 16px);block-size:calc(100dvh - 16px);max-block-size:calc(100dvh - 16px)}
   .tas-lj-dialog>header,.tas-lj-dialog-content{padding:14px}
 }
+.tas-lj-history{align-self:start}
+.tas-lj-history>summary{min-block-size:44px;padding-block:10px;box-sizing:border-box;font-weight:650;cursor:pointer}
+.tas-lj-history>summary:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}

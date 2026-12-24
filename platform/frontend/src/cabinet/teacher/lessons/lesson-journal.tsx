@@ -193,7 +193,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
         <div ref={active==='journal'?node=>{tabRef.current=node;}:undefined} className="tas-lj-workspace" hidden={active!=='journal'}>
           <section className="tas-lj-panel" data-tas-surface aria-labelledby="tas-lj-people">
             <h2 id="tas-lj-people">Участники</h2>
-            <p className="tas-lj-muted">{lesson.participants.length?`Присутствовали ${attended} из ${lesson.participants.length}${notMarked?' · Не отмечено: '+notMarked:''}`:'Нет сохранённых отметок.'}</p>
+            <p className="tas-lj-muted">{!lesson.participants.length?'В журнале нет участников.':notMarked===lesson.participants.length?'Посещаемость пока не отмечена.':`Присутствовали ${attended} из ${lesson.participants.length}${notMarked?' · не отмечено: '+notMarked:''}`}</p>
             {lesson.participants.length>0&&<ul className="tas-lj-people">
               {lesson.participants.map(row=>{
                 const named=presentation.members.find(member=>member.membershipId===row.membershipId);
@@ -205,18 +205,16 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
                   <p>{attendanceLabel(row.attendanceStatus)} · {row.durationMinutes} мин</p>
                   {(row.reaction||row.feedback)&&<div className="tas-lj-person-result">
                     {row.reaction&&<strong>{reactionName(row.reaction)}</strong>}{row.feedback&&<p className="tas-lj-text">{row.feedback}</p>}</div>}
-                </div>{named&&named.canOpenProfile!==false&&context.canNavigateStudent&&<button type="button" aria-label={'Результаты ученика: '+name} onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId,tab:'results'})}>Результаты</button>}{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
+                </div>{named&&named.canOpenProfile!==false&&context.canNavigateStudent&&<button type="button" className="tas-action-icon" aria-label={'Результаты ученика: '+name} title={'Результаты ученика: '+name} onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId,tab:'results'})}><ActionIcon name="report"/></button>}{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
                   aria-label={`Изменить результат: ${name}`} onClick={()=>openResult(row.membershipId)} disabled={blockWrite}><ActionIcon name="edit"/></button>}</li>;
               })}
             </ul>}
           </section>
-          <aside className="tas-lj-panel" data-tas-surface aria-labelledby="tas-lj-history">
-            <h2 id="tas-lj-history">История занятия</h2>
+          {(lesson.createdAt||lesson.completedAt)&&<details className="tas-lj-panel tas-lj-history" data-tas-surface>
+            <summary>История занятия</summary>
             {lesson.createdAt&&<div className="tas-lj-event"><strong>Создано</strong><span>{displayDate(lesson.createdAt)} (МСК)</span></div>}
-            {lesson.completedAt?<div className="tas-lj-event"><strong>Завершено</strong><span>{displayDate(lesson.completedAt)} (МСК)</span></div>:
-              <p className="tas-lj-muted">Завершение ещё не подтверждено.</p>}
-            {context.canEditAttendance&&phase!=='complete'&&<p className="tas-lj-muted">Завершение занятия подтверждается в форме посещаемости. Результаты можно сохранить отдельно.</p>}
-          </aside>
+            {lesson.completedAt&&<div className="tas-lj-event"><strong>Завершено</strong><span>{displayDate(lesson.completedAt)} (МСК)</span></div>}
+          </details>}
         </div>
         {enabledSections.filter(section=>opened.has(section)&&sections?.[section]).map(section=>
           <section ref={active===section?node=>{tabRef.current=node;}:undefined} key={section} id={section==='materials'?'lessonMaterialSection':section==='homework'?'lessonHomeworkSection':undefined} className="tas-lj-section" hidden={active!==section} aria-label={sectionNames[section]}>{sections?.[section]?.(presentation)}</section>)}

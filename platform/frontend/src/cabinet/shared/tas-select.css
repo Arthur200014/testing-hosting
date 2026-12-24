@@ -13,7 +13,8 @@
 .tas-select-list{min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--tas-control-border,#718296) transparent;scrollbar-gutter:stable}
 .tas-select-option{box-sizing:border-box;display:flex;justify-content:space-between;gap:12px;align-items:center;min-height:44px;padding:9px 10px;border-radius:calc(var(--tas-radius-control,12px) - 4px);cursor:pointer;overflow-wrap:anywhere}
 .tas-select-option[data-active=true]{background:var(--tas-field-hover,#eef0f4)}
-.tas-select-option[aria-selected=true]{font-weight:700;color:var(--tas-primary-ink,#19354a);background:var(--tas-primary,#dfedff)}
+.tas-select-option[aria-selected=true]{font-weight:700;color:var(--tas-selected-ink,#19354a);background:var(--tas-selected,#dfedff)}
+.tas-select-option[aria-selected=true][data-active=true]{box-shadow:inset 0 0 0 2px var(--tas-focus,#5132a8)}
 .tas-select-option[aria-disabled=true]{opacity:.5;cursor:not-allowed}.tas-select-mark{flex:none}.tas-select-empty{margin:8px}
 .tas-select-error{display:block;color:var(--tas-control-invalid,var(--tas-late,#c83030));font:inherit;font-size:.875rem;margin-block-start:5px}
 

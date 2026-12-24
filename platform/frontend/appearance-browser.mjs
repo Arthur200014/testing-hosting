@@ -34,9 +34,9 @@ try {
   const errors=[], external=[];
   const themeIds=['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite'];
   const selectedPalettes={
-    mirror:{label:'Ink & Pop',canvas:'rgb(255, 255, 255)',primary:'rgb(34, 34, 38)'},
-    frost:{label:'Светлый класс',canvas:'rgb(255, 255, 255)',primary:'rgb(36, 79, 209)'},
-    copper:{label:'Тёплая редакция',canvas:'rgb(255, 252, 246)',primary:'rgb(182, 60, 48)'},
+    mirror:{label:'Ink & Pop',canvas:'rgb(248, 247, 242)',primary:'rgb(34, 34, 38)'},
+    frost:{label:'Светлый класс',canvas:'rgb(244, 247, 252)',primary:'rgb(36, 79, 209)'},
+    copper:{label:'Тёплая редакция',canvas:'rgb(252, 248, 242)',primary:'rgb(174, 56, 45)'},
   };
   async function pageAt(w, reducedMotion, hasTouch=false) {
     const page=await browser.newPage({viewport:{width:w,height:820},reducedMotion,hasTouch});
@@ -97,6 +97,7 @@ try {
   const p=await pageAt(1440,'no-preference');
   const root=p.locator('[data-tas-appearance]'), control=p.getByRole('button',{name:'Оформление',exact:true});
   await noBackground(p,'initial');
+  assert.equal(await root.getAttribute('data-theme-id'),'mirror','explicit existing Ink & Pop saved preference preserved');
   await p.getByRole('button',{name:'Пересоздать оболочку',exact:true}).click();
   await noBackground(p,'remount');
   assert.equal(await p.evaluate(()=>window.verifyAppearanceStore()),true);
@@ -118,7 +119,7 @@ try {
     const colors=await root.evaluate(e=>{
       const probe=document.createElement('span');e.append(probe);
       const values={};
-      for(const token of ['canvas','ink','primary']){
+      for(const token of ['canvas','surface','rail','ink','primary']){
         probe.style.color='var(--tas-'+token+')';
         values[token]=getComputedStyle(probe).color;
       }
@@ -127,6 +128,8 @@ try {
     const rgb=colors.canvas.match(/^rgb\((\d+), (\d+), (\d+)\)$/)?.slice(1).map(Number);
     assert.ok(rgb&&Math.min(...rgb)>=235&&Math.max(...rgb)-Math.min(...rgb)<=24,id+' neutral light canvas: '+colors.canvas);
     assert.notEqual(colors.ink,colors.canvas,id+' visible foreground');
+    assert.notEqual(colors.canvas,colors.surface,id+' canvas must not merge with paper cards');
+    assert.notEqual(colors.canvas,colors.rail,id+' canvas must not merge with menu');
     if(selectedPalettes[id]){
       const {label,canvas,primary}=selectedPalettes[id];
       assert.equal(colors.canvas,canvas,id+' design canvas');
@@ -155,7 +158,12 @@ try {
   await p.waitForSelector('[data-theme-id="jade"][data-font-pair-id="fine"][data-finish="marble"]');
   assert.equal(await root.getAttribute('data-ui-motion-effective'),'off','paused interface preference persisted');
   await p.getByRole('button',{name:'Второй аккаунт'}).click();
-  assert.equal(await root.getAttribute('data-theme-id'),'mirror');
+  assert.equal(await root.getAttribute('data-theme-id'),'copper','new account uses Warm Editorial without migrating existing account');
+  assert.equal(await root.getAttribute('data-type-heading'),'lora','auto heading of the default is Lora');
+  assert(await p.evaluate(async()=>{
+    const fonts=await document.fonts.load('700 18px '+JSON.stringify('TAS Lora'),'День учителя');
+    return fonts.length===1&&fonts[0].status==='loaded';
+  }), 'the local editorial font loads for Cyrillic headings');
   await p.getByRole('button',{name:'Первый аккаунт'}).click();
   assert.equal(await root.getAttribute('data-theme-id'),'jade');
   await control.click();await chooseSelect(motion,'on');
@@ -193,7 +201,7 @@ try {
   await p.evaluate(()=>{const dialog=document.querySelector('.tas-react-lesson-dialog');dialog.close();dialog.remove();document.dispatchEvent(new Event('tas:lesson-backdrop-change'));});
   await p.getByRole('button',{name:'Выйти'}).click();
   assert(await control.isDisabled());
-  assert.equal(await root.getAttribute('data-theme-id'),'mirror');
+  assert.equal(await root.getAttribute('data-theme-id'),'copper');
   await noBackground(p,'signed out');
 
   const m=await pageAt(320,'reduce',true),mroot=m.locator('[data-tas-appearance]');

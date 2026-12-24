@@ -149,7 +149,7 @@ try {
   assert.deepEqual(trail.map(r=>r.path),['homework/native/grades','homework/native/tasks','homework/native/context-assignments','homework/native/context-assignments']);
   assert.deepEqual(trail[2].payload,trail[3].payload);
   assert.deepEqual(trail[2].payload.membershipIds,['one','two']);
-  await page.getByRole('button',{name:'Шаблоны',exact:true}).click();await page.getByText('Окружности',{exact:true}).waitFor();
+  await page.getByRole('tab',{name:'Шаблоны',exact:true}).click();await page.getByText('Окружности',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Назначить',exact:true}).click();
   await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'one');await nextTask.click();
   assert.equal(await selectValue(compose.getByLabel('Источник задания')),'template');
@@ -162,7 +162,7 @@ try {
   await page.evaluate(()=>{window.failRead=false;});
   await page.getByRole('button',{name:'Повторить',exact:true}).click();
   await page.getByText('Окружности',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'По этапам',exact:true}).click();
+  await page.getByRole('tab',{name:'По этапам',exact:true}).click();
   await page.getByText('Дополнительные действия',{exact:true}).click();
   await page.getByRole('button',{name:'Создать шаблон',exact:true}).click();
   const tmpl=page.getByRole('dialog',{name:'Создать шаблон'});
@@ -171,7 +171,7 @@ try {
   await tmpl.getByLabel('Условие задания').fill('Докажите утверждение.');
   await tmpl.getByRole('button',{name:'Создать шаблон',exact:true}).click();await tmpl.waitFor({state:'hidden'});
   await page.getByText('Прямые и плоскости',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'Внешний каталог'}).click();
+  await page.getByRole('tab',{name:'Внешний каталог'}).click();
   await page.getByRole('button',{name:'Добавить внешнюю работу'}).click();
   const cat=page.getByRole('dialog',{name:'Добавить внешнюю работу'});
   await chooseSelect(cat.getByLabel('Программа',{exact:true}), 'ege');
@@ -180,7 +180,7 @@ try {
   await cat.getByLabel(/Ссылка на готовую работу/).fill('https://example.invalid/geometry');
   await cat.getByRole('button',{name:'Добавить в каталог'}).click();await cat.waitFor({state:'hidden'});
   await page.getByText('Внешняя стереометрия',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'По этапам',exact:true}).click();
+  await page.getByRole('tab',{name:'По этапам',exact:true}).click();
   const alwaysOpen=page.getByText('Дополнительные действия',{exact:true});
   for(const kind of ['встроенное','внешнее']){
     if(!(await alwaysOpen.evaluate(node=>node.closest('details').open)))await alwaysOpen.click();

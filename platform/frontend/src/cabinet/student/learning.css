@@ -19,3 +19,4 @@
 @media(max-width:540px){.tas-student-map-grid{grid-template-columns:minmax(0,1fr)}.tas-student-view button.tas-student-map-card{padding:10px 12px}}
 
 @media(max-width:900px){#student-progress-heading,.tas-student-progress-source summary{scroll-margin-top:100px}}
+.tas-student-progress-empty{margin:0;padding:14px 16px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);color:var(--tas-muted);background:var(--tas-surface-soft)}

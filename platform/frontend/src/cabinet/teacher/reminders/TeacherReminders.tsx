@@ -36,6 +36,7 @@ export function TeacherReminders({api,open,settings}:{api:ReminderApi;open:(row:
  }
  const disabled=busy||readId!==null;
  const rows=page?.items??[],newCount=rows.filter(row=>row.readAt===null).length;
+ if(page&&!error&&!page.lessonReminders&&!page.overdueInvoiceReminders)return <section data-tas-surface className="tas-home-panel tas-home-reminders-compact" aria-label="Напоминания" data-tas-reminders><span>Напоминания выключены</span><Button variant="ghost" onClick={settings}>Настройки</Button></section>;
  return <section data-tas-surface className="tas-home-panel" aria-label="Напоминания" data-tas-reminders>
   <header className="tas-home-panel-head"><div><h2>Напоминания</h2>{newCount>0&&<small>Новых на этой странице: {newCount}</small>}</div>
    <div style={{display:'flex',flexWrap:'wrap',gap:6}}><Button disabled={disabled} onClick={()=>void load(offset,true)}>Обновить</Button><Button disabled={disabled} onClick={settings}>Настройки</Button></div>

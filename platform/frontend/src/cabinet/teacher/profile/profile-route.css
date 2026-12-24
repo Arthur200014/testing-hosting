@@ -31,3 +31,6 @@
 @media print{.tap-nav,.tas-account-context,.tas-account-route form,.tas-account-route dialog{display:none!important}}
 
 .tas-account-route .tas-account-context{color:inherit;background:transparent;border:0;box-shadow:none;padding:0;align-content:start}
+.tap-context-links{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.tap-context-links a{display:inline-flex;align-items:center;gap:7px;min-block-size:44px;color:var(--tas-accent);text-underline-offset:.18em}
+@media print{.tap-context-links{display:none!important}}

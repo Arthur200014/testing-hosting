@@ -127,7 +127,7 @@ async function teacherPass(page){
  const teacherTheme=await appearanceOf(page);
 
  await goto(page,'homework');
- await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+ await page.getByRole('tab',{name:'Шаблоны',exact:true}).click();
  await goto(page,'home');
  const line=home(page).getByRole('region',{name:'Работы на проверку'}).getByRole('listitem').filter({hasText:reviewTitle});
  await line.getByRole('button',{name:'Проверить',exact:true}).click();

@@ -49,7 +49,7 @@ try{
  await page.getByRole('button',{name:'К занятию',exact:true}).click();
  assert.equal((await page.evaluate(()=>window.actions.at(-1))).kind,'recording-return');
  await page.getByRole('button',{name:'Вся библиотека записей'}).click();await page.getByText('Чужая запись контекста',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Материалы',exact:true}).click();await page.getByRole('button',{name:/Материал ·/}).count();
+ await page.getByRole('tab',{name:'Материалы',exact:true}).click();await page.getByRole('button',{name:/Материал ·/}).count();
  await page.locator('.tas-lib-item').first().click();await page.getByText('Управление материалом').click();
  assert.equal(await page.getByRole('button',{name:'Удалить: Материал',exact:true}).isDisabled(),true);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Снять привязку'}).click();

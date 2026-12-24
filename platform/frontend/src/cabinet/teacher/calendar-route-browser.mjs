@@ -33,6 +33,7 @@ try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
  const page=await browser.newPage({viewport:{width:1440,height:900}});
  const errs=[];page.on('pageerror',e=>errs.push(String(e)));
+ await page.clock.setFixedTime(new Date('2030-06-02T09:30:00+03:00'));
  await page.goto('http://127.0.0.1:'+server.address().port);
  const scroll=page.locator('.tas-day-scroll');await scroll.waitFor();
  assert.equal(await scroll.evaluate(el=>el.scrollTop),640,'First ready load starts an hour before the first lesson');
@@ -42,6 +43,11 @@ try{
  await page.evaluate(()=>window.setCalendarStatus('loading'));await scroll.waitFor({state:'detached'});
  await page.evaluate(()=>window.setCalendarStatus('ready'));await scroll.waitFor();
  assert.equal(await scroll.evaluate(el=>el.scrollTop),800,'Manual position survives same-day loading transition');
+ assert.equal(await page.locator('.tas-day-axis .tas-day-now-label').textContent(),'09:30','current-time label belongs to the hour scale');
+ assert.equal(await page.locator('.tas-day-grid .tas-day-now').evaluate(line=>{
+  const event=line.parentElement.querySelector('[data-calendar-occurrence=saved]'),y=line.getBoundingClientRect().top,box=event.getBoundingClientRect();
+  return y>box.top&&y<box.bottom&&Number(getComputedStyle(line).zIndex)<Number(getComputedStyle(event).zIndex);
+ }),true,'current-time line must be behind the overlapping lesson');
  await page.locator('[data-calendar-occurrence=saved]').click();
  assert.deepEqual(await page.evaluate(()=>window.actions),[{kind:'lesson',id:'saved'}]);
  assert.equal(await page.getByText('Не показывать',{exact:true}).count(),0);
@@ -55,6 +61,14 @@ try{
  page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'Отменить'}).click();
  await dialog.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.sends.length),0);
+ const quarter=page.locator('[data-slot-minute="60"]');
+ await quarter.focus();await page.keyboard.press('ArrowDown');
+ assert.equal(await page.locator('.tas-day-slot[tabindex="0"]').getAttribute('data-slot-minute'),'75');
+ assert.equal(await page.locator('.tas-day-slot[tabindex="0"]').count(),1);
+ await page.keyboard.press('Enter');await dialog.waitFor();
+ assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
+ await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+ assert.equal(await page.locator('[data-slot-minute="75"]').evaluate(el=>el===document.activeElement),true);
  await page.locator('[data-slot-minute="945"]').click();
  await dialog.waitFor();
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'15:45');

@@ -1,4 +1,4 @@
-import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
+import {chooseSelect} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
@@ -8,7 +8,7 @@ import {numberMarks} from './model.ts';
 // The unmodified model must distinguish scored zero from an unassessed task.
 const scored={id:'fixture',kind:'test',source:'fixture',membershipId:'member',when:'2026-12-10',title:'Арифметика',score:0,detail:'',taskNumber:1,primary:null,maxPrimary:null};
 const exam=numberMarks([scored],'ege-profile','ЕГЭ профиль');assert.equal(exam.length,19);assert.equal(exam[0].score,0);assert.equal(exam[1].score,null);assert.equal(exam[1].count,0);
-const {chromium}=createRequire(import.meta.url)('playwright');
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
 const fixture=await makeIntegrationFixture({classStatistics:true,legacyPupil:true});
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const output=process.env.SCREENSHOT_DIR||'/tmp/tas-polish-libraryresults/screenshots';await mkdir(output,{recursive:true});
@@ -37,8 +37,8 @@ try{
  await p.getByRole('button',{name:'Закрыть сведения'}).click();await p.getByRole('button',{name:'Файлы',exact:true}).click();
  await p.getByRole('heading',{name:'Материалов не найдено'}).waitFor();await p.getByRole('button',{name:'Сбросить фильтры'}).click();await p.getByRole('button',{name:/Fixture Library Template/}).waitFor();
  await nav('Результаты');
- await p.getByRole('button',{name:'Выбрать ученика',exact:true}).waitFor();await screenshot('results-unselected');
- await chooseSelect(p.locator('.tas-results-filters').getByLabel('Ученик'), dimensions.memberId);
+ await p.getByRole('heading',{name:'Прогресс ученика',exact:true}).waitFor();await screenshot('results-unselected');
+ await chooseSelect(p.locator('.tas-results-filters').getByRole('combobox',{name:'Ученик',exact:true}), dimensions.memberId);
  await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).waitFor();
  await p.getByRole('group',{name:'Динамика первичных баллов'}).waitFor();
  await p.getByRole('button',{name:/Задание №1.*0%/}).waitFor();
@@ -50,7 +50,12 @@ try{
  await p.locator('#results-numbers').scrollIntoViewIfNeeded();await screenshot('results-numbers');
  await p.setViewportSize({width:390,height:844});await noOverflow();await screenshot('results-mobile');
  await p.setViewportSize({width:1440,height:900});await nav('Библиотека');await p.setViewportSize({width:390,height:844});await p.getByRole('button',{name:/Fixture Library Template/}).waitFor();await noOverflow();await screenshot('library-mobile');
- await p.getByRole('button',{name:'Дополнительные фильтры'}).click();await p.locator('.tas-lib-search select').first().waitFor();await p.getByRole('button',{name:'Скрыть дополнительные фильтры'}).click();
+ const advanced=p.getByRole('button',{name:'Дополнительные фильтры',exact:true});
+ const folder=p.locator('.tas-lib-search').getByRole('combobox',{name:'Папка',exact:true});
+ await advanced.click();await folder.waitFor();
+ assert.equal(await advanced.getAttribute('aria-expanded'),'true');
+ await advanced.click();await folder.waitFor({state:'hidden'});
+ assert.equal(await advanced.getAttribute('aria-expanded'),'false');
  await p.getByRole('button',{name:/Fixture Library Template/}).click();await p.getByRole('heading',{name:'Условие задания'}).waitFor();await noOverflow();await screenshot('library-mobile-selected');
  assert.deepEqual(errors,[]);
  console.log('PASS canonical React fixture: compact library, real template, categories/reset, results selection, primary score table, scored zero, desktop/mobile, no browser errors');

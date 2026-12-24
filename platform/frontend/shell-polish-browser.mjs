@@ -57,11 +57,10 @@ try{
   assert.deepEqual(g.rows.map(x=>x.id),ids);
   assert(g.rows.every(row=>row.height>=44));
   assert(g.position==='sticky'&&g.background==='none');
-  // Exact f0a0b066 (the pre-color baseline) already scrolls after Studio was
-  // added: 719px of menu content, 676/712px visible at heights 900/936.
-  // This is a color-only change: don't grow the rail or hide an action.
-  assert.equal(g.navScroll,719,'desktop menu content height '+width+'×'+height);
-  assert.equal(g.navClient,height-224,'desktop menu viewport height '+width+'×'+height);
+  // Keep the 44px targets; trim group labels/chrome instead of the buttons.
+  const overflow=Math.max(0,g.navScroll-g.navClient);
+  assert(overflow<Math.max(1,719-(height-224)),'rail chrome must reduce internal scrolling '+width+'×'+height+': '+overflow);
+  if(height>=936)assert.equal(overflow,0,'all desktop nav actions fit without scrolling');
   assert.deepEqual(await nav.locator('[role="group"]').evaluateAll(es=>es.map(e=>e.getAttribute('aria-label'))),['Обучение','Финансы','Настройки']);
   for(const id of ids){
    const b=nav.locator('[data-cabinet-nav="'+id+'"]');
@@ -137,7 +136,9 @@ try{
  assert.equal((await entries()).length,0,'keyboard route must not animate');
  assert.equal(await p.locator('.tas-cab-main').evaluate(e=>e===document.activeElement),true,'keyboard route focus not immediate');
  await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
- const homeEntries=await entries();assert(homeEntries.length>=2,'whole content and breadcrumb must enter together');
+ const homeEntries=await entries();assert(homeEntries.length>=1,'real home content must still reveal without a duplicate breadcrumb');
+ assert.equal(await p.locator('.tas-cab-crumb').count(),0,'no duplicate route title');
+ assert.equal(await p.locator('.tas-cab-main').getAttribute('aria-label'),'Главная','retain the named landmark');
  assert(homeEntries.some(x=>String(x.cls).includes('tas-home-route')||String(x.cls).includes('tas-home-agenda-grid')));
  for(const entrance of homeEntries){assert.notEqual(entrance.target,'main');assert.equal(entrance.options.duration,240);assert.deepEqual(entrance.frames,[{opacity:.42},{opacity:1}]);}
  await nav.locator('[data-cabinet-nav=overview]').click();

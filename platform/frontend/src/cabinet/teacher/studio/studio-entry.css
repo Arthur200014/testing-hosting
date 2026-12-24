@@ -1,0 +1,15 @@
+.tas-studio-start{display:grid;gap:12px;min-inline-size:0}
+.tas-studio-goals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.tas-studio-goals article{display:grid;grid-template-rows:auto auto 1fr auto;justify-items:start;gap:8px;min-inline-size:0;padding:clamp(14px,2vw,20px);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);background:var(--tas-surface)}
+.tas-studio-goals article[data-studio-purpose=explain]{background:var(--tas-lesson-surface,var(--tas-selected))}
+.tas-studio-goals article[data-studio-purpose=practice]{background:var(--tas-library-surface,var(--tas-surface-soft))}
+.tas-studio-goals article[data-studio-purpose=check]{background:var(--tas-results-surface,var(--tas-surface-soft))}
+.tas-studio-goals article>svg{inline-size:23px;block-size:23px;color:var(--tas-accent)}
+.tas-studio-goals article>p{font-size:.875rem;line-height:1.55}
+.tas-studio-goals article>button{margin-block-start:5px}
+.tas-studio-subject{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 16px}
+.tas-studio-subject p{margin-block-start:4px;font-size:.875rem}
+.tas-studio-fact-matching{display:grid;gap:12px;min-inline-size:0}
+.tas-studio-fact-matching .tas-studio-panel{padding:14px;background:var(--tas-surface-soft)}
+.tas-studio-fact-matching>button{justify-self:start}
+@media(max-width:760px){.tas-studio-goals{grid-template-columns:1fr}.tas-studio-goals article{grid-template-columns:26px minmax(0,1fr);grid-template-rows:auto auto auto;gap:6px 10px}.tas-studio-goals article>p,.tas-studio-goals article>button{grid-column:2}}

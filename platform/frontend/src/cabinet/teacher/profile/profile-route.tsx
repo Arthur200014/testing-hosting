@@ -193,7 +193,6 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     if(!canOwn)return <Panel title="Доступ команды"><p>Управление доступно только владельцу рабочего пространства.</p><button onClick={()=>leave('personal')}>В профиль</button></Panel>;
     if(!team.value&&!invitation)return <Loading title="Доступ команды" error={team.phase==='error'} retry={readTeam}/>;
     return <><Panel title="Преподаватели">
-      <p className="tap-muted">Доступом к этому пространству управляет владелец.</p>
       {team.phase==='error'&&<div role="alert">Не удалось обновить список. <button onClick={readTeam}>Повторить загрузку</button></div>}
       {team.value?.members.length?<ul className="tap-list">{team.value.members.map(row=><li key={row.id}><div>
         <strong>{row.email}</strong><span>{roleName(row.role)} · {row.isActive?'Доступ открыт':'Доступ закрыт'}</span>
@@ -252,11 +251,11 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     {(!shellNavigation||initialTab!=='team')&&<nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
       <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>}
     <Status notice={notice}/>
-    <div className="tap-layout"><div ref={workRef} className="tap-work">{content}</div><aside className="tas-account-context" aria-label="Сведения о кабинете">
-      <Panel title="Кабинет ученика"><p className="tap-muted">Вход для ученика и представителя.</p><a href="./student.html">Открыть кабинет ученика</a></Panel>
-      {controller.onSubscriptions&&<Panel title="Абонементы учеников"><p className="tap-muted">Управляйте пакетами занятий в разделе «Абонементы».</p>
-      <button disabled={busy} onClick={()=>{if(guard())controller.onSubscriptions?.();}}>К абонементам</button></Panel>}
-    </aside></div>
+    <div ref={workRef} className="tap-work">{content}</div>
+    {tab==='personal'&&<nav className="tap-context-links" aria-label="Связанные разделы">
+      <a href="./student.html"><ActionIcon name="open"/> Кабинет ученика</a>
+      {controller.onSubscriptions&&<button disabled={busy} onClick={()=>{if(guard())controller.onSubscriptions?.();}}>К абонементам</button>}
+    </nav>}
     {confirm&&<Confirmation item={confirm} close={()=>setConfirm(null)}/>}
   </section>;
 }

@@ -71,7 +71,7 @@
   margin-inline:calc(-1 * var(--tas-modal-pad));
   padding:14px var(--tas-modal-pad);
   border-bottom:1px solid var(--tas-line);
-  background:var(--tas-dialog-background);
+  background:var(--tas-note-surface,var(--tas-dialog-background));
 }
 [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :nth-last-child(1 of :not(.tas-action-tooltip)) {padding-bottom:14px}
 [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > form {margin:0;padding:0;min-block-size:0;grid-auto-rows:max-content;align-content:start}

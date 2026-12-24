@@ -2,9 +2,11 @@
 export const views=['home','overview','students','lessons','boards','homework','library','studio','results','report','invoices','subscriptions','profile','workspaceAccess'] as const;
 export type View=typeof views[number];
 export const studentTabs=['attendance','tasks','results','feedback','classes','profile'] as const;
+export const librarySections=['materials','recordings','interactives'] as const;
+export type LibrarySection=typeof librarySections[number];
 export const classTabs=['summary','schedule','materials','program','homework','payment','information'] as const;
-export type Address={view:View;classId?:string;classKind?:'individual'|'group';legacy?:boolean;classTab?:string;lessonId?:string;memberId?:string;studentTab?:typeof studentTabs[number];day?:string;mode?:'day'|'week'|'month';classWork?:boolean};
-const keys=['tas-view','tas-class','tas-kind','tas-legacy','tas-class-tab','tas-lesson','tas-member','tas-student-tab','tas-day','tas-mode','tas-class-work'] as const;
+export type Address={view:View;classId?:string;classKind?:'individual'|'group';legacy?:boolean;classTab?:string;lessonId?:string;memberId?:string;studentTab?:typeof studentTabs[number];day?:string;mode?:'day'|'week'|'month';classWork?:boolean;librarySection?:LibrarySection};
+const keys=['tas-view','tas-class','tas-kind','tas-legacy','tas-class-tab','tas-lesson','tas-member','tas-student-tab','tas-day','tas-mode','tas-class-work','tas-library'] as const;
 const isId=(v:string|null):v is string=>!!v&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v)&&v!=='00000000-0000-0000-0000-000000000000';
 const isDay=(v:string|null):v is string=>!!v&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 export function parseAddress(search:string):Address|null|'invalid'{
@@ -14,7 +16,7 @@ export function parseAddress(search:string):Address|null|'invalid'{
  const view=p.get('tas-view') as View;
  if(!views.includes(view))return 'invalid';
  const result:Address={view};
- const classId=p.get('tas-class'),kind=p.get('tas-kind'),legacy=p.get('tas-legacy'),classTab=p.get('tas-class-tab'),lesson=p.get('tas-lesson'),member=p.get('tas-member'),studentTab=p.get('tas-student-tab'),day=p.get('tas-day'),mode=p.get('tas-mode'),classWork=p.get('tas-class-work');
+ const classId=p.get('tas-class'),kind=p.get('tas-kind'),legacy=p.get('tas-legacy'),classTab=p.get('tas-class-tab'),lesson=p.get('tas-lesson'),member=p.get('tas-member'),studentTab=p.get('tas-student-tab'),day=p.get('tas-day'),mode=p.get('tas-mode'),classWork=p.get('tas-class-work'),librarySection=p.get('tas-library');
  if(classId!==null||kind!==null||legacy!==null||classTab!==null){
   if((view!=='overview'&&view!=='students')||(view==='overview'&&lesson!==null)||!isId(classId)||(kind!=='individual'&&kind!=='group')||(legacy!==null&&(legacy!=='1'||kind!=='individual'))||(classTab!==null&&!classTabs.includes(classTab as typeof classTabs[number])))return 'invalid';
   Object.assign(result,{classId,classKind:kind,...(legacy?{legacy:true}:{}),...(classTab?{classTab}:{})});
@@ -25,11 +27,12 @@ export function parseAddress(search:string):Address|null|'invalid'{
  if(classWork!==null){if(classWork!=='1'||view!=='students'||!result.classId||result.legacy||!['tasks','results'].includes(result.studentTab??''))return 'invalid';result.classWork=true;}
  if(day!==null){if(!(view==='lessons'||view==='overview'&&lesson)||!isDay(day))return 'invalid';result.day=day;}
  if(mode!==null){if(view!=='lessons'||!['day','week','month'].includes(mode))return 'invalid';result.mode=mode as Address['mode'];}
+ if(librarySection!==null){if(view!=='library'||!librarySections.includes(librarySection as LibrarySection))return 'invalid';result.librarySection=librarySection as LibrarySection;}
  return result;
 }
 export function addressUrl(url:URL,address:Address|null):string{
  const copy=new URL(url.href);for(const k of keys)copy.searchParams.delete(k);
- if(address){copy.searchParams.set('tas-view',address.view);const values=[address.classId,address.classKind,address.legacy?'1':undefined,address.classTab,address.lessonId,address.memberId,address.studentTab,address.day,address.mode,address.classWork?'1':undefined];for(let i=0;i<values.length;i++)if(values[i])copy.searchParams.set(keys[i+1],values[i]!);}
+ if(address){copy.searchParams.set('tas-view',address.view);const values=[address.classId,address.classKind,address.legacy?'1':undefined,address.classTab,address.lessonId,address.memberId,address.studentTab,address.day,address.mode,address.classWork?'1':undefined,address.librarySection];for(let i=0;i<values.length;i++)if(values[i])copy.searchParams.set(keys[i+1],values[i]!);}
  return copy.pathname+copy.search+copy.hash;
 }
 type Entry={v:1;marker:string;index:number};

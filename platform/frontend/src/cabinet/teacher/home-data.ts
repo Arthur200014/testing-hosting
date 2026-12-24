@@ -18,7 +18,7 @@ export type TeacherHomeAction =
 
 type ReadStatus='loading'|'ready'|'error';
 export type HomeSection<T>={status:ReadStatus; value:T|null};
-export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number; durationMinutes:number};
+export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number; durationMinutes:number; kind?:'групповое'|'индивидуальное'};
 export type HomeAssignment={key:string; id:string; title:string; name:string; deadline:string|null; submitted:string|null; overdue:boolean};
 export type TeacherHomeSnapshot={
  day:string; today:string; now:number; onboarding:HomeSection<boolean>; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
@@ -58,7 +58,7 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
    return model.rows.map(r=>{
     const row=byId.get(r.id)!;
     const people=row.participants.map(p=>name(p.membershipId));
-    return {id:row.id,day,name:people.join(' · ')||(row.groupClassId?'Групповое занятие':'Занятие'),time:r.time,completed:Boolean(row.completedAt),participantCount:people.length,startsAt:Date.parse(row.lessonAt),durationMinutes:row.participants.reduce((max,p)=>Math.max(max,p.durationMinutes),0)};
+    return {id:row.id,day,name:people.length>2?people.slice(0,2).join(' · ')+' и ещё '+(people.length-2):people.join(' · ')||(row.groupClassId?'Групповое занятие':'Занятие'),time:r.time,completed:Boolean(row.completedAt),participantCount:people.length,startsAt:Date.parse(row.lessonAt),durationMinutes:row.participants.reduce((max,p)=>Math.max(max,p.durationMinutes),0),...(row.groupClassId?{kind:'групповое' as const}:row.individualClassId?{kind:'индивидуальное' as const}:{})};
    });
   });
   const homework=section(['nativeAssignments','homeStudents'],()=>{

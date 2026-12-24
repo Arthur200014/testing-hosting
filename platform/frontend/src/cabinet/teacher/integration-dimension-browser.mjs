@@ -153,7 +153,7 @@ export async function checkDimension(page,env){
  await results.getByRole('heading',{name:'Динамика тестов',exact:true}).waitFor(options);
  const zero=results.getByRole('button',{name:/Задание №1,.*0%/});
  await zero.waitFor(options);
- await results.getByRole('button',{name:'Fixture Mock ↗',exact:true}).click();
+ await results.getByRole('button',{name:'Fixture Mock',exact:true}).click();
  const report=page.getByRole('dialog',{name:'Fixture Mock',exact:true});
  await report.waitFor(options);
  assert.equal(apiRows(env,'teacher/students/'+memberId+'/history','GET',before).filter(r=>String(r.query).includes('mockTasks')).length,0);
