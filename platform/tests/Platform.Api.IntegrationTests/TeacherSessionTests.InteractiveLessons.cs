@@ -242,7 +242,7 @@ public sealed partial class TeacherSessionTests
             await Error(ab,"Submit",stroke);Assert.Equal(3,(await RtCall(aa,"Submit",stroke)).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(1,(await RtCall(ab,"Submit",Act("personal",0,ui with {seed=55}))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Empty((await RtCall(aa,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
-            var replay=(await RtCall(ab,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(3,replay.GetArrayLength());Assert.Equal(123456789,replay[0].GetProperty("value").GetProperty("ui").GetProperty("seed").GetInt32());Assert.Equal(2,replay[1].GetProperty("value").GetProperty("ui").GetProperty("choice").GetProperty("option").GetInt32());
+            var algebraReplay=(await RtCall(ab,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(3,algebraReplay.GetArrayLength());Assert.Equal(123456789,algebraReplay[0].GetProperty("value").GetProperty("ui").GetProperty("seed").GetInt32());Assert.Equal(2,algebraReplay[1].GetProperty("value").GetProperty("ui").GetProperty("choice").GetProperty("option").GetInt32());
             await Join(at,teacher,algebraLed);await Join(aa,a,algebraLed);await Error(aa,"Submit",Act("shared",0,ui));Assert.Equal(1,(await RtCall(aa,"Submit",Act("personal",0,ui))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
