@@ -82,6 +82,48 @@ test('protected task 10 synchronizes bounded labs, practice, scoped drawing and 
  assert.ok(await page.evaluate(()=>events.every(e=>['object','ink'].includes(e.kind)&&e.target.startsWith('minecraft-guide:')&&!('key'in e.value)&&!('selector'in e.value))));assert.deepEqual(errors,[]);noLegacy(requests);
  }finally{await browser.close()}});
 
+test('TAS passive collaborator chrome leaves a real overlapped equation choice clickable',async()=>{
+ const browser=await launch();try{
+  const {page,teacher,student,errors,requests}=await fixture(browser,'shared');
+  // A phone-sized child frame puts the fixed collaboration panel at the bottom,
+  // exactly where a short equation control may sit after scrolling.
+  await page.setViewportSize({width:1360,height:1200});
+  await saved(student);
+  await teacher.locator('#p1 [data-practice-dir="1"]').click();await waitText(student,'#p1 .practice-carousel-count','2 / 3');await saved(teacher);
+  const selects=student.locator('#p1 [data-practice] select[data-answer]');
+  for(let i=0;i<await selects.count();i++){const el=selects.nth(i);await el.selectOption(await el.getAttribute('data-answer'));}
+  await teacher.locator('#p1 .equation-step.unlocked').waitFor({state:'attached'});await saved(student);
+  const correct=student.locator('#p1 .eq-choice[data-value="12·0,25 + 0,45x = 0,35(12+x)"]');
+  await correct.waitFor();
+  const point=await correct.evaluate(async el=>{
+   const settle=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   const status=document.querySelector('#collabStatus');
+   if(!(status instanceof HTMLElement))throw Error('Missing collaborator status');
+   el.scrollIntoView({block:'center',behavior:'instant'});await settle();
+   let r=el.getBoundingClientRect(),s=status.getBoundingClientRect();
+   window.scrollBy({top:r.top+r.height/2-s.top-s.height/2,behavior:'instant'});await settle();
+   r=el.getBoundingClientRect();s=status.getBoundingClientRect();
+   const left=Math.max(r.left,s.left,1),right=Math.min(r.right,s.right,innerWidth-1);
+   const top=Math.max(r.top,s.top,1),bottom=Math.min(r.bottom,s.bottom,innerHeight-1);
+   if(right-left<4||bottom-top<4)throw Error('The equation must actually overlap the passive status: '+JSON.stringify({r,s,w:innerWidth,h:innerHeight}));
+   const x=(left+right)/2,y=(top+bottom)/2,hit=document.elementFromPoint(x,y);
+   return {x:x-r.left,y:y-r.top,hit:hit?.closest('[id]')?.id||hit?.tagName,choiceHit:el.contains(hit),
+     statusPointer:getComputedStyle(status).pointerEvents,panelPointer:getComputedStyle(status.parentElement).pointerEvents,
+     narrow:innerWidth<=700};
+  });
+  assert.equal(point.narrow,true);assert.equal(point.choiceHit,true,'real overlapped content is hit, not passive chrome: '+JSON.stringify(point));
+  assert.equal(point.statusPointer,'none');assert.equal(point.panelPointer,'none');
+  const box=await correct.boundingBox();assert.ok(box);
+  // A real pointer action at the exact overlapped point, not force, dispatchEvent,
+  // or a locator allowed to search for another unobscured point.
+  await page.mouse.click(box.x+point.x,box.y+point.y);await saved(student);await waitText(teacher,'#p1 .practice-score','2 / 2');
+  await student.locator('#toggleBoardBtn').click();await student.locator('#boardToolbar:not([hidden])').waitFor();
+  await student.getByRole('button',{name:'Свой экран'}).click();await waitText(student,'#p1 .practice-score','0 / 2');await saved(student);
+  await student.getByRole('button',{name:'Общий экран'}).click();await waitText(student,'#p1 .practice-score','2 / 2');await saved(student);
+  assert.deepEqual(errors,[]);noLegacy(requests);
+ }finally{await browser.close()}
+});
+
 test('teacher-led scope only permits private edits and revocation closes the opaque frame',async()=>{
  const browser=await launch();try{const {page,teacher,student,errors,requests}=await fixture(browser,'teacher-led');
  assert.ok(await student.locator('main').evaluate(el=>el.inert));assert.ok(await student.locator('#toggleBoardBtn').isDisabled());
@@ -138,7 +180,7 @@ test('direct URL retains historical session ID/namespace and sole synthetic prov
   });
   await page.goto(github+'/testing-hosting/'+pagePath);assert.ok(!requests.some(u=>u.includes('interactive-lesson-runtime.js')));
   await page.locator('#collabLauncher').click();await page.locator('#chooseStudent').click();await page.locator('#studentPersonalCode').fill('SYNTHETIC-CODE');await page.locator('#studentJoinBtn').click();
-  await page.locator('#collabName').filter({hasText:'Synthetic learner'}).waitFor({state:'attached'});await input(page,'#priceBase',8000);
+  await page.locator('#collabName').filter({hasText:'Synthetic learner'}).waitFor({state:'attached'});assert.equal(await page.locator('#collabPanel').evaluate(el=>getComputedStyle(el).pointerEvents),'auto','direct legacy panel remains unchanged');await input(page,'#priceBase',8000);
   await page.waitForFunction(()=>window.__legacyWrites?.some(x=>x.path.includes('/interactions/')&&x.value?.key==='id:priceBase'));
   const writes=await page.evaluate(()=>window.__legacyWrites);assert.ok(writes.every(x=>x.path.startsWith('sharedGuides/ege10-minecraft-guide-v15-stable-ui-systems/currentSession/')));
   assert.ok(writes.some(x=>x.path.endsWith('/state')&&x.value.schemaVersion===4));assert.deepEqual(auth,['SYNTHETIC-CODE']);assert.ok(!requests.some(u=>u.includes('tas-lesson-channel.mjs')||u.includes('submitTest')));assert.deepEqual(errors,[]);

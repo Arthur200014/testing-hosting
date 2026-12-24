@@ -44,7 +44,7 @@ const rosterGroups=(rosterMode||hwMode||financeMode||navMode)?[{id:'99999999-999
 let createCount=0,hwTaskWrites=0,hwAssignAttempts=0,hwAssignWrites=0,hwRetryId='',hwGradeWrites=0,hwFailRead=hwMode;
 let editCount = 0,navReadFail=navMode,navFolderWrites=0;
 const navFolders=[],navClassId='12121212-1212-4212-8212-121212121212';
-const tasks = [], assignments = [], statsClasses=[],navTests=[];let navClassRetryId='';
+const tasks = [], assignments = [], statsClasses=[],navTests=[];let navClassRetryId='',inviteClassWrites=0,inviteLinkWrites=0;
 const navStudentWorks=[];
 if(navMode)tasks.push({id:'13131313-1313-4313-8313-131313131313',programId,title:'Логарифмические неравенства',prompt:'Решите пять примеров',createdAt:new Date().toISOString()});
 const lessons = [{
@@ -118,21 +118,30 @@ async function mockApi(page) {
       if(request.method()==='GET'){if(financeReadFail){financeReadFail=false;return send({title:'Synthetic payment read failure'},503);}return send(financePayments);}
       if(request.method()==='POST'){financeWriteAttempts++;assert.equal(body.amount,200);assert.equal(body.receivedOn,calendarDay());assert.equal(body.note,'Тест оплаты');assert.ok(body.requestId);if(financeWriteAttempts===1){financeRetryId=body.requestId;return send({title:'Synthetic uncertain payment'},503);}assert.equal(body.requestId,financeRetryId);const payment={id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',amount:body.amount,receivedOn:body.receivedOn,note:body.note};financePayments.push(payment);homeInvoices[0].paid+=body.amount;financeWrites++;return send(payment,201);}
     }
-    if((navMode||rosterMode)&&path==='teacher/students'&&request.method()==='POST'){
+    if(path==='teacher/students'&&request.method()==='POST'){
       createCount++;return send({title:'Ученики регистрируются по ссылке из класса.'},405);
     }
-    if(navMode&&path==='teacher/classes'&&request.method()==='POST'){
-      assert.equal(body.studentMembershipId,undefined);assert.equal(body.title,'Класс по приглашению');assert.ok(body.requestId);
+    if(path==='teacher/classes'&&request.method()==='POST'){
+      assert.equal(body.studentMembershipId,undefined);assert.ok(body.requestId);
       assert.equal(createCount,0,'teacher did not create an enrollment');
-      if(!navClassRetryId){navClassRetryId=body.requestId;return send({title:'Synthetic class retry'},503);}
-      assert.equal(body.requestId,navClassRetryId);
-      const item={id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:body.title,studentMembershipId:null,studentName:null,programId:null,programName:null,isArchived:false,revision:1,coverStyle:'lavender'};
-      statsClasses.push(item);return send(item,201);
+      if(navMode){
+        assert.equal(body.title,'Класс по приглашению');
+        if(!navClassRetryId){navClassRetryId=body.requestId;return send({title:'Synthetic class retry'},503);}
+        assert.equal(body.requestId,navClassRetryId);
+      }else if(process.env.TAS_MOBILE_ONLY==='1'){
+        assert.match(body.title,/^Мобильный класс по приглашению (320|375|390)$/);
+      }else assert.equal(body.title,'Класс по приглашению для проверки форм');
+      assert.ok(!statsClasses.some(item=>item.title===body.title),'no duplicate pending class');
+      const item={id:navMode?'ffffffff-ffff-4fff-8fff-ffffffffffff':crypto.randomUUID(),title:body.title,studentMembershipId:null,studentName:null,programId:null,programName:null,isArchived:false,revision:1,coverStyle:'lavender'};
+      inviteClassWrites++;statsClasses.push(item);return send(item,201);
     }
-    if(navMode&&path==='teacher/classes/ffffffff-ffff-4fff-8fff-ffffffffffff/invitation'&&request.method()==='POST'){
+    const inviteClass=statsClasses.find(row=>row.studentMembershipId===null&&path==='teacher/classes/'+row.id+'/invitation');
+    if(inviteClass&&request.method()==='POST'){
       assert.deepEqual(body,{expectedRevision:1,quickLink:true,programId});
       assert.equal(createCount,0,'the invite write did not create an enrollment');
-      return send({code:'f'.repeat(64),expiresAt:new Date(Date.now()+300000).toISOString(),revision:2},201);
+      assert.equal(inviteClass.revision,1,'no duplicate invitation issue');
+      inviteLinkWrites++;inviteClass.revision=2;inviteClass.invitationStatus='pending';inviteClass.invitationExpiresAt=new Date(Date.now()+300000).toISOString();
+      return send({code:'f'.repeat(64),expiresAt:inviteClass.invitationExpiresAt,revision:2},201);
     }
     if (path === 'teacher/students/' + memberId + '/edit' && request.method() === 'POST') {
       assert.equal(body.expectedStudentName, 'Test Student');
@@ -251,7 +260,7 @@ async function mockApi(page) {
       }
       if(catalogMode&&path==='teacher/homework/native/tasks')return send(mixedFixtures);
       const reads = {
-        'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'},...statsClasses]:[],
+        'teacher/classes': navMode?[{id:navClassId,title:'ЕГЭ · Индивидуальное обучение',studentMembershipId:memberId,studentName:students[0].studentName,programId,programName:students[0].programName,isArchived:false,revision:1,coverStyle:'lavender'},...statsClasses]:statsClasses,
         'teacher/groups': rosterGroups,
         'teacher/schedule-rules': [],
         'teacher/students': students,
@@ -423,6 +432,7 @@ try {
     await verifyTeacherHome({teacher});
   } else if(process.env.TAS_MOBILE_ONLY==='1') {
     await verifyMobile({teacher,student,loginStudent,browser,base});
+    assert.equal(inviteClassWrites,3);assert.equal(inviteLinkWrites,3);assert.equal(createCount,0,'no teacher learner write at any width');
   } else if(process.env.TAS_MOTION_ONLY==='1') {
     await verifyDesignMotion({teacher,student,loginStudent,browser,base});
   } else {
@@ -591,9 +601,32 @@ try {
   const nav=async view=>teacher.locator('[data-view="'+view+'"]').click();
   await check('report','.reference-finance');
   await check('students','#studentRows',()=>nav('students'));
-  await check('new-student','#studentForm',async()=>{await teacher.locator('[data-new-student]').click();});
-  await teacher.keyboard.press('Escape');
-  await check('classes','.classes-layout',()=>nav('overview'));
+  assert.equal(await teacher.locator('[data-new-student], #studentForm, [data-roster-filter]').count(),0);
+  const title='Класс по приглашению для проверки форм';
+  await check('invite-first-class','#classForm',async()=>{
+    await nav('overview');
+    await teacher.locator('[data-open-learning]').click();await teacher.locator('.learning-modal').waitFor();
+    await teacher.keyboard.press('Escape');await teacher.locator('.learning-modal').waitFor({state:'detached'});
+    assert.ok(await teacher.locator('[data-open-learning]').evaluate(el=>document.activeElement===el));
+    await teacher.locator('[data-open-learning]').click();await teacher.locator('[data-learning-type="individual"]').click();
+    const form=teacher.locator('#classForm');await form.waitFor();
+    assert.equal(await form.locator('[name="studentName"],[name="studentMode"]').count(),0);
+    assert.equal(await form.locator('[name="studentMembershipId"]').inputValue(),'');
+    await form.locator('[name="title"]').fill(title);
+  });
+  const newClass=teacher.locator('#classForm');await newClass.getByRole('button',{name:'Создать класс',exact:true}).click();
+  await newClass.waitFor({state:'detached'});await teacher.getByRole('button',{name:'Открыть: '+title,exact:true}).click();
+  await check('class-invitation','#quickInviteDialog',async()=>{
+    await teacher.locator('#quickInviteOpen').click();
+    const invite=teacher.locator('#quickInviteDialog');
+    await invite.locator('.tas-select-trigger').click();
+    await teacher.locator('.tas-select-popup [role=option]').filter({hasText:programs[0].displayName}).click();
+    await invite.locator('#quickInviteReplace').click();await invite.locator('#quickInviteUrl').waitFor();
+    assert.match(await invite.locator('#quickInviteUrl').inputValue(),/student\.html#invite=f{64}$/);
+  });
+  await teacher.keyboard.press('Escape');await teacher.locator('#quickInviteDialog').waitFor({state:'hidden'});
+  assert.equal(inviteClassWrites,1);assert.equal(inviteLinkWrites,1);assert.equal(createCount,0,'new pupil enrolls by link, not teacher form');
+  await check('classes','.classes-layout',()=>teacher.locator('[data-back-classes]').click());
   await check('homework-review','[data-homework-queue]',async()=>{await nav('homework');await teacher.locator('[data-homework-panel="queue"]').click();});
   await check('homework-create','#nativeAssignForm',async()=>{if(!await teacher.locator('details.hw-aux').evaluate(x=>x.open))await teacher.locator('.hw-aux summary').click();await teacher.locator('[data-homework-panel="create"]').click();});
   await check('homework-catalog','#catalogForm',()=>teacher.locator('.homework-tabs [data-homework-panel="catalog"]').click());
