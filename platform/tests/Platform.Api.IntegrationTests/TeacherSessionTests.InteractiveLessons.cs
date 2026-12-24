@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(8,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(9,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -244,6 +244,33 @@ public sealed partial class TeacherSessionTests
             Assert.Empty((await RtCall(aa,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
             var algebraReplay=(await RtCall(ab,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(3,algebraReplay.GetArrayLength());Assert.Equal(123456789,algebraReplay[0].GetProperty("value").GetProperty("ui").GetProperty("seed").GetInt32());Assert.Equal(2,algebraReplay[1].GetProperty("value").GetProperty("ui").GetProperty("choice").GetProperty("option").GetInt32());
             await Join(at,teacher,algebraLed);await Join(aa,a,algebraLed);await Error(aa,"Submit",Act("shared",0,ui));Assert.Equal(1,(await RtCall(aa,"Submit",Act("personal",0,ui))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync());
+        }
+        const string prob5Id="ege05-probability-minion-guide-v3";
+        Assert.Equal("EGA/5/gaid.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==prob5Id).GetProperty("path").GetString());
+        var probRoom=Guid.NewGuid();var probGuided=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(probRoom,"shared"),(probGuided,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=prob5Id,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var before=await db.TestAttempts.CountAsync();
+            using var pt=await InteractiveConnect(host);using var pa=await InteractiveConnect(host);using var pb=await InteractiveConnect(host);
+            await Join(pt,teacher,probRoom);var pSlot=(await Join(pa,a,probRoom)).GetProperty("participantSlot").GetInt32();await Join(pb,b,probRoom);
+            object Act(string stream,int revision,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="probability5:action",value};
+            var recipe=new{kind="p05-02",mode="two",seeds=new[]{0,234},revealed=new[]{false,false},visStep=new[]{0,0}};
+            var chapter=new{type="chapter",chapter="p1",value=recipe};
+            Assert.Equal(1,(await RtCall(pt,"Submit",Act("shared",0,chapter))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(pa,"Submit",Act("shared",1,new{type="pull",chapter="p1",ratio=500}));
+            Assert.Equal(2,(await RtCall(pt,"Submit",Act("shared",1,new{type="pull",chapter="p1",ratio=500}))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(pa,"Submit",Act("shared",2,new{type="chapter",chapter="p1",value=new{recipe.kind,recipe.mode,recipe.seeds,recipe.revealed,recipe.visStep,answer="private"}}));
+            var stroke=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="ink",target=$"probability5:stroke:{pSlot}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="prob5-grid-p1",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20},new[]{30,40}}}};
+            await Error(pb,"Submit",stroke);Assert.Equal(3,(await RtCall(pa,"Submit",stroke)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(pb,"Submit",Act("personal",0,chapter))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(pa,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            Assert.Equal(3,(await RtCall(pb,"Replay","shared",0)).GetProperty("result").GetProperty("events").GetArrayLength());
+            await Join(pt,teacher,probGuided);await Join(pa,a,probGuided);await Error(pa,"Submit",Act("shared",0,chapter));
+            Assert.Equal(1,(await RtCall(pa,"Submit",Act("personal",0,chapter))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);

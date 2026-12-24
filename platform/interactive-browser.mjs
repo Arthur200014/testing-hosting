@@ -16,6 +16,7 @@ const trigId='ege13-trig-diary-shared-guide-v1';
 const mudId='ege07-mud-academy-trig-any-angle-guide',mudPath='/testing-hosting/EGA/7/привидение.html';
 const logId='ege06-log-academy-shrek-guide',logPath='/testing-hosting/EGA/7/лог-теория.html';
 const algebraId='ege9-algebra-bikini-bottom-guide-v2',algebraPath='/testing-hosting/EGA/9/алгебра.html';
+const prob5Id='ege05-probability-minion-guide-v3',prob5Path='/testing-hosting/EGA/5/gaid.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -72,7 +73,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,8);
+ assert.equal(catalog.length,9);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
@@ -80,6 +81,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(catalog.find(x=>x.id===mudId&&x.launchReady===true).path,'EGA/7/привидение.html');
  assert.equal(catalog.find(x=>x.id===logId&&x.launchReady===true).path,'EGA/7/лог-теория.html');
  assert.equal(catalog.find(x=>x.id===algebraId&&x.launchReady===true).path,'EGA/9/алгебра.html');
+ assert.equal(catalog.find(x=>x.id===prob5Id&&x.launchReady===true).path,'EGA/5/gaid.html');
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -109,8 +111,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
-   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath].includes(decodeURIComponent(u.pathname)))
-    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
+   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path].includes(decodeURIComponent(u.pathname)))
+    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
    // The original diary imports public font CSS; keep static typography separate
    // from Firebase/GAS credentials/results. The CI itself never loads it.
    if(finiteGuide&&(u.hostname==='fonts.googleapis.com'||u.hostname==='cdn.jsdelivr.net'))return route.fulfill({contentType:u.pathname.endsWith('.js')?'text/javascript':'text/css',body:''});
@@ -130,7 +132,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId].includes(s.materialId));
+  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id].includes(s.materialId));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -584,6 +586,31 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   for(const x of [algTeacher,algRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
   assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 fourth seeded algebra guide, options/feedback reconstructed locally, ink and private restore; no result writer');
+  const prob=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:prob5Id,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const probTeacher=await open('teacher',north.token,prob,null,true),probLearner=await open('student',students[0].accessToken,prob,null,true);
+  const probView=(x,k)=>x.f.locator('#p'+k).evaluate((_,n)=>window.Probability5.tasView(n),k);
+  const expectProbView=(x,k,wanted)=>x.f.locator('#p'+k).evaluate((_,v)=>new Promise((resolve,reject)=>{const end=Date.now()+15000;function check(){if(JSON.stringify(window.Probability5.tasView(v.k))===JSON.stringify(v.wanted))return resolve();if(Date.now()>end)return reject(Error('Probability recipe mismatch'));requestAnimationFrame(check)}check()}),{k,wanted});
+  await probTeacher.f.locator('#p1 .bank-next').click();await probTeacher.f.locator('#p1 .prob5-new').first().click();await ready(probTeacher);await expectProbView(probLearner,1,await probView(probTeacher,1));
+  assert.deepEqual(await probTeacher.f.locator('#p1').evaluate(()=>window.Probability5.state[1].tasks.map(t=>[t.q,t.a])),await probLearner.f.locator('#p1').evaluate(()=>window.Probability5.state[1].tasks.map(t=>[t.q,t.a])));
+  await probTeacher.f.locator('#p1 .prob5-solve').first().click();await ready(probTeacher);await expectProbView(probLearner,1,await probView(probTeacher,1));
+  const probAnswer=String(await probLearner.f.locator('#p1 .prob5-input').first().evaluate(()=>window.Probability5.state[1].tasks[0].a));
+  await probLearner.f.locator('#p1 .prob5-input').first().fill(probAnswer);await probLearner.f.locator('#p1 .prob5-check').first().click();await probLearner.f.locator('#p1 .prob5-feedback').first().filter({hasText:'Верно'}).waitFor();
+  assert.equal(await probTeacher.f.locator('#p1 .prob5-input').first().inputValue(),'');
+  await probTeacher.f.locator('#p4').evaluate(node=>window.scrollTo({top:node.getBoundingClientRect().top+scrollY+50,behavior:'instant'}));await probLearner.f.locator('#p1').evaluate(node=>window.scrollTo({top:node.getBoundingClientRect().top+scrollY,behavior:'instant'}));
+  const probRatio=await probTeacher.f.locator('#p4').evaluate(node=>{const r=node.getBoundingClientRect(),focus=Math.min(innerHeight*.38,320);if(r.top>focus||r.bottom<=focus)throw Error('Teacher not on p4');return Math.round((focus-r.top)/r.height*1000);});
+  await probTeacher.f.locator('#boardPull').click();await ready(probTeacher);
+  await probLearner.f.locator('#p4').evaluate((node,ratio)=>new Promise((resolve,reject)=>{const end=Date.now()+15000;function check(){const r=node.getBoundingClientRect(),focus=Math.min(innerHeight*.38,320);if(r.top<innerHeight&&r.bottom>0&&Math.abs(r.top+r.height*ratio/1000-focus)<=3)return resolve();if(Date.now()>end)return reject(Error('Probability pull missed teacher anchor'));requestAnimationFrame(check)}check()}),probRatio);
+  await probLearner.f.getByRole('button',{name:'Свой экран'}).click();await ready(probLearner);await probLearner.f.locator('#p2 .bank-next').click();await ready(probLearner);const ownProb=await probView(probLearner,2);
+  assert.notDeepEqual(ownProb,await probView(probTeacher,2));
+  await probLearner.f.locator('[data-board-tool="pen"]').click();const probDraw=probLearner.f.locator('#prob5-grid-p2');await probDraw.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));const probBox=await probDraw.boundingBox();assert.ok(probBox&&probBox.width>100);
+  const probPair=await probDraw.evaluate(el=>{const r=el.getBoundingClientRect(),ink=document.querySelector('#globalBoard');for(const fy of [.35,.45,.55,.65])for(const fx of [.35,.45,.55,.65]){const x=r.left+r.width*fx,y=r.top+r.height*fy,x2=x+50,y2=y+25;if(document.elementFromPoint(x,y)===ink&&document.elementFromPoint(x2,y2)===ink)return {x:x-r.left,y:y-r.top,x2:x2-r.left,y2:y2-r.top}}return null});assert.ok(probPair,'visible probability pen target');
+  await probLearner.p.mouse.move(probBox.x+probPair.x,probBox.y+probPair.y);await probLearner.p.mouse.down();await probLearner.p.mouse.move(probBox.x+probPair.x2,probBox.y+probPair.y2,{steps:10});await probLearner.p.mouse.up();await ready(probLearner);await probLearner.f.locator('#globalBoard path[data-stroke-id]').first().waitFor({state:'attached',timeout:15000});
+  assert.equal(await probTeacher.f.locator('#globalBoard path[data-stroke-id]').count(),0);
+  await probLearner.c.close();const probRestored=await open('student',students[0].accessToken,prob,null,true);await probRestored.f.getByRole('button',{name:'Свой экран'}).click();await expectProbView(probRestored,2,ownProb);await probRestored.f.locator('#globalBoard path[data-stroke-id]').first().waitFor({state:'attached'});
+  await probRestored.f.getByRole('button',{name:'Общий экран'}).click();await expectProbView(probRestored,1,await probView(probTeacher,1));assert.equal(await probRestored.f.locator('#globalBoard path[data-stroke-id]').count(),0);
+  for(const x of [probTeacher,probRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
+  assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 fifth probability guide, deterministic cards, local answer, teacher pull, private ink and restore, no result writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
