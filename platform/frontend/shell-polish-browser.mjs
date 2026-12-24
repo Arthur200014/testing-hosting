@@ -125,7 +125,8 @@ try{
  await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForSelector('[data-motion-effective="on"]');
  if(await canvas.getAttribute('data-engine')==='webgl')await p.waitForSelector('[data-tas-liquid][data-running="true"]');
  else console.log('WebGL unavailable in this browser: only CSS fallback and effective motion state verified');
- await p.mouse.click(1000,190);await grab('animated-copper');
+ // B6 now places real quick actions at the old coordinate; click the noninteractive greeting instead.
+   await p.locator('.tas-home-hero').click();await grab('animated-copper');
  // The new content and focus are immediate. Only a pointer route selection reveals its safe content together.
  const entries=()=>p.evaluate(()=>window.shellEntrances);
  assert.equal((await entries()).length,0,'reduced-motion initial login unexpectedly animated');
