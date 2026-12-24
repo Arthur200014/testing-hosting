@@ -326,7 +326,10 @@ svg .p5-selected{outline:none!important;filter:drop-shadow(0 0 4px #e9ae24) brig
  <div class="prob5-practice" data-prob-topic="p4" data-mode="two"><div class="prob5-heading"><div class="bank-switch"><button class="bank-prev" type="button" aria-label="Предыдущий прототип">‹</button><span class="bank-current"></span><button class="bank-next" type="button">Следующий прототип ›</button></div><div class="prob5-modes"><button type="button" data-mode="one">1 задача</button><button type="button" data-mode="two" class="active">2 задачи</button></div></div><div class="prob5-cards"><article class="prob5-card" data-index="0"><div class="prob5-card-head"><button type="button" class="prob5-new">↻ Другие числа</button></div><div class="prob5-question"></div><div class="prob5-answer-row"><input class="prob5-input" type="text" inputmode="decimal" maxlength="35" autocomplete="off" placeholder="Ответ" aria-label="Ваш ответ"><button class="prob5-check" type="button">Проверить</button><button class="prob5-solve" type="button" aria-expanded="false">Решение</button><span class="prob5-feedback" aria-live="polite"></span></div><div class="prob5-detail hidden"></div></article><article class="prob5-card" data-index="1"><div class="prob5-card-head"><button type="button" class="prob5-new">↻ Другие числа</button></div><div class="prob5-question"></div><div class="prob5-answer-row"><input class="prob5-input" type="text" inputmode="decimal" maxlength="35" autocomplete="off" placeholder="Ответ" aria-label="Ваш ответ"><button class="prob5-check" type="button">Проверить</button><button class="prob5-solve" type="button" aria-expanded="false">Решение</button><span class="prob5-feedback" aria-live="polite"></span></div><div class="prob5-detail hidden"></div></article></div><div class="prob5-grid" id="prob5-grid-p4" data-board-anchor="prob5-grid-p4"></div></div></section>
 <section class="chapter" id="p5" data-board-anchor="p5"><header class="chapter-head"><div><h2>Несколько сценариев</h2><p>Перечислить все подходящие последовательности</p></div></header><div class="theory"><div class="bank-theory"></div></div><div class="tip"><b>💡 Лайфхак</b><span class="bank-tip"></span></div>
  <div class="prob5-practice" data-prob-topic="p5" data-mode="two"><div class="prob5-heading"><div class="bank-switch"><button class="bank-prev" type="button" aria-label="Предыдущий прототип">‹</button><span class="bank-current"></span><button class="bank-next" type="button">Следующий прототип ›</button></div><div class="prob5-modes"><button type="button" data-mode="one">1 задача</button><button type="button" data-mode="two" class="active">2 задачи</button></div></div><div class="prob5-cards"><article class="prob5-card" data-index="0"><div class="prob5-card-head"><button type="button" class="prob5-new">↻ Другие числа</button></div><div class="prob5-question"></div><div class="prob5-answer-row"><input class="prob5-input" type="text" inputmode="decimal" maxlength="35" autocomplete="off" placeholder="Ответ" aria-label="Ваш ответ"><button class="prob5-check" type="button">Проверить</button><button class="prob5-solve" type="button" aria-expanded="false">Решение</button><span class="prob5-feedback" aria-live="polite"></span></div><div class="prob5-detail hidden"></div></article><article class="prob5-card" data-index="1"><div class="prob5-card-head"><button type="button" class="prob5-new">↻ Другие числа</button></div><div class="prob5-question"></div><div class="prob5-answer-row"><input class="prob5-input" type="text" inputmode="decimal" maxlength="35" autocomplete="off" placeholder="Ответ" aria-label="Ваш ответ"><button class="prob5-check" type="button">Проверить</button><button class="prob5-solve" type="button" aria-expanded="false">Решение</button><span class="prob5-feedback" aria-live="polite"></span></div><div class="prob5-detail hidden"></div></article></div><div class="prob5-grid" id="prob5-grid-p5" data-board-anchor="prob5-grid-p5"></div></div></section>
-</main><script>window.GuideApp={toast(text,kind=''){const el=document.getElementById('globalToast');if(!el)return;el.textContent=text;el.className='global-toast show '+kind;clearTimeout(window.__p5Toast);window.__p5Toast=setTimeout(()=>el.className='global-toast',1800)},applySharedUi(){},applyInteraction(id,value){window.Probability5?.receive(id,value)},applyRemotePad(){}};
+</main><script>window.__prob5TasMode=new URLSearchParams(location.search).get('tas')==='1';window.__prob5TasEvent=null;
+function captureProb5TasEvent(event){if(window.__prob5TasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;window.__prob5TasEvent=event;}
+if(window.__prob5TasMode){window.addEventListener('message',captureProb5TasEvent);document.querySelectorAll('.prob5-practice').forEach(el=>{el.inert=true});for(const id of ['joinFab','lessonModal','boardToolbar']){const el=document.getElementById(id);if(el){el.inert=true;el.style.display='none'}}}
+window.GuideApp={toast(text,kind=''){const el=document.getElementById('globalToast');if(!el)return;el.textContent=text;el.className='global-toast show '+kind;clearTimeout(window.__p5Toast);window.__p5Toast=setTimeout(()=>el.className='global-toast',1800)},applySharedUi(){},applyInteraction(id,value){window.Probability5?.receive(id,value)},applyRemotePad(){}};
 document.getElementById('lessonTop').addEventListener('click',()=>document.getElementById('joinFab').click());
 document.getElementById('sessionMiniToggle').addEventListener('click',()=>document.getElementById('sessionPanel').classList.toggle('expanded'));
 document.getElementById('boardCollapse').addEventListener('click',()=>document.getElementById('boardToolbar').classList.toggle('collapsed'));
@@ -545,7 +548,8 @@ function graph(t){
 /* All exercise variants have computed answers and explicit numerical solutions. */
 /* Prototype-specific computed variants for the 17 examples in Ширяева 2027. */
 const V={};
-const vr=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+let variantRandom=Math.random;
+const vr=(a,b)=>a+Math.floor(variantRandom()*(b-a+1));
 const pick=a=>a[vr(0,a.length-1)];
 const fmt=n=>String(Number(Number(n).toFixed(4))).replace('.',',');
 const percent=n=>String(Number(Number(n).toFixed(3))).replace('.',',')+'%';
@@ -556,7 +560,18 @@ function task(n,params,q,ans,calcs,round=false){
  const b=BANK[n-1],sig=JSON.stringify(params);
  return {t:b.t,g:b.g,q:q+(round?' Ответ округлите до 4 знаков после запятой.':''),a:fmt(ans),exact:ans,steps:calcs,params,signature:sig};
 }
-function seedTask(kind){const b=BANK.find(x=>x.t===kind);return {...b,exact:Number(b.a.replace(',','.')),signature:'original-'+b.n,params:[]};}
+function seedTask(kind){const b=BANK.find(x=>x.t===kind);return {...b,exact:Number(b.a.replace(',','.')),signature:'original-'+b.n,params:[],...(window.__prob5TasMode?{tasSeed:0}:{})};}
+function seededTask(kind,seed){if(seed===0)return seedTask(kind);if(!Number.isSafeInteger(seed)||seed<1||seed>2147483647||!Object.hasOwn(V,kind))throw Error('Недопустимый вариант');
+ let x=seed>>>0;const old=variantRandom;variantRandom=()=>{x^=x<<13;x^=x>>>17;x^=x<<5;return(x>>>0)/4294967296};
+ try{return {...V[kind](),tasSeed:seed}}finally{variantRandom=old;}
+}
+function variantSeed(){return 1+Math.floor(Math.random()*2147483647)}
+function tasView(k){const v=state[k];return {kind:v.kind,mode:v.mode,seeds:v.tasks.map(t=>t.tasSeed),revealed:v.revealed||[false,false],visStep:v.visStep||[0,0]};}
+function applyTasView(k,v){const prior=state[k];if(prior&&JSON.stringify(tasView(k))===JSON.stringify(v))return;
+ state[k]={kind:v.kind,mode:v.mode,tasks:v.seeds.map(seed=>seededTask(v.kind,seed)),revealed:v.revealed.slice(),visStep:v.visStep.slice(),rev:prior?.rev||0};draw(k);
+}
+function clearTasAnswers(){for(const card of document.querySelectorAll('.prob5-card')){card.querySelector('.prob5-input').value='';const hint=card.querySelector('.prob5-feedback');hint.className='prob5-feedback';hint.textContent='';}sharedAnswers.clear();}
+
 V['p05-01']=()=>{const a=vr(15,33),b=vr(12,29),v=(a+b)/100;
  return task(1,[a,b],'На экзамене вероятность вопроса по теме «Неравенства» равна '+pc(a)+', по теме «Функции» — '+pc(b)+'. Темы не пересекаются. Найдите вероятность вопроса по одной из этих тем.',v,[step('События несовместимы','P(A или B)=P(A)+P(B)'),step('Сложение',pc(a)+' + '+pc(b)+' = '+fmt(v))]);
 };
@@ -964,9 +979,10 @@ window.addEventListener('guide:prob5:result',e=>showOutcome(e.detail));
 function availableVariantKinds(k){return availableKinds(k).filter(t=>typeof V[t]==='function')}
 function newVariant(kind,previous,other){
  for(let i=0;i<80;i++){
-  const t=V[kind]();
-  if(t.signature!==previous?.signature&&t.signature!==other?.signature)return t;
+  const t=window.__prob5TasMode?seededTask(kind,variantSeed()):V[kind]();
+  if(t.signature!==previous?.signature&&t.signature!==other?.signature&&(!window.__prob5TasMode||t.tasSeed!==previous?.tasSeed&&t.tasSeed!==other?.tasSeed))return t;
  }
+ if(window.__prob5TasMode){let seed=variantSeed();while(seed===previous?.tasSeed||seed===other?.tasSeed)seed=seed===2147483647?1:seed+1;return seededTask(kind,seed)}
  return V[kind]();
 }
 function draw(k){
@@ -1005,6 +1021,7 @@ function send(k){
  const v=state[k];
  v.rev=Math.max(Date.now(),(Number(v.rev)||0)+1);
  draw(k);
+ if(window.__prob5TasMode){window.dispatchEvent(new CustomEvent('tas:prob5-chapter',{detail:{chapter:'p'+k,value:tasView(k)}}));return;}
  window.dispatchEvent(new CustomEvent('guide:interaction',{
   detail:{id:'prob5-p'+k,value:JSON.parse(JSON.stringify(v))}
  }));
@@ -1030,7 +1047,7 @@ for(let k=1;k<=5;k++){
  const root=document.querySelector('#p'+k);
  if(!root)continue;
  const kind=availableVariantKinds(k)[0],first=seedTask(kind);
- state[k]={kind,mode:'two',tasks:[first,newVariant(kind,first)],revealed:[false,false],rev:0};
+ state[k]={kind,mode:'two',tasks:[first,window.__prob5TasMode?seededTask(kind,100+k):newVariant(kind,first)],revealed:[false,false],rev:0};
  draw(k);
  function switchPrototype(direction){
   const kinds=availableVariantKinds(k),index=kinds.indexOf(state[k].kind),kind=kinds[(index+direction+kinds.length)%kinds.length];
@@ -1049,6 +1066,7 @@ for(let k=1;k<=5;k++){
  }));
 
  function publishCard(card,i,status){
+  if(window.__prob5TasMode)return; // Numeric practice answers remain local only.
   const task=state[k].tasks[i];if(!task)return;
   window.dispatchEvent(new CustomEvent('guide:prob5:answer',{detail:{
    chapter:k,index:i,taskKey:answerKey(task),text:card.querySelector('.prob5-input').value.slice(0,35),status,updatedAt:Date.now()
@@ -1076,6 +1094,7 @@ for(let k=1;k<=5;k++){
    const n=raw!==''?Number(raw):NaN,valid=Number.isFinite(n),correct=valid&&Math.abs(n-Number(task.a.replace(',','.')))<0.000051;
    const hint=card.querySelector('.prob5-feedback');hint.textContent=correct?'✓ Верно':valid?'✕ Неверно':'Введите число';hint.className='prob5-feedback '+(correct?'good':'bad');
    if(!valid)return;
+   if(window.__prob5TasMode){showOutcome({correct,name:'Ваш ответ',eventId:'local-'+Date.now()+'-'+Math.random().toString(36).slice(2)});return;}
    publishCard(card,i,correct?'correct':'wrong');
    window.dispatchEvent(new CustomEvent('guide:prob5:checked',{detail:{
     chapter:k,index:i,taskKey:answerKey(task),correct,
@@ -1095,9 +1114,11 @@ for(let k=1;k<=5;k++){
   }
  });
 }
-window.Probability5={state,receive,publishAll,resetAll,BANK,META,V,generateVariant:kind=>V[kind](),newVariant,steps,syncAnswers,applyLocalAnswer,resetAnswers};
+window.Probability5={state,receive,publishAll,resetAll,BANK,META,V,generateVariant:kind=>V[kind](),newVariant,steps,syncAnswers,applyLocalAnswer,resetAnswers,...(window.__prob5TasMode?{tasView,applyTasView,clearTasAnswers,seededTask}:{})};
 })();
 </script><script type="module">
+if(window.__prob5TasMode){import('../../shared/interactive/v1/probability5-tas-page.mjs').then(m=>m.startProbability5TasPage()).catch(()=>{document.getElementById('sessionPanel')?.classList.add('show');const status=document.getElementById('sessionStatus');status.style.setProperty('display','inline-block','important');status.textContent='TAS · Подключение недоступно';});}
+else {
 
 
 const firebaseConfig={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomain:"ega-mathematica.firebaseapp.com",databaseURL:"https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ega-mathematica",storageBucket:"ega-mathematica.firebasestorage.app",messagingSenderId:"177632223541",appId:"1:177632223541:web:fbc532216359e34665ec7c",measurementId:"G-K9FZYGKPZS"};
@@ -1382,4 +1403,5 @@ $('#joinFab').onclick=requestLesson;$('#changeStudentBtn').onclick=()=>{clearStu
  }
  showJoin(true);
 })();
+}
 </script></body></html>
