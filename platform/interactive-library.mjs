@@ -1,7 +1,7 @@
 import {createInteractiveSessionClient} from './interactive-session-client.mjs';
 import {createSandboxedInteractiveFrame} from './interactive-lesson-broker.mjs';
 const formulaId='ege-task17-planimetry-kitchen-v1';
-const trigTheoryId='ege13-trig-diary-shared-guide-v1';
+const finiteGuideIds=new Set(['ege13-trig-diary-shared-guide-v1','ege07-mud-academy-trig-any-angle-guide']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const modes=Object.freeze({'teacher-led':'Учитель ведёт','shared':'Общая работа','personal':'Самостоятельная работа'});
 const key=c=>c.kind+'/'+c.id;
@@ -26,7 +26,7 @@ export function createAssignment({material,klass,mode,participantIds,requestId})
  const allowed=new Set(klass.members?.filter(m=>m.isApproved).map(m=>m.membershipId));
  if(!Array.isArray(participantIds)||!participantIds.length||participantIds.length>100||new Set(participantIds).size!==participantIds.length||participantIds.some(x=>!uuid.test(x)||!allowed.has(x)))throw new Error('Выберите доступных учеников.');
  if(material.id==='ege-task17-planimetry-tasks-v1'&&participantIds.length>2)throw new Error('Для задачника выберите одного или двух учеников.');
- if(material.id===trigTheoryId&&participantIds.length>2)throw new Error('Для тригонометрической окружности выберите одного или двух учеников.');
+ if(finiteGuideIds.has(material.id)&&participantIds.length>2)throw new Error('Для этого гайда выберите одного или двух учеников.');
  if(material.id===formulaId&&participantIds.length>2)throw new Error('Для кухни формул выберите одного или двух учеников.');
  return {requestId,materialId:material.id,materialVersion:material.version,mode,classKind:klass.kind,classId:klass.id,participantIds:[...participantIds].sort()};
 }
@@ -89,7 +89,7 @@ export function createInteractiveLibrary({origin,role,getToken,getClasses,fresh=
    if(!formulaOnly)form.append(select('Учебный материал',[['','Выберите интерактив'],...catalog.map(m=>[m.id,m.title])],materialId,v=>{materialId=v;pending=null;paint();},'material'));
    form.append(select('Режим',Object.entries(modes),mode,v=>{mode=v;pending=null;},'mode'));
    const fields=node('fieldset',null,'stack');fields.disabled=saving;fields.append(node('legend',directFormula17?'Участники · 1 или 2 ученика':'Участники'));
-   const limitChoices=()=>{if(directFormula17||materialId===trigTheoryId)for(const box of fields.querySelectorAll('input'))box.disabled=!box.checked&&members.length>=2;};
+   const limitChoices=()=>{if(directFormula17||finiteGuideIds.has(materialId))for(const box of fields.querySelectorAll('input'))box.disabled=!box.checked&&members.length>=2;};
    for(const m of klass?.members?.filter(m=>m.isApproved)||[]){
     const label=node('label',null,'row'),box=node('input');box.type='checkbox';box.checked=members.includes(m.membershipId);
     box.onchange=()=>{members=box.checked?[...new Set([...members,m.membershipId])]:members.filter(x=>x!==m.membershipId);pending=null;limitChoices();save.disabled=!klass||!materialId||!members.length||saving||loading;};
