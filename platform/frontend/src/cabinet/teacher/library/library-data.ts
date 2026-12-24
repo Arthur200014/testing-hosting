@@ -17,7 +17,7 @@ export type Write={path:string;body:Record<string,unknown>;keys:string[];kind:st
 export type RecordingContext={classId:string;classKind:'individual'|'group';lessonId:string};
 export const recordingContext=(data:LibraryData,context:RecordingContext|null|undefined)=>resolveRecordingContext(data,context) as {owner:{title:string};lesson:TeacherLessonView;canWrite:boolean}|null;
 export type LinkClass={id:string;kind:'individual'|'group';title:string};
-export const libraryLinkClasses=(d:LibraryData):LinkClass[]=>[...(d.classes??[]).filter(c=>!c.isArchived).map(c=>({id:c.id,kind:'individual' as const,title:c.title||c.studentName})),...(d.groups??[]).filter(c=>!c.isArchived).map(c=>({id:c.id,kind:'group' as const,title:c.title}))];
+export const libraryLinkClasses=(d:LibraryData):LinkClass[]=>[...(d.classes??[]).filter(c=>!c.isArchived).map(c=>({id:c.id,kind:'individual' as const,title:c.title||c.studentName||'Класс'})),...(d.groups??[]).filter(c=>!c.isArchived).map(c=>({id:c.id,kind:'group' as const,title:c.title}))];
 export type LibraryAction={kind:'link-class';target?:Pick<LinkClass,'id'|'kind'>}|{kind:'filter';patch:Partial<Filters>}|{kind:'page';direction:1|-1;cursor:boolean}|{kind:'select';key:string}|{kind:'section';section:'materials'|'recordings'|'interactives'}|{kind:'assign';taskId:string;target:Target}|{kind:'retry'|'recording-return'|'recording-all'|'create-template'};
 export type UploadDraft={file:File;title:string;requestId:string};
 export const entries=(d:LibraryData)=>libraryEntries(d) as Entry[];

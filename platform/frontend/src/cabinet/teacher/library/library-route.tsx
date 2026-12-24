@@ -1,3 +1,5 @@
+import {RouteSearch} from '../route-search';
+import {FormHeading} from '../../shared/FormPresentation';
 import {noticeReadState} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
 import {DateReadout} from '../../shared/DateReadout';
@@ -50,14 +52,14 @@ function FormModal({title,children,onCancel,canCancel,confirmDanger=false}:{titl
  const ref=useRef<HTMLDialogElement>(null);
  useNativeDialog(ref);
  useLayoutEffect(()=>{if(confirmDanger)ref.current?.querySelector<HTMLButtonElement>('[data-confirm-cancel]')?.focus();},[confirmDanger]);
- return <dialog ref={ref} aria-label={title} className="tas-lib-dialog" onCancel={e=>{e.preventDefault();if(canCancel)onCancel();}}><header><h2>{title}</h2><IconButton icon="close" label="Закрыть" disabled={!canCancel} onClick={onCancel}/></header>{children}</dialog>;
+ return <dialog ref={ref} aria-label={title} className="tas-lib-dialog" onCancel={e=>{e.preventDefault();if(canCancel)onCancel();}}><header><FormHeading icon={confirmDanger?"trash":"library"} title={title}/><IconButton icon="close" label="Закрыть" disabled={!canCancel} onClick={onCancel}/></header>{children}</dialog>;
 }
 export function TeacherLibraryRoute(p:Props){
  const {data,filters,status,section,page}=p;
  const tabPrefix=useId(),availableTabs=libraryTabs.filter(t=>t.id!=='interactives'||p.interactiveEnabled||section==='interactives');
  const [density,setDensity]=useState<'grid'|'list'>('grid');
  const [advanced,setAdvanced]=useState(false),[addExpanded,setAddExpanded]=useState(false);
- const advancedId=useId(),floatingFilters=useFloatingFilters(advanced,setAdvanced,540);
+ const advancedId=useId(),floatingFilters=useFloatingFilters(advanced,setAdvanced);
  const addId=useId(),addTrigger=useRef<HTMLButtonElement>(null);
  const closeAdd=()=>{if(addExpanded){setAddExpanded(false);if(addTrigger.current?.offsetWidth)addTrigger.current.focus();}};
  const detailRef=useRef<HTMLElement>(null),sectionRef=useRef<HTMLDivElement>(null),selectionOpener=useRef<HTMLButtonElement|null>(null),previewIntent=useRef('');
@@ -100,8 +102,8 @@ export function TeacherLibraryRoute(p:Props){
   {notice&&<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
   {availableTabs.map(t=><RouteTabPanel key={t.id} prefix={tabPrefix} tab={t.id} active={t.id===section} className="tlib-panel">
   {t.id===section&&<div ref={sectionRef} className="tlib-body">
-  {section==='materials'&&<section data-tas-surface className={"tas-lib-tools"+(advanced?" show-advanced":"")}><div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tlib-ctl tas-lib-search tas-filter-anchor">
-   <label><input aria-label="Поиск" type="search" value={filters.query} onChange={e=>{void Promise.resolve(p.onAction({kind:'filter',patch:{query:e.target.value,selected:''}})).catch(()=>setNotice('Не удалось выполнить поиск.'));}} placeholder="Поиск: название, условие или ссылка"/></label>
+  {section==='materials'&&<section aria-label="Поиск и категории материалов" className={"tas-lib-tools"+(advanced?" show-advanced":"")}><div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tlib-ctl tas-lib-search tas-filter-anchor">
+   <RouteSearch aria-label="Поиск" value={filters.query} onChange={e=>{void Promise.resolve(p.onAction({kind:'filter',patch:{query:e.target.value,selected:''}})).catch(()=>setNotice('Не удалось выполнить поиск.'));}} placeholder="Поиск материалов"/>
    <button ref={floatingFilters.toggle} type="button" className="tlib-filter" aria-controls={advancedId} aria-label={'Дополнительные фильтры'+([filters.folderId,filters.programId,filters.sort!=='newest'].some(Boolean)?' · активны':'')} aria-expanded={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'Скрыть':'Фильтры'+([filters.folderId,filters.programId,filters.sort!=='newest'].filter(Boolean).length?' · активны':'')}</button>
    <div id={advancedId} className="tlib-adv tas-filter-float">
    <label>Папка<TasSelect value={filters.folderId} onChange={e=>dispatch({kind:'filter',patch:{folderId:e.target.value,selected:''}})}><option value="">Все папки</option><option value="unfiled">Без папки</option>{data.libraryFolders?.map(f=><option key={f.id} value={f.id}>{f.title}</option>)}</TasSelect></label>
@@ -122,7 +124,7 @@ export function TeacherLibraryRoute(p:Props){
    {selected.kind==='material'&&<details><summary>Управление материалом</summary>{selected.canManage&&<div className="tlib-ctl"><IconButton icon="edit" label={'Переименовать: '+selected.title} onClick={()=>setModal({kind:'rename',entry:selected})}/><button type="button" onClick={()=>setModal({kind:'move',entry:selected})}>Переместить</button><IconButton icon="trash" tone="danger" label={'Удалить: '+selected.title} disabled={!!bindings(selected,data).length} onClick={()=>setModal({kind:'delete',entry:selected})}/></div>}{bindings(selected,data).map(b=><div key={b.key} className="tlib-bind"><span>{b.label}</span><button type="button" disabled={busy} onClick={()=>void unlink(selected,b.key)}>Снять привязку</button></div>)}</details>}
    </>:null}</aside></div><footer className="tlib-storage"><span>Хранилище · {sizeLabel(usedBytes(data))} из 100 МБ</span><progress aria-label="Занято места файлами" max={104857600} value={usedBytes(data)}/></footer></>:<section data-tas-surface className="tas-lib-tools">
   {p.recordingContext&&<section><h2>{context?context.owner.title+' · '+(context.lesson.title||'Занятие'):'Занятие больше недоступно'}</h2><div className="tlib-ctl"><button type="button" onClick={()=>dispatch({kind:'recording-return'})}>К занятию</button><button type="button" onClick={()=>dispatch({kind:'recording-all'})}>Вся библиотека записей</button></div>{context&&!context.canWrite&&<p>Класс архивирован. Записи доступны только для просмотра.</p>}</section>}
-  <div className="tlib-ctl"><label><input aria-label="Поиск записей" placeholder="Поиск записей" type="search" value={recordQuery} onChange={e=>setRecordQuery(e.target.value)}/></label><label>Класс<TasSelect disabled={!!p.recordingContext} value={recordClass} onChange={e=>setRecordClass(e.target.value)}><option value="">Все классы</option>{data.classes?.map(c=><option key={c.id} value={'individual:'+c.id}>{c.title}</option>)}{data.groups?.map(c=><option key={c.id} value={'group:'+c.id}>{c.title}</option>)}</TasSelect></label></div>
+  <div className="tlib-ctl"><RouteSearch aria-label="Поиск записей" placeholder="Поиск записей" value={recordQuery} onChange={e=>setRecordQuery(e.target.value)}/>{!p.recordingContext&&<label><TasSelect aria-label="Класс" value={recordClass} onChange={e=>setRecordClass(e.target.value)}><option value="">Все классы</option>{data.classes?.map(c=><option key={c.id} value={'individual:'+c.id}>{c.title}</option>)}{data.groups?.map(c=><option key={c.id} value={'group:'+c.id}>{c.title}</option>)}</TasSelect></label>}</div>
   <p>Записи находятся у внешнего источника. Права просмотра настраиваются отдельно.</p>{records.map(r=><article key={r.id} className="tlib-bind"><div><strong>{r.title}</strong><p>{r.isAvailable?(r.accessUntil?'Срок выдачи: '+new Date(r.accessUntil).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'Без ограничения по времени'):'Выдача ссылки закрыта'}</p>{source?.id===r.id&&<a href={source.url} target="_blank" rel="noopener noreferrer">Открыть источник ↗</a>}</div><button type="button" disabled={busy} onClick={()=>openSource(r.id)}>Получить ссылку</button><IconButton icon="edit" label={'Изменить запись: '+r.title} disabled={!!p.recordingContext&&!context?.canWrite||!recordingOptions(data,p.recordingContext).some(o=>o.id===r.lessonId)} onClick={()=>setModal({kind:'recording',row:r})}/></article>)}{!records.length&&<div><p>{recordQuery||recordClass?'Записей по выбранным условиям нет.':'Записей занятий пока нет.'}</p>{recordQuery||recordClass?<button type="button" onClick={()=>{setRecordQuery('');setRecordClass('');}}>Сбросить фильтры</button>:(!p.recordingContext||context?.canWrite)&&<button type="button" onClick={()=>setModal({kind:'recording',row:null})}>Добавить запись</button>}</div>}</section>}
   </div>}
   </RouteTabPanel>)}

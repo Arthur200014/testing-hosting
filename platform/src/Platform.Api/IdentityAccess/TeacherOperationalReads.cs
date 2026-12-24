@@ -19,7 +19,7 @@ internal static class TeacherOperationalReads
         return individual.Where(c=>pupils.Any(m=>m.WorkspaceId==c.WorkspaceId&&m.Id==c.StudentMembershipId&&m.StudentId==c.StudentId))
             .OrderBy(x=>x.Title).ThenBy(x=>x.Id)
             .Select(x=>new TeacherClassView(x.Id,x.Title,x.Description,x.Kind,x.StudentMembershipId,
-                x.StudentMembership.Student.DisplayName,x.StudentMembership.ProgramId,x.StudentMembership.Program.DisplayName,
+                x.StudentMembership!.Student.DisplayName,x.StudentMembership.ProgramId,x.StudentMembership.Program.DisplayName,
                 x.IsArchived,x.CreatedAt,x.DurationMinutes,null,null,null,x.AllowLessonChat,x.AllowPrivateMessages,
                 x.Revision,x.CoverStyle,null,null,null)).ToListAsync(ct);
     }

@@ -20,9 +20,8 @@ export function getBoardEntries(data:TeacherBoardCatalogData|null):BoardEntry[]{
   const persistent=(row:{id:string;title:string})=>guid.test(row.id)&&typeof row.title==='string';
   return classBoardEntries({classes:data.classes.filter(persistent),groups:data.groups.filter(persistent)});
 }
-export function boardPage(entries:readonly BoardEntry[],query:string,selection:string,number:number):BoardPage{
+export function boardPage(entries:readonly BoardEntry[],query:string,number:number):BoardPage{
   const term=query.trim().toLocaleLowerCase('ru-RU');
-  const matches=entries.filter(row=>(!selection||boardKey(row)===selection)&&
-    (!term||row.title.toLocaleLowerCase('ru-RU').includes(term)));
+  const matches=term?entries.filter(row=>row.title.toLocaleLowerCase('ru-RU').includes(term)):entries;
   return collectionPage(matches,{boards:number},'boards',6);
 }

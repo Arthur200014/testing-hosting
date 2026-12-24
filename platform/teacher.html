@@ -794,9 +794,9 @@
         $('classRepresentativesDialog').close();
         resetCollections(...Object.keys(collectionPages));Object.assign(boardFilters, { search:'', classId:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
-        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.newStudentOpen=false;state.studentSaving=false;state.createdStudentMembership='';state.createdStudentPricing=null;state.rosterArchived=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
+        state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
-        state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.pending = {}; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classDraftStudent=null;state.classCreatedInvite=null;state.classCreationBusy=false; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.calendarHistoryOpen=false; state.periodPreview=null;
+        state.viewLoadId++; state.token = ''; state.expiresAt = ''; state.pending = {}; state.resultStudent = ''; state.reportStudent = ''; state.editStudent = ''; state.editSnapshot = null; state.editLesson = null; state.classSearch = ''; state.classTab = 'classes'; state.classDetailTab = 'summary'; state.classStatsMonth = calendarDay().slice(0,7); state.classStatsType='all';state.classStatsSort='attention';state.classStatsMobile='summary';state.classStatsAttention=false;resetClassStatsPage(); state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.groupCreate = false; state.classCreationBusy=false; state.learningModal = false; state.classCreate = false; state.lessonPlan = null; state.scheduleEdit = null; state.calendarDate = calendarDay(); state.calendarMode = 'day'; state.calendarHistoryOpen=false; state.periodPreview=null;
         document.body.classList.remove('calendar-plan-open','roster-drawer-open','hw-drawer-open','finance-dialog-open');
         $('app').classList.remove('home-rail-collapsed');
         $('collapseRail').setAttribute('aria-expanded','true'); $('collapseRail').setAttribute('aria-label','Свернуть меню'); $('collapseRail').textContent='«';
@@ -927,7 +927,6 @@
         setTasBusy($('teacherMain'),false);
         const failed = results.find(result => result.status === 'rejected');
         if (failed) showNotice(failed.reason.message, true);
-        else if (state.createdStudentMembership) showNotice('Ученик создан. Настройте класс и отправьте ссылку.');
         else { $('notice').hidden = true; delete $('notice').dataset.tasQuiet; }
         render();
       }
@@ -938,11 +937,9 @@
       function setView(view) {
         if (state.restrictedPilot && !state.financeRead && ['invoices','subscriptions','report'].includes(view)) view='home';
         if(state.classCreationBusy)return Promise.resolve();
-        if(state.view==='overview'&&view!=='overview'&&state.classDraftStudent){if(!confirm('Ученик уже создан. Покинуть форму класса?'))return Promise.resolve();state.classCreatedInvite=state.classDraftStudent;state.classDraftStudent=null;}
         if(state.view==='report'&&view!=='report'&&state.finance.dialog){state.finance.dialog='';uiMotion.cancel($('financeDialog'));}
         if(state.view==='homework'&&view!=='homework'&&state.hwDraft&&!closeHomeworkDrawer())return Promise.resolve();
         if(state.view==='homework'&&view!=='homework'&&document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённое задание?'))return Promise.resolve();
-        if(state.view==='students'&&view!=='students'&&(state.newStudentOpen||state.createdStudentMembership)&&!closeNewStudent()) return Promise.resolve();
         if (state.view !== view && document.querySelector('#teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]') &&
             !confirm('Отменить несохранённые изменения?')) return Promise.resolve();
         if (view === 'boards' && !lessonBoard.enabled) return Promise.resolve();
@@ -1018,13 +1015,13 @@
       const teacherClasses = () => {
         const persisted = (state.data.classes || []).map(item => {
           const student = (state.data.students || []).find(x => x.membershipId === item.studentMembershipId) || {
-            membershipId: item.studentMembershipId, studentName: item.studentName,
+            membershipId: item.studentMembershipId, studentName: item.studentName || 'По приглашению',
             programId: item.programId, programName: item.programName
           };
           return { ...item, student,
             nextLesson:(state.data.lessons || []).filter(l => l.individualClassId === item.id &&
               new Date(l.lessonAt) >= new Date()).sort((a,b)=>new Date(a.lessonAt)-new Date(b.lessonAt))[0] ||
-              participantLesson(item.studentMembershipId, true),
+              (item.studentMembershipId?participantLesson(item.studentMembershipId, true):null),
             persistent: true };
         });
         const assigned = new Set(persisted.map(x => x.studentMembershipId));
@@ -1584,7 +1581,7 @@
         const tab = classDetailTabs.some(x => x[0] === state.classDetailTab) ? state.classDetailTab : 'summary';
         const metadata = `<div class="class-info-grid">
           <div class="class-info-panel"><h3>Об обучении</h3>
-            <p><span class="muted">Ученик:</span> <button type="button" class="class-text-link" data-open-student="${safe(item.studentMembershipId)}">${safe(item.student.studentName)}</button></p>
+            <p><span class="muted">Ученик:</span> ${item.studentMembershipId?`<button type="button" class="class-text-link" data-open-student="${safe(item.studentMembershipId)}">${safe(item.student.studentName)}</button>`:'По приглашению'}</p>
             <p><span class="muted">Программа:</span> ${safe(item.student.programName)}</p>
             <p><span class="muted">Цель:</span> ${safe(item.student.targetScore || item.student.targetGrade || 'не указана')}</p>
             ${item.description ? `<p><span class="muted">Описание:</span> <span data-class-description>${safe(item.description)}</span></p>` : ''}
@@ -1615,7 +1612,7 @@
           homework: classNativeTasksTab(item),
           payment: `<section class="class-subsection class-feature-note"><h3>Оплата</h3>
             <p>${item.priceAmount == null ? 'Стоимость не задана.' : 'Условие: ' + safe(item.priceAmount) + ' ' + safe(item.priceCurrency) + (item.priceBasis === 'month' ? ' в месяц' : ' за занятие')}</p>
-            <button type="button" class="secondary" data-invoices-for="${safe(item.studentMembershipId)}">Счета ученика</button></section>`,
+            ${item.studentMembershipId?`<button type="button" class="secondary" data-invoices-for="${safe(item.studentMembershipId)}">Счета ученика</button>`:''}</section>`,
           information: `<section class="class-subsection">${metadata}
             ${item.persistent ? classInvitePanel(item) : '<p class="muted small">Это карточка ученика. Нажмите «Создать класс», чтобы пригласить его по ссылке и сохранить историю.</p>'}
             ${representativesShortcut(item)}
@@ -1717,7 +1714,7 @@
             </section>
             <p class="muted small class-end-note">Нажатие «Создать» сохранит класс и его настройки. При отмене ни приглашения, ни платежи, ни занятия не создаются.</p>
             <div class="class-create-actions"><button class="primary" type="submit" ${students.length ? '' : 'disabled'}>Создать</button><button class="secondary" type="button" data-cancel-class>Отменить</button></div>
-          </form>${students.length ? '' : '<p class="muted small">Сначала добавьте активного ученика.</p>'}</section>`;
+          </form>${students.length ? '' : '<p class="muted small">Ученик должен зарегистрироваться по ссылке из класса.</p>'}</section>`;
       }
       // Reuse the exact create controls and validation semantics when editing a class.
       function individualClassEdit(item) {
@@ -1826,38 +1823,20 @@
         root.querySelector('h1').insertAdjacentHTML('afterend','<p class="class-create-kind">'+(group?'Групповое обучение':'Индивидуальное обучение')+'</p>');
         form.querySelector('.class-record-section')?.remove();
         const section=form.querySelector('.class-invitation-section');
-        section.querySelector('.class-section-top').innerHTML='<h3>'+(group?'Участники группы':'Ученик')+'</h3><p class="class-setting-note">'+(group?'Добавьте уже созданных учеников или пригласите их после сохранения.':'Выберите ученика из списка или заполните данные нового.')+'</p>';
+        section.querySelector('.class-section-top').innerHTML='<h3>'+(group?'Участники группы':'Ученик')+'</h3><p class="class-setting-note">'+(group?'Добавьте уже созданных учеников или пригласите их после сохранения.':'Сохраните класс и скопируйте ссылку. Новый ученик сам введёт имя при регистрации.')+'</p>';
         if(group){const firstSettings=form.querySelector('[data-settings-toggle="price"]')?.closest('.class-ref-section');const capacity=form.querySelector('.group-settings');if(firstSettings){form.insertBefore(section,firstSettings);if(capacity)form.insertBefore(capacity,firstSettings);}}
         if(!group){
-          const existing=section.querySelector('.class-student-picker');
-          existing.dataset.classExisting='';
-          existing.querySelector('.class-section-label').textContent='Из списка учеников';
-          const canUseExisting=(state.data.students||[]).length>0;
-          section.querySelector('.class-section-contents').insertAdjacentHTML('afterbegin','<label class="class-student-mode"><span>Ученика</span><select name="studentMode"><option value="existing" '+(canUseExisting?'selected':'disabled')+'>Выбрать существующего</option><option value="new" '+(!canUseExisting?'selected':'')+'>Создать нового</option></select></label>');
-          const disabled=canUseExisting?'disabled':'';
-          existing.insertAdjacentHTML('afterend',`<fieldset data-class-new ${canUseExisting?'hidden disabled':''}><legend class="visually-hidden">Данные нового ученика</legend>
-            <label><span>Имя ученика *</span><input name="studentName" maxlength="200" required placeholder="Имя и фамилия"></label>
-            <label><span>Программа *</span><select name="programId" required>${options(state.data.programs||[],'id','displayName')}</select></label>
-            <div class="unified-pair"><label><span>Класс</span><input name="grade" maxlength="32" placeholder="11"></label><label><span>Целевой балл</span><input name="targetScore" maxlength="32" placeholder="85+"></label></div>
-            <div class="unified-pair"><label><span>Начальный балл</span><input name="initialScore" maxlength="32"></label><label><span>Целевая оценка</span><input name="targetGrade" maxlength="32"></label></div>
-            <label><span>Имя родителя</span><input name="parentName" maxlength="200"></label>
-            <div class="unified-pair"><label><span>Телефон</span><input name="contactPhone" type="tel" maxlength="100"></label><label><span>Мессенджер</span><input name="contactMessenger" maxlength="100"></label></div>
-            <label><span>Откуда появился</span><input name="contactSource" maxlength="200"></label><label><span>Заметки</span><textarea name="notes" maxlength="4096" rows="3"></textarea></label>
-          </fieldset><p class="class-create-recovery" data-class-recovery hidden></p>`);
-          if(!canUseExisting){existing.hidden=true;existing.querySelectorAll('select,button').forEach(el=>el.disabled=true);}
-          form.querySelector('[type="submit"]').disabled=!canUseExisting&&!(state.data.programs||[]).length;
+          section.querySelector('.class-student-picker .class-section-label').textContent='Ученик (необязательно)';
+          section.querySelector('select[name="studentMembershipId"]').insertAdjacentHTML('afterbegin','<option value="" selected>Ученик войдёт по ссылке</option>');
+          section.querySelector('select[name="studentMembershipId"]').required=false;
+          section.querySelector('[data-selected-student]').textContent='Можно оставить класс без ученика и создать ссылку после сохранения.';
+          form.querySelector('[type="submit"]').disabled=false;
           root.querySelector(':scope > p.muted')?.remove();
         }
         // The form is compact, with no unavailable recording or invitation placeholders.
         form.querySelector('.class-create-actions [type="submit"]').textContent='Создать класс';
         form.querySelector('.class-end-note').textContent=group?'Чтобы добавить новых учеников, отправьте им ссылку после создания класса. Счёт автоматически не выставляется.':'После создания класса нажмите «Пригласить ученика» и отправьте ссылку ученику.';
         return wrapper.innerHTML;
-      }
-      function syncClassStudentMode(form) {
-        const isNew=form.elements.studentMode?.value==='new',existing=form.querySelector('[data-class-existing]'),fresh=form.querySelector('[data-class-new]');
-        if(!existing||!fresh)return;
-        existing.hidden=isNew;existing.querySelectorAll('select,button').forEach(el=>el.disabled=isNew);
-        fresh.hidden=!isNew;fresh.disabled=!isNew;
       }
       function groupClassEdit(item) {
         const wrapper = document.createElement('div');
@@ -1965,7 +1944,7 @@
               : `<div class="empty">${query ? 'По запросу ничего не найдено.' : 'В архиве пока нет классов.'}</div>`);
         const nextToday = todayLessons.find(x=>new Date(x.lessonAt) >= new Date());
         return `<div class="classes-layout work-classes ${state.classTab==='statistics'?'stats-mode':''}"><section class="classes-main">
-          ${state.classCreatedInvite?`<aside class="class-created-code" role="status"><strong>Ученик создан</strong><span>Откройте класс и нажмите «Пригласить ученика», чтобы отправить ссылку.</span><button type="button" class="secondary" data-dismiss-class-code>Готово</button></aside>`:''}<div class="classes-heading"><h1>Мои классы <span class="work-count">${classes.length}</span></h1>${state.restrictedPilot?'':'<button class="primary" type="button" data-open-learning>Создать класс ＋</button>'}</div>
+          <div class="classes-heading"><h1>Мои классы <span class="work-count">${classes.length}</span></h1>${state.restrictedPilot?'':'<button class="primary" type="button" data-open-learning>Создать класс ＋</button>'}</div>
           <div class="classes-toolbar"><div class="class-tabs"><button type="button" data-class-tab="classes" class="${state.classTab === 'classes' ? 'active' : ''}">Активные</button><button type="button" data-class-tab="statistics" class="${state.classTab === 'statistics' ? 'active' : ''}">Статистика</button><button type="button" data-class-tab="archive" class="${state.classTab === 'archive' ? 'active' : ''}">Архив</button></div>
             <label class="class-search"><span class="small">Поиск класса</span><input id="classSearch" type="search" value="${safe(state.classSearch)}" placeholder="Название или ученик"></label></div>
           ${state.classTab==='classes'?`<div class="work-filter-row"><label>Тип<select id="workClassKind">${[['all','Все классы'],['individual','Индивидуальные'],['group','Групповые'],['unscheduled','Без ближайшего занятия']].map(([id,label])=>`<option value="${id}" ${workspaceFilters.classKind===id?'selected':''}>${label}</option>`).join('')}</select></label><label>Сортировка<select id="workClassOrder"><option value="next" ${workspaceFilters.classOrder==='next'?'selected':''}>Ближайшее занятие</option><option value="title" ${workspaceFilters.classOrder==='title'?'selected':''}>По названию</option></select></label><p class="work-filter-count" role="status">Показано ${visible.length} из ${classes.length}</p></div>`:''}
@@ -2000,29 +1979,20 @@
       function students() {
         const d=state.data;
         if(state.studentCard) return renderStudentCard(d,state.studentCard,safe,state.editStudent===state.studentCard.membershipId?editStudentForm():'',nativeGradeControls);
-        return renderRoster(state,options(d.programs||[],'id','displayName'),editStudentForm());
+        return renderRoster(state,editStudentForm());
       }
       function studentRows(query=state.studentSearch||'') {
         if(!$('studentRows')) return;
         disposeSa06Students();
-        const rows=rosterRows(state.data,query,state.rosterArchived,collectionPages);
+        const rows=rosterRows(state.data,query,false,collectionPages);
         $('studentRows').innerHTML=rows.students;
-        if(sa06Students&&state.token&&!state.rosterArchived&&!state.restrictedPilot){
+        if(sa06Students&&state.token&&!state.restrictedPilot){
           const {page,pages,start,size,total}=rows.studentPage;
           mountSa06Student($('studentRows'),sa06Students.mountRoster,{cards:rows.studentCards,page:{page,pages,start,size,total}});
         }
         $('rosterGroupRows').innerHTML=rows.groups;
         $('rosterStudentCount').textContent=rows.studentCount;
         $('rosterGroupCount').textContent=rows.groupCount;
-      }
-      function closeNewStudent(force=false) {
-        if(state.studentSaving) return false;
-        const form=$('studentForm');
-        if(!force && form?.dataset.dirty==='1'&&!confirm('Отменить несохранённого ученика?')) return false;
-        if(form) delete form.dataset.dirty;
-        if(state.createdStudentMembership) $('notice').hidden=true;
-        state.newStudentOpen=false; state.createdStudentMembership='';state.createdStudentPricing=null; uiMotion.cancel($('newStudentDialog'));
-        render(); focusCabinetReturn('[data-new-student]'); return true;
       }
       function participantList() {
         const selected = studentChoices();
@@ -2681,7 +2651,7 @@
         // Capture the active drawer controls before unmounting its React roots.
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
         // Related reads may finish while the teacher is already typing in a lesson form.
-        const drafts=[...document.querySelectorAll(' #nativeTaskForm[data-dirty="1"], #nativeAssignForm[data-dirty="1"], #homeworkForm[data-dirty="1"], #catalogForm[data-dirty="1"], #studentForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
+        const drafts=[...document.querySelectorAll(' #nativeTaskForm[data-dirty="1"], #nativeAssignForm[data-dirty="1"], #homeworkForm[data-dirty="1"], #catalogForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
           id:form.id, classId:form.dataset.classId, lessonId:form.dataset.lessonId, libraryItem:form.dataset.libraryItem, studentId:form.dataset.studentId, revision:form.dataset.revision,
           fields:[...form.querySelectorAll('input[name],textarea[name],select[name]')].map(input=>({
             name:input.name,type:input.type,value:input.value,checked:input.checked
@@ -2708,9 +2678,6 @@
         }
 
 
-        const rosterScroll=$('newStudentDialog')?.querySelector('.roster-drawer-scroll')?.scrollTop||0;
-        const rosterDetails=$('newStudentDialog')?.querySelector('.roster-training-details')?.open;
-        const studentFocus= document.activeElement?.closest('#newStudentDialog') ? (document.activeElement.name||document.activeElement.getAttribute('aria-label')) : null;
         const focusedClassBoard = document.activeElement?.dataset.openClassBoard;
         const activeCreate=document.querySelector('.unified-class-create');const keepCreate=activeCreate&&state.view==='overview'&&(state.classCreate||state.groupCreate)&&activeCreate.querySelector('form')?.dataset.dirty==='1';const createFocus=keepCreate&&activeCreate.contains(document.activeElement)?document.activeElement:null;
         const oldDialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
@@ -2720,14 +2687,12 @@
         if(oldDialog) uiMotion.cancel(oldDialog);
         const planning = state.view==='lessons' && !!state.lessonPlan?.fromCalendar;
         const choosing = state.view==='overview' && state.learningModal;
-        const creatingStudent=state.view==='students'&&!state.studentCard&&Boolean(state.newStudentOpen||state.createdStudentMembership);
         const homeworkOpen=state.view==='homework'&&Boolean(state.hwDraft);
         const financeOpen=state.view==='report'&&Boolean(state.finance.dialog);document.body.classList.toggle('finance-dialog-open',financeOpen);
         document.body.classList.toggle('hw-drawer-open',homeworkOpen);
-        document.body.classList.toggle('roster-drawer-open',creatingStudent);
         document.body.classList.toggle('calendar-plan-open', planning);
         for (const node of document.querySelectorAll('#app > aside, #app > .skip-content, #teacherMain > .top'))
-          node.inert = planning || choosing || creatingStudent || homeworkOpen || financeOpen;
+          node.inert = planning || choosing || homeworkOpen || financeOpen;
         {
           // The mini-calendar and reminder ranges do not gate the already loaded main calendar.
           const calendarKey=state.view==='lessons'?mainCalendarKey():null;
@@ -2893,7 +2858,6 @@
             [...document.querySelectorAll('#studentRows button:not(:disabled)')].find(el=>rosterFocusKey.every(([name,value])=>el.getAttribute(name)===value))?.focus({preventScroll:true});
           }
         }
-        if(creatingStudent){ const dialog=$('newStudentDialog'); const details=dialog?.querySelector('.roster-training-details');if(details&&rosterDetails!==undefined)details.open=rosterDetails; if(dialog?.querySelector('.roster-drawer-scroll')) dialog.querySelector('.roster-drawer-scroll').scrollTop=rosterScroll; if(dialog) (studentFocus? [...dialog.querySelectorAll('input,select,textarea,button')].find(el=>(el.name||el.getAttribute('aria-label'))===studentFocus):dialog.querySelector('[name="studentName"], [data-roster-new-class]'))?.focus({preventScroll:true}); }
         if (choosing) document.querySelector('#content > .classes-layout')?.setAttribute('inert', '');
         const dialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         if (dialog) {
@@ -3012,7 +2976,6 @@
       }
       function canLeaveStudentEdit() {
         const form=document.querySelector('#studentEditForm, [data-student-grade], #pupilFeedbackForm');
-        if(state.studentSaving) return false;
         if(state.studentCard && state.pending['pupilFeedback:'+state.studentCard.membershipId]) {showNotice('Дождитесь сохранения отчёта.',true);return false;}
         if(form?.querySelector('button[type="submit"]')?.disabled) {showNotice('Дождитесь сохранения.',true);return false;}
         if(form?.dataset.dirty==='1' && !confirm('Отменить несохранённые изменения ученика?')) return false;
@@ -3372,7 +3335,6 @@
           if (label) label.textContent = event.target.value.length + ' / 50';
         }
         if (draft && state.lessonPlan?.fromCalendar) captureCalendarPlanDraft(draft);
-        if (event.target.closest('#studentForm')) event.target.closest('#studentForm').dataset.dirty='1';
         if(event.target.closest('#classForm,#groupForm'))event.target.closest('form').dataset.dirty='1';
         if (event.target.id === 'studentSearch') {resetCollections('students','groups');state.studentSearch=event.target.value;studentRows(event.target.value.trim());}
         if (event.target.id === 'classSearch') {
@@ -3464,7 +3426,6 @@
           return;
         }
         const toggle = event.target;
-        if(toggle.matches('#classForm [name="studentMode"]')){syncClassStudentMode(toggle.form);return;}
         if (toggle.matches('#classForm [data-settings-toggle], #classEditForm [data-settings-toggle], #groupForm [data-settings-toggle], #groupEditForm [data-settings-toggle]')) {
           const group = toggle.form.querySelector('[data-settings-group="' + toggle.dataset.settingsToggle + '"]');
           if (group) {
@@ -3511,12 +3472,6 @@
           state.calendarAllHours = !state.calendarAllHours; render();
           document.querySelector('[data-calendar-all-hours]')?.focus(); return;
         }
-        const addStudent=event.target.closest('[data-new-student]');
-        if(addStudent){state.rosterArchived=false;state.newStudentOpen=true;render();uiMotion.enter($('newStudentDialog'),'drawer');return;}
-        if(event.target.closest('[data-close-new-student]')||event.target.id==='newStudentPanel'){closeNewStudent();return;}
-        if(event.target.closest('[data-roster-new-class]')){const id=state.createdStudentMembership,pricing=state.createdStudentPricing;if(!id||!closeNewStudent())return;state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.classCreate=true;render();const form=$('classForm');if(form){form.elements.studentMembershipId.value=id;form.elements.title.value=studentName(id).slice(0,50);form.querySelector('[data-choose-student]')?.click();if(pricing){for(const [name,enabled] of [['price',pricing.amount!==''],['duration',true]]){const toggle=form.elements[name+'Enabled'];toggle.checked=enabled;toggle.dispatchEvent(new Event('change',{bubbles:true}));}form.elements.priceAmount.value=pricing.amount||'0';form.elements.priceCurrency.value=pricing.currency;form.elements.durationMinutes.value=pricing.duration;}form.elements.title.focus();}}return;}
-        const filter=event.target.closest('[data-roster-filter]');
-        if(filter){resetCollections('students','groups');state.rosterArchived=filter.dataset.rosterFilter==='archive';render();document.querySelector('[data-roster-filter="'+filter.dataset.rosterFilter+'"]')?.focus();return;}
         if(event.target.closest('[data-roster-hide-hint]')){state.rosterHintHidden=true;render();$('studentSearch')?.focus();return;}
         if(event.target.closest('[data-roster-jump]')){$('rosterGroups')?.scrollIntoView({block:'start',behavior:'instant'});$('rosterGroups')?.focus({preventScroll:true});return;}
         if(event.target.closest('[data-roster-add-group]')){state.classTab='classes';state.selectedClass='';await setView('overview');if(state.view==='overview'){state.learningModal=true;render();}return;}
@@ -3800,9 +3755,8 @@
         if (event.target.matches('.modal-backdrop[data-close-learning]') || event.target.closest('.modal-close[data-close-learning]')) {
           closeLearningModal(); return;
         }
-        if(event.target.closest('[data-dismiss-class-code]')){state.classCreatedInvite=null;render();return;}
         if (event.target.closest('[data-open-learning]')) {
-          state.classDraftStudent=null;state.learningModal = true; render(); document.querySelector('.modal-close')?.focus(); return;
+          state.learningModal = true; render(); document.querySelector('.modal-close')?.focus(); return;
         }
         const learningType = event.target.closest('[data-learning-type]');
         if (learningType) {
@@ -3829,7 +3783,7 @@
           }
           return;
         }
-        if (event.target.closest('[data-cancel-class],[data-back-class-create]')) { if(state.classCreationBusy)return; if(state.classDraftStudent&&!confirm('Ученик уже создан. Закрыть форму класса?'))return; if(state.classDraftStudent)state.classCreatedInvite=state.classDraftStudent; state.classDraftStudent=null; state.classCreate = false; state.groupCreate = false; render(); focusCabinetReturn('[data-open-learning]'); return; }
+        if (event.target.closest('[data-cancel-class],[data-back-class-create]')) { if(state.classCreationBusy)return; state.classCreate = false; state.groupCreate = false; render(); focusCabinetReturn('[data-open-learning]'); return; }
         if (event.target.closest('[data-cancel-group-edit]')) {
           if (document.querySelector('#groupEditForm[data-dirty="1"]') &&
               !confirm('Отменить изменения группового класса без сохранения?')) return;
@@ -4365,12 +4319,6 @@
       document.addEventListener('keydown', event => {
         const fin=$('financeDialog');if(fin){if(event.key==='Escape'){event.preventDefault();closeFinanceDialog();}else if(event.key==='Tab'){const fields=dialogFields(fin),first=fields[0],last=fields.at(-1);if(!fin.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         const hw=$('hwDrawer');if(hw){if(event.key==='Escape'){event.preventDefault();closeHomeworkDrawer();}else if(event.key==='Tab'){const fields=dialogFields(hw),first=fields[0],last=fields.at(-1);if(!hw.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
-        const studentDialog=$('newStudentDialog');
-        if(studentDialog&&!$('newStudentPanel').hidden){
-          if(event.key==='Escape'){event.preventDefault();closeNewStudent();}
-          if(event.key==='Tab'){const fields=dialogFields(studentDialog),first=fields[0],last=fields.at(-1);if(!studentDialog.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}
-          return;
-        }
         if (state.resultDraft) {
           if (event.key==='Escape' && !state.resultDraft.saving) { event.preventDefault(); state.resultDraft=null; render(); document.querySelector('[data-open-lesson-result]')?.focus(); return; }
           if (event.key==='Tab') {
@@ -4624,22 +4572,11 @@
           if(state.classCreationBusy)return;
           state.classCreationBusy=true;const generation=state.generation;
           try {
-            let member=state.classDraftStudent?.membershipId||formValue(form,'studentMembershipId');
-            if(formValue(form,'studentMode')==='new'&&!state.classDraftStudent){
-              const profile=Object.fromEntries(studentProfileFields.map(k=>[k,formValue(form,k)||null]));
-              profile.notes=[...['contactPhone','contactMessenger','contactSource'].map((key,i)=>formValue(form,key)?['Телефон','Мессенджер','Источник'][i]+': '+formValue(form,key):''),profile.notes].filter(Boolean).join('\n')||null;
-              if(profile.notes?.length>4096)throw new Error('Сократите заметки до 4096 символов.');
-              const result=await mutation('studentForClass','students',()=>({studentName:formValue(form,'studentName'),programId:formValue(form,'programId'),profile}));
-              if(generation!==state.generation)return;
-              if(!result.membershipId)throw new Error('Ученик создан, но идентификатор не получен. Обновите список учеников.');
-              state.classDraftStudent={membershipId:result.membershipId};member=result.membershipId;invalidate(['students']);
-              const hint=form.querySelector('[data-class-recovery]');if(hint){hint.hidden=false;hint.textContent='Ученик создан. Повторное сохранение не создаст второго ученика.';}
-              form.querySelector('[data-class-new]').disabled=true;form.elements.studentMode.disabled=true;
-            }
-            await mutation('class','classes',()=>({...classFields(form),studentMembershipId:member}));
+            const member=formValue(form,'studentMembershipId');
+            if(member&&!state.data.students?.some(s=>s.membershipId===member))throw new Error('Выберите зарегистрированного ученика.');
+            await mutation('class','classes',()=>({...classFields(form),...(member?{studentMembershipId:member}:{})}));
             if(generation!==state.generation)return;
-            if(state.classDraftStudent)state.classCreatedInvite=state.classDraftStudent;
-            state.classDraftStudent=null;state.classCreate=false;state.selectedClass='';
+            state.classCreate=false;state.selectedClass='';
           } finally {if(generation===state.generation)state.classCreationBusy=false;}
         });
         if (form.id === 'classEditForm') onForm(form, async () => {
@@ -4813,20 +4750,6 @@
             name: formValue(form, 'name'), url: formValue(form, 'url')
           }));
           form.reset();
-        });
-        if (form.id === 'studentForm') onForm(form, async () => {
-          const profile = Object.fromEntries(studentProfileFields.map(k => [k, formValue(form, k) || null]));
-          const pricing={amount:formValue(form,'priceAmount'),currency:formValue(form,'priceCurrency'),duration:formValue(form,'durationMinutes')};
-          const contactLines=[['Телефон','contactPhone'],['Мессенджер','contactMessenger'],['Источник','contactSource']].map(([label,key])=>formValue(form,key)?label+': '+formValue(form,key):'').filter(Boolean);
-          if(pricing.amount!=='') contactLines.push('Условия для настройки обучения: '+pricing.amount+' '+pricing.currency+' за '+pricing.duration+' мин.');
-          const notes=[...contactLines,profile.notes].filter(Boolean).join('\n');
-          if(notes.length>4096)throw new Error('Сократите дополнительную информацию до 4096 символов.');
-          profile.notes=notes||null;
-          const generation=state.generation; state.studentSaving=true;
-          try {const result = await mutation('student', 'students', () => ({ studentName: formValue(form, 'studentName'), programId: formValue(form, 'programId'), profile }));
-            if(generation!==state.generation)return;
-            state.createdStudentMembership=result.membershipId||'';state.createdStudentPricing=pricing;state.rosterArchived=false;state.studentSearch='';form.reset();
-          } finally {if(generation===state.generation)state.studentSaving=false;}
         });
         if (form.id === 'classScheduleRuleForm') onForm(form, async () => {
           const item = teacherClasses().find(x=>x.id===form.dataset.classId &&

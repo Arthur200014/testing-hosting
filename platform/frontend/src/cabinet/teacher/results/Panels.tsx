@@ -1,3 +1,4 @@
+import {FormHeading} from '../../shared/FormPresentation';
 import {DataFill,DataStack,DataNumber} from '../../shared/data-motion';
 import {IconButton} from '../../shared/Button';
 import {useNativeDialog} from '../../shared/useNativeDialog';
@@ -22,7 +23,7 @@ export function ResultSheet({title,children,onClose}:{title:string;children:Reac
  const ref=useRef<HTMLDialogElement>(null), id=useId();
  useNativeDialog(ref);
  return <dialog ref={ref} className="tas-results-sheet" aria-labelledby={id} onCancel={e=>{e.preventDefault();onClose();}}>
-  <header><h2 id={id}>{title}</h2><IconButton icon="close" label="Закрыть" type="button" onClick={onClose}/></header>{children}
+  <header><FormHeading icon="report" title={title} id={id}/><IconButton icon="close" label="Закрыть" type="button" onClick={onClose}/></header>{children}
  </dialog>;
 }
 
@@ -63,7 +64,6 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen,motio
  </section>;
 }
 export function NumberPanel({marks,onOpen,error,motionKey}:{motionKey?:string;marks:readonly NumberMark[];onOpen:(mark:NumberMark)=>void;error:boolean}) {
- const [filter,set]=useState<'all'|'graded'|'none'>('all');
  const measured=marks.filter(x=>x.score!==null),unmeasured=marks.filter(x=>x.score===null);
  const row=(x:NumberMark)=><button type="button" className="tas-results-number" key={x.number} onClick={()=>onOpen(x)}
       aria-label={'Задание №'+x.number+(x.label?', '+x.label:'')+', '+(x.score===null?x.evidence.length?'не проверено':'нет оценки':x.score+'%, попыток: '+x.count)}>
@@ -73,17 +73,14 @@ export function NumberPanel({marks,onOpen,error,motionKey}:{motionKey?:string;ma
     </button>;
  return <section className="tas-results-panel tas-results-numbers" data-tas-surface="" id="results-numbers" aria-labelledby="results-numbers-heading">
   <header className="tr-head"><div><h2 id="results-numbers-heading" tabIndex={-1}>Результаты по номерам</h2><p>Лучший оценённый тест, не оценка освоения темы</p></div>
-    {marks.length?<label>Показать<TasSelect value={filter} onChange={e=>{set(e.currentTarget.value as typeof filter);}}>
-      <option value="all">Все номера</option><option value="graded">Есть результат</option><option value="none">Нет данных</option>
-    </TasSelect></label>:null}
   </header>
   {error?<p className="tr-muted" role="status">Часть результатов тестов недоступна.</p>:null}
   <p className="tr-num-summary"><strong>{measured.length} из {marks.length}</strong> номеров с результатом</p>
-  {filter!=='none'?<section aria-label="Номера с результатом">
+  <section aria-label="Номера с результатом">
     {measured.length?<><div className="tr-num-axis" aria-hidden="true"><span>Номер и тема</span><span className="tr-scale"><span>0%</span><span>50%</span><span>100%</span></span><span>Итог</span></div>
       <div className="tr-num-rows">{measured.map(row)}</div></>:<p className="tr-empty">Нет оценённых тестов за период.</p>}
-  </section>:null}
-  {filter!=='graded'&&unmeasured.length?<details key={filter} className="tas-results-number-ungraded" open={filter==='none'||undefined}>
+  </section>
+  {unmeasured.length?<details className="tas-results-number-ungraded">
     <summary>Без оценки · {unmeasured.length}</summary>
     <div className="tr-num-rows">{unmeasured.map(row)}</div>
   </details>:null}

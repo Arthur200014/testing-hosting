@@ -41,9 +41,12 @@ export function buildClasses(data:ClassesData, now:number, includeLegacy:boolean
     let members:readonly Member[]=[], studentId:string|null=null;
     if(group)members=saved.members.map(m=>({membershipId:m.membershipId,name:m.studentName,programName:m.programName,approved:m.isApproved}));
     else {
-      studentId=saved.studentMembershipId; assigned.add(studentId);
-      const student=students.get(studentId);
-      members=[{membershipId:studentId,name:student?.studentName??saved.studentName,programName:student?.programName??saved.programName,approved:true}];
+      studentId=saved.studentMembershipId;
+      if(studentId){
+        assigned.add(studentId);
+        const student=students.get(studentId);
+        members=[{membershipId:studentId,name:student?.studentName??saved.studentName??saved.title,programName:student?.programName??saved.programName??'',approved:true}];
+      }
     }
     const archived=saved.isArchived;
     return {
@@ -63,14 +66,12 @@ export function buildClasses(data:ClassesData, now:number, includeLegacy:boolean
     capacity:null,autoApproveInvites:null,coverStyle:'lavender',archived:false,saved:null,
   }))];
 }
-export type ClassesFilters=Readonly<{query:string;archived:boolean;format:'all'|Format;program:string;schedule:'all'|'today'|'none';sort:'nearest'|'name'}>;
-export function filterClasses(rows:readonly ClassCard[],filters:ClassesFilters,now:number) {
+export type ClassesFilters=Readonly<{query:string;program:string}>;
+export function filterClasses(rows:readonly ClassCard[],filters:ClassesFilters) {
   const q=normalizeText(filters.query);
-  return rows.filter(x=>x.archived===filters.archived&&
-    (filters.format==='all'||x.format===filters.format)&&
-    (!filters.program||x.programs.includes(filters.program))&&
-    (filters.schedule==='all'||(filters.schedule==='none'?!x.nearest:!!x.nearest&&todayLesson(x.nearest.lessonAt,now)))&&
-    (!q||normalizeText([x.title,...x.programs,...x.members.map(m=>m.name)].join(' ')).includes(q))
-  ).sort((a,b)=>(filters.sort==='nearest'?(a.nearest?Date.parse(a.nearest.lessonAt):Infinity)-(b.nearest?Date.parse(b.nearest.lessonAt):Infinity)||0:0)||
+  return rows.filter(x=>x.target&&(!x.archived||q)&&(!filters.program||x.programs.includes(filters.program))&&
+    (!q||normalizeText(x.title).includes(q))
+  ).sort((a,b)=>Number(a.archived)-Number(b.archived)||
+    (a.nearest?Date.parse(a.nearest.lessonAt):Infinity)-(b.nearest?Date.parse(b.nearest.lessonAt):Infinity)||
     a.title.localeCompare(b.title,'ru-RU')||a.key.localeCompare(b.key));
 }

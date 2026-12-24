@@ -28,6 +28,15 @@ if old.count(attachment_anchor) != 1 or old.count(old_deadline) != 1:
     raise RuntimeError("The historic SA-04 homework assignment mapping changed")
 old = old.replace(attachment_anchor, attachment_anchor + "\n            entity.Property(x => x.SubmissionAttachmentSha256).HasMaxLength(64);", 1)
 old = old.replace(old_deadline, new_deadline, 1)
+# Invite-first individual classes allow the two pupil keys to be jointly null.
+# EF conventions already discover nullable current properties and the optional
+# composite relationship. Overlay only the exact additional pair constraint
+# introduced by 20261225010000; keep the historic scoped FK and all other SQL.
+teacher_class_anchor = r"""table.HasCheckConstraint("CK_TeacherClasses_Kind", "\"Kind\" = 'individual'");"""
+student_pair_constraint = r"""table.HasCheckConstraint("CK_TeacherClasses_StudentPair", "(\"StudentMembershipId\" IS NULL) = (\"StudentId\" IS NULL)");"""
+if old.count(teacher_class_anchor) != 1:
+    raise RuntimeError("The historic SA-04 individual class kind mapping changed")
+old = old.replace(teacher_class_anchor, teacher_class_anchor + "\n                " + student_pair_constraint, 1)
 test_dir = pathlib.Path("platform/tests/Platform.Api.IntegrationTests")
 (test_dir / "Sa04BaselineContext.generated.cs").write_text(old)
 (test_dir / "Sa04ModelParity.generated.cs").write_text("""using Microsoft.EntityFrameworkCore;

@@ -3,7 +3,7 @@ import {build} from 'esbuild';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 const cwd=dirname(fileURLToPath(import.meta.url));
-const result=await build({entryPoints:[join(cwd,'class-price-route.tsx')],bundle:true,format:'esm',platform:'node',write:false});
+const result=await build({entryPoints:[join(cwd,'class-price-route.tsx')],bundle:true,format:'esm',platform:'node',write:false,loader:{'.css':'empty'}});
 const {classPriceCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 const row={id:'synthetic-price-record',kind:'individual',revision:7,isArchived:false,priceAmount:1000,priceCurrency:'RUB',priceBasis:'lesson'};
 const values={priceAmount:'0',priceCurrency:'RUB',priceBasis:'lesson'};

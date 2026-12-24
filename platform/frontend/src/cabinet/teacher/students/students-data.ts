@@ -1,4 +1,3 @@
-import type {StudentPricing} from './student-lifecycle';
 import type {TeacherStudentView,TeacherLessonView,TeacherClassView,TeacherGroupClassView,TeacherSubscriptionView,Invoice,NativeAssignmentView,StudentHomeworkPage,FeedbackEditorView} from '../../../../../contracts/teacher-read.generated';
 // @ts-expect-error Existing finite collection paging.
 import {collectionPage} from '../../../../../tas-collection.mjs';
@@ -18,9 +17,9 @@ export type Origin={membershipId:string;classId:string;classKind:'individual'|'g
 export type Target={classId:string;classKind:'individual'|'group';lessonId?:string;isArchived:boolean;legacy?:boolean;tab?:string};
 export type Relation={id:string;title:string;classKind:'individual'|'group';membershipId:string;isApproved:boolean;programName:string;isArchived:boolean};
 export type LessonRow={lesson:TeacherLessonView;participant:TeacherLessonView['participants'][number];target:Target|null};
-export type StudentAction={kind:'card';membershipId:string;tab?:StudentTab}|{kind:'close'}|{kind:'card-state';patch:Partial<Card>}|{kind:'class';target:Target;membershipId?:string}|{kind:'report'|'invoices'|'subscriptions'|'archive';membershipId:string}|{kind:'create-student'|'retry'|'create-class'}|{kind:'create-class-for-student';membershipId:string;pricing:StudentPricing}|{kind:'work-mock';id:string}|{kind:'work-back'};
+export type StudentAction={kind:'card';membershipId:string;tab?:StudentTab}|{kind:'close'}|{kind:'card-state';patch:Partial<Card>}|{kind:'class';target:Target;membershipId?:string}|{kind:'report'|'invoices'|'subscriptions'|'archive';membershipId:string}|{kind:'retry'|'create-class'}|{kind:'work-mock';id:string}|{kind:'work-back'};
 export type StudentWrite={kind:string;path:string;body:Record<string,unknown>;keys:string[]};
-type RosterCard={id:string;name:string;initial:string;program:string;inviteClassId:string|null;balance:string;subscription:string};
+type RosterCard={id:string;name:string;initial:string;program:string;programTone:number;inviteClassId:string|null;balance:string;subscription:string};
 type Page={page:number;pages:number;total:number};
 export function roster(d:StudentData,query:string,archive:boolean,studentPage:number,groupPage:number){const model=rosterRows(d,query,archive,{students:studentPage,groups:groupPage}) as{studentCards:RosterCard[];studentPage:Page&{items:TeacherClassView[]};studentCount:number;groupCount:number};const term=query.trim().toLocaleLowerCase('ru-RU');const groups=(d.groups??[]).filter(g=>Boolean(g.isArchived)===archive&&[g.title,...g.members.map(m=>m.studentName)].some(v=>String(v??'').trim().toLocaleLowerCase('ru-RU').includes(term)));return {...model,groupPage:collectionPage(groups,{groups:groupPage},'groups',6) as Page&{items:TeacherGroupClassView[]}};}
 export const memberships=(d:StudentData,id:string)=>studentMemberships(d,id) as TeacherStudentView[];

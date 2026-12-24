@@ -1,3 +1,4 @@
+import {FormHeading} from '../../shared/FormPresentation';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
@@ -59,7 +60,7 @@ function Overview({usage}: {usage:Usage}){
 function PauseDialog({feature,close,confirm}:{feature:Feature;close:()=>void;confirm:()=>void}){
  const ref=useRef<HTMLDialogElement>(null),id=useId();useNativeDialog(ref);
  return <dialog ref={ref} className="tap-dialog" aria-labelledby={id} onCancel={event=>{event.preventDefault();close();}}>
-  <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><h2 id={id}>Приостановить {featureName[feature]}?</h2><IconButton icon="close" label="Закрыть" onClick={close}/></header>
+  <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><FormHeading icon="settings" title={'Приостановить '+featureName[feature]+'?'} id={id}/><IconButton icon="close" label="Закрыть" onClick={close}/></header>
   <p>Новые запросы этой функции будут отклоняться. Незавершённые запросы только этой функции (в очереди и в обработке) отменятся. Уже готовые рекомендации, сохранённые оценки, черновики, опубликованные уроки и история останутся.</p>
   <p>Использованный лимит не возвращается. При возобновлении можно отправлять новые запросы; отменённые автоматически не запустятся.</p>
   <div className="tap-actions"><Button onClick={close}>Отмена</Button><Button variant="danger" onClick={confirm}>Приостановить</Button></div>

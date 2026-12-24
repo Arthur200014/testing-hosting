@@ -30,7 +30,7 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
   void Promise.all([api.listClasses(controller.signal),api.listGroups(controller.signal)]).then(([individual,group])=>{
    if(controller.signal.aborted)return;
    setClasses([
-    ...individual.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'individual' as const,members:[{id:c.studentMembershipId,name:c.studentName}]})),
+    ...individual.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'individual' as const,members:c.studentMembershipId&&c.studentName?[{id:c.studentMembershipId,name:c.studentName}]:[]})),
     ...group.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'group' as const,members:c.members.filter(m=>m.isApproved).map(m=>({id:m.membershipId,name:m.studentName}))})),
    ].filter(c=>c.members.length));
   },()=>{if(!controller.signal.aborted)setLoadError(true);});
@@ -73,7 +73,7 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
  }
  if(loadError)return <ErrorState>Не удалось загрузить классы. <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>;
  if(!classes)return <LoadingState>Загружаем классы и учеников…</LoadingState>;
- if(!classes.length)return <p>Нет активных классов с доступными учениками. Сначала добавьте ученика в класс.</p>;
+ if(!classes.length)return <p>Нет классов с доступными учениками. Пригласите ученика в класс.</p>;
  return <form onSubmit={submit}>
   <p>Ученик получит выбранную выпущенную версию. Новые версии урока не заменят её автоматически.</p>
   <fieldset disabled={busy||locked}>

@@ -30,16 +30,12 @@ try{
    await open(p,'teacher');
    await size(p,w);
    await nav(p,'Мои классы');await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
-   const ctoggle=p.getByRole('button',{name:'Фильтры',exact:true});
-   const format=p.getByRole('combobox',{name:'Формат',exact:true});
-   if(w<=690){assert.equal(await format.isVisible(),false);await ctoggle.click();assert.equal(await ctoggle.getAttribute('aria-expanded'),'true');}
-   await chooseSelect(format,'individual');
-   // Filter state remains active when its controls collapse.
-   if(w<=690){await p.getByRole('button',{name:/^Фильтры/}).click();assert.equal(await format.isVisible(),false);assert.match(await p.getByRole('button',{name:/^Фильтры/}).innerText(),/•/);}
-   await p.getByRole('button',{name:'Сбросить фильтры'}).click();
-   await p.getByRole('searchbox',{name:'Поиск'}).fill('Fixture Class');
+   assert.equal(await p.getByRole('combobox',{name:'Формат',exact:true}).count(),0);
+   const classProgram=p.getByRole('combobox',{name:'Программа',exact:true});
+   const classSearch=p.getByRole('searchbox',{name:'Поиск',exact:true});
+   await classProgram.waitFor();await classSearch.fill('Fixture Class');
    assert.equal(await p.locator('.tas-class-card').count(),1);
-   await p.getByRole('searchbox',{name:'Поиск'}).fill('');await size(p,w);
+   await classSearch.fill('');await size(p,w);
    if(w===320)console.log('classes card y',Math.round((await p.locator('.tas-class-card').first().boundingBox()).y));
    await nav(p,'Библиотека');await p.getByRole('heading',{name:'Библиотека',exact:true}).waitFor();
    const add=p.getByRole('button',{name:'Добавить',exact:true});
@@ -51,10 +47,10 @@ try{
    await template.click();await p.getByRole('dialog',{name:'Создать шаблон'}).waitFor();await p.keyboard.press('Escape');
    // The template drawer maintains the library route; reopen the root and check filter/search.
    await nav(p,'Библиотека');await p.getByRole('heading',{name:'Библиотека',exact:true}).waitFor();
-   const libtoggle=p.getByRole('button',{name:'Дополнительные фильтры'});
+   const libtoggle=p.getByRole('button',{name:/^Дополнительные фильтры/});
    const folder=p.getByRole('combobox',{name:'Сортировка'});
-   if(w<=540){if(!await folder.isVisible())await libtoggle.click();}
-   await chooseSelect(folder,'title');if(w<=540){await libtoggle.click();assert.equal(await folder.isVisible(),false);assert.match(await libtoggle.innerText(),/активны/);}
+   assert.equal(await folder.isVisible(),false);await libtoggle.click();
+   await chooseSelect(folder,'title');await libtoggle.click();assert.equal(await folder.isVisible(),false);assert.match(await libtoggle.innerText(),/активны/);
    await p.getByRole('searchbox',{name:'Поиск'}).fill('Fixture Library Template');
    await p.locator('.tas-lib-item').first().waitFor();assert.equal(await p.locator('.tas-lib-item').count(),1);await size(p,w);
    if(w===320)console.log('library card y',Math.round((await p.locator('.tas-lib-item').first().boundingBox()).y));
@@ -72,7 +68,7 @@ try{
    assert.equal(await p.locator('.tas-day-slot').count(),96);
    const slot=p.getByRole('button',{name:'Добавить занятие, 10:15',exact:true});
    const r=await slot.boundingBox();if(touch)assert(r.height>=44,`quarter height ${r.height}`);else assert(r.height<30);
-   await slot.click();const planner=p.getByRole('dialog');await planner.waitFor();assert.match(await planner.innerText(),/10:15/);await p.keyboard.press('Escape');await size(p,w);
+   await slot.click();const planner=p.getByRole('dialog');await planner.waitFor();assert.equal(await planner.getByLabel('Начало',{exact:true}).inputValue(),'10:15');await p.keyboard.press('Escape');await size(p,w);
    await open(p,'student');await p.getByRole('button',{name:/Следующее задание/}).waitFor();
    const priority=p.getByRole('button',{name:/Следующее задание/});
    const y=(await priority.boundingBox()).y;console.log(w,h,'quarter',r.height,'student priority y',Math.round(y));

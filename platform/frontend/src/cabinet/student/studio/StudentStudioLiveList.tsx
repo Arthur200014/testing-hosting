@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {Button} from '../../shared/Button';
+import {Button,IconButton} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {parseStudioRoomSummaries,type StudioRoomSummary} from '../../shared/studio/realtime-document';
 import type {StudentSessionAdapter} from '../contracts';
@@ -31,13 +31,13 @@ export function StudentStudioLiveList({session,open}:{session:StudentSessionAdap
  },[session,reload]);
  return <section className="tas-studio-panel" data-tas-surface aria-label="Совместные уроки">
   <div className="tas-studio-actions"><h2>Совместные уроки</h2>
-   {state.phase==='ready'&&<Button onClick={()=>setReload(n=>n+1)}>Обновить список комнат</Button>}
+   {state.phase==='ready'&&<IconButton icon="refresh" label="Обновить список комнат" onClick={()=>setReload(n=>n+1)}/>}
   </div>
   {state.phase==='loading'?<LoadingState>Загружаем совместные уроки…</LoadingState>:
    state.phase==='error'?<ErrorState>Не удалось загрузить совместные уроки. <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>:
     state.rooms.length===0?<p>Нет доступных совместных уроков.</p>:
      <ul className="tas-studio-rows">{state.rooms.map((room,index)=><li className="tas-studio-actions" key={room.id}>
-      <div><strong>{room.title}</strong><p>Доступен · Версия {room.version} · {room.mode==='teacher-led'?'Учитель ведёт':'Работаем вместе'}</p></div>
+      <div><strong>{room.title}</strong><p>{room.mode==='teacher-led'?'Учитель ведёт':'Работаем вместе'}</p></div>
       <Button aria-label={'Присоединиться к уроку '+(index+1)+': '+room.title} onClick={()=>open(room.id)}>Присоединиться</Button>
      </li>)}</ul>}
  </section>;

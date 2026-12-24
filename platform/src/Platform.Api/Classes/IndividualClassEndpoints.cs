@@ -98,7 +98,7 @@ internal static class IndividualClassEndpoints
             TeacherClassInvitationService invitations, StudentInvitations links, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            if (request.MembershipId.HasValue || request.ProgramId.HasValue) return Results.BadRequest();
+            if (request.MembershipId.HasValue || !request.QuickLink && request.ProgramId.HasValue) return Results.BadRequest();
             if (request.QuickLink)
                 return await links.IssueAsync(principal, classId, false, request, ct);
             var result = await invitations.IssueAsync(

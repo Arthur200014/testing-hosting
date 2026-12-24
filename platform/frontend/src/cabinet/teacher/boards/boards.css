@@ -2,12 +2,10 @@
 .tas-board-index h1,.tas-board-index h2,.tas-board-index p{margin:0;overflow-wrap:anywhere}
 .tas-board-index h1{font:700 clamp(29px,4vw,47px)/1.16 var(--tas-font-heading)}
 .tas-board-index h2{font:700 clamp(19px,2.4vw,25px)/1.25 var(--tas-font-heading)}
-.tbc-header,.tbc-filters,.tbc-pager{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px}
+.tbc-header,.tbc-pager{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px}
 .tbc-header p,.tbc-detail p,.tbc-label,.tbc-pager p{color:var(--tas-muted);line-height:1.55}
-.tbc-filters{justify-content:start}
-.tbc-filters label{display:grid;gap:6px;min-width:min(100%,165px);max-width:100%;flex:1}
+.tbc-search{inline-size:min(100%,360px)}
 .tas-board-index :is(button,input,select){min-height:44px;max-width:100%;box-sizing:border-box;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);color:var(--tas-ink);font:inherit;padding:8px 13px;background:var(--tas-field)}
-.tas-board-index select option{background:var(--tas-dialog);color:var(--tas-ink)}
 .tas-board-index button{font-weight:600;background:var(--tas-surface-soft)}
 .tas-board-index button:not(:disabled):hover{background:var(--tas-selected)}
 .tas-board-index button:disabled{opacity:.55}

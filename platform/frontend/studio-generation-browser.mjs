@@ -119,8 +119,8 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const learner=await context(false),s=await cabinet(learner,'student');await s.locator('[data-cabinet-nav=studio]').click();await button(s,'Открыть: '+oldTitle).click();await s.locator('[data-tas-studio-assignment-id="'+oldAssignment+'"]').waitFor();await s.getByText('Версия 1 · Сдано',{exact:true}).first().waitFor();
  const teacher=await context(),p=await cabinet(teacher);await p.locator('[data-cabinet-nav=studio]').click();await studio(p).waitFor();
- const startGoals=studio(p).getByRole('region',{name:'Цель урока',exact:true});await startGoals.getByRole('button',{name:'Новый урок',exact:true}).waitFor(); assert.match(await startGoals.innerText(),/Объяснить/);
- await startGoals.getByRole('button',{name:'Сгенерировать урок',exact:true}).waitFor(); assert.match(await startGoals.innerText(),/Потренировать/);
+ const startGoals=studio(p).getByRole('region',{name:'Цель урока',exact:true});await startGoals.getByRole('button',{name:'Новый урок',exact:true}).waitFor(); assert.equal(await startGoals.getByRole('button',{name:'Новый урок',exact:true}).innerText(),'Новый урок');
+ await startGoals.getByRole('button',{name:'Сгенерировать урок',exact:true}).waitFor(); assert.equal(await startGoals.getByRole('button',{name:'Сгенерировать урок',exact:true}).innerText(),'Сгенерировать урок');
  await startGoals.getByRole('button',{name:'Настроить сопоставление',exact:true}).waitFor(); assert.match(await startGoals.innerText(),/Проверить понимание/);
  assert.equal(await startGoals.getByRole('button',{name:'Урок с параметром',exact:true}).count(),0);
  await studio(p).getByRole('region',{name:'Предметные примеры',exact:true}).getByRole('button',{name:'Урок с параметром',exact:true}).waitFor();

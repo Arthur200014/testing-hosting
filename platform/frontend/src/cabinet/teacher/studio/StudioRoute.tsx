@@ -1,3 +1,5 @@
+import {FormHeading} from '../../shared/FormPresentation';
+import {RouteSearch} from '../route-search';
 import {StudioGenerationDialog} from './StudioGenerationDialog';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
@@ -27,7 +29,7 @@ function StudioDialog({title,children,onClose,busy=false}:{title:string;children
  const ref=useRef<HTMLDialogElement>(null),label=useId();
  useNativeDialog(ref);
  return <dialog ref={ref} aria-labelledby={label} className="tas-lib-dialog tas-studio-dialog tas-scroll-region" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
-  <header><h2 id={label}>{title}</h2><IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose}/></header>
+  <header><FormHeading icon="classes" title={title} id={label}/><IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose}/></header>
   {children}
  </dialog>;
 }
@@ -53,11 +55,11 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
    <div><h1>TAS Studio</h1></div>
    {state.status==='ready'&&<div className="tas-studio-actions">
     <section aria-label="Цель урока" className="tas-studio-actions">
-     <Button variant="primary" aria-label="Новый урок" onClick={()=>onNew('explain')}>Объяснить · Новый урок</Button>
-     <Button aria-label="Сгенерировать урок" onClick={onGenerate}>Потренировать · Сгенерировать урок</Button>
+     <Button variant="primary" aria-label="Новый урок" onClick={()=>onNew('explain')}>Новый урок</Button>
+     <Button aria-label="Сгенерировать урок" onClick={onGenerate}>Сгенерировать урок</Button>
      <Button aria-label="Настроить сопоставление" onClick={()=>onNew('check')}>Проверить понимание</Button>
     </section>
-    <section aria-label="Предметные примеры"><Button aria-label="Урок с параметром" onClick={()=>onNew('parameter')}>Математика · Урок с параметром</Button></section>
+    <section aria-label="Предметные примеры"><Button aria-label="Урок с параметром" onClick={()=>onNew('parameter')}>Урок с параметром</Button></section>
    </div>}
   </header>
   {state.status==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
@@ -65,7 +67,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
   {state.status==='ready'&&<section data-tas-surface aria-label="Ваши уроки" className="tas-studio-panel">
    <h2>Ваши уроки</h2>
    {state.value.length>0&&<div className="tas-studio-actions">
-    <label>Поиск уроков<input type="search" maxLength={140} value={query} onChange={event=>onQuery(event.target.value)} placeholder="Название урока"/></label>
+    <RouteSearch aria-label="Поиск уроков" maxLength={140} value={query} onChange={event=>onQuery(event.target.value)} placeholder="Название урока"/>
     {matching.length>0&&<small role="status">Показано {start+1}–{start+visible.length} из {matching.length}</small>}
    </div>}
    {visible.length?<ul className="tas-studio-rows">{visible.map(lesson=><li key={lesson.id} className="tas-studio-actions">
@@ -73,7 +75,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
     <Button aria-label={'Открыть: '+lesson.title} onClick={()=>onOpen({kind:'saved',id:lesson.id})}>Открыть</Button>
    </li>)}</ul>:state.value.length?<p>Уроки не найдены. <Button onClick={()=>onQuery('')}>Очистить поиск</Button></p>:<p>Уроков пока нет.</p>}
    {pages>1&&<nav className="tas-studio-actions" aria-label="Страницы каталога Studio">
-    <Button disabled={current===0} onClick={()=>onPage(current-1)} aria-label="Предыдущая страница уроков">Предыдущие</Button><span>Страница {current+1} из {pages}</span>
+    <Button disabled={current===0} onClick={()=>onPage(current-1)} aria-label="Предыдущая страница уроков">Предыдущие</Button>
     <Button disabled={current+1>=pages} onClick={()=>onPage(current+1)} aria-label="Следующая страница уроков">Следующие</Button>
    </nav>}
   </section>}
@@ -218,7 +220,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
    <fieldset disabled={!!busy||mediaBusy}>
     <label>Название урока<input required value={doc.title} maxLength={140} onChange={e=>update({...doc,title:e.target.value})}/></label>
     <div className="tas-studio-actions" aria-label="Страницы урока">
-     <label>Страница урока<TasSelect value={page.id} onChange={e=>setPageId(e.target.value)}>{doc.pages.map((p,i)=><option key={p.id} value={p.id}>Страница {i+1}</option>)}</TasSelect></label>
+     <label><TasSelect aria-label="Страница урока" value={page.id} onChange={e=>setPageId(e.target.value)}>{doc.pages.map((p,i)=><option key={p.id} value={p.id}>Страница {i+1}</option>)}</TasSelect></label>
      <div className="tas-studio-actions">
       <Button disabled={doc.pages.length>=16||count>=128} onClick={()=>{
        const next={id:id(),blocks:[createStudioBlock('theory',id())]};
@@ -242,7 +244,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
      }}/>
     </section>)}
     <div className="tas-studio-actions">
-     <label>Тип нового блока<TasSelect value={newType} disabled={!mayAdd} onChange={e=>setNewType(e.target.value as StudioBlockType)}>{Object.entries(blockLabels).map(([type,label])=><option key={type} value={type}>{label}</option>)}</TasSelect></label>
+     <label><TasSelect aria-label="Тип нового блока" value={newType} disabled={!mayAdd} onChange={e=>setNewType(e.target.value as StudioBlockType)}>{Object.entries(blockLabels).map(([type,label])=><option key={type} value={type}>{label}</option>)}</TasSelect></label>
      <Button disabled={!mayAddType} onClick={()=>setBlocks([...page.blocks,createStudioBlock(newType,id())])}>Добавить блок</Button>
     </div>
    </fieldset>

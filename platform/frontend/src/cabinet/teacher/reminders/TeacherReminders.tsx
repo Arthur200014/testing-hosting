@@ -50,7 +50,7 @@ export function TeacherReminders({api,open}:{api:ReminderApi;open:(row:Reminder)
     </li>)}</ul>}
    {!page.financeAvailable&&page.overdueInvoiceReminders&&<small className="tap-muted">Напоминания о счетах доступны только с правом просмотра финансов.</small>}
    {rows.length>3&&<Button disabled={disabled} onClick={()=>setExpanded(value=>!value)}>{expanded?'Свернуть':'Все напоминания ('+rows.length+')'}</Button>}
-   <footer className="tap-actions">{offset>0&&<Button disabled={disabled} onClick={()=>{setOffset(0);setExpanded(false);}}>К новым</Button>}{page.nextOffset!==null&&<Button disabled={disabled} onClick={()=>{setOffset(page.nextOffset!);setExpanded(true);}}>Следующие</Button>}</footer>
+   {(offset>0||page.nextOffset!==null)&&<footer className="tap-actions">{offset>0&&<Button disabled={disabled} onClick={()=>{setOffset(0);setExpanded(false);}}>К новым</Button>}{page.nextOffset!==null&&<Button disabled={disabled} onClick={()=>{setOffset(page.nextOffset!);setExpanded(true);}}>Следующие</Button>}</footer>}
   </>}
  </section>;
 }

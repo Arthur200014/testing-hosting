@@ -1,4 +1,4 @@
-import {TasSelect} from '../../shared/TasSelect';
+import {RouteSearch} from '../route-search';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useRef,useState} from 'react';
 import {boardKey,boardPage,getBoardEntries,type BoardEntry,type ClassKind,type TeacherBoardCatalogData} from './boards-model';
@@ -31,18 +31,15 @@ function participants(count:number){
 }
 
 function ScopedBoards({host}:{host:TeacherBoardsHost}){
-  const [query,setQuery]=useState(''),[selection,setSelection]=useState(''),[page,setPage]=useState(1);
+  const [query,setQuery]=useState(''),[page,setPage]=useState(1);
   const [openingError,setOpeningError]=useState('');
   const head=useRef<HTMLHeadingElement>(null),previous=useRef<HTMLButtonElement>(null),next=useRef<HTMLButtonElement>(null);
   const activeDirection=useRef<-1|0|1>(0),opening=useRef(false);
   const entries=getBoardEntries(host.data);
-  const current=entries.some(row=>boardKey(row)===selection)?selection:'';
-  const paging=boardPage(entries,query,current,page);
+  const paging=boardPage(entries,query,page);
   useEffect(()=>{
-    // When the roster changes, do not resurrect a removed filter or stale page.
-    if(selection&&!current)setSelection('');
     if(page!==paging.page)setPage(paging.page);
-  },[selection,current,page,paging.page]);
+  },[page,paging.page]);
   useEffect(()=>{
     const direction=activeDirection.current;
     if(!direction)return;
@@ -51,8 +48,8 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
     (preferred&&!preferred.disabled?preferred:alternate&&!alternate.disabled?alternate:head.current)?.focus({preventScroll:true});
     activeDirection.current=0;
   },[paging.page]);
-  function filter(search:string,kind:string){
-    setOpeningError('');setQuery(search);setSelection(kind);setPage(1);activeDirection.current=0;
+  function filter(search:string){
+    setOpeningError('');setQuery(search);setPage(1);activeDirection.current=0;
   }
   function changePage(step:-1|1){
     const target=paging.page+step;
@@ -75,13 +72,7 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
     <header className="tbc-header"><div><h1 ref={head} tabIndex={-1}>Доски</h1></div>
       <button onClick={host.openClasses}>Мои классы</button>
     </header>
-    {(host.status==='ready'||host.data)&&<div className="tbc-filters">
-      <label>Поиск<input type="search" value={query} placeholder="Название класса" onChange={event=>filter(event.target.value,current)}/></label>
-      <label>Класс<TasSelect data-tas-select-native value={current} onChange={event=>filter(query,event.target.value)}>
-        <option value="">Все классы</option>{entries.map(row=><option key={boardKey(row)} value={boardKey(row)}>{row.title}</option>)}
-      </TasSelect></label>
-      {(query||current)&&<button className="tas-action-icon" aria-label="Сбросить фильтры" title="Сбросить фильтры" onClick={()=>filter('','')}><ActionIcon name="reset"/></button>}
-    </div>}
+    {(host.status==='ready'||host.data)&&entries.length>0&&<RouteSearch className="tbc-search" aria-label="Поиск" value={query} placeholder="Название класса" onChange={event=>filter(event.target.value)}/>}
     {host.status==='error'&&<div className="tbc-message" role="alert" data-tas-read-state="error">Не удалось загрузить список досок. <button onClick={host.retry}>Повторить загрузку</button></div>}
     {host.status==='loading'&&<p className="tbc-message" role="status" data-tas-read-state="loading">Загружаем доски…</p>}
     {openingError&&<p className="tbc-message" role="alert">{openingError}</p>}

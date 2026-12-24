@@ -56,8 +56,8 @@ namespace TestingHosting.Platform.Persistence.Migrations
                     b.Property<string>("PriceCurrency").HasMaxLength(3).HasColumnType("character varying(3)");
                     b.Property<Guid>("RequestId").HasColumnType("uuid");
                     b.Property<int>("Revision").ValueGeneratedOnAdd().IsConcurrencyToken().HasColumnType("integer").HasDefaultValue(1);
-                    b.Property<Guid>("StudentMembershipId").HasColumnType("uuid");
-                    b.Property<Guid>("StudentId").HasColumnType("uuid");
+                    b.Property<Guid?>("StudentMembershipId").HasColumnType("uuid");
+                    b.Property<Guid?>("StudentId").HasColumnType("uuid");
                     b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
                     b.Property<Guid>("WorkspaceId").HasColumnType("uuid");
                     b.HasKey("Id");
@@ -71,6 +71,7 @@ namespace TestingHosting.Platform.Persistence.Migrations
                             t.HasCheckConstraint("CK_TeacherClasses_Invitation", "\"InvitationStatus\" IS NULL OR \"InvitationStatus\" IN ('pending', 'accepted', 'revoked')");
                             t.HasCheckConstraint("CK_TeacherClasses_Kind", "\"Kind\" = 'individual'");
                             t.HasCheckConstraint("CK_TeacherClasses_Price", "(\"PriceAmount\" IS NULL AND \"PriceCurrency\" IS NULL AND \"PriceBasis\" IS NULL) OR (\"PriceAmount\" BETWEEN 0 AND 10000000 AND \"PriceCurrency\" IN ('RUB', 'EUR', 'USD') AND \"PriceBasis\" IN ('lesson', 'month'))");
+                            t.HasCheckConstraint("CK_TeacherClasses_StudentPair", "(\"StudentMembershipId\" IS NULL) = (\"StudentId\" IS NULL)");
                             t.HasCheckConstraint("CK_TeacherClasses_Title_NotEmpty", "length(\"Title\") > 0");
                         });
                 });
@@ -1337,8 +1338,7 @@ namespace TestingHosting.Platform.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("WorkspaceId", "StudentMembershipId", "StudentId")
                         .HasPrincipalKey("WorkspaceId", "Id", "StudentId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("TestingHosting.Platform.IdentityAccess.Workspace", "Workspace")
                         .WithMany()

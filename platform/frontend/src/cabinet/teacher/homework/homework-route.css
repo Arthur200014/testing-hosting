@@ -96,18 +96,10 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
 .tas-dz .tdz-tabs button[aria-selected=true]{color:var(--tas-ink);background:transparent;border-color:var(--tas-accent);font-weight:700}
 .tas-dz .tdz-toolbar button[aria-pressed=true]{color:var(--tas-late);border-color:var(--tas-late);background:var(--tas-late-bg)}
 @media(max-width:500px){.tas-dz{gap:12px}.tas-dz .tdz-tabs{gap:0 10px}}
-.tas-dz .tdz-toolbar .tdz-actions{margin-inline-start:auto;max-width:100%;min-width:0}
-.tas-dz .tdz-toolbar .tdz-actions[open]{flex:1 1 100%;margin-inline-start:0}
-.tas-dz .tdz-toolbar .tdz-actions summary{font-size:.875rem;white-space:normal;overflow-wrap:anywhere}
-@media(max-width:500px){
- .tas-dz .tdz-toolbar{gap:6px}
- .tas-dz .tdz-toolbar>button{padding-inline:7px;font-size:.81rem}
- .tas-dz .tdz-toolbar .tdz-actions{margin-inline-start:0}
- .tas-dz .tdz-toolbar .tdz-actions summary{font-size:.81rem}
-}
-
-
-
+.tdz-panel>.tdz-actions{justify-self:end;max-width:100%;margin-block:2px 6px}
+.tdz-panel>.tdz-actions[open]{justify-self:stretch}
+.tdz-panel>.tdz-actions summary{font-size:.875rem;overflow-wrap:anywhere}
+@media(max-width:500px){.tas-dz .tdz-toolbar{gap:6px}.tas-dz .tdz-toolbar>button{padding-inline:7px;font-size:.81rem}}
 .tas-dz .tas-dz-filter-toggle{display:none}
 .tdz-filters{display:contents}
 @media(max-width:500px){

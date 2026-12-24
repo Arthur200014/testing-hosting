@@ -10,7 +10,7 @@ const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
 import {TeacherStudentsRoute} from './index';import {performTeacherMutation} from '../../../../../teacher-mutation.mjs';
-window.calls=[];window.actions=[];let fail=true;const m={pending:{}};
+window.calls=[];window.actions=[];const m={pending:{}};
 const learner={membershipId:'a',studentId:'s',studentName:'Учебный пример',programId:'p1',programName:'ЕГЭ'};
 const lesson={id:'lesson',lessonAt:'2030-06-01T10:00:00Z',participants:[{membershipId:'a',attendanceStatus:'Present',durationMinutes:60}]};
 const feedback={current:{membershipId:'a',studentName:'Учебный пример',programName:'ЕГЭ',generatedAt:'2030-06-02T10:00:00Z',data:{lessons:[lesson],nativeAssignments:[],assignments:[],tests:[],liveTests:[],mocks:[]}},draft:null};
@@ -21,8 +21,7 @@ const page=items=>({items,total:items.length,page:0,pageSize:8});
 const baseline={students:[learner],programs:[{id:'p1',displayName:'ЕГЭ'}],classes:[],groups:[],lessons:[lesson],'pupilFeedback:a':feedback,'studentHomework:a:tasks:0':page([]),'studentHomework:a:results:0':page([]),'studentHistory:a:imported:tasks:0:all::all':page([imported]),'studentHistory:a:mocks:results:0:all::all':page([mock]),'studentHistory:a:mockTasks:results:0:all:mock:2030-06-01':page([task])};
 function App(){const [data,setData]=useState(baseline),[card,setCard]=useState(null);
  const onAction=a=>{window.actions.push(a);if(a.kind==='card')setCard({membershipId:a.membershipId,restricted:false,tab:a.tab??'attendance',month:'2030-06',classFilter:'',workSource:'native',workPage:0});if(a.kind==='card-state')setCard(c=>({...c,...a.patch}));if(a.kind==='work-mock')setCard(c=>({...c,workSource:'mockTasks',workId:'',workMock:{id:'mock',date:'2030-06-01'}}));if(a.kind==='work-back')setCard(c=>({...c,workSource:'mocks',workId:'mock-record',workMock:undefined}));};
- const write=c=>performTeacherMutation(m,c.kind,()=>c.body,async payload=>{window.calls.push({path:c.path,payload});if(c.kind==='student'&&fail){fail=false;throw Error('network');}
- if(c.kind==='student')return {membershipId:'created-synthetic'};
+ const write=c=>performTeacherMutation(m,c.kind,()=>c.body,async payload=>{window.calls.push({path:c.path,payload});if(c.path==='students')throw Error('Students must self-register after invitation.');
  if(c.kind.startsWith('pupilFeedback'))setData(d=>({...d,'pupilFeedback:a':{...feedback,draft:{title:payload.title,body:payload.body,revision:1,updatedAt:payload.generatedAt,snapshot:feedback.current}}}));
  return {ok:true};},()=> 'synthetic-request-id');
  return <TeacherStudentsRoute data={data} card={card} restricted={false} financeRead={false} status="ready" workStatus="ready" feedbackStatus="ready" onAction={onAction} write={write} refresh={async()=>{}}/>;
@@ -41,23 +40,19 @@ try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
  const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.goto('http://127.0.0.1:'+server.address().port);
- await page.getByRole('button',{name:'Добавить ученика',exact:true}).click();
- const create=page.getByRole('dialog',{name:'Добавить ученика'});
- const optional=create.getByRole('button',{name:/Дополнительные данные/});
- assert.equal(await optional.getAttribute('aria-expanded'),'false');assert.equal(await create.getByLabel('Телефон').isVisible(),false);
- await create.getByLabel('Имя ученика').fill('Новый учебный пример');await chooseSelect(create.getByRole('combobox').first(), 'p1');
- await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
- await optional.click();await create.getByLabel('Телефон').fill('000');await create.getByLabel('Стоимость (необязательно)').fill('1250');await create.getByLabel('Минут на занятие').fill('16');await optional.click();assert.equal(await optional.getAttribute('aria-expanded'),'true','invalid optional field cannot be hidden');
- await create.getByLabel('Минут на занятие').fill('75');await create.getByLabel('Дополнительная информация').fill('synthetic notes');
- await optional.click();assert.equal(await optional.getAttribute('aria-expanded'),'false');assert.equal(await create.getByLabel('Телефон').isVisible(),false);
- await optional.click();assert.equal(await create.getByLabel('Телефон').inputValue(),'000');assert.equal(await create.getByLabel('Стоимость (необязательно)').inputValue(),'1250');assert.equal(await create.getByLabel('Минут на занятие').inputValue(),'75');await optional.click();
+ const roster=page.locator('[data-tas-react-students]');
+ await roster.getByRole('heading',{name:'Ученики',exact:true}).waitFor();
+ assert.equal(await roster.getByRole('button',{name:/Добавить.*ученика|Пригласить в TAS|Архив|Активные/}).count(),0);
+ const search=roster.getByRole('searchbox',{name:'Поиск учеников и групп'});
+ assert.equal(await search.evaluate(el=>!el.closest('[data-tas-surface]')&&el.parentElement.querySelector('svg')!==null),true);
+ await search.fill('неизвестный');await roster.getByText('Ученики не найдены.',{exact:true}).waitFor();
+ await roster.getByRole('button',{name:'Очистить поиск'}).click();
+ const card=roster.locator('article').filter({hasText:'Учебный пример'});
+ await card.locator('.ts-program').getByText('ЕГЭ',{exact:true}).waitFor();
+ assert.equal(await card.locator('.tas-stu-person > svg,.tas-stu-person > span:not(.ts-program)').count(),0);
+ for(const width of [390,320]){await page.setViewportSize({width,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);}
  await page.setViewportSize({width:1440,height:900});
- await create.getByRole('button',{name:'Добавить ученика'}).click();await create.getByRole('alert').waitFor();
- await create.getByRole('button',{name:'Повторить'}).click();await create.getByText('Ученик создан',{exact:true}).waitFor();
- const calls=await page.evaluate(()=>window.calls);assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].path,'students');assert.equal(calls[0].payload.profile.notes,'Телефон: 000\nУсловия для настройки обучения: 1250 RUB за 75 мин.\nsynthetic notes');assert.equal(calls[0].payload.studentName,'Новый учебный пример');assert.equal(calls[0].payload.programId,'p1');
- // Finish after learner creation. Do NOT activate class creation or invite workflow.
- await create.getByRole('button',{name:'Готово'}).click();
- assert.ok(!(await page.evaluate(()=>window.actions)).some(a=>a.kind.startsWith('create-class')));
+ assert.deepEqual(await page.evaluate(()=>window.calls),[]);
  await page.getByRole('button',{name:'Открыть карточку'}).click();
  await page.getByRole('button',{name:'Задания',exact:true}).click();
  await chooseSelect(page.getByLabel('Источник'), 'imported');await page.getByText('Импортная работа',{exact:true}).waitFor();
@@ -77,5 +72,5 @@ try{
  await page.getByRole('button',{name:'Редактировать',exact:true}).waitFor();
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'students/a/feedback');
  assert.deepEqual(errors,[]);
- console.log('PASS: synthetic learner-only create exact retry/contact notes (no class/invite activation), imported result source/zero, mock detail→task breakdown→back, real feedback draft generator/preview/save, all without external writes.');
+ console.log('PASS: invite-only student directory with bare search, colored text labels, no writes, and mobile fit; imported result source/zero, mock detail→task breakdown→back, real feedback draft generator/preview/save, all without external writes.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

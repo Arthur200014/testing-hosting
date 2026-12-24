@@ -82,7 +82,9 @@ try{
  assert.equal(await list.getByRole('listitem').count(),10);
  assert.equal(await list.getByText('Ожидает выполнения',{exact:true}).count(),1);
  assert.equal(await list.getByText('В работе',{exact:true}).count(),1);
- assert.equal(await list.getByText('Результата пока нет',{exact:true}).count(),2);
+ // The two pending states need no duplicate 'no result' label and must never show a made-up zero.
+ assert.equal(await list.getByText('Результата пока нет',{exact:true}).count(),0);
+ for(const state of ['Ожидает выполнения','В работе'])assert.doesNotMatch(await list.getByRole('listitem').filter({hasText:state}).innerText(),/Баллы:/);
  assert.equal(reads.filter(r=>r.startsWith('teacher/studio/assignments?')).length,1);
  assert.equal(reads.filter(r=>r.startsWith('teacher/studio/assignments/')).length,0,'list must not fetch every detail');
  await button(dialog,'Следующая').click();

@@ -3,7 +3,7 @@ import {flushSync} from 'react-dom';
 import type {ReactNode} from 'react';
 import type {TeacherStudentView,TeacherClassView} from '../../contracts/teacher-read.generated';
 
-type Card=Readonly<{id:TeacherStudentView['membershipId'];name:string;initial:string;program:string;inviteClassId:TeacherClassView['id']|null;balance:string;subscription:string}>;
+type Card=Readonly<{id:TeacherStudentView['membershipId'];name:string;initial:string;program:string;programTone?:number;inviteClassId:TeacherClassView['id']|null;balance:string;subscription:string}>;
 type Page=Readonly<{page:number;pages:number;start:number;size:number;total:number}>;
 type RosterModel=Readonly<{cards:readonly Card[];page:Page}>;
 type ProfileModel=Readonly<{program:string;details:readonly Readonly<{label:string;value:string}>[]}>;
@@ -16,7 +16,7 @@ function Pager({page:p}:{page:Page}){
 }
 function Roster({model}:{model:RosterModel}){
  return <>{model.cards.length?model.cards.map(s=><article key={s.id} className="roster-student item" data-roster-student={s.id}>
-  <div className="roster-person"><span className="roster-avatar">{s.initial}</span><div><button className="roster-name" type="button" data-open-student={s.id}>{s.name}</button>{s.inviteClassId?<button type="button" className="roster-button roster-link" data-roster-class={s.inviteClassId} data-roster-tab="information">Пригласить в TAS</button>:<button type="button" className="roster-button roster-link" data-roster-open={s.id}>{s.program}</button>}</div></div>
+  <div className="roster-person"><div><button className="roster-name" type="button" data-open-student={s.id}>{s.name}</button>{s.program&&<span className="roster-program" data-tone={s.programTone}>{s.program}</span>}</div></div>
   <div className="roster-meters"><button type="button" className="roster-meter" data-roster-invoice={s.id} aria-label={'Счета: '+s.name}><strong>{s.balance}</strong><Icon name="plus"/></button><button type="button" className="roster-meter" data-roster-sub={s.id} aria-label={'Абонемент: '+s.name}><span>{s.subscription}</span><Icon name="plus"/></button></div>
   <div className="roster-card-actions"><button type="button" className="roster-circle" disabled aria-label="Напоминания пока недоступны" title="Напоминания пока недоступны"><Icon name="bell"/></button><button type="button" className="roster-button roster-outline" data-roster-homework={s.id} aria-label={'Домашние задания: '+s.name}>ДЗ</button><button type="button" className="roster-circle" data-roster-open={s.id} aria-label={'Открыть карточку: '+s.name}><Icon name="arrow"/></button></div>
   <div className="roster-extra"><button type="button" data-edit-student={s.id}>Изменить</button><button type="button" data-report={s.id}>Отчёт</button></div>

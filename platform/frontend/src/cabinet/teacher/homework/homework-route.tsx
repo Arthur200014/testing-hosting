@@ -1,3 +1,5 @@
+import {RouteSearch} from '../route-search';
+import {FormHeading,FormChoices} from '../../shared/FormPresentation';
 import {TeacherHomeworkAttachment} from './TeacherHomeworkAttachment';
 import {NumericReviewPanel,NumericRubricChoice,NumericRubricEditor} from './numeric-review-ui';
 import {reviewFeedback,type GradeReviewContext,type NumericReviewApi} from './numeric-review-api';
@@ -27,6 +29,7 @@ const safeExternal=(value:string)=>{try{const u=new URL(value);return ['http:','
 const limit=6;
 const workTextClass='tas-dz-text';
 const tabs=[{id:'all',label:'По этапам'},{id:'templates',label:'Шаблоны'},{id:'external',label:'Внешний каталог'},{id:'history',label:'История сдач'}] as const;
+const deadlines=[[24,'24 часа'],[48,'48 часов'],[72,'72 часа']] as const;
 const stageIcons={waiting:'calendar',review:'task',checked:'results'} as const;
 const stageTitles={waiting:'Ожидают сдачи',review:'Работы на проверку',checked:'Проверенные работы'} as const;
 const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(x=>x[0]??'').join('').toLocaleUpperCase('ru')||'У';
@@ -42,7 +45,7 @@ function Drawer({label,close,busy,children}:{label:string;close:()=>void;busy:bo
   useNativeDialog(node);
   return <dialog ref={node} className="tas-dz-drawer" aria-labelledby={title} aria-busy={busy}
     onCancel={e=>{e.preventDefault();close();}}>
-    <header className="tdz-drawer-head"><h2 id={title}>{label}</h2><IconButton className="tdz-close" icon="close" label="Закрыть" onClick={close} disabled={busy}/></header>
+    <header className="tdz-drawer-head"><FormHeading icon="homework" title={label} id={title}/><IconButton className="tdz-close" icon="close" label="Закрыть" onClick={close} disabled={busy}/></header>
     <div className="tas-dz-drawer-body">{children}</div>
   </dialog>;
 }
@@ -208,17 +211,17 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
           <span className="tdz-icon"><Icon name={stageIcons[s.id]}/></span><span className="tdz-label"><strong>{s.name}</strong></span><span className="tdz-count" aria-label={`Назначений: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
         </button>)}
       </nav>}
-    <div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tdz-toolbar tas-filter-anchor"><label><input aria-label="Поиск" type="search" value={query} placeholder="Поиск: ученик или задание" onChange={e=>{setQuery(e.currentTarget.value);setPages({});}}/></label>
-      {checklist&&<button ref={floatingFilters.toggle} type="button" className="tas-dz-filter-toggle" aria-expanded={mobileFilters} aria-controls={mobileFilterId} onClick={()=>setMobileFilters(v=>!v)}>Фильтры{onlyLate?' •':''}</button>}
+    <div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tdz-toolbar tas-filter-anchor"><RouteSearch aria-label="Поиск" value={query} placeholder="Ученик или задание" onChange={e=>{setQuery(e.currentTarget.value);setPages({});}}/>
+      {checklist&&<button ref={floatingFilters.toggle} type="button" className="tas-dz-filter-toggle" aria-expanded={mobileFilters} aria-controls={mobileFilterId} onClick={()=>setMobileFilters(v=>!v)}>Фильтры{onlyLate||selectedClass?' •':''}</button>}
       <div id={mobileFilterId} className="tdz-filters tas-filter-float" data-expanded={mobileFilters}>
-      {checklist&&!nested&&classOptions.length>0&&<label className="tdz-class"><span>Класс</span><TasSelect aria-label="Класс" value={selectedClass} onChange={e=>{setClassFilter(e.currentTarget.value);setPages({});}}><option value="">Все классы</option>{classOptions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</TasSelect></label>}
+      {checklist&&!nested&&classOptions.length>0&&<label className="tdz-class"><TasSelect aria-label="Класс" value={selectedClass} onChange={e=>{setClassFilter(e.currentTarget.value);setPages({});}}><option value="">Все классы</option>{classOptions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</TasSelect></label>}
       {checklist&&<button type="button" aria-pressed={onlyLate} onClick={toggleLate}>Только просроченные{status==='ready'&&<span className="tas-dz-filter-count" aria-hidden="true"> {matching.reduce((n,c)=>n+c.late,0)}</span>}</button>}
+      </div>
+    </div>
     {status==='ready'&&!nested&&!controller.restricted&&scope==='all'&&<details className="tdz-actions" open={adminExpanded} onToggle={e=>setAdminExpanded(e.currentTarget.open)}><summary>Дополнительные действия</summary>
       <div className="tas-dz-form-actions"><button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>
       <button type="button" onClick={()=>beginAdmin('native-bulk')}>Назначить встроенное ДЗ ученикам</button>
       <button type="button" onClick={()=>beginAdmin('external-bulk')}>Назначить внешнее ДЗ ученикам</button></div></details>}
-      </div>
-    </div>
     {notice&&<p role="status" className="tdz-msg" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
     {status==='loading'&&<p role="status" className="tdz-msg" data-tas-read-state="loading">Загружаем задания…</p>}
     {status==='error'&&<p role="alert" className="tdz-msg" data-tas-read-state="error">Не удалось загрузить задания. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>}
@@ -412,8 +415,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
       {!retry&&!correctRecipient&&<p role="status">Получатель изменился. Вернитесь к первому шагу.</p>}
       {!retry&&draft.mode!=='new'&&!chosen&&<p role="status">Выберите доступное задание на предыдущем шаге.</p>}
       {draft.mode==='template'&&chosen&&controller.assistant&&<NumericRubricChoice key={chosen.id} api={controller.assistant} taskId={chosen.id} value={draft.rubricVersion} onChange={rubricVersion=>change({rubricVersion})}/>}
-      <label><span>Срок сдачи</span><TasSelect value={draft.deadlineHours} onChange={e=>change({deadlineHours:Number(e.currentTarget.value) as Draft['deadlineHours']})}>
-        <option value={24}>24 часа</option><option value={48}>48 часов</option><option value={72}>72 часа</option></TasSelect></label>
+      <div>Срок сдачи<FormChoices label="Срок сдачи" value={draft.deadlineHours} options={deadlines} onChange={deadlineHours=>change({deadlineHours})}/></div>
     </fieldset>}
     <div className="tas-dz-form-actions tdz-wizard-actions">
       {step>1&&<button type="button" disabled={disabled} onClick={goBack}>Назад</button>}
@@ -461,7 +463,7 @@ function AdminForm({draft,data,assistant,busy,locked,update,submit}:{
         {!visible.length&&<p className="tdz-empty" data-tas-read-state="empty">Не найдено подходящих учеников.</p>}</fieldset>}
       {draft.kind==='native-bulk'&&choice&&assistant&&<NumericRubricChoice key={choice.id} api={assistant} taskId={choice.id} value={draft.rubricVersion} onChange={rubricVersion=>update({...draft,rubricVersion})}/>}
       {draft.kind==='external-bulk'&&<label><span>Дата назначения (местное время)</span><input type="datetime-local" aria-label="Дата назначения (местное время)" required value={draft.assignedAt} onChange={e=>update({...draft,assignedAt:e.currentTarget.value})}/><DateReadout value={draft.assignedAt} mode="local"/></label>}
-      <label><span>Срок сдачи</span><TasSelect aria-label="Срок сдачи" value={draft.deadlineHours} onChange={e=>update({...draft,deadlineHours:Number(e.currentTarget.value)})}><option value={24}>24 часа</option><option value={48}>48 часов</option><option value={72}>72 часа</option></TasSelect></label>
+      <div>Срок сдачи<FormChoices label="Срок сдачи" value={draft.deadlineHours} options={deadlines} onChange={deadlineHours=>update({...draft,deadlineHours})}/></div>
     </>;
   }
   return <form className="tas-dz-form" onSubmit={submit}><fieldset disabled={busy||locked}><legend className="tdz-sr-only">Параметры</legend>{inputs}</fieldset>

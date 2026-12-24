@@ -143,11 +143,19 @@ try {
   await nextTask.click();assert.equal(await compose.getByLabel('Название задания').inputValue(),'Тригонометрия');assert.equal(await compose.getByLabel('Условие',{exact:true}).inputValue(),'Укажите корни.');await nextDeadline.click();await assertStep(3);
   assert.equal(await compose.locator('[aria-label="Получатели"]').getByText('Участников: 2',{exact:true}).count(),1);
   assert.equal(await compose.locator('[aria-label="Задание"]').getByText('Тригонометрия',{exact:true}).count(),1);
-  await chooseSelect(compose.getByLabel('Срок сдачи'), '48');await backStep.click();await nextDeadline.click();assert.equal(await selectValue(compose.getByLabel('Срок сдачи')),'48');
+  const deadlineGroup=compose.getByRole('radiogroup',{name:'Срок сдачи'});
+  assert.ok((await compose.locator('.tas-form-heading>span').boundingBox()).height>=44);
+  assert.ok((await deadlineGroup.getByText('48 часов',{exact:true}).boundingBox()).height>=44);
+  assert.equal(await compose.evaluate(el=>el.clientWidth>=el.scrollWidth),true);
+
+  await deadlineGroup.getByRole('radio',{name:'24 часа'}).focus();await page.keyboard.press('ArrowRight');
+  assert.equal(await deadlineGroup.getByRole('radio',{name:'48 часов'}).isChecked(),true);
+  await backStep.click();await nextDeadline.click();
+  assert.equal(await deadlineGroup.getByRole('radio',{name:'48 часов'}).isChecked(),true);
   assert.equal(await writesCount(),1);await page.setViewportSize({width:1440,height:900});await assertStep(3);
   await compose.getByRole('button',{name:'Создать и назначить',exact:true}).click();
   await compose.getByRole('alert').filter({hasText:/Сервер не подтвердил/}).waitFor();
-  assert.equal(await backStep.isDisabled(),true);assert.equal(await compose.getByRole('combobox',{name:'Срок сдачи',exact:true}).isDisabled(),true);
+  assert.equal(await backStep.isDisabled(),true);assert.equal(await deadlineGroup.getByRole('radio',{name:'48 часов'}).isDisabled(),true);
   await compose.getByRole('button',{name:'Повторить отправку'}).click();
   await compose.waitFor({state:'hidden'});
   await page.getByRole('status').filter({hasText:'ДЗ назначено.'}).waitFor();
@@ -198,7 +206,7 @@ try {
     assert.equal(await admin.getByRole('checkbox',{name:'Мария Громова'}).count(),0);
     await admin.getByRole('checkbox',{name:'Анна Семёнова'}).check();
     await admin.getByRole('checkbox',{name:'Пётр Кононов'}).check();
-    await chooseSelect(admin.getByLabel('Срок сдачи'), '72');
+    await admin.getByRole('radiogroup',{name:'Срок сдачи'}).getByText('72 часа',{exact:true}).click();
     if(kind==='внешнее')await admin.getByLabel('Дата назначения (местное время)').fill('2026-12-22T13:30');
     await admin.getByRole('button',{name:'Назначить выбранным'}).click();
     await admin.waitFor({state:'hidden'});

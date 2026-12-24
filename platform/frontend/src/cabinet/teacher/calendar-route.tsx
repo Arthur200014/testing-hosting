@@ -1,3 +1,4 @@
+import {FormHeading} from '../shared/FormPresentation';
 import {noticeReadState} from '../shared/ReadState';
 import {useNativeDialog} from '../shared/useNativeDialog';
 import {TasSelect} from '../shared/TasSelect';
@@ -97,7 +98,7 @@ export function CalendarPlanner({model,seed,save,onSaved,onCancel,onRetry,regist
  };
  const classes=classChoices(model),members=planMembers(draft,model),tasks=planTasks(draft,model);
  return <dialog ref={dialog} className="tas-day-dialog tdg" aria-labelledby="tas-day-plan-title" onCancel={e=>{e.preventDefault();cancel();}}>
-  <header><h2 id="tas-day-plan-title">Добавить занятие</h2><button type="button" aria-label="Закрыть" disabled={busy||locked} onClick={cancel}>×</button></header>
+  <header><FormHeading icon="calendar" title="Добавить занятие" id="tas-day-plan-title"/><button type="button" aria-label="Закрыть" disabled={busy||locked} onClick={cancel}>×</button></header>
   {model.status!=='ready'?<div className="tas-day-form-scroll tdfs tdps" role={model.status==='error'?'alert':'status'} data-tas-read-state={model.status}>
    <p>{model.status==='error'?'Не удалось загрузить список классов и учеников.':'Загружаем классы и учеников…'}</p>{model.status==='error'&&onRetry&&<button type="button" onClick={onRetry}>Повторить</button>}
   </div>:<form onSubmit={submit}><div className="tas-day-form-scroll tdfs"><fieldset disabled={busy||locked}>

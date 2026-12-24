@@ -290,3 +290,5 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 @media(max-width:480px){.tas-studio :is(.tas-studio-actions,.tas-studio-point){gap:8px}.tas-studio>header,.tas-studio-editor>header{align-items:flex-start}}
 .tas-studio-dialog{border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel)}
 .tas-studio-dialog>:is(header,footer){display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+
+[data-studio-history] [data-studio-state=submitted]{color:var(--tas-ok)}[data-studio-history] [data-studio-state=draft]{color:var(--tas-review)}[data-studio-history] [data-studio-state=assigned]{color:var(--tas-muted)}

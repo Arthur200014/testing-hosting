@@ -8,8 +8,8 @@ public sealed class TeacherClass
     public Guid Id { get; set; }
     public Guid WorkspaceId { get; set; }
     public Guid RequestId { get; set; }
-    public Guid StudentMembershipId { get; set; }
-    public Guid StudentId { get; set; }
+    public Guid? StudentMembershipId { get; set; }
+    public Guid? StudentId { get; set; }
     public required string Title { get; set; }
     public string Description { get; set; } = string.Empty;
     public string CoverStyle { get; set; } = "lavender";
@@ -30,5 +30,5 @@ public sealed class TeacherClass
     public int Revision { get; set; } = 1;
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public Workspace Workspace { get; set; } = null!;
-    public WorkspaceStudentMembership StudentMembership { get; set; } = null!;
+    public WorkspaceStudentMembership? StudentMembership { get; set; }
 }

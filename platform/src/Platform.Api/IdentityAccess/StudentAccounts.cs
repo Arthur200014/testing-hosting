@@ -64,7 +64,7 @@ internal sealed class StudentAccounts(PlatformDbContext db, TimeProvider clock, 
         return await ActiveAsync(db, account.WorkspaceId, account.MembershipId, ct);
     }
 
-    internal async Task<StudentSessionIdentity?> CreateGroupPupilAsync(Guid workspace, Guid program, string name, CancellationToken ct)
+    internal async Task<StudentSessionIdentity?> CreateInvitedPupilAsync(Guid workspace, Guid program, string name, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var pupil = new WorkspaceStudentMembership

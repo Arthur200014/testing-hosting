@@ -13,6 +13,10 @@ try{
  await btn(p,'Принять приглашение').click();await p.getByLabel('Логин',{exact:true}).fill('synthetic.student');await p.getByLabel('Пароль',{exact:true}).fill(pupilPassword);
  await btn(p,'Зарегистрироваться').click();
  await p.getByRole('heading',{name:'Сегодня',exact:true}).waitFor();await p.getByText('Следующее задание',{exact:true}).waitFor();
+ assert.equal(await p.locator('.tas-student-today .tas-student-eyebrow').count(),0,'no duplicate role eyebrow on Today');
+ assert.equal(await p.getByRole('heading',{name:'Мои задания',exact:true}).count(),0,'no duplicate tasks heading');
+ assert.equal(await btn(p,'Обновить').evaluate(e=>e.classList.contains('tas-action-icon')&&e.querySelector('svg')!==null),true,'compact named refresh');
+
  const banner=p.getByText('Приглашение принято. Вы в классе!',{exact:true});assert.equal(await banner.isVisible(),true);
  const resources=p.getByRole('region',{name:'Учебные ресурсы',exact:true});
  await btn(resources,'Материалы').click();await p.getByRole('region',{name:'Файлы от преподавателя',exact:true}).waitFor();assert.equal(await banner.isVisible(),false);

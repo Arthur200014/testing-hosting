@@ -102,16 +102,16 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     :<p className="tr-empty">Нет доступных учеников.</p>}
     <Pager page={actualRosterPage} total={roster.length} size={10} onChange={setRosterPage} label="Страницы списка учеников"/>
   </section>:null}
-  {workspace?<><div className="tr-filters" data-tas-surface="" data-collapsible={!!member} data-expanded={filtersOpen}>
-    {member?<button className="tr-filter-btn" type="button" aria-label="Фильтры результатов" aria-expanded={filtersOpen} aria-controls="results-filters" onClick={()=>setFiltersOpen(v=>!v)}><span><strong>{member.studentName}</strong><small>{activeClass?.title??'Все классы'} · {periods[period]}</small></span><ActionIcon name={filtersOpen?'close':'settings'}/></button>:null}
+  {workspace?<><div className="tr-filters" data-collapsible={!!member} data-expanded={filtersOpen}>
+    {member?<button className="tr-filter-btn" type="button" aria-label="Фильтры результатов" aria-expanded={filtersOpen} aria-controls="results-filters" onClick={()=>setFiltersOpen(v=>!v)}><span>Фильтры <small>{[activeClass?.title,periods[period]].filter(Boolean).join(' · ')}</small></span><ActionIcon name={filtersOpen?'close':'settings'}/></button>:null}
     <div id="results-filters" className="tas-results-filters">
-    {filters.length?<label>Класс<TasSelect value={activeClass?.key??''} onChange={e=>{setClassId(e.currentTarget.value);changePupil('');}}>
+    {filters.length?<label><TasSelect aria-label="Класс" value={activeClass?.key??''} onChange={e=>{setClassId(e.currentTarget.value);changePupil('');}}>
       <option value="">Все классы</option>{filters.map(x=><option key={x.key} value={x.key}>{x.title}</option>)}
     </TasSelect></label>:null}
-    <label className="tr-pupil-filter">Ученик<TasSelect value={member?.membershipId??''} onChange={e=>changePupil(e.currentTarget.value)}>
+    <label className="tr-pupil-filter"><TasSelect aria-label="Ученик" value={member?.membershipId??''} onChange={e=>changePupil(e.currentTarget.value)}>
       <option value="">Все ученики</option>{roster.map(x=><option key={x.membershipId} value={x.membershipId}>{x.studentName} · {x.programName}</option>)}
     </TasSelect></label>
-    <label>Период<TasSelect value={period} onChange={e=>{setPeriod(e.currentTarget.value as Period);setDetail(null);}}>
+    <label><TasSelect aria-label="Период" value={period} onChange={e=>{setPeriod(e.currentTarget.value as Period);setDetail(null);}}>
       {(['all','30','90','180'] as const).map(x=><option key={x} value={x}>{periods[x]}</option>)}
     </TasSelect></label>
   </div></div>

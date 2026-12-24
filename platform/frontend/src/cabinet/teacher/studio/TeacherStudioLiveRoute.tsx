@@ -1,3 +1,4 @@
+import {FormHeading} from '../../shared/FormPresentation';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
@@ -27,7 +28,7 @@ function EndStudioDialog({busy,error,onCancel,onConfirm}:{busy:boolean;error:str
  const ref=useRef<HTMLDialogElement>(null),title=useId();useNativeDialog(ref);
  return <dialog ref={ref} aria-labelledby={title} className="tas-lib-dialog tas-studio-dialog tas-scroll-region"
   onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}>
-  <header><h2 id={title}>Завершить совместный урок?</h2><IconButton icon="close" label="Закрыть подтверждение" disabled={busy} onClick={onCancel}/></header>
+  <header><FormHeading icon="boards" title="Завершить совместный урок?" id={title}/><IconButton icon="close" label="Закрыть подтверждение" disabled={busy} onClick={onCancel}/></header>
   <p>Общий экран будет закрыт для всех участников. Ученики смогут продолжить личную работу и сдать свои ответы. Повторно открыть эту комнату нельзя.</p>
   {error&&<ErrorState>{error}</ErrorState>}
   <footer className="tas-studio-actions">

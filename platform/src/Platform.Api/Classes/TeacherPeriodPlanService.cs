@@ -67,8 +67,8 @@ public sealed class TeacherPeriodPlanService(PlatformDbContext db,
         var memberIds = group
             ? await db.TeacherGroupEnrollments.Where(x => x.WorkspaceId == workspaceId && x.GroupClassId == request.Period.ClassId && x.IsApproved)
                 .Select(x => x.MembershipId).ToListAsync(ct)
-            : await db.TeacherClasses.Where(x => x.WorkspaceId == workspaceId && x.Id == request.Period.ClassId)
-                .Select(x => x.StudentMembershipId).ToListAsync(ct);
+            : await db.TeacherClasses.Where(x => x.WorkspaceId == workspaceId && x.Id == request.Period.ClassId && x.StudentMembershipId.HasValue)
+                .Select(x => x.StudentMembershipId!.Value).ToListAsync(ct);
         if (pending.Count > 0 && memberIds.Count == 0) return new(409);
         var created = new List<Guid>();
         foreach (var slot in pending)

@@ -48,7 +48,7 @@ export function createStudentEntry({api, browserSession, hold, enter, signOut, r
     login.hidden = false;
     $('entryTitle').textContent = register ? 'Регистрация ученика' : 'Вход ученика';
     $('inviteContext').textContent = info ? info.title : 'Впервые здесь? Откройте ссылку от преподавателя, чтобы зарегистрироваться.';
-    const needsName = register && info.kind === 'group' && !info.personal;
+    const needsName = register && !info.personal;
     $('inviteNameField').hidden = name.disabled = !needsName;
     name.required = needsName;
     $('inviteLoginTip').hidden = $('invitePasswordTip').hidden = !register;
@@ -191,7 +191,7 @@ export function createStudentEntry({api, browserSession, hold, enter, signOut, r
     try {
       if (action === 'register') {
         const reply = await api('student-invitations/register', {code,
-          ...(info.kind === 'group' && !info.personal ? {displayName:name.value.trim()} : {}),
+          ...(!info.personal ? {displayName:name.value.trim()} : {}),
           login:loginInput.value.trim(), password:password.value, persistent:browserSession.enabled}, false);
         if (before !== version) return;
         session = reply.session;

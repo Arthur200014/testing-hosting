@@ -41,7 +41,16 @@ internal sealed class StudentInvitations(PlatformDbContext db, TimeProvider cloc
             }
             else
             {
-                var result = await individual.IssueAsync(workspace, id, request.ExpectedRevision, ct);
+                var target = await db.TeacherClasses.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == id)
+                    .Select(x => new { x.StudentMembershipId }).SingleOrDefaultAsync(ct);
+                if (target is null) return Results.NotFound();
+                if (target.StudentMembershipId is null)
+                {
+                    programId = await ActiveProgramAsync(workspace, request.ProgramId, ct);
+                    if (programId is null) return Conflict("program_required");
+                }
+                else if (request.ProgramId.HasValue) return Results.BadRequest();
+                var result = await individual.IssueAsync(workspace, id, request.ExpectedRevision, ct, allowUnclaimed: programId.HasValue);
                 if (result.Status == ClassInviteStatus.NotFound) return Results.NotFound();
                 if (result.Response is not ClassInviteIssueResponse ok) return Conflict("changed");
                 issued = ok;
@@ -121,6 +130,14 @@ internal sealed class StudentInvitations(PlatformDbContext db, TimeProvider cloc
                 e.Membership.IsActive && e.Membership.Student.IsActive && e.Membership.Program.IsActive)
             .Select(e => e.Membership.ProgramId).Distinct().Take(2).ToListAsync(ct);
         if (enrolled.Count == 1) return enrolled[0];
+        return await ActiveProgramAsync(workspace, null, ct);
+    }
+
+    private async Task<Guid?> ActiveProgramAsync(Guid workspace, Guid? requested, CancellationToken ct)
+    {
+        var active = db.Programs.AsNoTracking().Where(p => p.WorkspaceId == workspace && p.IsActive);
+        if (requested is Guid selected)
+            return await active.AnyAsync(p => p.Id == selected, ct) ? selected : null;
         var programs = await active.OrderByDescending(p => p.Code == "GENERAL").ThenBy(p => p.Id)
             .Select(p => new { p.Id, p.Code }).Take(2).ToListAsync(ct);
         return programs.Count == 1 || programs.FirstOrDefault()?.Code == "GENERAL" ? programs[0].Id : null;
@@ -168,11 +185,26 @@ internal sealed class StudentInvitations(PlatformDbContext db, TimeProvider cloc
         }
         if (link.IndividualId is Guid id)
         {
-            var item = await db.TeacherClasses.AsNoTracking().SingleOrDefaultAsync(x =>
+            // Registration and authenticated acceptance hold this row until the pupil,
+            // account, one-time claim and session commit atomically. Preview does not lock.
+            var individualQuery = db.Database.CurrentTransaction is null
+                ? db.TeacherClasses.AsNoTracking()
+                : db.TeacherClasses.FromSql($"""
+                    SELECT * FROM platform."TeacherClasses"
+                    WHERE "WorkspaceId"={workspace} AND "Id"={id} FOR UPDATE
+                    """).AsNoTracking();
+            var item = await individualQuery.SingleOrDefaultAsync(x =>
                 x.WorkspaceId == workspace && x.Id == id && x.InvitationCodeHash == hash &&
                 !x.IsArchived && x.InvitationStatus == "pending" && x.InvitationExpiresAt > clock.GetUtcNow(), ct);
             if (item is null) return null;
-            var pupil = await StudentAccounts.ActiveAsync(db, workspace, item.StudentMembershipId, ct);
+            if (item.StudentMembershipId is not Guid member)
+            {
+                if (link.ProgramId is not Guid individualProgram || await ActiveProgramAsync(workspace, individualProgram, ct) is null)
+                    return null;
+                return new(workspace, id, "individual", "Индивидуальный класс", item.InvitationExpiresAt!.Value,
+                    link.TeacherDisplayName, true, true, ProgramId: individualProgram);
+            }
+            var pupil = await StudentAccounts.ActiveAsync(db, workspace, member, ct);
             if (pupil is null || item.StudentId != pupil.StudentId) return null;
             // An explicit one-time link from this teacher can migrate the
             // prelinked pupil without losing imported history or active sessions.
@@ -223,6 +255,27 @@ internal sealed class StudentInvitations(PlatformDbContext db, TimeProvider cloc
             }
             var result = await individual.AcceptAsync(pupil.WorkspaceId, pupil.MembershipId, pupil.StudentId, code, ct);
             return result.Status == ClassInviteStatus.Updated ? "accepted" : null;
+        }
+        if (invite.Kind == "individual")
+        {
+            if (db.Database.CurrentTransaction is null || invite.ProgramId is not Guid program ||
+                !await db.WorkspaceStudentMemberships.AsNoTracking().AnyAsync(m => m.WorkspaceId == pupil.WorkspaceId &&
+                    m.Id == pupil.MembershipId && m.StudentId == pupil.StudentId && m.ProgramId == program &&
+                    m.IsActive && m.Student.IsActive && m.Program.IsActive, ct)) return null;
+            var hash = SHA256.HashData(Convert.FromHexString(code));
+            var now = clock.GetUtcNow();
+            var updated = await db.TeacherClasses.Where(x => x.WorkspaceId == invite.WorkspaceId && x.Id == invite.ClassId &&
+                x.StudentMembershipId == null && x.StudentId == null && !x.IsArchived && x.InvitationStatus == "pending" &&
+                x.InvitationExpiresAt > now && x.InvitationCodeHash == hash).ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.StudentMembershipId, pupil.MembershipId).SetProperty(x => x.StudentId, pupil.StudentId)
+                    .SetProperty(x => x.InvitationCodeHash, (byte[]?)null).SetProperty(x => x.InvitationStatus, "accepted")
+                    .SetProperty(x => x.InvitationAcceptedAt, now).SetProperty(x => x.Revision, x => x.Revision + 1), ct);
+            if (updated != 1) return null;
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM platform."StudentInvitationLinks" WHERE "CodeHash"={hash} AND "WorkspaceId"={invite.WorkspaceId}
+                    AND "IndividualId"={invite.ClassId}
+                """, ct);
+            return "accepted";
         }
         var joined = await groups.JoinAsync(pupil.WorkspaceId, pupil.MembershipId, pupil.StudentId, code, ct);
         if (joined.Status is not (TeacherGroupStatus.Updated or TeacherGroupStatus.Unchanged)) return null;

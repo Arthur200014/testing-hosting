@@ -111,7 +111,7 @@ export function projectCards(data:HomeworkData, now=Date.now()):Card[] {
 export function audiences(data:HomeworkData, kind:RecipientKind):Audience[] { return homeworkAudienceOptions(data,kind) as Audience[]; }
 export function lessonAudience(data:HomeworkData,scope:HomeworkLessonScope):TeacherStudentView[] {
   const members=scope.classKind==='group'?(data.groups.find(g=>g.id===scope.classId&&!g.isArchived)?.members??[]).filter(m=>m.isApproved).map(m=>m.membershipId):
-    data.classes.filter(c=>c.id===scope.classId&&!c.isArchived).map(c=>c.studentMembershipId);
+    data.classes.filter(c=>c.id===scope.classId&&!c.isArchived).flatMap(c=>c.studentMembershipId?[c.studentMembershipId]:[]);
   return data.students.filter(p=>scope.memberIds.includes(p.membershipId)&&members.includes(p.membershipId));
 }
 export function draftRecipient(data:HomeworkData,draft:Draft,lesson?:HomeworkLessonScope):Audience|undefined {

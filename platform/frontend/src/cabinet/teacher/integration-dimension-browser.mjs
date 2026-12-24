@@ -85,16 +85,25 @@ export async function checkDimension(page,env){
 
  const before=env.requests.length,createdTitle=fixture.retryClassTitle??'Fixture Created via React';
  await btn(page,'+ Создать класс').click();
- await dialog(page).getByRole('button',{name:'Индивидуальный Один ученик',exact:true}).click();
  await btn(dialog(page),'Создать класс').click();
  assert.equal(apiRows(env,'teacher/classes','POST',before).length,0);
  await dialog(page).getByRole('textbox',{name:'Название класса',exact:true}).fill('Отменённый черновик');
  await btn(dialog(page),'Отмена').click();
  assert.equal(apiRows(env,'teacher/classes','POST',before).length,0);
  await btn(page,'+ Создать класс').click();
- await dialog(page).getByRole('button',{name:'Индивидуальный Один ученик',exact:true}).click();
  await dialog(page).getByRole('textbox',{name:'Название класса',exact:true}).fill(createdTitle);
- await chooseSelect(dialog(page).getByRole('combobox',{name:'Выберите ученика',exact:true}), memberId);
+ const classForm=dialog(page);
+ assert.equal(await classForm.getByText('Лаванда',{exact:true}).count(),0);
+ assert.equal(await classForm.getByRole('textbox',{name:'Имя ученика',exact:true}).count(),0);
+ assert.equal(await btn(classForm,'Индивидуальный').getAttribute('aria-pressed'),'true');
+ await btn(classForm,'Групповой').click();
+ await classForm.getByRole('spinbutton',{name:'Количество мест'}).waitFor(options);
+ assert.equal(await classForm.getByRole('textbox',{name:'Название класса',exact:true}).inputValue(),createdTitle);
+ await btn(classForm,'60 мин').click();
+ await classForm.getByRole('spinbutton',{name:'Сумма',exact:true}).fill('1200.50');
+ await btn(classForm,'За месяц').click();
+ await btn(classForm,'Индивидуальный').click();
+ assert.equal(await btn(classForm,'За месяц').getAttribute('aria-pressed'),'true');
  await btn(dialog(page),'Создать класс').click();
  if(fixture.retryClassTitle){
   await dialog(page).getByRole('alert').waitFor(options);
@@ -103,7 +112,8 @@ export async function checkDimension(page,env){
  await btn(page,'Открыть: '+createdTitle).waitFor(options);
  const requests=apiRows(env,'teacher/classes','POST',before);
  assert.equal(requests.length,fixture.retryClassTitle?2:1);
- assert(requests.every(x=>x.body?.studentMembershipId===memberId&&guid.test(x.body?.requestId??'')));
+ assert(requests.every(x=>!Object.hasOwn(x.body,'studentMembershipId')&&guid.test(x.body?.requestId??'')&&x.body.durationMinutes===60&&x.body.priceAmount===1200.50&&x.body.priceCurrency==='RUB'&&x.body.priceBasis==='month'));
+ assert.equal(apiRows(env,'teacher/students','POST',before).length,0);
  if(fixture.retryClassTitle)assert.equal(requests[0].body.requestId,requests[1].body.requestId);
  assert.equal(await btn(page,'Открыть: '+createdTitle).count(),1);
 
@@ -130,16 +140,29 @@ export async function checkDimension(page,env){
  await waitGone(dialog(page));
 
  await openClass(page,createdTitle);
+ await dialog(page).getByText('Ученик появится после регистрации по ссылке.',{exact:true}).waitFor(options);
+ await btn(dialog(page),'Создать ссылку').click();
+ await dialog(page).getByRole('combobox',{name:'Программа',exact:true}).waitFor(options);
+ await btn(dialog(page),'Создать ссылку').click();
+ await dialog(page).getByRole('textbox',{name:'Ссылка для ученика',exact:true}).waitFor(options);
+ const pendingLink=env.requests.slice(before).find(r=>r.path!==invitePath&&/teacher\/classes\/[^/]+\/invitation$/.test(r.path)&&r.method==='POST');
+ assert.equal(pendingLink?.body.programId,fixture.programId);
+ await page.keyboard.press('Escape');
+ await dialog(page).getByRole('heading',{name:createdTitle,exact:true}).waitFor(options);
  await btn(dialog(page),'В архив').click();
  await btn(dialog(page),'В архив').click();
  await page.getByText('Класс перемещён в архив.',{exact:true}).waitFor(options);
- assert.equal(await btn(page,'Архив').getAttribute('aria-pressed'),'true');
+ assert.equal(await btn(page,'Архив').count(),0);
+ assert.equal(await btn(page,'Открыть: '+createdTitle).count(),0);
+ await search.fill(createdTitle);
  await openClass(page,createdTitle);
  assert.equal(await btn(dialog(page),'Создать ссылку').count(),0);
  await btn(dialog(page),'Восстановить').click();
  await btn(dialog(page),'Восстановить').click();
  await page.getByText('Класс восстановлен.',{exact:true}).waitFor(options);
- assert.equal(await btn(page,'Активные').getAttribute('aria-pressed'),'true');
+ assert.equal(await btn(page,'Активные').count(),0);
+ await search.fill('');
+ await btn(page,'Открыть: '+createdTitle).waitFor(options);
  const archive=env.requests.slice(before).find(r=>r.method==='POST'&&/teacher\/classes\/[^/]+\/archive$/.test(r.path));
  assert.ok(archive&&Number.isInteger(archive.body.expectedRevision));
  const restorePath=archive.path.replace(/archive$/,'restore');

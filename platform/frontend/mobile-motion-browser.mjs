@@ -42,19 +42,22 @@ for(const [w,h,touch] of [[320,667,true],[390,844,true],[667,320,true],[768,900,
  }else {assert.equal(await menu.isVisible(),false);assert.equal(await body.evaluate(e=>e.inert),false);}
  async function nav(name){if(await menu.isVisible())await menu.click();await p.getByRole('button',{name,exact:true}).first().click();}
  await nav('Мои классы');await p.locator('.tas-class-card').first().waitFor();await p.waitForTimeout(220);
- if(w<=690){
-   const toggle=p.getByRole('button',{name:'Фильтры',exact:true});const card=p.locator('.tas-class-card').first();const y=await card.evaluate(e=>e.offsetTop);await toggle.click();assert.equal(await card.evaluate(e=>e.offsetTop),y);
-   const format=p.getByRole('combobox',{name:'Формат',exact:true});await format.waitFor();await chooseSelect(format,'individual');await p.keyboard.press('Escape');assert.equal(await format.isVisible(),false);assert.equal(await focus(p.getByRole('button',{name:/^Фильтры/})),true);
-   await p.getByRole('button',{name:/^Фильтры/}).click();assert.equal(await p.getByRole('combobox',{name:'Формат',exact:true}).isVisible(),true);await p.getByRole('searchbox',{name:'Поиск'}).click(); // within toolbar, stays open
-   await p.getByRole('heading',{name:'Мои классы',exact:true}).click();assert.equal(await format.isVisible(),false);await p.getByRole('button',{name:'Сбросить фильтры'}).click();
- }
+ const classFilters=p.locator('.tas-classes-filter');
+ const classProgram=classFilters.getByRole('combobox',{name:'Программа',exact:true});
+ const classSearch=classFilters.getByRole('searchbox',{name:'Поиск',exact:true});
+ assert.equal(await classSearch.isVisible(),true);assert.equal(await classProgram.isVisible(),true);
+ assert.equal(await classFilters.getByRole('button',{name:'Фильтры',exact:true}).count(),0);
+ await chooseSelect(classProgram,'Fixture Program');
+ await classSearch.fill('Fixture Class');await classProgram.focus();
+ assert.equal(await p.locator('.tas-class-card').count(),1);
+ await classSearch.fill('');await chooseSelect(classProgram,'');
  await checkWidth();
  await nav('Библиотека');await p.locator('.tas-lib-item').first().waitFor();await p.waitForTimeout(220);
- if(w<=540){
+ {
    const card=p.locator('.tas-lib-item').first();const y=await card.evaluate(e=>e.offsetTop);const toggle=p.getByRole('button',{name:/Дополнительные фильтры/});await toggle.click();assert.equal(await card.evaluate(e=>e.offsetTop),y);
    await chooseSelect(p.getByRole('combobox',{name:'Сортировка'}),'title');await p.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'false');assert.equal(await focus(toggle),true);await toggle.click();
-   await p.getByRole('button',{name:'Создать папку'}).click();await p.getByRole('dialog',{name:'Создать папку'}).waitFor();await p.keyboard.press('Escape');
-   assert.equal(await toggle.getAttribute('aria-expanded'),'true');await p.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+   if(w<=540){await p.getByRole('button',{name:'Создать папку'}).click();await p.getByRole('dialog',{name:'Создать папку'}).waitFor();await p.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'true');}
+   await p.keyboard.press('Escape');assert.equal(await toggle.getAttribute('aria-expanded'),'false');
  }
  await checkWidth();
  await nav('ДЗ');await p.locator('.tas-dz-card').first().waitFor();await p.waitForTimeout(220);
@@ -64,7 +67,7 @@ for(const [w,h,touch] of [[320,667,true],[390,844,true],[667,320,true],[768,900,
  await nav('Расписание');await p.locator('.tas-day-slot').first().waitFor();assert.equal(await p.locator('.tas-day-slot').count(),96);
  const slot=p.getByRole('button',{name:'Добавить занятие, 10:15',exact:true});const r=await slot.boundingBox();if(touch)assert(r.height>=44);
  await slot.focus();await p.keyboard.press('ArrowDown');assert.equal(await p.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Добавить занятие, 10:30');
- await slot.click();const planner=p.getByRole('dialog');await planner.waitFor();assert.match(await planner.innerText(),/10:15/);await p.keyboard.press('Escape');
+ await slot.click();const planner=p.getByRole('dialog');await planner.waitFor();assert.equal(await planner.getByLabel('Начало',{exact:true}).inputValue(),'10:15');await p.keyboard.press('Escape');
  if(!touch){
    const sc=p.locator('.tas-day-scroll'),minute=()=>sc.evaluate(e=>e.scrollTop/e.querySelector('.tas-day-timeline').offsetHeight*1440);
    await sc.evaluate(e=>{e.scrollTop=e.querySelector('.tas-day-timeline').offsetHeight*.4});await p.waitForTimeout(100);const before=await minute();await p.setViewportSize({width:768,height:900});await p.waitForTimeout(180);assert(Math.abs(before-await minute())<2,'density change should preserve minute');await p.setViewportSize({width:w,height:h});
