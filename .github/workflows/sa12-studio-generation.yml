@@ -55,7 +55,8 @@ jobs:
           for file in "$RUNNER_TEMP/sa12-committed-dist"/*; do
             cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
           done
-      - run: node --test platform/frontend/studio-generation-api.test.mjs
+      - run: node --test studio-generation-api.test.mjs
+        working-directory: platform/frontend
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - name: Studio local generation, preview, explicit editable draft and existing publication
