@@ -17,6 +17,7 @@ const catalog=Object.freeze({
   'ege-task12-derivatives-guide-v1':'EGA/12/gaid.html',
   'ege-task02-vector-worksheets-v1':'EGA/2/prototip.html',
   'ege-task16-finance-worksheets-v1':'EGA/16/prot.html',
+  'ege16-simpsons-guide-v5-realbank':'EGA/16/gaid.html',
   'ege9-spongebob-guide-current-v1':'EGA/9/gaid.html'
 });
 const lessonOrigin='https://arthur200014.github.io';
@@ -48,7 +49,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
   const {participantCount,participantSlot}=session;
   const sponge=session.materialId==='ege9-spongebob-guide-current-v1';
   if(!Number.isSafeInteger(participantCount)||participantCount<1||participantCount>100||sponge&&participantCount>8||
-    ['ege13-trig-diary-shared-guide-v1','ege07-mud-academy-trig-any-angle-guide','ege06-log-academy-shrek-guide','ege9-algebra-bikini-bottom-guide-v2','ege05-probability-minion-guide-v3','ege10-minecraft-guide-v15-stable-ui-systems','ege13-guide-corporation-equations-v9','ege07-swamp-guide-shrek-scroll-v3','ege-task12-derivatives-guide-v1','ege-task02-vector-worksheets-v1','ege-task16-finance-worksheets-v1'].includes(session.materialId)&&participantCount>2||
+    ['ege13-trig-diary-shared-guide-v1','ege07-mud-academy-trig-any-angle-guide','ege06-log-academy-shrek-guide','ege9-algebra-bikini-bottom-guide-v2','ege05-probability-minion-guide-v3','ege10-minecraft-guide-v15-stable-ui-systems','ege13-guide-corporation-equations-v9','ege07-swamp-guide-shrek-scroll-v3','ege-task12-derivatives-guide-v1','ege-task02-vector-worksheets-v1','ege-task16-finance-worksheets-v1','ege16-simpsons-guide-v5-realbank'].includes(session.materialId)&&participantCount>2||
     !Number.isSafeInteger(participantSlot)||(role==='teacher'?participantSlot!==0:participantSlot<1||participantSlot>participantCount))
     throw new Error('Invalid participant slot');
   if(inspection!==null&&(role!=='teacher'||!uuid.test(inspection.membershipId||'')||
@@ -66,7 +67,7 @@ export function createInteractiveLessonBroker({client,session,role,port,now=()=>
       throw new Error('Invalid teacher roster');
     // The ungraded trigonometry diary has explicit private inspection only.
     // Do not feed unused pupil streams into the live teacher iframe backlog.
-    if(!sponge&&!['ege13-trig-diary-shared-guide-v1','ege07-mud-academy-trig-any-angle-guide','ege06-log-academy-shrek-guide','ege9-algebra-bikini-bottom-guide-v2','ege05-probability-minion-guide-v3','ege10-minecraft-guide-v15-stable-ui-systems','ege13-guide-corporation-equations-v9','ege07-swamp-guide-shrek-scroll-v3','ege-task12-derivatives-guide-v1','ege-task02-vector-worksheets-v1','ege-task16-finance-worksheets-v1'].includes(session.materialId))
+    if(!sponge&&!['ege13-trig-diary-shared-guide-v1','ege07-mud-academy-trig-any-angle-guide','ege06-log-academy-shrek-guide','ege9-algebra-bikini-bottom-guide-v2','ege05-probability-minion-guide-v3','ege10-minecraft-guide-v15-stable-ui-systems','ege13-guide-corporation-equations-v9','ege07-swamp-guide-shrek-scroll-v3','ege-task12-derivatives-guide-v1','ege-task02-vector-worksheets-v1','ege-task16-finance-worksheets-v1','ege16-simpsons-guide-v5-realbank'].includes(session.materialId))
       for(const member of teacherRoster)privateSources.set('participant:'+member.slot,'student/'+member.membershipId.replaceAll('-','').toLowerCase());
   }
   const capabilities=inspection?{streams:standard.streams,writable:{}}:{streams:[...standard.streams,...privateSources.keys()],writable:standard.writable};

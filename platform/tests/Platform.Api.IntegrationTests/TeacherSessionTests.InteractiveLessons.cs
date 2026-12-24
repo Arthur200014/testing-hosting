@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(16,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(17,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -447,6 +447,33 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
+        const string sim16Id="ege16-simpsons-guide-v5-realbank";
+        Assert.Equal("EGA/16/gaid.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==sim16Id).GetProperty("path").GetString());
+        var sim16Room=Guid.NewGuid();var sim16Led=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(sim16Room,"shared"),(sim16Led,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=sim16Id,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var before=await db.TestAttempts.CountAsync();
+            using var sim16T=await InteractiveConnect(host);using var sim16A=await InteractiveConnect(host);using var sim16B=await InteractiveConnect(host);
+            await Join(sim16T,teacher,sim16Room);var sim16Slot=(await Join(sim16A,a,sim16Room)).GetProperty("participantSlot").GetInt32();await Join(sim16B,b,sim16Room);
+            object S16Act(string stream,int revision,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="simpsons16:action",value};
+            var simNumber=new{type="number",field="pBase",units=800125};
+            Assert.Equal(1,(await RtCall(sim16T,"Submit",S16Act("shared",0,simNumber))).GetProperty("result").GetProperty("revision").GetInt32());
+            var simFocus=new{type="focus",anchor="skill-percent",ratio=100};await Error(sim16A,"Submit",S16Act("shared",1,simFocus));
+            Assert.Equal(2,(await RtCall(sim16T,"Submit",S16Act("shared",1,simFocus))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(sim16A,"Submit",S16Act("shared",2,new{type="answer",text="private"}));
+            await Error(sim16A,"Submit",S16Act("shared",2,new{type="number",field="n",units=100001}));
+            var simInk=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="ink",target=$"simpsons16:stroke:{sim16Slot}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="skill-system",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20},new[]{30,40}}}};
+            await Error(sim16B,"Submit",simInk);Assert.Equal(3,(await RtCall(sim16A,"Submit",simInk)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(sim16B,"Submit",S16Act("personal",0,new{type="number",field="pBase",units=777000}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(sim16A,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            Assert.Equal(3,(await RtCall(sim16B,"Replay","shared",0)).GetProperty("result").GetProperty("events").GetArrayLength());
+            await Join(sim16T,teacher,sim16Led);await Join(sim16A,a,sim16Led);await Error(sim16A,"Submit",S16Act("shared",0,simNumber));
+            Assert.Equal(1,(await RtCall(sim16A,"Submit",S16Act("personal",0,simNumber))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync());
+        }
         var teacherJoin=await Join(t,teacher,shared);
         var firstJoin=await Join(p1,a,shared);
         var secondJoin=await Join(p2,b,shared);

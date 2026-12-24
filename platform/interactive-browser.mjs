@@ -24,6 +24,7 @@ const derivativeId='ege-task12-derivatives-guide-v1',derivativePath='/testing-ho
 const vector2Id='ege-task02-vector-worksheets-v1',vector2Path='/testing-hosting/EGA/2/prototip.html';
 const finance16Id='ege-task16-finance-worksheets-v1',finance16Path='/testing-hosting/EGA/16/prot.html';
 const spongeId='ege9-spongebob-guide-current-v1',spongePath='/testing-hosting/EGA/9/gaid.html';
+const sim16Id='ege16-simpsons-guide-v5-realbank',sim16Path='/testing-hosting/EGA/16/gaid.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -80,7 +81,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,16);
+ assert.equal(catalog.length,17);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
@@ -96,6 +97,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(catalog.find(x=>x.id===vector2Id&&x.launchReady===true).path,'EGA/2/prototip.html');
  assert.equal(catalog.find(x=>x.id===finance16Id&&x.launchReady===true).path,'EGA/16/prot.html');
  assert.equal(catalog.find(x=>x.id===spongeId&&x.launchReady===true).path,'EGA/9/gaid.html');
+ assert.equal(catalog.find(x=>x.id===sim16Id&&x.launchReady===true).path,'EGA/16/gaid.html');
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -118,13 +120,19 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,
   '--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
  assert.match(container,/^[a-f0-9]{12,64}$/);
- async function newFixture(realPage,finiteGuide=false){
+ async function newFixture(realPage,finiteGuide=false,simpsons=false){
   const c=await browser.newContext({viewport:{width:1100,height:800}});
+  if(simpsons)await c.addInitScript(()=>{window.__mediaPlay=0;window.__audioCtor=0;const ctor=function(){window.__audioCtor++;throw Error("audio forbidden in synthetic test")};Object.defineProperty(window,"AudioContext",{value:ctor});Object.defineProperty(window,"webkitAudioContext",{value:ctor});HTMLMediaElement.prototype.play=function(){window.__mediaPlay++;throw Error("audio forbidden in synthetic test")};});
   const forbidden=[];
   await c.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
+   if(realPage&&simpsons&&u.origin===childOrigin&&u.pathname===sim16Path){
+    // Never serve/decode the original inert local audio data in CI.
+    const html=(await readFile(new URL('../EGA/16/gaid.html',import.meta.url),'utf8')).replace(/(<template id="simpsons16OriginalAudio">)[\s\S]*?(<\/template>)/,'$1$2');
+    return route.fulfill({contentType:'text/html',headers:{'Content-Security-Policy':"media-src 'none'"},body:html});
+   }
    if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path,mcPath,equationsPath,swampPath,derivativePath,vector2Path,finance16Path,spongePath].includes(decodeURIComponent(u.pathname)))
     return route.fulfill({contentType:'text/html',...(decodeURIComponent(u.pathname)===spongePath?{headers:{'Content-Security-Policy':"media-src 'none'"}}:{}),body:await readFile(new URL(decodeURIComponent(u.pathname)===spongePath?'../EGA/9/gaid.html':decodeURIComponent(u.pathname)===finance16Path?'../EGA/16/prot.html':decodeURIComponent(u.pathname)===vector2Path?'../EGA/2/prototip.html':decodeURIComponent(u.pathname)===derivativePath?'../EGA/12/gaid.html':decodeURIComponent(u.pathname)===swampPath?'../EGA/7/gaid.html':decodeURIComponent(u.pathname)===equationsPath?'../EGA/13/gaid.html':decodeURIComponent(u.pathname)===mcPath?'../EGA/10/gaid.html':decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
    // The original diary imports public font CSS; keep static typography separate
@@ -146,7 +154,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId,derivativeId,vector2Id,finance16Id,spongeId].includes(s.materialId));
+  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId,derivativeId,vector2Id,finance16Id,spongeId,sim16Id].includes(s.materialId),s.materialId===sim16Id);
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -653,12 +661,12 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   const mcInput=(x,selector,value)=>x.f.locator(selector).evaluate((node,v)=>{node.value=String(v);node.dispatchEvent(new Event('input',{bubbles:true}));},value);
   const mcValue=(x,selector,value)=>x.f.locator(selector).evaluate((node,v)=>new Promise((resolve,reject)=>{const end=Date.now()+15000;function check(){if(String(node.value)===v)return resolve();if(Date.now()>end)return reject(Error('Minecraft value mismatch: '+node.value));requestAnimationFrame(check)}check()}),String(value));
   await mcInput(mcTeacher,'#priceBase',8000);await mcInput(mcTeacher,'#pricePct',25);await ready(mcTeacher);await mcValue(mcLearner,'#priceBase',8000);await textIs(mcLearner,'#priceNew','6000 ₽');
-  await mcTeacher.f.locator('[data-eqmode="system"]').click();for(let i=0;i<7;i++)await mcTeacher.f.locator('#eqStackNext').click();await ready(mcTeacher);await mcLearner.f.locator('#eqStack .visible-step').nth(7).waitFor({state:'attached',timeout:15000});
-  await mcTeacher.f.locator('#p1 .guide-next').first().click();await ready(mcTeacher);await mcLearner.f.locator('#p1 .step-count').first().filter({hasText:'ШАГ 2'}).waitFor();
+  await clickContent(mcTeacher.f.locator('[data-eqmode="system"]'));for(let i=0;i<7;i++)await clickContent(mcTeacher.f.locator('#eqStackNext'));await ready(mcTeacher);await mcLearner.f.locator('#eqStack .visible-step').nth(7).waitFor({state:'attached',timeout:15000});
+  await clickContent(mcTeacher.f.locator('#p1 .guide-next').first());await ready(mcTeacher);await mcLearner.f.locator('#p1 .step-count').first().filter({hasText:'ШАГ 2'}).waitFor();
   await clickContent(mcTeacher.f.locator('#p1 [data-practice-dir="1"]'));await ready(mcTeacher);await textIs(mcLearner,'#p1 .practice-carousel-count','2 / 3');
   const mcSelects=mcLearner.f.locator('#p1 [data-practice] select[data-answer]');for(let i=0;i<await mcSelects.count();i++){const el=mcSelects.nth(i);await el.selectOption(await el.getAttribute('data-answer'));}await ready(mcLearner);
   await mcTeacher.f.locator('#p1 .equation-step.unlocked').waitFor({state:'attached',timeout:15000});
-  await mcLearner.f.locator('#p1 .eq-choice[data-value="12·0,25 + 0,45x = 0,35(12+x)"]').click();await ready(mcLearner);await textIs(mcTeacher,'#p1 .practice-score','2 / 2');
+  await clickContent(mcLearner.f.locator('#p1 .eq-choice[data-value="12·0,25 + 0,45x = 0,35(12+x)"]'));await ready(mcLearner);await textIs(mcTeacher,'#p1 .practice-score','2 / 2');
   await mcTeacher.f.locator('#toggleBoardBtn').click();await mcTeacher.f.locator('[data-board-tool="pencil"]').click();const mcDraw=mcTeacher.f.locator('#p2 h2');await mcDraw.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));const mcBox=await mcDraw.boundingBox();assert.ok(mcBox&&mcBox.width>100&&mcBox.height>15);
   const mcPair=await mcDraw.evaluate(el=>{const r=el.getBoundingClientRect();for(const fy of [.3,.45,.6])for(const fx of [.15,.3,.45,.6]){const x=r.left+r.width*fx,y=r.top+r.height*fy,x2=x+50,y2=y+8;const usable=(px,py)=>{const target=document.elementFromPoint(px,py);return target?.closest('section')?.id==='p2'&&!target.closest('button,input,select,textarea,a,summary,#collabRoot,.board-toolbar,.toc');};if(usable(x,y)&&usable(x2,y2))return {x:x-r.left,y:y-r.top,x2:x2-r.left,y2:y2-r.top}}return null});assert.ok(mcPair,'visible Minecraft pen target');
   await mcTeacher.p.mouse.move(mcBox.x+mcPair.x,mcBox.y+mcPair.y);await mcTeacher.p.mouse.down();await mcTeacher.p.mouse.move(mcBox.x+mcPair.x2,mcBox.y+mcPair.y2,{steps:10});await mcLearner.f.locator('#sharedBoardLayer [data-stroke-id]').first().waitFor({state:'attached',timeout:15000});await mcTeacher.p.mouse.up();await ready(mcTeacher);
@@ -750,6 +758,20 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await spongeP.c.close();const spongeRestore=await open('student',students[0].accessToken,sponge,null,true);await spongeRestore.f.getByRole('button',{name:'Свой экран'}).click();await spongeRestore.f.locator('[data-anchor-id="pad-log"][d^="M"]').waitFor({state:'attached',timeout:15000});
   for(const x of [spongeT,spongeRestore]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 EGA9 guide bounded shared/private ink and restored personal work, no score or media writer');
+  const sim16=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:sim16Id,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const simT=await open('teacher',north.token,sim16,null,true),simP=await open('student',students[0].accessToken,sim16,null,true);
+  const simValue=async(x,id,value)=>await x.f.locator('#'+id).evaluate((el,v)=>new Promise((res,rej)=>{const end=Date.now()+15000;function check(){if(el.value===String(v))return res();if(Date.now()>end)return rej(Error(el.id+' did not converge'));requestAnimationFrame(check)}check()}),value);
+  const simNumber=async(x,id,value)=>{const loc=x.f.locator('#'+id);await loc.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await loc.fill(String(value));await ready(x);};
+  await simNumber(simT,'pBase',800.125);await simNumber(simT,'pRate',12.5);await simT.f.locator('#pMode').selectOption('dec');await ready(simT);await simValue(simP,'pMode','dec');assert.match(await simP.f.locator('#pOut').textContent(),/= 700,109375/);
+  await simNumber(simT,'a1',100);await simNumber(simT,'d',-10);await simNumber(simT,'n',4);await simValue(simP,'n',4);assert.match(await simP.f.locator('#progOut').textContent(),/340/);
+  const simChoice=simP.f.locator('#dep3-practice .choice-widget').first(),simCorrect=await simChoice.locator('input').getAttribute('data-answer');await clickContent(simChoice.locator('.choice-trigger'));
+  const simOption=simP.f.locator('#choicePortal').getByRole('option',{name:simCorrect,exact:true});await simOption.waitFor();
+  const simScroll=await simChoice.locator('.choice-trigger').evaluate(el=>new Promise((resolve,reject)=>{const initial=scrollY,t=setTimeout(()=>reject(Error('No actual choice viewport scroll')),3000);addEventListener('scroll',()=>{clearTimeout(t);requestAnimationFrame(()=>{const box=el.getBoundingClientRect();resolve({delta:scrollY-initial,visible:box.top>=0&&box.bottom<=innerHeight,open:!document.querySelector('#choicePortal').hidden});});},{once:true,passive:true});scrollBy({top:2,behavior:'instant'});}));assert.deepEqual(simScroll,{delta:2,visible:true,open:true});
+  await simOption.click();await clickContent(simP.f.locator('#dep3-practice .check-practice'));assert.equal(await simChoice.locator('input').inputValue(),simCorrect);assert.equal(await simT.f.locator('#dep3-practice .choice-widget').first().locator('input').inputValue(),'');
+  await simP.f.getByRole('button',{name:'Свой экран'}).click();await ready(simP);await simNumber(simP,'pBase',777);await simValue(simT,'pBase',800.125);
+  await simP.c.close();const simRestore=await open('student',students[0].accessToken,sim16,null,true);await simRestore.f.getByRole('button',{name:'Свой экран'}).click();await ready(simRestore);await simValue(simRestore,'pBase',777);
+  for(const x of [simT,simRestore]){assert.deepEqual(x.forbidden,[]);assert.deepEqual(await x.f.locator('body').evaluate(()=>({media:document.querySelectorAll('audio,video').length,play:window.__mediaPlay,ctor:window.__audioCtor})),{media:0,play:0,ctor:0});await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 Simpsons finance guide bounded shared/private calculations, local answers, no media or score writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
