@@ -15,6 +15,7 @@ export type AtlasBoardEngine=Readonly<{
 }>;
 export type AtlasOptions=Readonly<{formula17?:boolean;board?:AtlasBoardEngine}>;
 
+const reminderDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'});
 const profileReads=new Map([['teacher/profile','profile'],['teacher/profile/settings','profileSettings'],['teacher/workspace-access','workspaceAccess']]);
 function profileWriteKey(path:string,method:string){
   if(method==='PATCH'&&path==='teacher/profile')return 'profile';
@@ -59,6 +60,15 @@ function profileHost(controller:TeacherCabinetController):TeacherProfileHost|nul
   onPasswordChanged:message=>controller.endSession(message),
   onDisplayNameChanged:()=>{void controller.featureRead('profile').catch(()=>{});},
   onSubscriptions:!scope.restricted||scope.financeRead?()=>{void controller.navigate('subscriptions');}:undefined,
+  reminderApi:controller.reminderApi,
+  onOpenReminder:async row=>{
+   validate();
+   if(row.kind==='lesson')await controller.openLesson(row.sourceId,reminderDay.format(new Date(row.scheduledAt)),undefined,undefined,true);
+   else {
+    if(scope.restricted&&!scope.financeRead)throw Error('Финансы недоступны.');
+    await controller.homeAction({kind:'overdue'});
+   }
+  },
   registerDepartureGuard:controller.registerLeaveGuard};
 }
 

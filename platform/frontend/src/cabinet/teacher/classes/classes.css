@@ -10,9 +10,6 @@
 /* Approved C3-B: three vertical lanes and a single class action. */
 .tas-classes-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 20px;margin:6px 0 12px;min-height:110px;flex-wrap:wrap}
 .tas-classes-hero>div{min-width:0}
-.tas-classes-hero p{margin-block-start:5px;color:var(--tas-muted)}
-.tcl-kicker{display:flex;gap:6px;align-items:center;font-size:.73rem;letter-spacing:.1em;text-transform:uppercase;color:var(--tas-lesson-accent);margin-bottom:4px}
-.tcl-kicker svg{width:15px;height:15px}
 .tas-classes :is(button,input,select),.tas-class-sheet :is(button,input,select,textarea,summary){
   color:inherit;font:inherit;min-width:0;min-height:var(--tas-target,44px);
   border:1px solid var(--tas-line,#c3ddff3e);
@@ -60,7 +57,6 @@
 .tcl-head{display:flex;align-items:center;gap:10px;border-block-start:1px solid var(--tas-surface-edge);padding:9px 3px 11px;min-height:58px}
 .tcl-head>div{min-width:0}
 .tas-classes-lane h2{display:flex;align-items:center;flex-wrap:wrap;gap:4px;line-height:1.15;font-size:clamp(1.05rem,1.45vw,1.35rem);letter-spacing:-.02em;color:var(--tas-ink)}
-.tcl-head p{font-size:.77rem;line-height:1.35;color:var(--tas-muted);margin-block-start:3px}
 .tcl-glyph,.tcl-time-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:10px;border:1px solid var(--tas-line);color:var(--tcl-tone);background:color-mix(in srgb,var(--tcl-tone) 13%,var(--tas-surface-soft))}
 .tcl-glyph svg,.tcl-time-icon svg,.tas-class-avatar svg{width:18px;height:18px}
 .tas-classes-lane[data-class-format=pair]{--tcl-tone:var(--tas-review-accent)}

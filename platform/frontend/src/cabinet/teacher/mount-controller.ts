@@ -72,7 +72,7 @@ const routeNav:readonly {id:TeacherRoute;label:string;icon:Icon}[]=[
 ];
 const ownRoutes=new Set<TeacherRoute>(['home','students','lessons','library','report','invoices','subscriptions']);
 const financeRoutes=new Set<TeacherRoute>(['report','invoices','subscriptions']);
-const financeKey=(key:string)=>['invoices','subscriptions','classPrices'].includes(key)||key.startsWith('invoicePayments:')||key.startsWith('homeDebts:');
+const financeKey=(key:string)=>['invoices','subscriptions','classPrices','homeSubscriptionSummary'].includes(key)||key.startsWith('invoicePayments:')||key.startsWith('homeDebts:');
 const validDate=(d:unknown):d is string=>typeof d==='string'&&Boolean(shiftCalendarDay(d,0));
 const safeError=(status:number)=>status===401?'Сессия завершилась. Войдите ещё раз.':status===403?'Нет разрешения на это действие.':status===404?'Запись недоступна в вашем пространстве.':status===409?'Конфликт данных. Обновите список.':status===429?'Слишком много попыток. Попробуйте позже.':'Не удалось выполнить запрос.';
 function validSession(s:unknown):s is Session{
@@ -263,7 +263,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(expected!==epoch||version!==loadId||!scope)return;
   pruneCalendarReads(cache,route==='lessons'?calendarReadKeys(calendarDate,miniDate,calendarDay(now())):[]);
   pruneLibraryCatalog(cache,route==='library'?libraryCatalogKey(library):null);pruneHomeDebts(cache,null);
-  if(route==='home'){homeReader?.start();if(force){await homeReader?.refresh();const h=homeReader?.getSnapshot();if(h&&[h.lessons,h.homework,h.debts].some(v=>v?.status==='error')){emit();throw Error('Не удалось обновить часть данных.');}}emit();return;}
+  if(route==='home'){homeReader?.start();if(force){await homeReader?.refresh();const h=homeReader?.getSnapshot();if(h&&[h.lessons,h.homework,h.todayHomework,h.payments].some(v=>v?.status==='error')){emit();throw Error('Не удалось обновить часть данных.');}}emit();return;}
   if(force&&scope.restricted)invalidateTeacherKeys(cache,required());
   const keys=required();emit();const results=await Promise.allSettled(keys.map(k=>readKey(k,force)));
   if(expected!==epoch||version!==loadId)return;
@@ -404,10 +404,11 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   await readKey('lessons',force);ensureScope(expected);const exact=(cache.data.lessons as TeacherLessonView[]|undefined)?.find(l=>l.id===id)??null;if(exact)rememberLesson(exact);return exact;
  }
  async function showFeature(value:FeatureSelection,next:TeacherRoute){if(!guard())return false;admission(next);if(value.kind==='lesson'&&!features.has('lesson'))throw Error('Журнал занятия ещё недоступен.');feature=value;return commitRoute(next,true);}
- async function openLesson(id:string,day?:string,returnTo?:{route:TeacherRoute;feature:FeatureSelection|null;studentCard:WorkCard|null}, homeworkTemplate?:{id:string;key:string;classId:string;classKind:'individual'|'group'}){
+ async function openLesson(id:string,day?:string,returnTo?:{route:TeacherRoute;feature:FeatureSelection|null;studentCard:WorkCard|null}, homeworkTemplate?:{id:string;key:string;classId:string;classKind:'individual'|'group'},force=false){
   if(!guard())return false;
   const navigation=++navSerial,expected=epoch;await Promise.allSettled(['classes','groups','students'].map(k=>readKey(k)));if(expected!==epoch||navigation!==navSerial)return false;
-  const lesson=await readLesson(id,day,false);if(expected!==epoch||navigation!==navSerial)return false;if(!lesson)throw Error('Занятие недоступно.');
+  const lesson=await readLesson(id,day,force);if(expected!==epoch||navigation!==navSerial)return false;if(!lesson)throw Error('Занятие недоступно.');
+  if(force&&Array.isArray(cache.data.lessons)&&(cache.data.lessons as TeacherLessonView[]).some(row=>row.id===id&&(row.lessonAt!==lesson.lessonAt||row.revision!==lesson.revision)))invalidateTeacherKeys(cache,['lessons']);
   const target=lesson.groupClassId?classTarget(lesson.groupClassId,'group'):lesson.individualClassId?classTarget(lesson.individualClassId,'individual'):null;
   if((lesson.groupClassId||lesson.individualClassId)&&!target)throw Error('Класс недоступен.');
   if(homeworkTemplate&&(!target||target.isArchived||target.classId!==homeworkTemplate.classId||target.classKind!==homeworkTemplate.classKind))throw Error('Класс занятия изменился.');
@@ -450,7 +451,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(epoch===expected&&homePlanSeed===plan&&route==='home')emit();
  }
  function finishHomePlan(saved=false){if(route==='home'&&homePlanSeed){homePlanSeed=null;homePlanSaved=saved;emit();}}
- async function homeAction(a:TeacherHomeAction){switch(a.kind){case 'lesson':calendarDate=miniDate=a.day;return openLesson(a.id,a.day);case 'calendar':seed=null;calendarDate=miniDate=a.day;calendarMode='day';return void await navigate('lessons',true);case 'add-lesson':
+ async function homeAction(a:TeacherHomeAction){switch(a.kind){case 'class':{if(phase!=='ready'||disposed||!scope||!guard())return;const expected=epoch,navigation=++navSerial;await Promise.allSettled(['classes','groups','students'].map(k=>readKey(k)));if(expected!==epoch||navigation!==navSerial)return;const target=classTarget(a.classId,a.classKind);if(!target)throw Error('Класс недоступен.');if(a.membershipId){const matches=a.classKind==='individual'?(cache.data.classes as TeacherClassView[]|undefined)?.some(c=>c.id===a.classId&&c.studentMembershipId===a.membershipId&&!c.isArchived):(cache.data.groups as TeacherGroupClassView[]|undefined)?.some(g=>g.id===a.classId&&!g.isArchived&&g.members.some(m=>m.membershipId===a.membershipId&&m.isApproved));if(!matches)throw Error('Класс ученика недоступен.');}return void await showFeature({kind:'class',target:{...target,tab:'summary'},membershipId:a.membershipId},'overview');}case 'create-class':if(!scope||scope.restricted)throw Error('Нет разрешения.');return void await studentAction({kind:'create-class'});case 'subscriptions':if(!scope?.financeRead)throw Error('Нет разрешения.');return void await navigate('subscriptions',true);case 'lesson':calendarDate=miniDate=a.day;return openLesson(a.id,a.day,undefined,undefined,true);case 'calendar':seed=null;calendarDate=miniDate=a.day;calendarMode='day';return void await navigate('lessons',true);case 'add-lesson':
   if(route!=='home'||phase!=='ready'||disposed||homePlanSeed||!guard())return;
   homePlanSeed=calendarDefaultPlanSeed(a.day,now().getTime());homePlanSaved=false;void loadHomePlan();return;
  case 'add-material':

@@ -5,7 +5,6 @@
 .tdg h2{font-family:var(--tas-font-heading);margin:0;line-height:1.2;font-size:1.5rem}
 .tcd p{margin:0;color:var(--cm)}
 .tcd button,.tdg button{border-radius:var(--tas-radius-md,14px);padding:9px 14px}
-.tdht{color:var(--cm);font-size:.875rem;line-height:1.5;padding:8px 0}
  .tdsc{height:min(75vh,720px);min-height:340px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--cl);border-radius:14px;background:var(--cu);scrollbar-width:thin}
 .tdtl{display:grid;grid-template-columns:58px minmax(0,1fr);height:2688px;padding-top:0}
 .tda{display:grid;grid-template-rows:repeat(24,1fr);position:relative;font-size:.8rem;color:var(--cm);font-variant-numeric:tabular-nums;background:var(--css);padding-left:6px;border-inline-end:1px solid var(--cl)}
@@ -66,7 +65,6 @@
 .tcd .tds:nth-child(4n){border-bottom-color:var(--tas-hour-line)}
 .tdw{display:grid;gap:8px;padding:12px;border:1px solid var(--cl);border-radius:14px;background:var(--css)}
 .tdg .tdtr{font-size:.875rem;line-height:1.5;margin:0;color:var(--ci);font-variant-numeric:tabular-nums}
-.tdw>small{font-size:.75rem;color:var(--cm);line-height:1.4}
 
 
 /* Physical touch targets: retain exact quarter-hour timeline, including

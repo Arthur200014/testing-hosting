@@ -1,3 +1,4 @@
+import type {Reminder,ReminderApi} from '../reminders/reminders-api';
 export type ProfileRole='owner'|'teacher';
 export type TeacherProfile={displayName:string|null;email:string;workspace:string;role:ProfileRole};
 export type Settings={
@@ -19,6 +20,8 @@ export type TeacherProfileHost=Readonly<{
   onDisplayNameChanged?:(displayName:string)=>void;
   onSettingsChanged?:()=>void;
   onSubscriptions?:()=>void;
+  reminderApi?:ReminderApi;
+  onOpenReminder?:(row:Reminder)=>Promise<void>;
   /** Return cleanup; the cabinet calls the guard before real user navigation. */
   registerDepartureGuard?:(guard:()=>boolean)=>()=>void;
 }>;

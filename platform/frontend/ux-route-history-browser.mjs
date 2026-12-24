@@ -26,7 +26,7 @@ try{
  await page.goto(fixture.url+'teacher.html?test-keep=1');await page.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();await login();await view('home');assert.equal(query().get('test-keep'),'1');assert.equal(query().get('tas-view'),'home');
  const initial=await historySize();await nav('home').click();assert.equal(await historySize(),initial);
  await nav('overview').click();await view('overview');await sameQuery('tas-view','overview');const classesIndex=await historyIndex();
- await nav('home').click();await view('home');await page.getByRole('region',{name:'Расписание'}).locator('[data-home-action=lesson][data-home-lesson="'+north.lessonId+'"]').click();
+ await nav('home').click();await view('home');await page.getByRole('region',{name:'Расписание'}).locator('[data-home-select="'+north.lessonId+'"]').click();await page.locator('[data-home-action=mark-lesson]').click();
  await journal.waitFor();await sameQuery('tas-lesson',north.lessonId);
  const lessonUrl=page.url();const lessonIndex=await historyIndex();
  await nav('students').click();await view('students');await students.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();await sameQuery('tas-member',north.memberId);

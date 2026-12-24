@@ -17,7 +17,7 @@ try{
  await p.goto(fixture.url+'teacher.html');
  await p.getByRole('button',{name:'Повторить',exact:true}).click();
  await p.locator('.tas-cab-frame[data-cabinet-role="teacher"]').waitFor();
- await p.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor();
+ await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();
  assert.ok(await p.locator('button.tas-action-icon:visible').count()>0);await checkTargets(); await p.screenshot({path:screenshotDir+'/1440-home-icons.png'});
  // Exercise original date navigation via keyboard.
  const next=p.getByRole('button',{name:'Следующий день',exact:true});await next.focus();await p.keyboard.press('Enter');await p.getByRole('button',{name:'Сегодня',exact:true}).click();

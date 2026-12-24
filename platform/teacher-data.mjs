@@ -20,6 +20,7 @@ export function contextHomeworkKey(item, lesson = null) {
 export function teacherResourcePath(key) {
   if (Object.hasOwn(teacherPaths, key)) return teacherPaths[key];
   if(key==='homeStudents')return 'students?summary=dashboard';
+  if(key==='homeSubscriptionSummary')return 'subscriptions?summary=dashboard';
   const debtDay=/^homeDebts:(\d{4}-\d{2}-\d{2})$/.exec(key);
   if(debtDay)return 'tuition-invoices?'+new URLSearchParams({summary:'dashboard',day:debtDay[1]});
   if(key.startsWith('calendarLessons:')) {
@@ -103,6 +104,7 @@ export function invalidateTeacherData(state) {
 // Per-key versions also reject older in-flight responses from before the write.
 export function invalidateTeacherKeys(state, keys) {
   const targets=new Set(keys);
+  if(keys.some(key=>['subscriptions','lessons','students','classes','groups'].includes(key)))targets.add('homeSubscriptionSummary');
   if(keys.some(key=>['students','classes','groups'].includes(key)))targets.add('homeStudents');
   if(keys.some(key=>['invoices','students'].includes(key)))
     for(const key of [...Object.keys(state.data),...Object.keys(state.inflight),...Object.keys(state.loadErrors||{})])

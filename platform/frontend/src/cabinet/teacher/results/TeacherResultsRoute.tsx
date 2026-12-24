@@ -84,12 +84,12 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
  function changePupil(id:string) {
    setSelected(id);setDetail(null);navigation.selectionChanged?.(id);
  }
- const journal=<Journal key={scopePrefix+'-journal'} rows={rows} names={names} busy={pending} partial={readError('tests','live','mocks','sessions','practice')}
+ const journal=<Journal key={scopePrefix+'-journal'} rows={rows} names={names} showMember={!member} busy={pending} partial={readError('tests','live','mocks','sessions','practice')}
     practiceStatus={sources.practice.status} practiceEnabled={sources.practice.value?.enabled??false} practiceTruncated={sources.practice.value?.truncated??false}
     onOpen={row=>setDetail({type:'record',id:row.id})}/>;
  const actualRosterPage=Math.min(rosterPage,Math.max(0,Math.ceil(roster.length/10)-1));
  return <section className="tas-results" aria-label="Результаты">
-  <header className="tr-hero"><div><h1>Результаты</h1><p>Прогресс ученика и история работ</p></div>
+  <header className="tr-hero"><div><h1>Результаты</h1></div>
     {workspace&&member&&navigation.pupilReport?<button type="button" className="tr-primary" onClick={()=>navigation.pupilReport?.(member.membershipId)}>Отчёт ученика ↗</button>:null}
   </header>
   {status==='loading'?<p className="tr-empty" role="status" data-tas-read-state="loading">Загружаем список учеников…</p>:null}
@@ -118,22 +118,22 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
   {failed.length?<div className="tr-warning" role="status"><span>Часть источников пока недоступна.</span>
     <button type="button" className="tas-action-icon" aria-label="Обновить" title="Обновить" onClick={()=>setRevision(n=>n+1)}><ActionIcon name="refresh"/></button></div>:null}
   {member?<div className="tr-sections">
-    <header className="tr-member"><div><h2>{member.studentName}</h2><p>{member.programName} · {periods[period]}</p></div></header>
+    <header className="tr-member"><h2>{member.studentName}</h2></header>
     <RouteTabs prefix="results-workspace" tabs={workspaceTabs} active={activeView} select={setView} label="Разделы результатов" className="tr-workspaces"/>
     <Pane tab="progress" active={activeView}>
     <section className="tas-results-panel tr-progress" data-tas-surface="" data-tas-tone="results" aria-labelledby="results-progress-heading">
-      <header className="tr-head"><div><h2 id="results-progress-heading">Прогресс занятий</h2><p>Пробники и тесты на собственных шкалах</p></div>
+      <header className="tr-head"><div><h2 id="results-progress-heading">Прогресс занятий</h2></div>
         <RouteTabs prefix="results-series" tabs={seriesTabs} active={activeChart} select={setChart} label="Что сравнить" className="tr-series-tabs"/>
       </header>
     {showMock?<Pane series tab="mock" active={activeChart} className="tas-results-mock">
-      <header className="tr-head"><div><h3 id="results-mock-heading" tabIndex={-1}>Пробники</h3><p>Первичные баллы по одной шкале</p></div>
+      <header className="tr-head"><div><h3 id="results-mock-heading" tabIndex={-1}>Первичные баллы</h3></div>
       </header>
       <div className="tr-mock-lead"><div className="tr-lead" data-chart-loading={inFlight('mocks')||undefined}>
         {mock.latest?<><p className="tr-figure"><strong><DataNumber value={mock.latest.value} motionKey={motionScope+':mock-score'}/></strong><span> / {mock.max}</span></p>
           <p>Последний пробник · {formatResultDate(mock.latest.when)}</p>
           {mock.points.length>1&&mock.points[0].value!==mock.latest.value?<p className="tr-delta">
             {mock.latest.value>mock.points[0].value?'+':''}{mock.latest.value-mock.points[0].value} б. с {formatResultDate(mock.points[0].when,true)}
-          </p>:null}</>:inFlight('mocks')?null:<p className="tr-muted">Оценённого пробника нет</p>}
+          </p>:null}</>:null}
       </div>
       <Chart key={scopePrefix+'-mock'} motionKey={motionScope+':mock-line'} busy={inFlight('mocks')} error={readError('mocks')} points={mock.points} max={mock.max??1} kind="mock" onSelect={p=>setDetail({type:'record',id:p.id})}/>
       </div>
@@ -141,14 +141,14 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     </Pane>:null}
     <Pane series tab="test" active={activeChart} className="tr-tests">
       <header className="tr-head"><div><h3 id="results-tests-heading" tabIndex={-1}>Динамика тестов</h3>
-      <p>{monthly?'Среднее оценённых работ по месяцам · до шести месяцев с данными':'Оценённые попытки' +(scoredRecords>30?' · последние 30':'')}</p></div>
+      {monthly?<p>Среднее по месяцам · до 6 месяцев с данными</p>:scoredRecords>30?<p>Последние 30 попыток</p>:null}</div>
         <div className="tr-test-toggle" role="group" aria-label="Вид графика тестов">
           <button type="button" aria-pressed={monthly} onClick={()=>setMonthly(true)}>По месяцам</button>
           <button type="button" aria-pressed={!monthly} onClick={()=>setMonthly(false)}>Попытки</button>
         </div>
       </header>
       <div className="tas-results-test-surface">
-        <div className="tas-results-test-lead tr-lead" data-chart-loading={(inFlight('tests')||inFlight('live'))||undefined}>{tests.length>0?<><p className="tr-figure"><strong><DataNumber value={tests[tests.length-1].value} motionKey={motionScope+':test-score:'+monthly}/></strong><span>%</span></p><p>{monthly?'Среднее за последний месяц с данными':'Последняя оценённая попытка'}<small>{monthly?tests[tests.length-1].label:formatResultDate(tests[tests.length-1].when)}</small></p></>:null}</div>
+        <div className="tas-results-test-lead tr-lead" data-chart-loading={(inFlight('tests')||inFlight('live'))||undefined}>{tests.length>0?<><p className="tr-figure"><strong><DataNumber value={tests[tests.length-1].value} motionKey={motionScope+':test-score:'+monthly}/></strong><span>%</span></p><p>{monthly?'Среднее за месяц':'Последняя попытка'}<small>{monthly?tests[tests.length-1].label:formatResultDate(tests[tests.length-1].when)}</small></p></>:null}</div>
         <Chart key={scopePrefix+'-test-'+monthly} motionKey={motionScope+':test-line:'+monthly} points={tests}
         max={100} kind="test" busy={inFlight('tests')||inFlight('live')} error={testsError} monthly={monthly}
         onSelect={monthly?undefined:p=>setDetail({type:'record',id:p.id})}/></div>

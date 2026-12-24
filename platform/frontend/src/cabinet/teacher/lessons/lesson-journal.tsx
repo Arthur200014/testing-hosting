@@ -162,7 +162,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
     <nav className="tas-lj-path" aria-label="Путь к занятию"><button className="tas-action-icon" aria-label="Назад" title="Назад" type="button" data-lj-back onClick={goBack}><ActionIcon name="back"/></button>
       {presentation?.context.classId&&presentation.context.classKind&&presentation.context.canNavigateClass&&<button type="button"
         onClick={()=>void navigate({kind:'class',lessonId:controller.lessonId,classId:presentation.context.classId!,classKind:presentation.context.classKind!})}>К классу</button>}
-      <span>Журнал занятия</span></nav>
+      </nav>
     {notice&&<p role="status" className="tas-lj-message" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
     {state.status==='loading'&&<p role="status" className="tas-lj-message" data-tas-read-state="loading">Загружаем занятие…</p>}
     {state.status==='missing'&&<p role="alert" className="tas-lj-message">Занятие недоступно или больше не относится к вашему кабинету. <button type="button" onClick={()=>void read()}>Обновить</button></p>}
@@ -193,7 +193,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
         <div ref={active==='journal'?node=>{tabRef.current=node;}:undefined} className="tas-lj-workspace" hidden={active!=='journal'}>
           <section className="tas-lj-panel" data-tas-surface aria-labelledby="tas-lj-people">
             <h2 id="tas-lj-people">Участники</h2>
-            <p className="tas-lj-muted">{!lesson.participants.length?'В журнале нет участников.':notMarked===lesson.participants.length?'Посещаемость пока не отмечена.':`Присутствовали ${attended} из ${lesson.participants.length}${notMarked?' · Не отмечено: '+notMarked:''}`}</p>
+            {lesson.participants.length!==1&&<p className="tas-lj-muted">{!lesson.participants.length?'В журнале нет участников.':notMarked===lesson.participants.length?'Посещаемость пока не отмечена.':`Присутствовали ${attended} из ${lesson.participants.length}${notMarked?' · Не отмечено: '+notMarked:''}`}</p>}
             {lesson.participants.length>0&&<ul className="tas-lj-people">
               {lesson.participants.map(row=>{
                 const named=presentation.members.find(member=>member.membershipId===row.membershipId);
@@ -202,7 +202,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
                   {named&&named.canOpenProfile!==false&&context.canNavigateStudent?
                     <button className="tas-lj-link" type="button" onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId})}>{name}</button>:
                     <strong>{name}</strong>}
-                  <p>{attendanceLabel(row.attendanceStatus)} · {row.durationMinutes} мин</p>
+                  <p>{attendanceLabel(row.attendanceStatus)}{lesson.participants.length>1&&<> · {row.durationMinutes} мин</>}</p>
                   {(row.reaction||row.feedback)&&<div className="tas-lj-person-result">
                     {row.reaction&&<strong>{reactionName(row.reaction)}</strong>}{row.feedback&&<p className="tas-lj-text">{row.feedback}</p>}</div>}
                 </div>{named&&named.canOpenProfile!==false&&context.canNavigateStudent&&<button type="button" aria-label={'Результаты ученика: '+name} onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId,tab:'results'})}>Результаты</button>}{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
@@ -215,7 +215,6 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
             {lesson.createdAt&&<div className="tas-lj-event"><strong>Создано</strong><span>{displayDate(lesson.createdAt)} (МСК)</span></div>}
             {lesson.completedAt?<div className="tas-lj-event"><strong>Завершено</strong><span>{displayDate(lesson.completedAt)} (МСК)</span></div>:
               <p className="tas-lj-muted">Завершение ещё не подтверждено.</p>}
-            {context.canEditAttendance&&phase!=='complete'&&<p className="tas-lj-muted">Завершение занятия подтверждается в форме посещаемости. Результаты можно сохранить отдельно.</p>}
           </aside>
         </div>
         {enabledSections.filter(section=>opened.has(section)&&sections?.[section]).map(section=>

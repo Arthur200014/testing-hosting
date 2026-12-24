@@ -60,7 +60,7 @@ function choosePresenter(s:TeacherSnapshot,controller:TeacherCabinetController,o
   const plan=s.calendar.homePlan;
   const profileName=(s.data.profile as {displayName?:unknown}|undefined)?.displayName;
   const teacherName=typeof profileName==='string'&&profileName.trim()?profileName.trim():undefined;
-  return s.homeReader?<>{s.calendar.homePlanSaved&&<p role="status" className="tas-home-plan-notice">Занятие запланировано.</p>}<TeacherHomeRoute key={key} teacherName={teacherName} reader={s.homeReader} reminders={controller.reminderApi} onReminderSettings={()=>void controller.navigate('profile')} onAction={async (a:TeacherHomeAction)=>{await controller.homeAction(a);}}/>{plan&&<CalendarPlanner model={plan.model} seed={plan.seed} save={controller.savePlan} onCancel={()=>controller.finishHomePlan()} onSaved={()=>controller.finishHomePlan(true)} onRetry={()=>void controller.loadHomePlan(true)} registerLeaveGuard={controller.registerLeaveGuard}/>}</>:<Unavailable message="Главная ещё не загружена." retry={retry}/>;
+  return s.homeReader?<>{s.calendar.homePlanSaved&&<p role="status" className="tas-home-plan-notice">Занятие запланировано.</p>}<TeacherHomeRoute key={key} teacherName={teacherName} reader={s.homeReader} canCreateClass={!s.scope.restricted&&!!options.features.overview} onAction={async (a:TeacherHomeAction)=>{await controller.homeAction(a);}}/>{plan&&<CalendarPlanner model={plan.model} seed={plan.seed} save={controller.savePlan} onCancel={()=>controller.finishHomePlan()} onSaved={()=>controller.finishHomePlan(true)} onRetry={()=>void controller.loadHomePlan(true)} registerLeaveGuard={controller.registerLeaveGuard}/>}</>:<Unavailable message="Главная ещё не загружена." retry={retry}/>;
  }
  case 'lessons':{
   const c=s.calendar;

@@ -20,7 +20,7 @@ try{
  }
  await signIn('north@example.invalid',teacherPassword);await chooseSelect(page.getByRole('combobox',{name:'Выберите кабинет'}),'north');await page.getByRole('button',{name:'Войти',exact:true}).click();
  await page.locator('[data-tas-react-shell][data-cabinet-route="home"]').waitFor();
- await page.getByRole('region',{name:'Расписание'}).locator('[data-home-action=lesson][data-home-lesson="'+north.lessonId+'"]').click();
+ await page.getByRole('region',{name:'Расписание'}).locator('[data-home-select="'+north.lessonId+'"]').click();await page.locator('[data-home-action=mark-lesson]').click();
  await journal.waitFor();await nav('overview').click();await page.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal(await journal.count(),0);
  await nav('students').click();await students.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();
  // The only extra fixture response is the exact read for this synthetic learner's editable feedback.

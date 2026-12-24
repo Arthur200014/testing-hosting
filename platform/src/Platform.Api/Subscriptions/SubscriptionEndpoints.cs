@@ -32,9 +32,20 @@ internal static class SubscriptionEndpoints
     internal static void Map(WebApplication app)
     {
         app.MapGet("/api/v1/teacher/subscriptions", async (
-            ClaimsPrincipal principal, TeacherHistoryReader history, CancellationToken cancellationToken) =>
-            Results.Ok(await history.ListSubscriptionsAsync(
-                Guid.Parse(principal.FindFirstValue("workspace_id")!), cancellationToken)))
+            ClaimsPrincipal principal, TeacherHistoryReader history, PlatformDbContext db,
+            HttpRequest request, HttpResponse response, TimeProvider clock, CancellationToken cancellationToken) =>
+        {
+            var workspace = Guid.Parse(principal.FindFirstValue("workspace_id")!);
+            if (request.Query.ContainsKey("summary"))
+            {
+                if (request.Query["summary"].Count != 1 || request.Query["summary"][0] != "dashboard")
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["summary"] = ["Invalid subscription summary."] });
+                response.Headers.CacheControl = "no-store";
+                return Results.Ok(await SubscriptionDashboard.ReadAsync(db, principal, workspace,
+                    clock.GetUtcNow(), cancellationToken));
+            }
+            return Results.Ok(await history.ListSubscriptionsAsync(workspace, cancellationToken));
+        })
             .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered)
             .AddEndpointFilter((ctx,next)=>TestingHosting.Platform.Billing.TeacherFinanceShadowEndpoints.GuardReal(ctx,next));
 

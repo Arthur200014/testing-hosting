@@ -50,7 +50,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  const pages=Math.max(1,Math.ceil(matching.length/cataloguePageSize)),current=Math.min(page,pages-1),start=current*cataloguePageSize,visible=matching.slice(start,start+cataloguePageSize);
  return <>
   <header className="tas-studio-actions tas-studio-panel" data-tas-surface="">
-   <div><h1>TAS Studio</h1><p>Соберите интерактивный урок по своему предмету.</p></div>
+   <div><h1>TAS Studio</h1></div>
    {state.status==='ready'&&<div className="tas-studio-actions">
     <section aria-label="Цель урока" className="tas-studio-actions">
      <Button variant="primary" aria-label="Новый урок" onClick={()=>onNew('explain')}>Объяснить · Новый урок</Button>
@@ -71,7 +71,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
    {visible.length?<ul className="tas-studio-rows">{visible.map(lesson=><li key={lesson.id} className="tas-studio-actions">
     <div><strong>{lesson.title}</strong><p>{lesson.latestVersion?'Опубликована версия '+lesson.latestVersion:'Черновик'} · {moscowDate.format(new Date(lesson.updatedAt))}</p></div>
     <Button aria-label={'Открыть: '+lesson.title} onClick={()=>onOpen({kind:'saved',id:lesson.id})}>Открыть</Button>
-   </li>)}</ul>:state.value.length?<p>Уроки не найдены. <Button onClick={()=>onQuery('')}>Очистить поиск</Button></p>:<p>Сохранённые уроки и черновики появятся здесь.</p>}
+   </li>)}</ul>:state.value.length?<p>Уроки не найдены. <Button onClick={()=>onQuery('')}>Очистить поиск</Button></p>:<p>Уроков пока нет.</p>}
    {pages>1&&<nav className="tas-studio-actions" aria-label="Страницы каталога Studio">
     <Button disabled={current===0} onClick={()=>onPage(current-1)} aria-label="Предыдущая страница уроков">Предыдущие</Button><span>Страница {current+1} из {pages}</span>
     <Button disabled={current+1>=pages} onClick={()=>onPage(current+1)} aria-label="Следующая страница уроков">Следующие</Button>

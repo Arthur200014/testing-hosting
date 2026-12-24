@@ -87,7 +87,7 @@ try{
  await p.getByRole('button',{name:/Арифметика/}).first().click();
  let detail=p.locator('dialog[open].tas-results-sheet');await detail.waitFor();
  assert.equal(await detail.evaluate(e=>getComputedStyle(e).animationName),'tas-overlay-enter');await p.keyboard.press('Escape');await detail.waitFor({state:'detached'});
- await p.locator('[data-cabinet-nav=home]').click();await p.locator('[data-home-action=lesson]').click();
+ await p.locator('[data-cabinet-nav=home]').click();await p.locator('[data-home-action=mark-lesson]').click();
  await p.getByRole('button',{name:/Посещаемость|Исправить занятие/}).first().click();
  detail=p.locator('dialog[open].tas-lj-dialog');await detail.waitFor();
  assert.equal(await detail.evaluate(e=>getComputedStyle(e).animationName),await motionFrame.evaluate(e=>(e.getAttribute('data-ui-motion-effective')??e.getAttribute('data-motion-effective'))==='on'?'tas-overlay-enter':'none'));await p.keyboard.press('Escape');await detail.waitFor({state:'detached'});
