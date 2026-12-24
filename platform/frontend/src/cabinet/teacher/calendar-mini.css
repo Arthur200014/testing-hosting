@@ -1,0 +1,17 @@
+/* V3: short private classes keep the strict teacher asset budget; legacy externally used hooks are retained in JSX. */
+/* V3: same actual month navigation and counted dates in Day and Week. */
+.tcm{display:grid;gap:12px;min-width:0}
+.tcmh{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:2px;text-align:center}
+.tcmh strong{text-transform:capitalize;font-weight:650;font-size:1rem}
+.tcmh .tas-action-icon{width:44px;height:44px;min-width:44px;min-height:44px;padding:8px}
+.tcms{overflow:auto;overscroll-behavior:contain;min-width:0;max-width:100%}
+.tcm .tcmg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;align-items:stretch;font-size:.81rem}
+.tcmg>span{display:grid;place-items:center;min-height:24px;color:var(--cm)}
+.tcm .tcmg>button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:48px;min-width:0;padding:4px!important;border-radius:12px;border:1px solid var(--cl);background:var(--cu);color:var(--ci);font:inherit;text-align:center}
+.tcm .tcmg>button b{display:grid;place-items:center;padding:1px 5px;min-width:20px;min-height:18px;border-radius:12px;background:var(--cti);color:var(--ci);font-size:.72rem;line-height:1;font-weight:650}
+.tcm .tcmg>button[data-other-month=true]:not([aria-pressed=true],[aria-current=date]){color:var(--cm)}
+.tcm .tcmg>button[aria-current=date]{border-color:var(--ct);font-weight:650}
+.tcm .tcmg>button[aria-pressed=true]{background:var(--cp);color:var(--cpi);border-color:var(--ca);box-shadow:0 0 0 2px var(--cti) inset;font-weight:700}
+.tcm .tcmg>button[aria-pressed=true] b{color:inherit;background:transparent;border:1px solid color-mix(in srgb,currentColor 45%,transparent)}
+.tcm p{margin:0;color:var(--cm);font-size:.8rem}
+@media (pointer:coarse){.tcm .tcmg{min-width:332px;grid-template-columns:repeat(7,minmax(44px,1fr))}}

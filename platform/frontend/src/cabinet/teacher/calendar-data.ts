@@ -5,19 +5,31 @@ export const clock=(minute:number)=>String(Math.floor(minute/60)).padStart(2,'0'
 export type CalendarStudent=Pick<TeacherStudentView,'membershipId'|'studentName'|'programId'|'programName'>;
 export type CalendarClass=Pick<TeacherClassView,'id'|'title'|'isArchived'|'durationMinutes'|'studentMembershipId'> & {kind:'individual'} | Pick<TeacherGroupClassView,'id'|'title'|'isArchived'|'durationMinutes'|'members'> & {kind:'group'};
 export type CalendarModel={day:string;status:'loading'|'ready'|'error';restricted:boolean;students:readonly CalendarStudent[];classes:readonly CalendarClass[];lessons:readonly TeacherLessonView[];rules:readonly TeacherScheduleRuleView[];nativeTasks:readonly Pick<NativeTaskView,'id'|'programId'|'title'>[]};
-export type CalendarOccurrence={id:string;kind:'lesson'|'rule';name:string;time:string;start:number;end:number;top:number;fraction:number;lane:number;lanes:number;classId?:string;classKind?:'individual'|'group'};
+export type CalendarOccurrence={id:string;kind:'lesson'|'rule';name:string;detail:string;time:string;start:number;end:number;top:number;fraction:number;lane:number;lanes:number;classId?:string;classKind?:'individual'|'group'};
 type LegacyOccurrence={id:string;kind:'lesson'|'rule';lesson?:TeacherLessonView;item?:CalendarClass;start:number;end:number;hour:number;offset:number;hours:number;lane:number;lanes:number};
+export function calendarOccurrenceView(r:LegacyOccurrence,classes:readonly CalendarClass[],names:ReadonlyMap<string,string>):CalendarOccurrence{
+ const item=r.item??classes.find(c=>c.id===(r.lesson?.individualClassId??r.lesson?.groupClassId));
+ const ids=r.lesson?.participants.map(p=>p.membershipId)??classMembers(item);
+ const members=ids.map(id=>names.get(id)||'Ученик').join(' · ');
+ const name=item?.title||members||'Занятие';
+ const detail=members&&members!==name?members:item?.kind==='individual'?'Индивидуальное занятие':item?.kind==='group'?'Групповое занятие':'Разовое занятие';
+ return {id:r.id,kind:r.kind,start:r.start,end:r.end,name,detail,time:calendarTime(r.start)+'–'+calendarTime(r.end),top:(r.hour+r.offset/100)*100/24,fraction:r.hours*100/24,lane:r.lane,lanes:r.lanes,classId:r.item?.id,classKind:r.item?.kind};
+}
 export function calendarOccurrences(model:CalendarModel):CalendarOccurrence[]{
  const byName=new Map(model.students.map(s=>[s.membershipId,s.studentName]));
  const classes=model.classes.map(c=>({...c,persistent:true}));
- const className=(id:string|null)=>classes.find(c=>c.id===id)?.title;
  const entries=calendarEntries(model.day,model.lessons,model.rules,classes);
- return (calendarWeekLayout(model.day,entries) as LegacyOccurrence[]).map(r=>({
-  id:r.id,kind:r.kind,start:r.start,end:r.end,
-  name:r.item?.title??className(r.lesson?.individualClassId??r.lesson?.groupClassId??null)??r.lesson?.participants.map(p=>byName.get(p.membershipId)||'Ученик').join(' · ')??'Занятие',
-  time:calendarTime(r.start)+'–'+calendarTime(r.end),
-  top:(r.hour+r.offset/100)*100/24,fraction:r.hours*100/24,lane:r.lane,lanes:r.lanes,classId:r.item?.id,classKind:r.item?.kind
- }));
+ return (calendarWeekLayout(model.day,entries) as LegacyOccurrence[]).map(r=>calendarOccurrenceView(r,classes,byName));
+}
+// Occupied intervals cannot start a second event by clicking a partly hidden grid cell.
+// This does not forbid planning intentional overlaps through the explicit Add action.
+export function calendarQuarterOccupied(rows:readonly CalendarOccurrence[],index:number):boolean{
+ const first=index*15,last=first+15;
+ return rows.some(row=>row.top*1440/100<last-0.001&&(row.top+row.fraction)*1440/100>first+0.001);
+}
+export function availableQuarter(rows:readonly CalendarOccurrence[],index:number,direction:1|-1):number|null{
+ for(let i=Math.min(95,Math.max(0,index));i>=0&&i<96;i+=direction)if(!calendarQuarterOccupied(rows,i))return i;
+ return null;
 }
 // Use the same Moscow clock/calendar as the canonical projection, never the device zone.
 export function calendarNow(now=Date.now()):{day:string;minute:number}{

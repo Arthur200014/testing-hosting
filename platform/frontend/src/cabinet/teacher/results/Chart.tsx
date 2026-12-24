@@ -87,10 +87,10 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
    <div ref={plot} className="tas-results-chart-plot" role={count?'group':undefined}
      aria-label={count?(kind==='mock'?'Динамика первичных баллов':'Динамика результатов тестов'):undefined}>
    {count?<><svg width="100%" height={h} viewBox={'0 0 '+width+' '+h} aria-hidden="true">
-     {grid.map(value=><g key={value}><path d={'M '+left+' '+y(value)+' H '+right} vectorEffect="non-scaling-stroke" className={'tas-results-grid-line'+(value===0?' tas-results-grid-zero':'')}/><text x="0" y={y(value)+4} className="tas-results-chart-axis">{text(value)}</text></g>)}
+     {grid.map(value=><g key={value}><path d={'M '+left+' '+y(value)+' H '+right} vectorEffect="non-scaling-stroke" className={'tr-grid-line'+(value===0?' tr-grid-zero':'')}/><text x="0" y={y(value)+4} className="tr-axis">{text(value)}</text></g>)}
      {groups.length>1?<DataLine motionKey={motionKey} dataRevision={JSON.stringify(points.map(p=>[p.id,p.when,p.value]))+':'+max} points={series} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>:null}
-     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={h-13} className="tas-results-chart-axis">{label(g.points[0])}</text>)}
-     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={y(g.value)-(g.points.length>1?16:11)} className="tas-results-chart-value">{text(g.value)}</text>)}
+     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={h-13} className="tr-axis">{label(g.points[0])}</text>)}
+     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={y(g.value)-(g.points.length>1?16:11)} className="tr-value">{text(g.value)}</text>)}
    </svg>
    {groups.map(g=>{
      const list=g.points.length>1||!onSelect;
@@ -99,17 +99,17 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
        style={{left:x(g.day)/width*100+'%',top:y(g.value)/h*100+'%'}} onClick={e=>choose(e,g)}>
        <span aria-hidden="true" data-grouped={g.points.length>1}>{g.points.length>1?g.points.length:null}</span>
      </button>;
-   })}</>:<div className="tas-results-chart-empty" role={busy?'status':error?'alert':undefined} data-chart-loading={busy||undefined}>
+   })}</>:<div className="tr-plot-empty" role={busy?'status':error?'alert':undefined} data-chart-loading={busy||undefined}>
      {busy?'Загружаем результаты…':error?'Данные этого графика недоступны.':'Нет оценённых работ за этот период.'}
    </div>}
    </div>
    {active?<div ref={popover} className="tas-results-chart-choice" id={disclosureId} tabIndex={-1}
        role="group" aria-label={groupName(active)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();dismiss();}}}>
        <header><strong>{groupName(active)}</strong><button type="button" className="tas-action-icon" aria-label="Свернуть точку графика" title="Свернуть" onClick={dismiss}><ActionIcon name="close"/></button></header>
-       {onSelect?<ul className="tas-results-evidence">{active.points.map(p=><li key={p.id}><button className="tas-results-text-button" type="button" aria-label={p.label} onClick={()=>onSelect(p)}>{p.label}<span aria-hidden="true"> ↗</span></button></li>)}</ul>:null}
+       {onSelect?<ul className="tr-evidence">{active.points.map(p=><li key={p.id}><button className="tr-link" type="button" aria-label={p.label} onClick={()=>onSelect(p)}>{p.label}<span aria-hidden="true"> ↗</span></button></li>)}</ul>:null}
    </div>:null}
-   <div className="tas-results-chart-foot">
-   {count?<details className="tas-results-chart-data"><summary>Данные графика · {count}{count===1?<small>Динамики пока нет</small>:null}</summary><table><thead><tr><th scope="col">Дата</th><th scope="col">{monthly?'Месяц':'Работа'}</th><th scope="col">Результат</th></tr></thead><tbody>{points.map(p=><tr key={p.id}><td>{label(p,false)}</td><td>{onSelect?<button className="tas-results-text-button" type="button" aria-label={p.label} onClick={()=>onSelect(p)}>{p.label}<span aria-hidden="true"> ↗</span></button>:p.label}{p.count?' · оценённых попыток: '+p.count:''}</td><td>{result(p.value)}</td></tr>)}</tbody></table></details>:null}
+   <div className="tr-foot">
+   {count?<details className="tas-results-chart-data"><summary>Данные графика · {count}{count===1?<small>Динамики пока нет</small>:null}</summary><table><thead><tr><th scope="col">Дата</th><th scope="col">{monthly?'Месяц':'Работа'}</th><th scope="col">Результат</th></tr></thead><tbody>{points.map(p=><tr key={p.id}><td>{label(p,false)}</td><td>{onSelect?<button className="tr-link" type="button" aria-label={p.label} onClick={()=>onSelect(p)}>{p.label}<span aria-hidden="true"> ↗</span></button>:p.label}{p.count?' · оценённых попыток: '+p.count:''}</td><td>{result(p.value)}</td></tr>)}</tbody></table></details>:null}
    </div>
  </div>;
 }

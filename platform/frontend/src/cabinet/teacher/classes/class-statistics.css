@@ -4,42 +4,42 @@
 .tas-class-statistics h2{font-size:clamp(23px,3vw,30px);line-height:1.2}
 .tas-class-statistics h3{font-size:18px}
 .tas-class-statistics h4{margin:0}
-.tas-class-stat-head,.tas-class-stat-month,.tas-class-stat-pager,.tas-class-stat-pager>div,.tas-class-stat-message,.tas-class-stat-detail-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.tas-class-stat-head,.tas-class-stat-pager{justify-content:space-between}
-.tas-class-stat-head p{margin-top:5px}
-.tas-class-stat-month strong{min-width:9ch;text-align:center}
-.tas-class-stat-month button,.tas-class-stat-pager button{min-width:var(--tas-target,44px)}
-.tas-class-stat-summary,.tas-class-stat-tools,.tas-class-stat-list,.tas-class-stat-detail{
+.tcs-head,.tcs-month,.tcs-pager,.tcs-pager>div,.tcs-message,.tcs-detail-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tcs-head,.tcs-pager{justify-content:space-between}
+.tcs-head p{margin-top:5px}
+.tcs-month strong{min-width:9ch;text-align:center}
+.tcs-month button,.tcs-pager button{min-width:var(--tas-target,44px)}
+.tcs-summary,.tcs-tools,.tcs-list,.tcs-detail{
  border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel,24px);background:var(--tas-surface);
  background-image:var(--tas-surface-texture,none);min-width:0
 }
-.tas-class-stat-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:16px;gap:14px}
-.tas-class-stat-summary>div{display:grid;align-content:start;gap:3px;padding-inline:8px;min-width:0}
-.tas-class-stat-summary>div>strong{font-size:clamp(24px,3.8vw,35px);line-height:1.15}
-.tas-class-stat-tools{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));align-items:end;gap:10px;padding:12px}
-.tas-class-stat-tools label{display:grid;gap:5px;min-width:0}
-.tas-class-stat-tools :is(input,select){width:100%}
-.tas-class-stat-tools [aria-pressed=true],.tas-classes .tas-class-stat-row[aria-pressed=true]{background:var(--tas-selected);border-color:var(--tas-focus)}
-.tas-class-stat-results{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start}
-.tas-class-stat-list,.tas-class-stat-detail{display:grid;gap:10px;padding:clamp(12px,2vw,20px)}
-.tas-class-statistics :is(.tas-class-stat-list,.tas-class-stat-detail):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
-.tas-classes .tas-class-stat-row{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(2,minmax(0,1fr));align-items:start;gap:12px;text-align:left;width:100%;padding:12px}
-.tas-class-stat-name>small,.tas-class-stat-detail li small{display:block;margin-top:3px}
-.tas-class-stat-meter{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
-.tas-class-stat-meter>strong{font-size:19px;line-height:1}
-.tas-class-stat-meter>span:first-child{color:var(--tas-muted)}
-.tas-class-stat-track{height:6px;border-radius:20px;background:var(--tas-line);overflow:hidden}
-.tas-class-stat-track>i{display:block;border-radius:inherit;height:100%;background:var(--tas-accent)}
-.tas-class-stat-detail>header>span{color:var(--tas-muted)}
-.tas-class-stat-detail-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.tas-class-stat-detail ul{list-style:none;padding:0;margin:0;display:grid;gap:7px}
-.tas-class-stat-detail li button{text-align:left;width:100%}
-.tas-class-stat-caption{font-size:13px}
-.tas-class-stat-empty{display:grid;justify-items:start;gap:8px}
-@media(max-width:1050px){.tas-class-stat-results{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:760px){.tas-class-stat-summary,.tas-class-stat-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tcs-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:16px;gap:14px}
+.tcs-summary>div{display:grid;align-content:start;gap:3px;padding-inline:8px;min-width:0}
+.tcs-summary>div>strong{font-size:clamp(24px,3.8vw,35px);line-height:1.15}
+.tcs-tools{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));align-items:end;gap:10px;padding:12px}
+.tcs-tools label{display:grid;gap:5px;min-width:0}
+.tcs-tools :is(input,select){width:100%}
+.tcs-tools [aria-pressed=true],.tas-classes .tcs-row[aria-pressed=true]{background:var(--tas-selected);border-color:var(--tas-focus)}
+.tcs-results{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start}
+.tcs-list,.tcs-detail{display:grid;gap:10px;padding:clamp(12px,2vw,20px)}
+.tas-class-statistics :is(.tcs-list,.tcs-detail):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-classes .tcs-row{display:grid;grid-template-columns:minmax(0,1.6fr) repeat(2,minmax(0,1fr));align-items:start;gap:12px;text-align:left;width:100%;padding:12px}
+.tcs-name>small,.tcs-detail li small{display:block;margin-top:3px}
+.tcs-meter{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
+.tcs-meter>strong{font-size:19px;line-height:1}
+.tcs-meter>span:first-child{color:var(--tas-muted)}
+.tcs-track{height:6px;border-radius:20px;background:var(--tas-line);overflow:hidden}
+.tcs-track>i{display:block;border-radius:inherit;height:100%;background:var(--tas-accent)}
+.tcs-detail>header>span{color:var(--tas-muted)}
+.tcs-detail-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.tcs-detail ul{list-style:none;padding:0;margin:0;display:grid;gap:7px}
+.tcs-detail li button{text-align:left;width:100%}
+.tcs-caption{font-size:13px}
+.tcs-empty{display:grid;justify-items:start;gap:8px}
+@media(max-width:1050px){.tcs-results{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.tcs-summary,.tcs-tools{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){
- .tas-classes .tas-class-stat-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
- .tas-class-stat-name,.tas-class-stat-tools>label:first-child,.tas-class-stat-tools>button{grid-column:1/-1}
- .tas-class-stat-summary>div{padding-inline:0}
+ .tas-classes .tcs-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .tcs-name,.tcs-tools>label:first-child,.tcs-tools>button{grid-column:1/-1}
+ .tcs-summary>div{padding-inline:0}
 }

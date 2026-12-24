@@ -19,10 +19,10 @@ function MaterialAction({item,download}:{item:Link;download?:DetailNavigation['d
   ()=>download(item.fileId!,item.fileName??item.title),()=>{})}>{writer.busy?'Скачиваем…':'Скачать'}</button>
   {writer.error?<span role="alert">{writer.error}</span>:null}</>;
  if(item.fileId)return <span>Файл</span>;
- return url?<a className="tas-detail-link" href={url} target="_blank" rel="noopener noreferrer">Открыть ↗</a>:<span>Ссылка недоступна</span>;
+ return url?<a className="tcd-link" href={url} target="_blank" rel="noopener noreferrer">Открыть ↗</a>:<span>Ссылка недоступна</span>;
 }
 function MaterialList({rows,download}:{rows:readonly Link[];download?:DetailNavigation['download']}){
- return rows.length?<ul className="tas-detail-list">{rows.map(item=><li key={item.id}>
+ return rows.length?<ul className="tcd-list">{rows.map(item=><li key={item.id}>
   <div><strong>{item.title}</strong>{item.fileName?<span>{item.fileName}</span>:null}</div><MaterialAction item={item} download={download}/>
  </li>)}</ul>:<p>Материалов пока нет.</p>;
 }
@@ -37,7 +37,7 @@ export function ClassMaterials({item,links,library,writable,transport,download,o
  const attachedIds=new Set([...merged.values()].map(x=>x.materialId));
  const choices=library.filter(x=>x.canReuse!==false&&!attachedIds.has(x.id));
  const close=()=>{if(form.discard()){setAdd(null);writer.setError('');}};
- return <DetailPanel title="Материалы класса" action={allowed?<div className="tas-detail-row">
+ return <DetailPanel title="Материалы класса" action={allowed?<div className="tcd-row">
   <button type="button" onClick={()=>setAdd('material')}>Из библиотеки</button><button type="button" className="tas-class-primary" onClick={()=>setAdd('link')}>Добавить ссылку</button>
  </div>:null}>
   <p>Материалы, прикреплённые именно к этому классу.</p>
@@ -66,7 +66,7 @@ export function ClassMaterials({item,links,library,writable,transport,download,o
       :<label>Материал<TasSelect name="materialId" defaultValue="" autoFocus required><option value="">Выберите материал</option>
        {choices.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</TasSelect></label>}
       {writer.error?<p role="alert">{writer.error}</p>:null}
-      <div className="tas-detail-row"><button type="button" onClick={close}>Отмена</button>
+      <div className="tcd-row"><button type="button" onClick={close}>Отмена</button>
         <button type="submit" className="tas-class-primary" disabled={add==='material'&&!choices.length}>Прикрепить</button>
       </div>
     </fieldset>
@@ -112,18 +112,18 @@ export function ClassCurriculum({item,topics,materials,tasks,library,templates,a
    });
  }
  return <DetailPanel title="Программа класса" action={allowed?<button type="button" className="tas-class-primary" onClick={()=>setDraft({type:'create'})}>+ Добавить тему</button>:null}>
-  <div className="tas-detail-row"><label>Темы<TasSelect value={status} onChange={e=>setStatus(e.currentTarget.value as typeof status)}>
+  <div className="tcd-row"><label>Темы<TasSelect value={status} onChange={e=>setStatus(e.currentTarget.value as typeof status)}>
     <option value="all">Все темы</option><option value="active">В работе</option><option value="complete">Завершённые</option>
   </TasSelect></label></div>
   {note?<p role="status">{note}</p>:null}
   {writer.error&&!draft?<p role="alert">{writer.error}</p>:null}
-  {filtered.length?<ul className="tas-detail-list">{filtered.map(topic=><li key={topic.id}><div>
+  {filtered.length?<ul className="tcd-list">{filtered.map(topic=><li key={topic.id}><div>
     <strong>{topic.title}</strong><span>{topic.completedAt?'Завершена':'В работе'}</span>
    </div><button type="button" aria-expanded={chosen===topic.id} onClick={()=>setChosen(x=>x===topic.id?'':topic.id)}>Открыть</button></li>)}</ul>
   :<p>Тем по выбранному фильтру пока нет.</p>}
-  {selected?<section className="tas-detail-topic" aria-label="Выбранная тема">
-   <h3>{selected.title}</h3>{selected.plan?<p className="tas-detail-long">{selected.plan}</p>:null}
-   {allowed?<div className="tas-detail-row">
+  {selected?<section className="tcd-topic" aria-label="Выбранная тема">
+   <h3>{selected.title}</h3>{selected.plan?<p className="tcd-long">{selected.plan}</p>:null}
+   {allowed?<div className="tcd-row">
     <button type="button" disabled={writer.busy} onClick={()=>void writer.run(
      ()=>transport!.api<TeacherClassTopicView>('teacher/class-topics/completion',{method:'POST',body:{topicId:selected.id,completed:!selected.completedAt,expectedRevision:selected.completionRevision}}),
      value=>{saved(value);setNote(value.completedAt?'Тема завершена.':'Тема снова в работе.');})}>{selected.completedAt?'Вернуть в работу':'Завершить тему'}</button>
@@ -135,7 +135,7 @@ export function ClassCurriculum({item,topics,materials,tasks,library,templates,a
    <MaterialList rows={selectedMaterials} download={navigation.download}/>
    {allowed?<button type="button" onClick={()=>setDraft({type:'material',topicId:selected.id})}>Добавить материал</button>:null}
    <h4>Шаблоны заданий</h4>
-   {selectedTasks.length?<ul className="tas-detail-list">{selectedTasks.map(x=><li key={x.id}><strong>{x.title}</strong>
+   {selectedTasks.length?<ul className="tcd-list">{selectedTasks.map(x=><li key={x.id}><strong>{x.title}</strong>
     {!item.archived&&navigation.assign?<button type="button" onClick={()=>navigation.assign?.(target,x.taskId)}>Назначить ↗</button>:null}
    </li>)}</ul>:<p>Шаблонов пока нет.</p>}
    {allowed?<button type="button" onClick={()=>setDraft({type:'task',topicId:selected.id})}>Добавить шаблон</button>:null}
@@ -195,17 +195,17 @@ export function ClassHomework({target,rows,names,writable,navigation,reload,tran
  return <DetailPanel title="Домашние задания класса" action={writable&&navigation.assign?
   <button className="tas-class-primary" type="button" onClick={()=>navigation.assign?.(target)}>Назначить ДЗ ↗</button>:null}>
    {notes?<p role="status">{notes}</p>:null}
-   {shown.length?<ul className="tas-detail-list">{[...shown].sort((a,b)=>Date.parse(b.assignedAt)-Date.parse(a.assignedAt)).slice(0,limit).map(x=>{
+   {shown.length?<ul className="tcd-list">{[...shown].sort((a,b)=>Date.parse(b.assignedAt)-Date.parse(a.assignedAt)).slice(0,limit).map(x=>{
     const status=x.scorePercent!==null?'Проверено':x.submittedAt?'На проверке':Date.parse(x.deadlineAt)<Date.now()?'Просрочено':'Ожидает сдачи';
     return <li key={x.id}><div><strong>{x.title}</strong><span>{names.get(x.membershipId)??'Ученик'} · {status}{x.scorePercent!==null?' · '+x.scorePercent+'%':''}</span></div>
     <button type="button" onClick={()=>{writer.setError('');setSelection(x.id);}}>Открыть</button></li>;
    })}</ul>:<p>В этом классе пока нет назначенных ДЗ.</p>}
    {rows.length>limit?<button type="button" onClick={()=>setLimit(n=>n+12)}>Показать ещё</button>:null}
    {detail?<Sheet title={detail.title} busy={writer.busy} onClose={close}>
-    <p>Дедлайн: {moscowLabel(detail.deadlineAt)}</p><h3>Условие</h3><p className="tas-detail-long">{detail.prompt}</p>
-    {detail.submittedAt?<><h3>Ответ ученика</h3><p className="tas-detail-long">{detail.answer||'Текст ответа не добавлен.'}</p>{transport?.homeworkAttachments&&<TeacherHomeworkAttachment key={detail.id} assignmentId={detail.id} transport={transport.homeworkAttachments}/>}</>:null}
+    <p>Дедлайн: {moscowLabel(detail.deadlineAt)}</p><h3>Условие</h3><p className="tcd-long">{detail.prompt}</p>
+    {detail.submittedAt?<><h3>Ответ ученика</h3><p className="tcd-long">{detail.answer||'Текст ответа не добавлен.'}</p>{transport?.homeworkAttachments&&<TeacherHomeworkAttachment key={detail.id} assignmentId={detail.id} transport={transport.homeworkAttachments}/>}</>:null}
     {detail.scorePercent!==null?<p>Результат: <strong>{detail.scorePercent}%</strong></p>:null}
-    {detail.teacherFeedback?<p className="tas-detail-long">{detail.teacherFeedback}</p>:null}
+    {detail.teacherFeedback?<p className="tcd-long">{detail.teacherFeedback}</p>:null}
     {writable&&transport&&detail.submittedAt&&detail.scorePercent===null?<form className="tas-class-detail-form" onChange={()=>form.dirty(true)}
      onSubmit={event=>{
       event.preventDefault();

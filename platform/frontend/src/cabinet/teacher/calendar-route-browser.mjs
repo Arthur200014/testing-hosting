@@ -10,6 +10,7 @@ const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useEffect,useState} from 'react';import {createRoot} from 'react-dom/client';
 import {TeacherCalendarDay} from './calendar-route';
+import '../../appearance/tokens.css';
 import {performTeacherMutation} from '../../../../teacher-mutation.mjs';
 window.actions=[];window.sends=[];window.refreshes=0;
 const state={pending:{}};let fails=true;
@@ -26,7 +27,7 @@ const css=bundled.outputFiles.find(f=>f.path.endsWith('.css')).text;
 const server=createServer((req,res)=>{
  if(req.url==='/route.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);}
  else if(req.url==='/route.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css);}
- else {res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/route.css"><div id="root"></div><script src="/route.js"></script></html>');}
+ else {res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/route.css"><div id="root" data-tas-appearance data-theme-id="mirror" data-finish="glass"></div><script src="/route.js"></script></html>');}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
@@ -36,7 +37,17 @@ try{
  await page.clock.setFixedTime(new Date('2030-06-02T09:30:00+03:00'));
  await page.goto('http://127.0.0.1:'+server.address().port);
  const scroll=page.locator('.tas-day-scroll');await scroll.waitFor();
- assert.equal(await scroll.evaluate(el=>el.scrollTop),640,'First ready load starts an hour before the first lesson');
+ assert.equal(await scroll.evaluate(el=>el.scrollTop),896,'V3 112px hour: first ready load starts an hour before the first lesson');
+ const mini=page.getByRole('region',{name:'Дни мини-календаря'});
+ assert.equal(await mini.locator('[data-calendar-mini-day]').count(),42);
+ const day=mini.locator('[data-calendar-mini-day="2030-06-02"]');
+ assert.equal(await day.getAttribute('aria-pressed'),'true');assert.equal(await day.locator('b').textContent(),'2');
+ assert.match(await page.locator('[data-calendar-occurrence=saved]').innerText(),/Класс Анны/);
+ assert.match(await page.locator('[data-calendar-occurrence=saved]').innerText(),/Анна/);
+ const sideLayout=await page.locator('.tas-day-layout').evaluate(el=>{const a=el.querySelector('.tas-day-surface').getBoundingClientRect(),b=el.querySelector('.tas-day-side').getBoundingClientRect();return {ratio:a.width/b.width,side:b.left>=a.right,aligned:Math.abs(a.top-b.top)<2};});
+ assert.ok(sideLayout.side&&sideLayout.aligned&&sideLayout.ratio>1.8&&sideLayout.ratio<2.6,'approved side by side calendar and mini: '+JSON.stringify(sideLayout));
+ await page.getByRole('button',{name:'Следующий месяц мини-календаря'}).click();assert.deepEqual(await page.evaluate(()=>window.actions.pop()),{kind:'mini-date',day:'2030-07-02'});
+ await mini.locator('[data-calendar-mini-day="2030-06-03"]').click();assert.deepEqual(await page.evaluate(()=>window.actions.pop()),{kind:'day',day:'2030-06-03'});
  await scroll.evaluate(el=>el.scrollTop=800);await page.waitForTimeout(100);
  await page.evaluate(()=>window.touchModel());await page.waitForTimeout(100);
  assert.equal(await scroll.evaluate(el=>el.scrollTop),800,'Manual position survives model refresh');
@@ -51,6 +62,11 @@ try{
  await page.locator('[data-calendar-occurrence=saved]').click();
  assert.deepEqual(await page.evaluate(()=>window.actions),[{kind:'lesson',id:'saved'}]);
  assert.equal(await page.getByText('Не показывать',{exact:true}).count(),0);
+ assert.equal(await page.locator('[data-slot-minute="540"]').isDisabled(),true);
+ assert.equal(await page.locator('[data-slot-minute="600"]').isDisabled(),true);
+ await page.locator('[data-slot-minute="525"]').focus();await page.keyboard.press('ArrowDown');
+ assert.equal(await page.locator('.tas-day-slot[tabindex="0"]').getAttribute('data-slot-minute'),'615','keyboard skips occupied quarter intervals');
+ await page.keyboard.press('ArrowUp');assert.equal(await page.locator('.tas-day-slot[tabindex="0"]').getAttribute('data-slot-minute'),'525');
  await page.locator('[data-slot-minute="75"]').click();
  const dialog=page.getByRole('dialog',{name:'Добавить занятие'});
  await dialog.waitFor();
@@ -96,7 +112,7 @@ try{
    const slot=slots[36].getBoundingClientRect(),end=slots[39].getBoundingClientRect(),box=event.getBoundingClientRect(),other=grid.querySelector('[data-calendar-occurrence=overlap]').getBoundingClientRect();
    return {slots:slots.length,height:slots[0].getBoundingClientRect().height,alignment:Math.abs(slot.top-box.top),endAlignment:Math.abs(end.bottom-box.bottom),otherAlignment:Math.abs(slots[37].getBoundingClientRect().top-other.top),sideBySide:box.right<=other.left||other.right<=box.left,overflow:document.documentElement.scrollWidth>innerWidth};
   });
-  assert.equal(geometry.slots,96);assert.ok(geometry.height>=27.9,'Quarter target too small: '+JSON.stringify(geometry));
+  assert.equal(geometry.slots,96);assert.ok(geometry.height>=43.9,'Quarter target too small: '+JSON.stringify(geometry));
   assert.ok(geometry.alignment<=1&&geometry.endAlignment<=1,'Lesson must stay proportional to the quarter grid: '+JSON.stringify(geometry));
   assert.ok(geometry.otherAlignment<=1&&geometry.sideBySide,'Overlap lanes must remain aligned and separate: '+JSON.stringify(geometry));
   assert.equal(geometry.overflow,false);
@@ -111,5 +127,5 @@ try{
   assert.equal(await touch.evaluate(()=>window.sends.length),0);await touch.close();
  }
  assert.deepEqual(errs,[]);
- console.log('PASS: initial ready-load scroll and manual position preservation, visible planner footer, canonical 24h readout, continuous 15-min calendar click 01:15/15:45, existing lesson delegate, cancel without mutation, actual existing performTeacherMutation request-ID retry, authoritative refresh once, 320px layout, 320/390/768 synthetic touch: 28px quarters, precise event alignment and 01:15 tap.');
+ console.log('PASS: initial ready-load scroll and manual position preservation, visible planner footer, canonical 24h readout, continuous 15-min calendar click 01:15/15:45, existing lesson delegate, cancel without mutation, real mini-calendar counts and navigation, occupied keyboard skip, actual existing performTeacherMutation request-ID retry, authoritative refresh once, 320px layout, 320/390/768 synthetic touch: 44px quarters, precise event alignment and 01:15 tap.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

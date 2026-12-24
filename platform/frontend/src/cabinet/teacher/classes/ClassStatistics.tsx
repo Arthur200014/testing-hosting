@@ -59,15 +59,15 @@ function scopeRows(data:ClassesData,includeLegacy:boolean):ScopeRow[]{
 }
 function StatMeter({value,label,note,motionKey}:{value:Meter;label:string;note?:string;motionKey:string}){
  const caption=note??value.label;
- return <span className="tas-class-stat-meter" data-stat-metric={label}>
+ return <span className="tcs-meter" data-stat-metric={label}>
   <span>{label}</span><strong aria-label={value.value==='—'?'Нет данных':undefined}>{value.value}</strong>
-  {value.value!=='—'?<span className="tas-class-stat-track" aria-hidden="true"><DataFill amount={value.width} motionKey={motionKey}/></span>:null}
+  {value.value!=='—'?<span className="tcs-track" aria-hidden="true"><DataFill amount={value.width} motionKey={motionKey}/></span>:null}
   {caption?<small>{caption}</small>:null}
  </span>;
 }
 function StatPager({pager,onPage,label}:{pager:Pager;onPage:(next:number)=>void;label:string}){
  if(pager.pages<2)return null;
- return <nav className="tas-class-stat-pager" aria-label={label}>
+ return <nav className="tcs-pager" aria-label={label}>
   <small>{pager.text}</small>
   <div><button type="button" aria-label="Предыдущая страница" onClick={()=>onPage(pager.page-1)} disabled={pager.page<=1}>‹</button>
    <span>{pager.page} / {pager.pages}</span>
@@ -114,21 +114,21 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
  const openPupil=(id:string)=>navigation.student?.(id,owner?.target??null);
 
  return <section className="tas-class-statistics" aria-label="Статистика классов" hidden={!active}>
-  <header className="tas-class-stat-head">
+  <header className="tcs-head">
    <div><h2>Как идут занятия</h2><p>Месячная сводка активных классов · МСК</p></div>
-   <div className="tas-class-stat-month">
+   <div className="tcs-month">
     <button type="button" aria-label="Предыдущий месяц" disabled={ui.month<='1900-01'} onClick={()=>change({month:shiftMonth(ui.month,-1)})}>‹</button>
     <strong aria-live="polite">{view.monthLabel}</strong>
     <button type="button" aria-label="Следующий месяц" disabled={view.nextDisabled||ui.month>=currentMonth} onClick={()=>change({month:shiftMonth(ui.month,1)})}>›</button>
    </div>
   </header>
-  <div className="tas-class-stat-summary" data-tas-surface="">
+  <div className="tcs-summary" data-tas-surface="">
    {view.kpis.map((k,i)=><div key={k.label} data-stat-summary={k.label}><span>{k.label}</span><strong><DataNumber value={kpiValues[i]} motionKey={motionScope+':kpi:'+i} format={n=>String(Math.round(n))+(i===1||i===2?'%':'')}/></strong><small>{k.detail}</small></div>)}
   </div>
-  {loading==='loading'?<p className="tas-class-stat-caption" role="status" data-tas-read-state="loading">Загружаем данные ДЗ…</p>:null}
+  {loading==='loading'?<p className="tcs-caption" role="status" data-tas-read-state="loading">Загружаем данные ДЗ…</p>:null}
   {loading==='error'||loading==='ready'&&(!assignments||!nativeAssignments)?
-   <div className="tas-class-stat-message"><p role="status">Данные ДЗ недоступны. Посещаемость по-прежнему видна.</p><button type="button" onClick={()=>retry(x=>x+1)}>Повторить загрузку ДЗ</button></div>:null}
-  <div className="tas-class-stat-tools" data-tas-surface="">
+   <div className="tcs-message"><p role="status">Данные ДЗ недоступны. Посещаемость по-прежнему видна.</p><button type="button" onClick={()=>retry(x=>x+1)}>Повторить загрузку ДЗ</button></div>:null}
+  <div className="tcs-tools" data-tas-surface="">
    <label>Поиск класса<input ref={queryField} type="search" value={query} placeholder="Название или ученик" onChange={event=>{setQuery(event.currentTarget.value);change({});}}/></label>
    <label>Тип класса<TasSelect value={ui.type} onChange={event=>change({type:event.currentTarget.value as StatsType})}>
     <option value="all">Все классы</option><option value="individual">Индивидуальные</option><option value="group">Групповые</option>
@@ -138,22 +138,22 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
    </TasSelect></label>
    <button type="button" aria-pressed={ui.attention} onClick={()=>change({attention:!ui.attention})}>Только с пропусками или просрочками</button>
   </div>
-  <div className="tas-class-stat-results">
-   <section ref={list} className="tas-class-stat-list" data-tas-surface="" aria-label="Классы в статистике" tabIndex={-1}>
+  <div className="tcs-results">
+   <section ref={list} className="tcs-list" data-tas-surface="" aria-label="Классы в статистике" tabIndex={-1}>
     <h3>Классы <small>· {view.total}</small></h3>
-    {view.rows.map(row=><button type="button" key={row.id} className="tas-class-stat-row" data-stat-class={row.id}
+    {view.rows.map(row=><button type="button" key={row.id} className="tcs-row" data-stat-class={row.id}
      aria-pressed={row.active} onClick={()=>{if(row.active){detail.current?.focus();return;}focusDetail.current=true;setUI(value=>({...value,selected:row.id,memberPage:1}));}}>
-     <span className="tas-class-stat-name"><strong>{row.title}</strong><small>{row.subtitle}</small></span>
+     <span className="tcs-name"><strong>{row.title}</strong><small>{row.subtitle}</small></span>
      <StatMeter motionKey={motionScope+':row:'+row.id+':attendance'} value={row.attendance} label="Посещение"/><StatMeter motionKey={motionScope+':row:'+row.id+':homework'} value={row.homework} label="ДЗ"/>
     </button>)}
-    {!view.rows.length?<div className="tas-class-stat-empty"><p>Классы не найдены.</p>
+    {!view.rows.length?<div className="tcs-empty"><p>Классы не найдены.</p>
      {query||ui.type!=='all'||ui.attention?<button type="button" onClick={reset}>Сбросить фильтры</button>:null}
     </div>:null}
     <StatPager pager={view.pager} label="Страницы классов" onPage={page=>change({page})}/>
    </section>
-   {selected?<section ref={detail} className="tas-class-stat-detail" data-tas-surface="" tabIndex={-1} aria-label="Статистика выбранного класса">
+   {selected?<section ref={detail} className="tcs-detail" data-tas-surface="" tabIndex={-1} aria-label="Статистика выбранного класса">
     <header><span>Выбранный класс</span><h3>{selected.title}</h3><p>{selected.subtitle}</p></header>
-    <div className="tas-class-stat-detail-metrics"><StatMeter motionKey={motionScope+':detail:'+selected.id+':attendance'} value={selected.attendance} label="Посещение" note={selected.attendanceNote}/>
+    <div className="tcs-detail-metrics"><StatMeter motionKey={motionScope+':detail:'+selected.id+':attendance'} value={selected.attendance} label="Посещение" note={selected.attendanceNote}/>
      <StatMeter motionKey={motionScope+':detail:'+selected.id+':homework'} value={selected.homework} label="Сдано ДЗ" note={selected.homeworkNote}/></div>
     <p>{selected.lessonNote} · {selected.insight}</p>
     <h4>Ученики</h4>
@@ -164,12 +164,12 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
     {selected.pager?<StatPager pager={selected.pager} label="Страницы учеников" onPage={memberPage=>{
      focusDetail.current=true;setUI(value=>({...value,memberPage}));
     }}/>:null}
-    <div className="tas-class-stat-detail-actions">
+    <div className="tcs-detail-actions">
      {owner&&(owner.target?navigation.classDetail:options.openLegacy)?<button type="button" className="tas-class-primary" onClick={openClass}>Открыть класс</button>:null}
      <button type="button" onClick={()=>list.current?.focus()}>К списку классов</button>
     </div>
    </section>:null}
   </div>
-  <p className="tas-class-stat-caption">{view.caption}</p>
+  <p className="tcs-caption">{view.caption}</p>
  </section>;
 }

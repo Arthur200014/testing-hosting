@@ -10,6 +10,7 @@ const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
 import {TeacherCalendarPeriod} from './calendar-period-route';
 import {TeacherCalendarDay} from './calendar-route';
+import '../../appearance/tokens.css';
 window.actions=[];window.sends=[];
 const student={membershipId:'a',studentName:'Анна',programId:'p1',programName:'ЕГЭ'};
 const lesson=(id,date,durationMinutes=60)=>({id,lessonAt:date,title:'Не показывать',participants:[{membershipId:'a',durationMinutes}],individualClassId:'one'});
@@ -18,7 +19,7 @@ function App(){const [day,setDay]=useState('2030-06-02'),[mode,setMode]=useState
 window.fixtureSetDay=setDay;
 const onAction=a=>{window.actions.push(a);if(a.kind==='day')setDay(a.day);if(a.kind==='mode'){setMode(a.mode);setDay(a.day);}if(a.kind==='mini-date')setMiniDay(a.day);};
 const common={model:{...baseline,day},onAction,save:async c=>window.sends.push(c),refresh:async()=>{}};
-return mode==='day'?<TeacherCalendarDay {...common}/>:<TeacherCalendarPeriod {...common} mode={mode} today="2030-06-02" miniDay={miniDay} miniStatus="ready"/>;}
+return mode==='day'?<TeacherCalendarDay {...common} today="2030-06-02" miniDay={miniDay} miniStatus="ready"/>:<TeacherCalendarPeriod {...common} mode={mode} today="2030-06-02" miniDay={miniDay} miniStatus="ready"/>;}
 createRoot(document.getElementById('root')).render(<App/>);
 `},bundle:true,format:'iife',outdir:'fixture',write:false,logLevel:'silent'});
 const js=bundled.outputFiles.find(f=>f.path.endsWith('.js')).text;
@@ -26,16 +27,21 @@ const css=bundled.outputFiles.find(f=>f.path.endsWith('.css')).text;
 const server=createServer((req,res)=>{
  if(req.url==='/route.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);}
  else if(req.url==='/route.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css);}
- else {res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/route.css"><style>@media(min-width:1200px){#root{width:calc(100vw - 296px);margin-inline-start:264px}}</style><div id="root"></div><script src="/route.js"></script></html>');}
+ else {res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end('<html lang="ru"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/route.css"><style>@media(min-width:1200px){#root{width:calc(100vw - 296px);margin-inline-start:264px}}</style><div id="root" data-tas-appearance data-theme-id="mirror" data-finish="glass"></div><script src="/route.js"></script></html>');}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
  const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ await page.clock.setFixedTime(new Date('2030-06-02T09:30:00+03:00'));
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('[data-period-event=saved]').click();
  assert.deepEqual(await page.evaluate(()=>window.actions[0]),{kind:'lesson',id:'saved'});
  assert.equal(await page.getByText('Не показывать',{exact:true}).count(),0);
+ assert.match(await page.locator('[data-period-event=saved]').innerText(),/Класс Анны/);
+ assert.match(await page.locator('[data-period-event=saved]').innerText(),/Анна/);
+ assert.equal(await page.locator('[data-calendar-mini-day="2030-06-02"] b').textContent(),'3');
+ assert.equal(await page.locator('[data-week-day="2030-06-02"] .tas-period-now').evaluate(line=>{const e=line.parentElement.querySelector('[data-period-event=saved]');return Number(getComputedStyle(line).zIndex)<Number(getComputedStyle(e).zIndex);}),true,'weekly time line is behind lesson');
  const left=await page.locator('[data-period-event=saved]').evaluate(el=>el.getBoundingClientRect().left);
  const right=await page.locator('[data-period-event=same]').evaluate(el=>el.getBoundingClientRect().left);
  assert.notEqual(left,right);
@@ -86,6 +92,8 @@ try{
   assert.ok(dimensions.scrollWidth<=dimensions.clientWidth+1,'Every weekday must fit: '+JSON.stringify(dimensions));
   assert.ok(dimensions.left>=dimensions.axisRight-1,'Monday must not hide behind sticky hours: '+JSON.stringify(dimensions));
   assert.ok(dimensions.right<=dimensions.viewportRight+1,'Sunday must not clip: '+JSON.stringify(dimensions));
+  const side=await week.evaluate(el=>{const panel=el.closest('[aria-label=Неделя]').getBoundingClientRect(),mini=document.querySelector('[aria-label="Быстрый выбор даты"]').getBoundingClientRect();return {right:mini.left>=panel.right,lower:mini.top>=panel.bottom,align:Math.abs(mini.top-panel.top)<20};});
+  assert.ok(width===1440?side.right&&side.align:side.lower,'V3 mini-calendar fits beside 1440 week and stacks at 1363: '+JSON.stringify(side));
   assert.equal(await page.evaluate(()=>window.sends.length),0);
  }
  for(const width of [320,390,768]){
@@ -102,7 +110,7 @@ try{
   assert.ok(await visibleDay('2030-05-29'),'Quick jump must fully show Wednesday: '+width);
   const short=phone.locator('[data-period-event=short]');
   const event=await short.evaluate(el=>({height:el.getBoundingClientRect().height,clip:[...el.children].some(child=>child.getBoundingClientRect().bottom>el.getBoundingClientRect().bottom)}));
-  assert.ok(event.height>=39.9&&!event.clip,'30-minute event text should fit: '+JSON.stringify(event));
+  assert.ok(event.height>=46.9&&!event.clip,'30-minute event text should fit: '+JSON.stringify(event));
   await week.evaluate(el=>el.scrollLeft=0);assert.ok(await visibleDay('2030-05-27'));
   await week.evaluate(el=>el.scrollLeft=el.scrollWidth);assert.ok(await visibleDay('2030-06-02'));
   await phone.getByRole('button',{name:'среда, 29 мая',exact:true}).tap();

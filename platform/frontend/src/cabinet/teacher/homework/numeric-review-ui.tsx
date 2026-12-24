@@ -14,7 +14,7 @@ export function NumericRubricChoice({api,taskId,value,onChange}:{api:NumericRevi
   return()=>controller.abort();
  },[api,taskId,retry]);
  const available=!!index?.items.some(row=>row.version===value);
- return <div className="tas-dz-block" aria-label="Критерии назначения">
+ return <div className="tdz-block" aria-label="Критерии назначения">
   <label><span>Проверка по критериям</span><TasSelect value={available?String(value):''} onChange={event=>onChange(event.currentTarget.value?Number(event.currentTarget.value):null)}>
    <option value="">Ручная проверка</option>
    {(index?.items??[]).slice().sort((a,b)=>b.version-a.version).map(row=><option key={row.version} value={String(row.version)}>Версия {row.version} · числовой ответ</option>)}
@@ -22,8 +22,8 @@ export function NumericRubricChoice({api,taskId,value,onChange}:{api:NumericRevi
   {!index&&!error&&<p role="status" data-tas-read-state="loading">Загружаем критерии…</p>}
   {error&&<p role="status">Критерии недоступны. <button type="button" onClick={()=>setRetry(n=>n+1)}>Обновить</button></p>}
   {value&&!available&&<div role="alert">Выбранная версия пока не подтверждена. <button type="button" onClick={()=>onChange(null)}>Назначить без критериев</button></div>}
-  {index&&index.items.length===0&&<p className="tas-dz-muted">Нет опубликованных критериев. Их можно создать в шаблоне.</p>}
-  <p className="tas-dz-muted">Назначение сохраняет выбранную версию. Оценку всегда подтверждает преподаватель.</p>
+  {index&&index.items.length===0&&<p className="tdz-dim">Нет опубликованных критериев. Их можно создать в шаблоне.</p>}
+  <p className="tdz-dim">Назначение сохраняет выбранную версию. Оценку всегда подтверждает преподаватель.</p>
  </div>;
 }
 
@@ -77,24 +77,24 @@ export function NumericRubricEditor({api,taskId,title,onDirty,onBusy,onUnconfirm
   <h3>{title}</h3>
   <p>Критерии для одного числового ответа. Новая версия действует только в будущих назначениях, где её выберут.</p>
   {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
-  {error&&<p role="alert" className="tas-dz-message">{error} {!busy&&!unconfirmed&&<button type="button" onClick={()=>setRetry(n=>n+1)}>Обновить версии</button>}</p>}
+  {error&&<p role="alert" className="tdz-msg">{error} {!busy&&!unconfirmed&&<button type="button" onClick={()=>setRetry(n=>n+1)}>Обновить версии</button>}</p>}
   {!index&&!error&&<p role="status" data-tas-read-state="loading">Загружаем критерии…</p>}
   {index&&<>
-   {index.items.length>0?<div className="tas-dz-block">
+   {index.items.length>0?<div className="tdz-block">
     <label><span>Опубликованная версия</span><TasSelect value={String(selected)} disabled={busy||unconfirmed} onChange={event=>setSelected(Number(event.currentTarget.value))}>
      {index.items.slice().sort((a,b)=>b.version-a.version).map(row=><option key={row.version} value={String(row.version)}>Версия {row.version}</option>)}
     </TasSelect></label>
-    {detail?<dl className="tas-dz-numeric-facts"><div><dt>Правильный ответ</dt><dd>{detail.rubric.expectedAnswer}</dd></div><div><dt>Допуск</dt><dd>{detail.rubric.tolerance}</dd></div></dl>:canPublish&&<p role={detailError?'alert':'status'}>{detailError||'Открываем версию…'}</p>}
-    <p className="tas-dz-muted">Опубликованные версии неизменяемы.</p>
+    {detail?<dl className="tdz-facts"><div><dt>Правильный ответ</dt><dd>{detail.rubric.expectedAnswer}</dd></div><div><dt>Допуск</dt><dd>{detail.rubric.tolerance}</dd></div></dl>:canPublish&&<p role={detailError?'alert':'status'}>{detailError||'Открываем версию…'}</p>}
+    <p className="tdz-dim">Опубликованные версии неизменяемы.</p>
    </div>:<p>Пока нет критериев.</p>}
    {canPublish?<form className="tas-dz-form" onSubmit={event=>void publish(event)}>
     <h4>Новая версия критериев</h4>
     <fieldset disabled={busy||unconfirmed}>
      <label><span>Правильный числовой ответ</span><input aria-label="Правильный числовой ответ" type="text" inputMode="decimal" maxLength={128} required value={answer} onChange={event=>edit(setAnswer,event.target.value)}/></label>
      <label><span>Допуск</span><input aria-label="Допуск" type="text" inputMode="decimal" maxLength={128} required value={tolerance} onChange={event=>edit(setTolerance,event.target.value)}/></label>
-     <p className="tas-dz-muted">Допуск 0 — точное совпадение. Для решений, доказательств и нескольких ответов нужна ручная проверка.</p>
+     <p className="tdz-dim">Допуск 0 — точное совпадение. Для решений, доказательств и нескольких ответов нужна ручная проверка.</p>
     </fieldset>
-    <button className="tas-dz-primary" type="submit" disabled={busy||index.latestVersion>=100||!answer.trim()||!tolerance.trim()}>{busy?'Сохраняем…':unconfirmed?'Повторить публикацию':'Сохранить версию критериев'}</button>
+    <button className="tdz-primary" type="submit" disabled={busy||index.latestVersion>=100||!answer.trim()||!tolerance.trim()}>{busy?'Сохраняем…':unconfirmed?'Повторить публикацию':'Сохранить версию критериев'}</button>
    </form>:<p>Вы можете использовать опубликованные версии, но не изменять критерии этого шаблона.</p>}
   </>}
  </div>;
@@ -103,7 +103,7 @@ export function NumericRubricEditor({api,taskId,title,onDirty,onBusy,onUnconfirm
 // The original answer remains above this panel and the official grade form
 // stays below it. No provider request on open, no grade mutation here.
 function ReviewProvenance({job}:{job:EvaluationJob}){
- return <dl className="tas-dz-numeric-facts">
+ return <dl className="tdz-facts">
   <div><dt>Метод</dt><dd>Локальный · {job.model}</dd></div>
   <div><dt>Версия проверки</dt><dd>{job.evaluatorVersion}</dd></div>
   <div><dt>Версия правил</dt><dd>{job.promptVersion}</dd></div>
@@ -155,24 +155,24 @@ export function NumericReviewPanel({api,assignmentId,disabled,historical=false,c
  const job=review?.request,answer=job?.evidence,evaluated=review?.status==='evaluated'&&job?.state==='ready'&&answer;
  if(historical){
   if(!review?.decision||!job||!answer)return null;
-  return <details data-tas-numeric-history className="tas-dz-block tas-dz-numeric-review">
+  return <details data-tas-numeric-history className="tdz-block tdz-review">
    <summary>Рекомендация и решение преподавателя</summary>
    <p>{answer.suggestedScorePercent===null?'Нужна была ручная проверка':'Предлагалось '+answer.suggestedScorePercent+'%'} · Проверено преподавателем: {review.decision.scorePercent}%</p>
    <p role="status">{review.decision.decision==='accepted'?'Рекомендация принята':'Рекомендация изменена или отклонена'}</p>
-   <p className="tas-dz-muted">Версия критериев: {review.rubricVersion}</p>
+   <p className="tdz-dim">Версия критериев: {review.rubricVersion}</p>
    <ReviewProvenance job={job}/>
   </details>;
  }
- return <section data-tas-numeric-review className="tas-dz-block tas-dz-numeric-review" aria-label="Помощник проверки">
+ return <section data-tas-numeric-review className="tdz-block tdz-review" aria-label="Помощник проверки">
   <h4>Помощник проверки</h4>
-  <p className="tas-dz-muted">Локальная числовая проверка. Не оценивает ход решения и не выставляет оценки автоматически.</p>
-  {error&&<p role="alert" className="tas-dz-message">{error}</p>}
-  {actionError&&<p role="alert" className="tas-dz-message">{actionError}</p>}
+  <p className="tdz-dim">Локальная числовая проверка. Не оценивает ход решения и не выставляет оценки автоматически.</p>
+  {error&&<p role="alert" className="tdz-msg">{error}</p>}
+  {actionError&&<p role="alert" className="tdz-msg">{actionError}</p>}
   {!review&&!error&&<p role="status" data-tas-read-state="loading">Загружаем состояние…</p>}
   {review?.status==='manual_only'&&<p>{review.rubricVersion!==null?'Нет текстового ответа для числовой рекомендации. Проверьте работу вручную.':'Для этого назначения нет закреплённых критериев. Проверьте ответ вручную.'}</p>}
   {review?.status==='unsubmitted'&&<p>Ожидается ответ ученика.</p>}
   {review?.status==='graded'&&<p>Работа уже оценена.</p>}
-  {review?.rubric&&<dl className="tas-dz-numeric-facts">
+  {review?.rubric&&<dl className="tdz-facts">
    <div><dt>Версия критериев</dt><dd>{review.rubricVersion}</dd></div>
    <div><dt>Ожидаемый ответ</dt><dd>{review.rubric.expectedAnswer}</dd></div>
    <div><dt>Допуск</dt><dd>{review.rubric.tolerance}</dd></div>
@@ -184,7 +184,7 @@ export function NumericReviewPanel({api,assignmentId,disabled,historical=false,c
    <div role="status"><strong>{answer.suggestedScorePercent===null?'Нужна ручная проверка':'Предложенная оценка: '+answer.suggestedScorePercent+'%'}</strong></div>
    {answer.normalizedAnswer!==null&&<p>Распознанное число: <strong>{answer.normalizedAnswer}</strong></p>}
    <p>{reviewFeedback(answer)}</p>
-   <p className="tas-dz-muted">{answer.outcome==='manual_review'?'Ответ неоднозначен или формат не поддерживается. Балл не предложен.':'Сравнивается только число. Проверьте условие и исходный ответ перед сохранением.'}</p>
+   <p className="tdz-dim">{answer.outcome==='manual_review'?'Ответ неоднозначен или формат не поддерживается. Балл не предложен.':'Сравнивается только число. Проверьте условие и исходный ответ перед сохранением.'}</p>
    <div className="tas-dz-form-actions">
     {proposed(job)!==null&&<button type="button" disabled={disabled||busy} onClick={()=>onUse(job)}>Использовать в оценке</button>}
     <button type="button" disabled={disabled||busy} onClick={()=>onReject(job)}>Отклонить рекомендацию</button>

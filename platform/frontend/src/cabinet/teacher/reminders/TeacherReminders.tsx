@@ -36,19 +36,19 @@ export function TeacherReminders({api,open,settings}:{api:ReminderApi;open:(row:
  }
  const disabled=busy||readId!==null;
  const rows=page?.items??[],newCount=rows.filter(row=>row.readAt===null).length;
- if(page&&!error&&!page.lessonReminders&&!page.overdueInvoiceReminders)return <section data-tas-surface className="tas-home-panel tas-home-reminders-compact" aria-label="Напоминания" data-tas-reminders><p className="tas-home-message">Напоминания выключены. Их можно включить в профиле.</p><Button disabled={disabled} onClick={settings}>Настройки</Button></section>;
- return <section data-tas-surface className="tas-home-panel" aria-label="Напоминания" data-tas-reminders>
-  <header className="tas-home-panel-head"><div><h2>Напоминания</h2>{newCount>0&&<small>Новых на этой странице: {newCount}</small>}</div>
+ if(page&&!error&&!page.lessonReminders&&!page.overdueInvoiceReminders)return <section data-tas-surface className="th-panel th-reminders-compact" aria-label="Напоминания" data-tas-reminders><p className="th-message">Напоминания выключены. Их можно включить в профиле.</p><Button disabled={disabled} onClick={settings}>Настройки</Button></section>;
+ return <section data-tas-surface className="th-panel" aria-label="Напоминания" data-tas-reminders>
+  <header className="th-panel-head"><div><h2>Напоминания</h2>{newCount>0&&<small>Новых на этой странице: {newCount}</small>}</div>
    <div style={{display:'flex',flexWrap:'wrap',gap:6}}><Button disabled={disabled} onClick={()=>void load(offset,true)}>Обновить</Button><Button disabled={disabled} onClick={settings}>Настройки</Button></div>
   </header>
   {notice&&<p role="status">{notice}</p>}
   {error?<ErrorState>{error} <Button disabled={disabled} onClick={()=>void load(offset,true)}>Повторить</Button></ErrorState>:!page?<LoadingState>Проверяем напоминания…</LoadingState>:<>
-   {!page.lessonReminders&&!page.overdueInvoiceReminders?<p className="tas-home-message">Напоминания выключены. Их можно включить в профиле.</p>:rows.length===0?<p className="tas-home-message">Сейчас нет актуальных напоминаний.</p>:
-    <ul className="tas-home-work-list">{(expanded?rows:rows.slice(0,3)).map(row=><li key={row.id} data-status={row.readAt?'pending':row.kind==='lesson'?'review':'late'}>
-     <div className="tas-home-work-label" style={{minWidth:0,overflowWrap:'anywhere'}}><strong>{row.kind==='lesson'?'Скоро занятие':'Просрочен счёт'}</strong><span>{row.title}</span><small>{row.kind==='lesson'?fmt.format(new Date(row.scheduledAt))+' МСК':'Срок оплаты: '+dayFmt.format(new Date(row.dueOn+'T12:00:00+03:00'))} · {row.readAt?'Прочитано':'Новое'}</small></div>
+   {!page.lessonReminders&&!page.overdueInvoiceReminders?<p className="th-message">Напоминания выключены. Их можно включить в профиле.</p>:rows.length===0?<p className="th-message">Сейчас нет актуальных напоминаний.</p>:
+    <ul className="th-work-list">{(expanded?rows:rows.slice(0,3)).map(row=><li key={row.id} data-status={row.readAt?'pending':row.kind==='lesson'?'review':'late'}>
+     <div className="th-work-label" style={{minWidth:0,overflowWrap:'anywhere'}}><strong>{row.kind==='lesson'?'Скоро занятие':'Просрочен счёт'}</strong><span>{row.title}</span><small>{row.kind==='lesson'?fmt.format(new Date(row.scheduledAt))+' МСК':'Срок оплаты: '+dayFmt.format(new Date(row.dueOn+'T12:00:00+03:00'))} · {row.readAt?'Прочитано':'Новое'}</small></div>
      <div style={{display:'flex',flexWrap:'wrap',gap:6}}><Button disabled={disabled} onClick={()=>void open(row).catch(()=>setNotice('Не удалось открыть источник напоминания.'))}>{row.kind==='lesson'?'К занятию':'К оплатам'}</Button>{!row.readAt&&<Button disabled={disabled} aria-label={'Прочитано: '+row.title} onClick={()=>void mark(row)}>{readId===row.id?'Отмечаем…':'Прочитано'}</Button>}</div>
     </li>)}</ul>}
-   {!page.financeAvailable&&page.overdueInvoiceReminders&&<small className="tas-home-message">Напоминания о счетах доступны только с правом просмотра финансов.</small>}
+   {!page.financeAvailable&&page.overdueInvoiceReminders&&<small className="th-message">Напоминания о счетах доступны только с правом просмотра финансов.</small>}
    {rows.length>3&&<Button disabled={disabled} onClick={()=>setExpanded(value=>!value)}>{expanded?'Свернуть':'Все напоминания ('+rows.length+')'}</Button>}
    <footer style={{display:'flex',flexWrap:'wrap',gap:8}}>{offset>0&&<Button disabled={disabled} onClick={()=>{setOffset(0);setExpanded(false);}}>К новым</Button>}{page.nextOffset!==null&&<Button disabled={disabled} onClick={()=>{setOffset(page.nextOffset!);setExpanded(true);}}>Следующие</Button>}</footer>
   </>}

@@ -32,9 +32,9 @@ export function Announcements({item,reads,transport,form,onClose}:{item:ClassCar
    <button className="tas-class-primary" type="submit">Опубликовать в классе</button>
   </fieldset></form>:null}
   {write.error?<p role="alert">{write.error}</p>:null}{note?<p role="status">{note}</p>:null}
-  {rows.size?<ul className="tas-detail-list">{[...rows.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)).slice(0,50).map(row=><li key={row.id}>
-   <div><strong>{row.title}</strong><p className="tas-detail-long">{row.body}</p><span>{moscowLabel(row.publishedAt)}</span></div>
-   {withdraw===row.id?<div className="tas-detail-row">
+  {rows.size?<ul className="tcd-list">{[...rows.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)).slice(0,50).map(row=><li key={row.id}>
+   <div><strong>{row.title}</strong><p className="tcd-long">{row.body}</p><span>{moscowLabel(row.publishedAt)}</span></div>
+   {withdraw===row.id?<div className="tcd-row">
     <button type="button" disabled={write.busy} onClick={()=>setWithdraw('')}>Оставить</button>
     <button type="button" disabled={write.busy} onClick={()=>void write.run(()=>transport.postEmpty('teacher/'+path+'/'+encodeURIComponent(row.id)+'/withdraw'),
       ()=>{setChanges(current=>new Map(current).set(row.id,null));setWithdraw('');setNote('Объявление снято с публикации.');})}>Подтвердить</button>
@@ -92,9 +92,9 @@ export function Representatives({item,transport,form,onClose}:{item:ClassCard;tr
     catch {input.current?.focus();input.current?.select();setNote('Скопируйте выделенную ссылку вручную.');}
    })()}>Скопировать ссылку</button></>:null}
   {write.error?<p role="alert">{write.error}</p>:null}{note?<p role="status">{note}</p>:null}
-  {rows.size?<ul className="tas-detail-list">{[...rows.values()].slice(0,50).map(row=><li key={row.id}>
+  {rows.size?<ul className="tcd-list">{[...rows.values()].slice(0,50).map(row=><li key={row.id}>
    <div><strong>{row.name}</strong><span>{pupils.find(p=>p.membershipId===row.membershipId)?.name??'Ученик'} · {statusText[row.status]??row.status}</span></div>
-   {closeId===row.id?<div className="tas-detail-row"><button type="button" disabled={write.busy} onClick={()=>setCloseId('')}>Отмена</button>
+   {closeId===row.id?<div className="tcd-row"><button type="button" disabled={write.busy} onClick={()=>setCloseId('')}>Отмена</button>
     <button type="button" disabled={write.busy} onClick={()=>void write.run(()=>transport.postEmpty(path+'/'+encodeURIComponent(row.id)+'/revoke'),()=>{
      setChanges(current=>new Map(current).set(row.id,{...row,status:'revoked'}));if(link?.row.id===row.id)setLink(null);
      setCloseId('');setNote('Доступ закрыт.');

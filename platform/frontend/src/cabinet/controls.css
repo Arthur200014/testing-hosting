@@ -2,7 +2,7 @@
    source of truth; these semantic pairs are intentionally opaque for text.
    Layout, native widgets and the route controllers retain their ownership. */
 [data-tas-appearance][data-theme-id] {
-  --tas-control-background:var(--tas-dialog);
+  --tas-control-background:var(--tas-field);
   --tas-control-foreground:var(--tas-ink);
   --tas-control-placeholder:var(--tas-muted);
   --tas-control-ring:var(--tas-focus);

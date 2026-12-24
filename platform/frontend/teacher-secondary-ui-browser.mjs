@@ -35,6 +35,15 @@ try {
  for(const width of [1440,768,390,320]){
   await page.setViewportSize({width,height:900});
   await open('overview','Мои классы');await fit('Classes@'+width);
+  const lanes=page.locator('.tcl-lanes>.tas-classes-lane');
+  await lanes.first().waitFor();assert.deepEqual(await lanes.evaluateAll(rows=>rows.map(r=>r.dataset.classFormat)),['individual','pair','group']);
+  const boxes=await lanes.evaluateAll(rows=>rows.map(r=>{const box=r.getBoundingClientRect();return {x:box.x,y:box.y}}));
+  if(width===1440){assert.ok(boxes[0].x<boxes[1].x&&boxes[1].x<boxes[2].x);assert.ok(Math.abs(boxes[0].y-boxes[2].y)<2);}
+  else if(width<=768){assert.ok(boxes.every(box=>Math.abs(box.x-boxes[0].x)<2));assert.ok(boxes[0].y<boxes[1].y&&boxes[1].y<boxes[2].y);}
+  const classCard=page.locator('.tas-class-card').filter({has:btn(page,'Открыть: '+teacherRows.north.className)});assert.equal(await classCard.count(),1);
+  const cardBox=await classCard.boundingBox();assert.ok(cardBox&&cardBox.height>=165,'approved C3-B card height');
+  assert.equal(await classCard.getByRole('button').count(),1,'one actionable Open per card');
+  await btn(classCard,'Открыть: '+teacherRows.north.className).click();const classDetail=dialog(teacherRows.north.className);await fit('Class detail@'+width,classDetail);await closeEscape(classDetail);
   const cta=btn(page,'+ Создать класс');await cta.click();const choice=dialog('Создать класс');await choice.waitFor();await fit('Class selector@'+width,choice);
   await btn(choice,/^Индивидуальный/).click();const solo=dialog('Создать индивидуальный класс');await solo.waitFor();
   await solo.getByLabel('Название класса',{exact:true}).fill('Синтетическое занятие');await fit('Individual class form@'+width,solo);

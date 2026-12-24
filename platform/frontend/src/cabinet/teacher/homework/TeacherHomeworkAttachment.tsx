@@ -16,11 +16,11 @@ export function TeacherHomeworkAttachment({assignmentId,transport}:{assignmentId
  },[assignmentId,transport,retry]);
  if(error)return <section aria-label="Вложение ученика"><p role="alert">{error} <button type="button" onClick={()=>setRetry(n=>n+1)}>Повторить</button></p></section>;
  if(!attachment)return null;
- return <section className="tas-dz-block" data-tas-homework-submission-attachment aria-label="Вложение ученика">
+ return <section className="tdz-block" data-tas-homework-submission-attachment aria-label="Вложение ученика">
   <h4>Вложение ученика</h4>
   <AttachmentContent key={attachment.id} assignmentId={assignmentId} attachment={attachment} read={transport.read}/>
   {attachment.contentType==='application/pdf'&&<TeacherHomeworkPdfText key={attachment.id} assignmentId={assignmentId} attachment={attachment} read={transport.read}/>}
   {(attachment.contentType==='image/png'||attachment.contentType==='image/jpeg')&&<TeacherHomeworkPrintedOcr key={assignmentId+':'+attachment.id+':'+attachment.sha256} assignmentId={assignmentId} attachment={attachment} read={transport.read}/>}
-  <p className="tas-dz-muted">Файл проверяется преподавателем. Числовая рекомендация не учитывает содержимое изображения или PDF.</p>
+  <p className="tdz-dim">Файл проверяется преподавателем. Числовая рекомендация не учитывает содержимое изображения или PDF.</p>
  </section>;
 }

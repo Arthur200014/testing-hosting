@@ -102,10 +102,10 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const edit=()=>setOpened({kind:'edit'}), openInvite=(membershipId?:string)=>setOpened({kind:'invite',...(membershipId?{membershipId}:{})});
  const roster=<DetailPanel title={group?'Участники класса':'Ученик'} action={group&&editable?<button type="button" onClick={edit}>Изменить состав</button>:null}>
    {group?<p>{item.members.length} из {item.capacity} мест · допущены: {item.members.filter(x=>x.approved).length}</p>:null}
-   {item.members.length?<ul className="tas-detail-list">{item.members.map(m=><li key={m.membershipId}><div className="tas-detail-identity">
-    <i aria-hidden="true">{initials(m.name)}</i><div>{navigation.student?<button type="button" className="tas-detail-text" onClick={()=>navigation.student?.(m.membershipId,target)}>{m.name} ↗</button>:<strong>{m.name}</strong>}
+   {item.members.length?<ul className="tcd-list">{item.members.map(m=><li key={m.membershipId}><div className="tcd-identity">
+    <i aria-hidden="true">{initials(m.name)}</i><div>{navigation.student?<button type="button" className="tcd-text" onClick={()=>navigation.student?.(m.membershipId,target)}>{m.name} ↗</button>:<strong>{m.name}</strong>}
     <span>{m.programName}{group?' · '+(m.approved?'Допущен':'Ожидает подтверждения'):''}</span></div></div>
-    {(group||m.approved&&navigation.studentLearning)?<div className="tas-detail-row">
+    {(group||m.approved&&navigation.studentLearning)?<div className="tcd-row">
      {m.approved&&navigation.studentLearning?<><button type="button" aria-label={'ДЗ ученика: '+m.name} onClick={()=>{if(form.discard())navigation.studentLearning?.(m.membershipId,target,'tasks',showTab);}}>ДЗ</button><button type="button" aria-label={'Результаты ученика: '+m.name} onClick={()=>{if(form.discard())navigation.studentLearning?.(m.membershipId,target,'results',showTab);}}>Результаты</button></>:null}
      {group&&editable&&!m.approved?<button type="button" onClick={()=>{writer.setError('');setOpened({kind:'approve',membershipId:m.membershipId});}}>Подтвердить</button>:null}
      {group&&canInvite?<button type="button" onClick={()=>openInvite(m.membershipId)}>Личная ссылка</button>:null}
@@ -113,19 +113,19 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    </li>)}</ul>:<p>В классе пока нет учеников.</p>}
  </DetailPanel>;
  return <section ref={tabRef} className="tas-class-detail" aria-label="Класс">
-  <header className="tas-detail-hero" data-tas-surface=""><button type="button" onClick={doneBack}>← Мои классы</button>
+  <header className="tcd-hero" data-tas-surface=""><button type="button" onClick={doneBack}>← Мои классы</button>
    <div><p>{group?'Групповое обучение':'Индивидуальное обучение'}</p><h1>{item.title}</h1></div>
-   <div className="tas-detail-row">
+   <div className="tcd-row">
     {canOpenBoard?<button type="button" onClick={()=>navigation.board?.(target)}>Доска ↗</button>:null}
     {canAnnounce?<button type="button" onClick={()=>setOpened({kind:'announcements'})}>Объявления</button>:null}
     {canInvite?<button type="button" className="tas-class-primary" onClick={()=>openInvite()}>Пригласить ученика</button>:null}
    </div>
-   {managed?<details className="tas-detail-menu"><summary>Действия с классом</summary><div className="tas-detail-row">
+   {managed?<details className="tcd-menu"><summary>Действия с классом</summary><div className="tcd-row">
     {editable?<button type="button" onClick={edit}>Редактировать</button>:null}
     <button type="button" onClick={()=>{writer.setError('');setOpened({kind:'archive'});}}>{item.archived?'Восстановить':'В архив'}</button>
    </div></details>:null}
   </header>
-  <nav className="tas-detail-tabs" aria-label="Разделы класса">
+  <nav className="tcd-tabs" aria-label="Разделы класса">
    {classTabs.filter(([id])=>id!=='payment'||policy.finance).map(([id,label])=><button type="button" key={id}
      aria-current={showTab===id?'page':undefined} onClick={()=>switchTab(id)}>{label}</button>)}
   </nav>
@@ -135,7 +135,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
     <Upcoming item={item} lessons={ownedLessons} navigation={policy.planning?navigation:{...navigation,schedule:undefined}} changeTab={()=>switchTab('schedule')}/>
     {roster}
     <DetailPanel title="Регулярные слоты"><LoadState {...rules}/>
-     {rules.data?<ul className="tas-detail-list">{ownedRules.filter(x=>x.isActive).map(x=><li key={x.id}><strong>{ruleLabel(x)}</strong><span>{x.timeZoneId}</span></li>)}
+     {rules.data?<ul className="tcd-list">{ownedRules.filter(x=>x.isActive).map(x=><li key={x.id}><strong>{ruleLabel(x)}</strong><span>{x.timeZoneId}</span></li>)}
        {!ownedRules.some(x=>x.isActive)?<li>Активных слотов пока нет.</li>:null}</ul>:null}
     </DetailPanel>
   </>:null}
@@ -167,13 +167,13 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    {navigation.invoices?<button type="button" onClick={()=>navigation.invoices?.(group?undefined:item.membershipId??undefined)}>{group?'Открыть счета':'Счета ученика'} ↗</button>:null}
   </DetailPanel>:null}
   {showTab==='information'?<>
-   <DetailPanel title="О классе"><dl className="tas-detail-properties">
+   <DetailPanel title="О классе"><dl className="tcd-properties">
      <dt>Формат</dt><dd>{item.format==='pair'?'Парное обучение':group?'Групповое обучение':'Индивидуальное обучение'}</dd>
      <dt>Длительность</dt><dd>{saved.durationMinutes!=null?saved.durationMinutes+' мин':'Не задана'}</dd>
      {policy.finance?<><dt>Стоимость</dt><dd>{price(item)}</dd></>:null}
      {item.programs.length?<><dt>Программы</dt><dd>{item.programs.join(', ')}</dd></>:null}
      {group?<><dt>Допуск по ссылке</dt><dd>{item.autoApproveInvites?'Автоматический':'После подтверждения'}</dd></>:null}
-     {item.description?<><dt>Описание</dt><dd className="tas-detail-long">{item.description}</dd></>:null}
+     {item.description?<><dt>Описание</dt><dd className="tcd-long">{item.description}</dd></>:null}
    </dl>{editable?<button type="button" onClick={edit}>Редактировать класс</button>:null}</DetailPanel>
    {roster}
    {policy.invite?<DetailPanel title="Приглашение ученика">
