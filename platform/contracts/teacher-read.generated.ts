@@ -30,10 +30,10 @@ export interface TeacherClassView {
   title: string;
   description: string;
   kind: string;
-  studentMembershipId: string;
-  studentName: string;
-  programId: string;
-  programName: string;
+  studentMembershipId: string | null;
+  studentName: string | null;
+  programId: string | null;
+  programName: string | null;
   isArchived: boolean;
   createdAt: string;
   durationMinutes: number | null;
@@ -1203,18 +1203,46 @@ const schemas: Readonly<Record<string, Schema>> = {
         "type": "string"
       },
       "studentMembershipId": {
-        "type": "string",
-        "format": "uuid"
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "studentName": {
-        "type": "string"
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "programId": {
-        "type": "string",
-        "format": "uuid"
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "programName": {
-        "type": "string"
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
       },
       "isArchived": {
         "type": "boolean"

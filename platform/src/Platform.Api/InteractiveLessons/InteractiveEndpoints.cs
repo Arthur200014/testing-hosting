@@ -28,7 +28,7 @@ internal static class InteractiveEndpoints
 
     private static async Task<Guid[]> ClassMembers(PlatformDbContext db,Guid workspace,string kind,Guid classId,CancellationToken ct)
     {
-        var ids=kind=="individual" ? db.TeacherClasses.Where(x=>x.WorkspaceId==workspace&&x.Id==classId&&!x.IsArchived).Select(x=>x.StudentMembershipId)
+        var ids=kind=="individual" ? db.TeacherClasses.Where(x=>x.WorkspaceId==workspace&&x.Id==classId&&!x.IsArchived&&x.StudentMembershipId.HasValue).Select(x=>x.StudentMembershipId!.Value)
             : db.TeacherGroupEnrollments.Where(x=>x.WorkspaceId==workspace&&x.GroupClassId==classId&&x.IsApproved).Select(x=>x.MembershipId);
         return await db.WorkspaceStudentMemberships.Where(m=>m.WorkspaceId==workspace&&m.IsActive&&m.Student.IsActive&&m.Program.IsActive&&ids.Contains(m.Id))
             .Select(m=>m.Id).ToArrayAsync(ct);

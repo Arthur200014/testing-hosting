@@ -85,7 +85,7 @@ async function requestBody(req){
  return chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};
 }
 function receipt(type){return {items:[],total:0,page:0,pageSize:20,...type};}
-export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null,interactiveLibrary=false}={}){
+export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null,interactiveLibrary=false,unclaimedIndividual=false}={}){
  const manifest=JSON.parse(await readFile(join(dist,'react-cabinets.manifest.json'),'utf8'));
  const files=new Map(manifest.files.map(row=>[row.fileName,row]));
  assert.ok(files.has('teacher-react.mjs')&&files.has('student-react.mjs'));
@@ -148,11 +148,12 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
      const yes=cookieValue(req,'qa_student')==='1';return reply(res,yes?200:401,yes?authPupil():undefined);
     }
     if(name==='student-invitations/preview'&&method==='POST'){
-     assert.equal((await json()).code,invite);return reply(res,200,{kind:'individual',title:'Fixture Student Invite',teacherDisplayName:north.teacher,canRegister:true,personal:true});
+     assert.equal((await json()).code,invite);return reply(res,200,{kind:'individual',title:'Fixture Student Invite',teacherDisplayName:north.teacher,canRegister:true,personal:!unclaimedIndividual});
     }
     if(name==='student-invitations/register'&&method==='POST'){
      const input=await json();assert.equal(input.code,invite);assert.equal(input.login,'synthetic.student');assert.equal(input.password,pupilPassword);assert.equal(input.persistent,true);
-     return reply(res,201,{session:authPupil(),kind:'individual',classId:north.classId,status:'approved',title:north.className},authCookie('qa_student','1'));
+     assert.equal(input.displayName,unclaimedIndividual?'Самостоятельная регистрация':undefined);
+     return reply(res,201,{session:authPupil(),kind:'individual',classId:north.classId,status:unclaimedIndividual?'accepted':'approved',title:north.className},authCookie('qa_student','1'));
     }
     if(name==='student-sessions/logout'&&method==='POST')return reply(res,204,undefined,clearCookie('qa_student'));
     if(name==='homework/native/submissions'&&method==='POST'){
@@ -309,7 +310,8 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
       const input=await json();assert.match(input.requestId,/^[a-f0-9-]{36}$/i);
       const old=classes.find(r=>r.requestId===input.requestId);
       if(old)return reply(res,200,old);
-      const row={...individualFor(north),id:uuid(nextClass++),title:input.title,requestId:input.requestId};classes.push(row);return reply(res,201,row);
+      const roster=input.studentMembershipId?{}:{studentMembershipId:null,studentName:null,programId:null,programName:null};
+      const row={...individualFor(north),...roster,id:uuid(nextClass++),title:input.title,requestId:input.requestId,durationMinutes:input.durationMinutes,priceAmount:input.priceAmount,priceCurrency:input.priceCurrency,priceBasis:input.priceBasis};classes.push(row);return reply(res,201,row);
      }
      const classAction=/^teacher\/classes\/([a-f0-9-]+)\/(archive|restore|invitation(?:\/revoke)?)$/.exec(name);
      if(method==='POST'&&classAction&&teacher.side==='north'){
@@ -317,6 +319,8 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
       const input=await json();assert.equal(input.expectedRevision,row.revision);
       if(kind==='invitation'){
        assert.equal(input.quickLink,true);
+       if(row.studentMembershipId===null)assert.equal(input.programId,programId);
+       else assert.equal(input.programId,undefined);
        row.invitationStatus='pending';row.invitationExpiresAt='2099-12-22T12:00:00Z';row.revision+=1;
        return reply(res,200,{code:'b'.repeat(64),expiresAt:row.invitationExpiresAt,revision:row.revision});
       }

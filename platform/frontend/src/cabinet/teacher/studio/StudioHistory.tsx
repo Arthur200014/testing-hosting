@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Button} from '../../shared/Button';
+import {Button,IconButton} from '../../shared/Button';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import type {TeacherCabinetController} from '../mount-controller';
@@ -71,7 +71,7 @@ function History({host,studioLessonId}:Props){
   }).then(([individual,group])=>{
    if(controller.signal.aborted)return;
    const classes:RosterClass[]=[
-    ...individual.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'individual' as const,names:new Map([[c.studentMembershipId,c.studentName]])})),
+    ...individual.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'individual' as const,names:new Map(c.studentMembershipId&&c.studentName?[[c.studentMembershipId,c.studentName]]:[])})),
     ...group.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'group' as const,names:new Map(c.members.filter(m=>m.isApproved).map(m=>[m.membershipId,m.studentName]))})),
    ];
    setClasses({status:'ready',value:classes.sort((a,b)=>a.title.localeCompare(b.title,'ru-RU'))});
@@ -103,28 +103,27 @@ function History({host,studioLessonId}:Props){
  const changeClass=(value:string)=>{setSelectedClass(value);setOffset(0);setLocalPage(0);setSelected(null);returnFocus.current='';};
  if(classes.status==='loading')return <LoadingState>Загружаем классы…</LoadingState>;
  if(classes.status==='error')return <ErrorState>{classes.message} <Button onClick={()=>{changeClass('');setClassRetry(n=>n+1);}}>Повторить</Button></ErrorState>;
- if(!classes.value.length)return <p>Нет доступных активных классов.</p>;
+ if(!classes.value.length)return <p>Нет доступных классов.</p>;
  const openDetail=(row:StudioHistoryRow)=>{returnFocus.current=row.id;setSelected(row);};
  if(selected&&target)return <HistoryDetail key={selected.id} api={api} row={selected} target={target} onBack={()=>setSelected(null)}/>;
  const current=read.status==='ready'?Math.min(localPage,Math.max(0,Math.ceil(read.value.items.length/size)-1)):0;
  const visible=read.status==='ready'?read.value.items.slice(current*size,(current+1)*size):[];
  const canNext=read.status==='ready'&&((current+1)*size<read.value.items.length||read.value.nextOffset!==null);
  return <section className="tas-studio-panel" aria-label="Назначения и результаты Studio" data-studio-history>
-  <p>{studioLessonId?'Назначения именно этого урока, включая его предыдущие версии.':'История уроков Studio по классу.'} Результаты не меняют оценки в основном журнале.</p>
+  <p>{studioLessonId&&'Включены предыдущие версии урока. '}Результаты не меняют оценки в основном журнале.</p>
   <div className="tas-studio-actions">
-   <label>Класс в истории<TasSelect value={selectedClass} onChange={e=>changeClass(e.currentTarget.value)}>
+   <label><TasSelect aria-label="Класс в истории" value={selectedClass} onChange={e=>changeClass(e.currentTarget.value)}>
     <option value="">Выберите класс</option>{classes.value.map(c=><option key={key(c)} value={key(c)}>{c.title} · {c.kind==='group'?'Групповой':'Индивидуальный'}</option>)}
    </TasSelect></label>
    {target&&<Button disabled={read.status==='loading'} onClick={()=>setRevision(n=>n+1)}>Обновить результаты</Button>}
   </div>
-  {!target&&<p>Выберите класс, чтобы открыть его назначения.</p>}
   {target&&read.status==='loading'&&<LoadingState>Загружаем назначения…</LoadingState>}
   {target&&read.status==='error'&&<ErrorState>{read.message} <Button onClick={()=>setRevision(n=>n+1)}>Повторить</Button></ErrorState>}
   {target&&read.status==='ready'&&<>
    {visible.length>0?<ul className="tas-studio-rows" ref={list}>{visible.map(row=><li key={row.id} className="tas-studio-actions">
     <div><strong>{row.title}</strong><p>{pupil(row,target)} · Версия {row.version}</p><p>Назначено {when(row.createdAt)}</p></div>
-    <div><strong>{labels[row.status]}</strong><p>{points(row)}</p></div>
-    <Button data-studio-history-row={row.id} aria-label={'Подробности: '+row.title+' · '+pupil(row,target)+' · Версия '+row.version} onClick={()=>openDetail(row)}>Подробности</Button>
+    <div><strong data-studio-state={row.status}>{labels[row.status]}</strong>{row.status==='submitted'&&<p>{points(row)}</p>}</div>
+    <IconButton icon="open" data-studio-history-row={row.id} label={'Подробности: '+row.title+' · '+pupil(row,target)+' · Версия '+row.version} onClick={()=>openDetail(row)}/>
    </li>)}</ul>:<p>В выбранном классе пока нет {studioLessonId?'назначений этого урока':'назначенных уроков Studio'}.</p>}
    {(offset>0||read.value.nextOffset!==null||read.value.items.length>size)&&<nav className="tas-studio-actions" aria-label="Страницы назначений">
     <Button disabled={offset===0&&current===0} onClick={()=>{if(current>0)setLocalPage(current-1);else{setOffset(Math.max(0,offset-30));setLocalPage(2);}}}>Предыдущая</Button>

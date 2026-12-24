@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import type {
- NativeAssignmentView,NativeTaskView,ProgramLookup,TeacherHomeworkAssignmentView,TeacherClassMaterialView,TeacherClassTopicView,TeacherClassView,
+ NativeAssignmentView,NativeTaskView,ProgramLookup,TeacherClassMaterialView,TeacherClassTopicView,TeacherClassView,
  TeacherGroupClassView,TeacherLessonView,TeacherMaterialView,TeacherScheduleRuleView,TeacherStudentView,TeacherTopicMaterialView,TeacherTopicTaskView,
 } from '../../../../contracts/teacher-read.generated';
 import {AppearanceControl,AppearanceProvider} from '../../appearance';
@@ -11,11 +11,10 @@ import {LegacyPupil} from './legacy-pupil';
 import type {ClassesData,SavedClass} from './classes/types';
 import {TeacherClassDetail,createClassPageNavigation} from './classes/detail';
 import type {ClassDetailData,ClassDetailReads,ClassDetailTab,ClassDetailTransport,ClassDetailWrites,ClassHostNavigation} from './classes/detail';
-import {classTabs,isId} from './classes/detail/contract';
+import {classTabs} from './classes/detail/contract';
 import {TeacherResultsRoute} from './results';
 import {ClassForm} from './classes/ClassForm';
 import {calendarDefaultPlanSeed} from './calendar-data';
-import {Sheet} from './classes/Sheet';
 import type {TeacherCabinetController,TeacherSnapshot} from './mount-controller';
 import type {TeacherRoutePresenter} from './mount';
 import type {Intent as HomeworkIntent} from './homework/homework-data';
@@ -104,12 +103,7 @@ function controllerPorts(controller:TeacherCabinetController){
   if(controller.getSnapshot().scope?.teacherId!==id)throw Error('Сессия изменилась.');
   return value;
  }};
- async function readClassStatisticsHomework(force:boolean){
-  // Both are existing operational reads. Restricted sessions are filtered server-side.
-  const results=await Promise.allSettled(['assignments','nativeAssignments'].map(key=>controller.featureRead(key,force)));
-  if(results.some(result=>result.status==='rejected'))throw Error('Данные ДЗ недоступны.');
- }
- return {transport,detailReads,detailWrites,appearance,readClassStatisticsHomework,commands:createClassCommands(transport)};
+ return {transport,detailReads,detailWrites,appearance,commands:createClassCommands(transport)};
 }
 function ports(controller:TeacherCabinetController){
  let value=controls.get(controller);
@@ -172,15 +166,10 @@ function useCanonicalGuard(c:TeacherCabinetController){
  return {onBusyChange:(value:boolean)=>{busy.current=value;},onDirtyChange:(value:boolean)=>{dirty.current=value;}};
 }
 function ClassCreation({s,c,data,preselect,onSaved}:{s:TeacherSnapshot;c:TeacherCabinetController;data:ClassesData;preselect?:string;onSaved:(r:SavedClass)=>void}){
- const [kind,setKind]=useState<'individual'|'group'|null>(preselect?'individual':null);
  const close=()=>void c.navigate('overview').catch(()=>{});
  if(s.status!=='ready')return s.status==='loading'?<p role="status" data-tas-read-state="loading">Загружаем данные класса…</p>:<p role="alert" data-tas-read-state="error">Данные класса недоступны. <button type="button" onClick={()=>void c.refresh(true)}>Повторить</button></p>;
- return kind?<ClassForm kind={kind} data={data} commands={ports(c).commands} initialMembershipId={preselect}
-   onClose={close} onStudentCreated={()=>void c.featureRead('students',true).catch(()=>{})} onSaved={onSaved}/>
-  :<Sheet title="Создать класс" onClose={close}><div className="tas-class-choice">
-    <button type="button" onClick={()=>setKind('individual')}>Индивидуальный</button>
-    <button type="button" onClick={()=>setKind('group')}>Групповой</button>
-  </div></Sheet>;
+ return <ClassForm data={data} commands={ports(c).commands} initialMembershipId={preselect}
+   onClose={close} onSaved={onSaved}/>;
 }
 function ClassesPresenter({s,c,options}:{s:TeacherSnapshot;c:DimensionController;options:DimensionOptions}){
  const guard=useCanonicalGuard(c);
@@ -211,16 +200,9 @@ function ClassesPresenter({s,c,options}:{s:TeacherSnapshot;c:DimensionController
    const id=s.feature.target.classId;
    return <LegacyPupil key={key+':'+id} s={s} c={c} id={id}/>;
  }
- const openLegacy=optimisticOwner?(id:string)=>{if(isId(id))afterNavigation(()=>c.studentAction({kind:'class',target:{
-  classId:id,classKind:'individual',isArchived:false,legacy:true,tab:'summary',
- },membershipId:id}),options.onNavigationError);}:undefined;
  return <TeacherClassesRoute scopeKey={key} data={data} status={s.status} policy={{
-    includeLegacy:optimisticOwner,create:optimisticOwner,invite:optimisticOwner,manage:optimisticOwner,board:Boolean(navigation.catalog.board),
- }} commands={current.commands} navigation={{...navigation.catalog,legacyPupil:openLegacy}} statistics={{
-   today:s.today,assignments:rows<TeacherHomeworkAssignmentView>(s.data,'assignments'),
-   nativeAssignments:rows<NativeAssignmentView>(s.data,'nativeAssignments'),readHomework:current.readClassStatisticsHomework,
-   openLegacy,
- }} onRefresh={()=>c.refresh(true)} onRetry={()=>void c.refresh(true)}/>;
+    create:optimisticOwner,invite:optimisticOwner,manage:optimisticOwner,board:Boolean(navigation.catalog.board),
+ }} commands={current.commands} navigation={navigation.catalog} onRefresh={()=>c.refresh(true)} onRetry={()=>void c.refresh(true)}/>;
 }
 export function dimensionFeatures(options:DimensionOptions=noOptions):{overview:TeacherRoutePresenter;results:TeacherRoutePresenter}{
  return {

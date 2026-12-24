@@ -5,8 +5,8 @@ using TestingHosting.Platform.Persistence;
 namespace TestingHosting.Platform.Classes;
 
 public sealed record TeacherClassView(
-    Guid Id, string Title, string Description, string Kind, Guid StudentMembershipId,
-    string StudentName, Guid ProgramId, string ProgramName,
+    Guid Id, string Title, string Description, string Kind, Guid? StudentMembershipId,
+    string? StudentName, Guid? ProgramId, string? ProgramName,
     bool IsArchived, DateTimeOffset CreatedAt,
     int? DurationMinutes, decimal? PriceAmount, string? PriceCurrency, string? PriceBasis,
     bool AllowLessonChat, bool AllowPrivateMessages, int Revision,
@@ -14,7 +14,7 @@ public sealed record TeacherClassView(
     DateTimeOffset? InvitationAcceptedAt);
 
 public sealed record TeacherCreateClassRequest(
-    Guid RequestId, Guid StudentMembershipId, string? Title, string? Description = null,
+    Guid RequestId, Guid? StudentMembershipId, string? Title, string? Description = null,
     int? DurationMinutes = null, decimal? PriceAmount = null, string? PriceCurrency = null,
     string? PriceBasis = null, bool AllowLessonChat = false, bool AllowPrivateMessages = false,
     string? CoverStyle = null);
@@ -56,7 +56,7 @@ public sealed class TeacherClassService(PlatformDbContext db, TimeProvider clock
         if (request.RequestId == Guid.Empty)
             errors["requestId"] = ["A non-empty request ID is required."];
         if (request.StudentMembershipId == Guid.Empty)
-            errors["studentMembershipId"] = ["An active student is required."];
+            errors["studentMembershipId"] = ["Supply an active student or leave the class unclaimed."];
         var title = request.Title?.Trim();
         if (string.IsNullOrWhiteSpace(title) || title.Length > 50)
             errors["title"] = ["Title must be between 1 and 50 characters."];
@@ -91,18 +91,22 @@ public sealed class TeacherClassService(PlatformDbContext db, TimeProvider clock
                 request.DurationMinutes, request.PriceAmount, priceCurrency, priceBasis,
                 request.AllowLessonChat, request.AllowPrivateMessages, coverStyle!);
 
-        var member = await db.WorkspaceStudentMemberships.AsNoTracking()
-            .Where(x => x.WorkspaceId == workspaceId && x.Id == request.StudentMembershipId &&
-                x.IsActive && x.Student.IsActive && x.Program.IsActive)
-            .Select(x => new { x.StudentId })
-            .SingleOrDefaultAsync(cancellationToken);
-        if (member is null)
-            return new(TeacherCreateClassStatus.MembershipNotFound);
+        Guid? studentId = null;
+        if (request.StudentMembershipId is Guid membershipId)
+        {
+            studentId = await db.WorkspaceStudentMemberships.AsNoTracking()
+                .Where(x => x.WorkspaceId == workspaceId && x.Id == membershipId &&
+                    x.IsActive && x.Student.IsActive && x.Program.IsActive)
+                .Select(x => (Guid?)x.StudentId)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (studentId is null)
+                return new(TeacherCreateClassStatus.MembershipNotFound);
+        }
 
         var item = new TeacherClass
         {
             Id = Guid.NewGuid(), WorkspaceId = workspaceId, RequestId = request.RequestId,
-            StudentMembershipId = request.StudentMembershipId, StudentId = member.StudentId,
+            StudentMembershipId = request.StudentMembershipId, StudentId = studentId,
             Title = title!, Description = description, CoverStyle = coverStyle!,
             DurationMinutes = request.DurationMinutes, PriceAmount = request.PriceAmount,
             PriceCurrency = priceCurrency, PriceBasis = priceBasis,
@@ -219,8 +223,8 @@ public sealed class TeacherClassService(PlatformDbContext db, TimeProvider clock
     private Task<TeacherClass?> LoadTrackedAsync(
         Guid workspaceId, Guid classId, CancellationToken cancellationToken) =>
         db.TeacherClasses
-            .Include(x => x.StudentMembership).ThenInclude(x => x.Student)
-            .Include(x => x.StudentMembership).ThenInclude(x => x.Program)
+            .Include(x => x.StudentMembership).ThenInclude(x => x!.Student)
+            .Include(x => x.StudentMembership).ThenInclude(x => x!.Program)
             .SingleOrDefaultAsync(x => x.WorkspaceId == workspaceId && x.Id == classId,
                 cancellationToken);
 
@@ -259,30 +263,31 @@ public sealed class TeacherClassService(PlatformDbContext db, TimeProvider clock
     private Task<TeacherClass?> FindByRequestAsync(
         Guid workspaceId, Guid requestId, CancellationToken cancellationToken) =>
         db.TeacherClasses.AsNoTracking()
-            .Include(x => x.StudentMembership).ThenInclude(x => x.Student)
-            .Include(x => x.StudentMembership).ThenInclude(x => x.Program)
+            .Include(x => x.StudentMembership).ThenInclude(x => x!.Student)
+            .Include(x => x.StudentMembership).ThenInclude(x => x!.Program)
             .SingleOrDefaultAsync(x => x.WorkspaceId == workspaceId && x.RequestId == requestId,
                 cancellationToken);
 
     private static IQueryable<TeacherClassView> Project(IQueryable<TeacherClass> classes) =>
         classes.Select(x => new TeacherClassView(
             x.Id, x.Title, x.Description, x.Kind, x.StudentMembershipId,
-            x.StudentMembership.Student.DisplayName, x.StudentMembership.ProgramId,
-            x.StudentMembership.Program.DisplayName, x.IsArchived, x.CreatedAt,
+            x.StudentMembership == null ? null : x.StudentMembership.Student.DisplayName,
+            x.StudentMembership == null ? null : x.StudentMembership.ProgramId,
+            x.StudentMembership == null ? null : x.StudentMembership.Program.DisplayName, x.IsArchived, x.CreatedAt,
             x.DurationMinutes, x.PriceAmount, x.PriceCurrency, x.PriceBasis,
             x.AllowLessonChat, x.AllowPrivateMessages, x.Revision,
             x.CoverStyle, x.InvitationStatus, x.InvitationExpiresAt, x.InvitationAcceptedAt));
 
     private static TeacherClassView ToView(TeacherClass item) => new(
         item.Id, item.Title, item.Description, item.Kind, item.StudentMembershipId,
-        item.StudentMembership.Student.DisplayName, item.StudentMembership.ProgramId,
-        item.StudentMembership.Program.DisplayName, item.IsArchived, item.CreatedAt,
+        item.StudentMembership?.Student.DisplayName, item.StudentMembership?.ProgramId,
+        item.StudentMembership?.Program.DisplayName, item.IsArchived, item.CreatedAt,
         item.DurationMinutes, item.PriceAmount, item.PriceCurrency, item.PriceBasis,
         item.AllowLessonChat, item.AllowPrivateMessages, item.Revision,
         item.CoverStyle, item.InvitationStatus, item.InvitationExpiresAt, item.InvitationAcceptedAt);
 
     private static TeacherCreateClassResult Compare(
-        TeacherClass existing, Guid studentMembershipId, string title, string description,
+        TeacherClass existing, Guid? studentMembershipId, string title, string description,
         int? durationMinutes, decimal? priceAmount, string? priceCurrency, string? priceBasis,
         bool allowLessonChat, bool allowPrivateMessages, string coverStyle) =>
         existing.Kind == "individual" && !existing.IsArchived &&

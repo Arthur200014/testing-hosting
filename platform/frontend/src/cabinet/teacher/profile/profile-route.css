@@ -40,3 +40,5 @@
 .tap-reminder-copy small{color:var(--tas-muted)}
 .tap-reminders [data-status=late] strong{color:var(--tas-late)}
 .tap-reminders [data-status=review] strong{color:var(--tas-lesson-accent)}
+
+.tap-list [data-access]{font-weight:600}.tap-list [data-access=open]{color:var(--tas-ok)}.tap-list [data-access=closed]{color:var(--tas-muted)}

@@ -56,7 +56,7 @@ internal static class StudentAccountEndpoints
             var name = request.DisplayName?.Trim();
             if (name is not { Length: >= 1 and <= 80 } || name.Any(char.IsControl))
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["displayName"] = ["Укажите имя до 80 символов."] });
-            pupil = await accounts.CreateGroupPupilAsync(link.WorkspaceId, link.ProgramId!.Value, name, ct);
+            pupil = await accounts.CreateInvitedPupilAsync(link.WorkspaceId, link.ProgramId!.Value, name, ct);
             if (pupil is null) return StudentInvitations.Conflict("changed");
         }
 

@@ -1,0 +1,14 @@
+.tas-class-kind,.tas-class-price-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tas-class-kind button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:49px;overflow-wrap:anywhere;padding-inline:8px}
+.tas-class-kind svg,.tas-class-invite-hint svg{width:18px;height:18px;flex:none}
+.tas-class-lesson-settings,.tas-class-setting{display:grid;gap:10px;min-width:0}
+.tas-class-lesson-settings{border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel,18px);padding:12px;background:color-mix(in srgb,var(--tas-field) 45%,transparent)}
+.tas-class-setting+.tas-class-setting{padding-top:10px;border-top:1px solid var(--tas-line)}
+.tas-class-setting h3{font-size:.93rem}
+.tas-class-setting h3 span{color:var(--tas-muted);font-size:.77rem;font-weight:400}
+.tas-class-price-fields{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.tas-class-presets{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.tas-class-sheet :is(.tas-class-kind,.tas-class-presets) button[aria-pressed=true]{border-color:var(--tas-accent);background:color-mix(in srgb,var(--tas-accent) 20%,var(--tas-field));color:var(--tas-ink)}
+.tas-class-sheet .tas-class-invite-hint{display:flex;gap:9px;align-items:flex-start;color:var(--tas-muted);font-size:.875rem}
+.tas-class-invite-hint svg{margin-top:2px;color:var(--tas-accent)}
+@media(max-width:360px){.tas-class-kind button{flex-wrap:wrap;gap:4px;padding-inline:5px;font-size:.81rem}.tas-class-lesson-settings{padding:9px}}

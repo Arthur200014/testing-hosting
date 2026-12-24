@@ -7,6 +7,12 @@ on:
       - 'platform/src/Platform.Api/Classes/TeacherClassService.cs'
       - 'platform/src/Platform.Api/Classes/TeacherGroupService.cs'
       - 'platform/src/Platform.Api/Classes/TeacherClassInvitationService.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherClass.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/StudentInvitations.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/StudentAccountEndpoints.cs'
+      - 'platform/src/Platform.Api/Persistence/Configurations/ClassesMappings.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/20261225010000_IndividualClassInviteFirst.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.UnclaimedIndividualInvitations.cs'
       - '.github/workflows/sa04-class-group-contracts.yml'
 permissions:
   contents: read
@@ -21,7 +27,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~IndividualClassesPersistAndAreTenantScopedAndIdempotent|FullyQualifiedName~IndividualClassEditArchiveRestorePreservesStudentAndBlocksStaleRevisions|FullyQualifiedName~GroupClassesPersistIndependentEnrollmentAndEnforceCapacityAndWorkspace|FullyQualifiedName~ClassCoverAndOneTimeInvitesRequireRightWorkspaceAndStudent|FullyQualifiedName~ClassResourceAccessPreservesLegacyTeacherRightsAndDeniesInvalidScopes|FullyQualifiedName~RestrictedStudentHttpWriteCannotCommitAfterBrowserLogout'
+          '--TestCaseFilter:FullyQualifiedName~IndividualClassesPersistAndAreTenantScopedAndIdempotent|FullyQualifiedName~IndividualClassEditArchiveRestorePreservesStudentAndBlocksStaleRevisions|FullyQualifiedName~GroupClassesPersistIndependentEnrollmentAndEnforceCapacityAndWorkspace|FullyQualifiedName~ClassCoverAndOneTimeInvitesRequireRightWorkspaceAndStudent|FullyQualifiedName~ClassResourceAccessPreservesLegacyTeacherRightsAndDeniesInvalidScopes|FullyQualifiedName~RestrictedStudentHttpWriteCannotCommitAfterBrowserLogout|FullyQualifiedName~UnclaimedIndividual|FullyQualifiedName~QuickIndividual|FullyQualifiedName~QuickOneTimeLinkOnlyCreatesOneLoginInARace|FullyQualifiedName~QuickRegistrationEnforcesGroupCapacityApprovalTenantAndNoPartialEnrollment|FullyQualifiedName~QuickGroupBindsProgramsAtIssue'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v

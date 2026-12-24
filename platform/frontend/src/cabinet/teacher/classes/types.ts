@@ -23,7 +23,6 @@ export type ClassesData = Readonly<{
   programs: readonly ProgramLookup[];
 }>;
 export type ClassesPolicy = Readonly<{
-  includeLegacy:boolean;
   create:boolean;
   invite:boolean;
   manage:boolean;
@@ -37,23 +36,14 @@ export type SettingsInput = Readonly<{
   priceCurrency:'RUB'|'EUR'|'USD'|null;priceBasis:'lesson'|'month'|null;
   allowLessonChat:boolean;allowPrivateMessages:boolean;
 }>;
-export type IndividualInput=SettingsInput&Readonly<{kind:'individual';studentMembershipId:string}>;
+export type IndividualInput=SettingsInput&Readonly<{kind:'individual';studentMembershipId?:string}>;
 export type GroupInput=SettingsInput&Readonly<{kind:'group';memberIds:readonly string[];capacity:number;autoApproveInvites:boolean}>;
 export type CreateClassInput=IndividualInput|GroupInput;
 export type EditClassInput=SettingsInput&Readonly<{kind:'individual'}>|GroupInput;
-export type NewStudentInput = Readonly<{
-  studentName:string; programId:string;
-  profile:Readonly<{
-    grade:string|null; targetScore:string|null; targetGrade:string|null;
-    initialScore:string|null; initialPrimaryScore:string|null; initialGrade:string|null;
-    parentName:string|null; notes:string|null;
-  }>;
-}>;
 export type InviteInput = Readonly<{target:ClassTarget; membershipId?:string; programId?:string}>;
 export type InviteResult = Readonly<{code:string; expiresAt:string; revision:number}>;
 export type ClassCommands = Readonly<{
   create(input:CreateClassInput):Promise<SavedClass>;
-  createStudent(input:NewStudentInput):Promise<Pick<TeacherStudentView,'membershipId'>>;
   edit(target:ClassTarget,input:EditClassInput):Promise<SavedClass>;
   archive(target:ClassTarget,archived:boolean):Promise<SavedClass>;
   approve(target:ClassTarget,membershipId:string):Promise<SavedClass>;
@@ -63,7 +53,6 @@ export type ClassCommands = Readonly<{
 export type ClassNavigation = Readonly<{
   classDetail?(target:ClassTarget, tab?:'summary'|'schedule'|'program'|'materials'|'homework'|'information'):void;
   stats?():void;
-  legacyPupil?(membershipId:string):void;
   student?(membershipId:string, origin:ClassTarget|null):void;
   lesson?(lessonId:string, owner:ClassTarget|null):void;
   schedule?(value:Readonly<{classId?:string;classKind?:ClassKind;memberIds?:readonly string[]}>):void;

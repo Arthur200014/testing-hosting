@@ -1,3 +1,4 @@
+import {FormHeading} from '../../shared/FormPresentation';
 import {TeacherReminders} from '../reminders/TeacherReminders';
 import {WorkspaceUsage} from '../usage/WorkspaceUsage';
 import {useSectionMotion} from '../../shared/motion';
@@ -43,9 +44,9 @@ function useResource<T>(enabled:boolean, path:string, host:RefObject<TeacherProf
 function Status({notice}:{notice:Notice|null}){
   return notice?<p className={notice.error?'tap-status tap-error':'tap-status'} role={notice.error?'alert':'status'} data-tas-read-state={notice.error?'error':'success'}>{notice.text}</p>:null;
 }
-function Panel({title,children}:{title:string;children:ReactNode}){
+function Panel({title,children,icon}:{title:string;children:ReactNode;icon?:'students'|'settings'|'invoices'|'calendar'}){
   const id=useId();
-  return <section className="tap-panel" data-tas-surface aria-labelledby={id}><h2 id={id}>{title}</h2>{children}</section>;
+  return <section className="tap-panel" data-tas-surface aria-labelledby={id}>{icon?<FormHeading icon={icon} title={title} id={id}/>:<h2 id={id}>{title}</h2>}{children}</section>;
 }
 function Loading({title,retry,error}:{title:string;retry:()=>void;error:boolean}){
   return <Panel title={title}>{error?<><p role="alert" data-tas-read-state="error">Не удалось загрузить данные.</p><button onClick={retry}>Повторить</button></>:<p role="status" data-tas-read-state="loading">Загружаем данные…</p>}</Panel>;
@@ -54,7 +55,7 @@ function Confirmation({item,close}:{item:Confirm;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null),id=useId();
   useNativeDialog(dialog);
   return <dialog ref={dialog} className="tap-dialog" aria-labelledby={id} onCancel={event=>{event.preventDefault();close();}} onClose={close}>
-    <h2 id={id}>{item.question}</h2><div className="tap-actions">
+    <FormHeading icon="settings" title={item.question} id={id}/><div className="tap-actions">
       <button onClick={close} autoFocus>Отменить</button>
       <button className="tap-primary" onClick={()=>{close();item.accept();}}>{item.label}</button>
     </div>
@@ -197,9 +198,9 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     return <><Panel title="Преподаватели">
       {team.phase==='error'&&<div role="alert">Не удалось обновить список. <button onClick={readTeam}>Повторить загрузку</button></div>}
       {team.value?.members.length?<ul className="tap-list">{team.value.members.map(row=><li key={row.id}><div>
-        <strong>{row.email}</strong><span>{roleName(row.role)} · {row.isActive?'Доступ открыт':'Доступ закрыт'}</span>
+        <strong>{row.email}</strong><span>{roleName(row.role)} · <b data-access={row.isActive?'open':'closed'}>{row.isActive?'Доступ открыт':'Доступ закрыт'}</b></span>
       </div>{row.isActive&&row.role==='teacher'&&<button disabled={busy||team.phase!=='ready'} onClick={()=>revoke(row.id,'members')}>Закрыть доступ</button>}</li>)}</ul>:<p>Участников пока нет.</p>}
-    </Panel><Panel title="Пригласить преподавателя">
+    </Panel><Panel title="Пригласить преподавателя" icon="students">
       {editing(<label>Почта преподавателя<input name="email" type="email" required maxLength={320} autoComplete="email"/></label>,'Создать приглашение',team.phase==='ready')}
     </Panel>{invitation&&<Panel title="Код для преподавателя">
       <p>{invitation.email} · до {localExpiry(invitation.expiresAt)}</p>
@@ -218,25 +219,25 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   if(!account.value||(tab==='personal'&&!dirty&&account.phase==='loading'))content=<Loading title="Профиль" error={account.phase==='error'} retry={readAccount}/>;
   else if(tab==='team')content=teamView();
   else if(tab==='usage')content=canOwn?<WorkspaceUsage host={controller} onBusy={value=>{operation.current=value;setBusy(value);}}/>:<Panel title="Использование и лимиты"><p>Доступно только владельцу рабочего пространства.</p></Panel>;
-  else if(tab==='personal')content=<Panel title="Имя и почта">
+  else if(tab==='personal')content=<Panel title="Имя и почта" icon="students">
     {editing(<label>Имя в кабинете<input name="displayName" required autoComplete="name" maxLength={120} defaultValue={account.value.displayName??''}/></label>,'Сохранить',account.phase==='ready')}
     {account.phase==='error'&&<div role="alert">Не удалось обновить профиль. <button onClick={readAccount}>Повторить загрузку</button></div>}
     <p><strong>Почта для входа</strong><br/>{account.value.email}</p>
   </Panel>;
-  else if(tab==='password')content=<Panel title="Смена пароля">
+  else if(tab==='password')content=<Panel title="Смена пароля" icon="settings">
     <p className="tap-muted">Минимум 16 символов. После смены пароля войдите заново во всех рабочих пространствах.</p>
     {editing(<><label>Текущий пароль<input name="currentPassword" type="password" autoComplete="current-password" maxLength={1024} required/></label>
       <label>Новый пароль<input name="newPassword" type="password" autoComplete="new-password" minLength={16} maxLength={1024} required/></label>
       <label>Повторите новый пароль<input name="confirmPassword" type="password" autoComplete="new-password" minLength={16} maxLength={1024} required/></label></>,'Сменить пароль')}
   </Panel>;
   else if(!s||(!dirty&&settings.phase==='loading'))content=<Loading title={tab==='reminders'?'Встроенные напоминания':'Реквизиты для оплаты'} error={settings.phase==='error'} retry={readSettings}/>;
-  else if(tab==='reminders')content=<Panel title="Встроенные напоминания">
+  else if(tab==='reminders')content=<Panel title="Встроенные напоминания" icon="calendar">
     <p className="tap-muted">Напоминания показываются в этом разделе. Почта, мессенджеры и уведомления браузера недоступны.</p>
     {settings.phase==='error'&&<div role="alert">Не удалось обновить настройки. <button onClick={readSettings}>Повторить загрузку</button></div>}
     {editing(<><label className="tap-choice"><input type="checkbox" name="lessonReminders" defaultChecked={s.lessonReminders}/>Занятие начнётся в ближайшие 30 минут</label>
       <label className="tap-choice"><input type="checkbox" name="overdueInvoiceReminders" defaultChecked={s.overdueInvoiceReminders}/>Есть просроченные счета</label></>,'Сохранить напоминания',settings.phase==='ready')}
   </Panel>;
-  else content=<Panel title="Реквизиты для оплаты">
+  else content=<Panel title="Реквизиты для оплаты" icon="invoices">
     <p className="tap-muted">Укажите ссылку, выданную банком. Сохранённые реквизиты можно передать плательщику вручную.</p>
     {settings.phase==='error'&&<div role="alert">Не удалось обновить реквизиты. <button onClick={readSettings}>Повторить загрузку</button></div>}
     {editing(<><label>Получатель<input name="recipient" maxLength={120} required defaultValue={s.paymentRecipient??''}/></label>

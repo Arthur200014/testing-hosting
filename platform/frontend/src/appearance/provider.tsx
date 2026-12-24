@@ -1,5 +1,6 @@
 import {installActionTooltips} from '../cabinet/action-tooltip';
 import {TasSelect} from '../cabinet/shared/TasSelect';
+import {FormHeading} from '../cabinet/shared/FormPresentation';
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, useId, useState, type ReactNode} from 'react';
 import {DEFAULT_APPEARANCE, getPair, PAIRS, THEMES, type Finish, type FontPairId, type Motion, type ThemeId} from './preferences.js';
 import {createAppearanceStore, DEFAULT_SNAPSHOT, type AppearanceAdapter} from './store.js';
@@ -160,7 +161,7 @@ export function AppearanceControl({className=''}:{className?:string}) {
     <button className={`tas-appearance-control ${className}`} type="button" aria-label="Оформление" aria-haspopup="dialog" aria-controls={dialogId} aria-expanded={open} onClick={handleOpen} disabled={!accountBound}>Оформление</button>
     <dialog ref={dialog} id={dialogId} className="tas-appearance-dialog" aria-labelledby={titleId} aria-hidden={!open||undefined}
       onCancel={event=>{event.preventDefault();close();}} onClose={finishClose}>
-      <div className="tas-appearance-header"><h2 id={titleId}>Оформление</h2>
+      <div className="tas-appearance-header"><FormHeading icon="appearance" title="Оформление" id={titleId}/>
        <button className="tas-appearance-close" type="button" aria-label="Закрыть" onClick={close}>×</button></div>
       <div className="tas-appearance-fields">
        <label>Цветовая тема<TasSelect value={appearance.themeId} onChange={event=>update({themeId:event.target.value as ThemeId})}>

@@ -17,7 +17,6 @@ export function createClassCommands(port: AuthorizedClassesTransport):ClassComma
       const endpoint=kind==='group'?'groups':'classes';
       return port.mutation(kind==='group'?'group':'class',endpoint,()=>input);
     },
-    createStudent(input){return port.mutation('studentForClass','students',()=>input);},
     edit(target,{kind,...input}){
       if(target.archived||target.kind!==kind)throw new Error('Откройте активный класс и попробуйте снова.');
       return port.api(path(target),{method:'PATCH',body:{expectedRevision:target.revision,...input}});
@@ -33,7 +32,7 @@ export function createClassCommands(port: AuthorizedClassesTransport):ClassComma
       });
     },
     invite({target,programId,membershipId}){
-      if(target.archived||target.kind==='individual'&&(programId||membershipId)||
+      if(target.archived||target.kind==='individual'&&membershipId||
         (programId&&!GUID.test(programId))||(membershipId&&!GUID.test(membershipId)))throw new Error('Проверьте параметры приглашения.');
       return port.api(path(target)+'/invitation',{method:'POST',body:{
         expectedRevision:target.revision,quickLink:true,...(programId?{programId}:{}),...(membershipId?{membershipId}:{})

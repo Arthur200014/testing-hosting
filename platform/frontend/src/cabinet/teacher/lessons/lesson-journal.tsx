@@ -1,3 +1,4 @@
+import {FormHeading} from '../../shared/FormPresentation';
 import {noticeReadState} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
 import {useReadReveal} from '../../shared/ReadState';
@@ -37,7 +38,7 @@ function EditorSheet({title,close,busy,children}:{title:string;close:()=>void;bu
   useNativeDialog(node);
   return <dialog ref={node} className="tas-lj-dialog" aria-labelledby={titleId} aria-busy={busy}
      onCancel={event=>{event.preventDefault();close();}}>
-    <header><h2 id={titleId}>{title}</h2><button type="button" aria-label="Закрыть" onClick={close} disabled={busy}>×</button></header>
+    <header><FormHeading icon="calendar" title={title} id={titleId}/><button type="button" aria-label="Закрыть" onClick={close} disabled={busy}>×</button></header>
     <div className="tas-lj-dialog-content">{children}</div>
   </dialog>;
 }
@@ -202,10 +203,10 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
                   {named&&named.canOpenProfile!==false&&context.canNavigateStudent?
                     <button className="tas-lj-link" type="button" onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId})}>{name}</button>:
                     <strong>{name}</strong>}
-                  <p>{attendanceLabel(row.attendanceStatus)}{lesson.participants.length>1&&<> · {row.durationMinutes} мин</>}</p>
+                  <p><b data-attendance={row.attendanceStatus}>{attendanceLabel(row.attendanceStatus)}</b>{lesson.participants.length>1&&<> · {row.durationMinutes} мин</>}</p>
                   {(row.reaction||row.feedback)&&<div className="tas-lj-person-result">
                     {row.reaction&&<strong>{reactionName(row.reaction)}</strong>}{row.feedback&&<p className="tas-lj-text">{row.feedback}</p>}</div>}
-                </div>{named&&named.canOpenProfile!==false&&context.canNavigateStudent&&<button type="button" aria-label={'Результаты ученика: '+name} onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId,tab:'results'})}>Результаты</button>}{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
+                </div>{named&&named.canOpenProfile!==false&&context.canNavigateStudent&&<button className="tas-action-icon" type="button" aria-label={'Результаты ученика: '+name} title={'Результаты ученика: '+name} onClick={()=>void navigate({kind:'student',lessonId:lesson.id,membershipId:row.membershipId,tab:'results'})}><ActionIcon name="report"/></button>}{context.canEditResults&&<button className="tas-action-icon" title={`Изменить результат: ${name}`} type="button" data-lj-result={row.membershipId}
                   aria-label={`Изменить результат: ${name}`} onClick={()=>openResult(row.membershipId)} disabled={blockWrite}><ActionIcon name="edit"/></button>}</li>;
               })}
             </ul>}
@@ -213,8 +214,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
           <aside className="tas-lj-panel" data-tas-surface aria-labelledby="tas-lj-history">
             <h2 id="tas-lj-history">История занятия</h2>
             {lesson.createdAt&&<div className="tas-lj-event"><strong>Создано</strong><span>{displayDate(lesson.createdAt)} (МСК)</span></div>}
-            {lesson.completedAt?<div className="tas-lj-event"><strong>Завершено</strong><span>{displayDate(lesson.completedAt)} (МСК)</span></div>:
-              <p className="tas-lj-muted">Завершение ещё не подтверждено.</p>}
+            {lesson.completedAt&&<div className="tas-lj-event"><strong>Завершено</strong><span>{displayDate(lesson.completedAt)} (МСК)</span></div>}
           </aside>
         </div>
         {enabledSections.filter(section=>opened.has(section)&&sections?.[section]).map(section=>

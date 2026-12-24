@@ -34,7 +34,7 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
    const api=host.typedReads();
    const [individual,group]=await Promise.all([api.listClasses(controller.signal),api.listGroups(controller.signal)]);
    const targets:Target[]=[
-    ...individual.filter(row=>!row.isArchived).map(row=>({id:row.id,title:row.title,kind:'individual' as const,members:[{id:row.studentMembershipId,name:row.studentName}]})),
+    ...individual.filter(row=>!row.isArchived).map(row=>({id:row.id,title:row.title,kind:'individual' as const,members:row.studentMembershipId&&row.studentName?[{id:row.studentMembershipId,name:row.studentName}]:[]})),
     ...group.filter(row=>!row.isArchived).map(row=>({id:row.id,title:row.title,kind:'group' as const,members:row.members.filter(member=>member.isApproved).map(member=>({id:member.membershipId,name:member.studentName}))})),
    ].filter(target=>target.members.length>0);
    if(!controller.signal.aborted)setClasses({phase:'ready',value:targets});

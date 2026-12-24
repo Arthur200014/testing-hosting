@@ -11,6 +11,7 @@ const button=(text,attrs,kind='outline')=>`<button type="button" class="roster-b
 const round=(icon,attrs)=>`<button type="button" class="roster-circle" ${attrs}>${icon}</button>`;
 const normalized=q=>String(q??'').trim().toLocaleLowerCase('ru-RU');
 const matches=(q,...names)=>names.some(name=>normalized(name).includes(normalized(q)));
+export function rosterProgramTone(program){let n=0;for(const letter of normalized(program))n=(n*31+letter.codePointAt(0))%3;return n;}
 export function rosterRows(data,query='',archived=false,pages={}){
  const students=(data.students||[]).filter(s=>matches(query,s.studentName,s.programName,s.grade));
  const groups=(data.groups||[]).filter(g=>Boolean(g.isArchived)===archived&&matches(query,g.title,...(g.members||[]).map(m=>m.studentName)));
@@ -20,13 +21,13 @@ export function rosterRows(data,query='',archived=false,pages={}){
  const studentPage=collectionPage(archived?archivedClasses:students,pages,'students',6),groupPage=collectionPage(groups,pages,'groups',6);
  const studentCards=archived?[]:studentPage.items.map(s=>{
   const sub=subMap.get(s.membershipId),individual=(data.classes||[]).find(c=>c.studentMembershipId===s.membershipId&&!c.isArchived);
-  return {id:s.membershipId,name:String(s.studentName??''),initial:String(s.studentName||'?').trim().split(/\s+/).slice(0,1).map(w=>w[0]).join('').toUpperCase(),program:s.programName||'Карточка ученика',inviteClassId:individual&&individual.invitationStatus!=='accepted'?individual.id:null,balance:money(invoiceBalance(s.membershipId)),subscription:sub?String(sub.packageSize)+' занятий':'Абонемента нет'};
+  return {id:s.membershipId,name:String(s.studentName??''),initial:String(s.studentName||'?').trim().split(/\s+/).slice(0,1).map(w=>w[0]).join('').toUpperCase(),program:s.programName||'',programTone:rosterProgramTone(s.programName),inviteClassId:individual&&individual.invitationStatus!=='accepted'?individual.id:null,balance:money(invoiceBalance(s.membershipId)),subscription:sub?String(sub.packageSize)+' занятий':'Абонемента нет'};
  });
  const cards=studentCards.map(s=>{
   const id=safe(s.id),name=safe(s.name);
   return `<article class="roster-student item" data-roster-student="${id}">
-   <div class="roster-person"><span class="roster-avatar">${safe(s.initial)}</span><div><button class="roster-name" type="button" data-open-student="${id}">${name}</button>
-   ${s.inviteClassId?button('Пригласить в TAS','data-roster-class="'+safe(s.inviteClassId)+'" data-roster-tab="information"','link'):button(safe(s.program),'data-roster-open="'+id+'"','link')}</div></div>
+   <div class="roster-person"><div><button class="roster-name" type="button" data-open-student="${id}">${name}</button>
+   ${s.program?`<span class="roster-program" data-tone="${s.programTone}">${safe(s.program)}</span>`:''}</div></div>
    <div class="roster-meters"><button type="button" class="roster-meter" data-roster-invoice="${id}" aria-label="Счета: ${name}"><strong>${safe(s.balance)}</strong>${homeIcon('plus')}</button>
     <button type="button" class="roster-meter" data-roster-sub="${id}" aria-label="Абонемент: ${name}"><span>${safe(s.subscription)}</span>${homeIcon('plus')}</button></div>
    <div class="roster-card-actions">${round(icons.bell,'disabled aria-label="Напоминания пока недоступны" title="Напоминания пока недоступны"')}${button('ДЗ','data-roster-homework="'+id+'" aria-label="Домашние задания: '+name+'"')}${round(homeIcon('arrow'),'data-roster-open="'+id+'" aria-label="Открыть карточку: '+name+'"')}</div>
@@ -41,25 +42,12 @@ export function rosterRows(data,query='',archived=false,pages={}){
  });
  return {studentCards,studentPage,studentCount:archived?archivedClasses.length:students.length,groupCount:groups.length,students:(archived?'<p class="roster-archive-note">Архив учеников пока не доступен через API. Ниже архивные индивидуальные обучения.</p>'+studentPage.items.map(c=>`<article class="roster-group"><button class="roster-name" type="button" data-roster-class="${safe(c.id)}">${safe(c.title||c.studentName)}</button></article>`).join(''):cards.join('')||'<p class="roster-empty">Ученики не найдены.</p>')+collectionPager(studentPage),groups:(groupRows.join('')||'<p class="roster-empty">Групп нет.</p>')+collectionPager(groupPage)};
 }
-export function renderRoster(state,programOptions,editForm){
- const archive=Boolean(state.rosterArchived),open=Boolean(state.newStudentOpen||state.createdStudentMembership);
- return `<div class="reference-roster" ${open?'inert':''}>
-  <div class="roster-tools"><label class="roster-search"><span class="roster-sr">Поиск учеников и групп</span><input id="studentSearch" type="search" value="${safe(state.studentSearch||'')}" placeholder="Поиск">${icons.search}</label><div class="roster-switch" aria-label="Активные или архив"><button type="button" data-roster-filter="active" aria-pressed="${!archive}">Активные</button><button type="button" data-roster-filter="archive" aria-pressed="${archive}">Архив</button></div><button type="button" class="roster-link roster-jump" data-roster-jump>Перейти к группам</button></div>
+export function renderRoster(state,editForm){
+ return `<div class="reference-roster">
+  <div class="roster-tools"><label class="roster-search"><span class="roster-sr">Поиск учеников и групп</span><input id="studentSearch" type="search" value="${safe(state.studentSearch||'')}" placeholder="Поиск">${icons.search}</label><button type="button" class="roster-link roster-jump" data-roster-jump>Перейти к группам</button></div>
   ${!state.rosterHintHidden? `<section class="roster-promo"><div><h2>Помогите новым ученикам найти вас</h2><p>Создайте страницу в Social, чтобы ученики могли находить вас и сами<br class="roster-break"> записываться на занятия</p><div class="roster-promo-actions">${button('Создать страницу','disabled title="Social пока недоступен"')}${button('Скрыть подсказку','data-roster-hide-hint','link')}</div></div><div class="roster-promo-art" aria-hidden="true"><div class="roster-phone"><div class="roster-phone-camera"></div><small>Ваш профиль</small><span class="roster-phone-avatar">TAS</span><strong>Преподаватель<br>математики</strong><small>Индивидуальные занятия</small><span class="roster-phone-tag">Записаться</span><div class="roster-phone-preview"><span>∫</span><span>π</span><span>√</span></div></div><img src="${art}" alt=""></div></section>` : ''}
-  <section class="roster-section"><header class="roster-heading"><h2>${archive?'Архивные обучения':'Ученики'} <span id="rosterStudentCount">0</span></h2>${button('Добавить ученика','data-new-student aria-expanded="'+open+'" aria-controls="newStudentPanel"','solid')}</header><div id="studentRows" class="roster-student-grid"></div></section>
+  <section class="roster-section"><header class="roster-heading"><h2>Ученики <span id="rosterStudentCount">0</span></h2></header><div id="studentRows" class="roster-student-grid"></div></section>
   <section class="roster-section roster-groups" id="rosterGroups" tabindex="-1"><header class="roster-heading"><h2>Группы <span id="rosterGroupCount">0</span></h2>${button('Создать класс','data-roster-add-group','solid')}</header><div id="rosterGroupRows" class="roster-group-list"></div></section>
   ${editForm}
- </div>
- <div class="roster-drawer-backdrop" id="newStudentPanel" ${open?'':'hidden'}><section class="roster-drawer" id="newStudentDialog" role="dialog" aria-modal="true" aria-labelledby="newStudentTitle">
-  <header class="roster-drawer-head"><h2 id="newStudentTitle">Добавить ученика</h2><button class="roster-close" type="button" data-close-new-student aria-label="Закрыть">×</button></header>
-  ${state.createdStudentMembership?`<div class="roster-created" role="status"><h3>Ученик создан</h3><p>Создайте класс, чтобы отправить ученику ссылку на регистрацию.</p>${button('Создать класс','data-roster-new-class','solid')}${button('Готово','data-close-new-student')}</div>`:`<form id="studentForm" class="roster-create-form" autocomplete="off">
-    <div class="roster-drawer-scroll">
-      <section><h3>Имя ученика</h3><label><span class="roster-sr">Имя ученика</span><input name="studentName" maxlength="200" placeholder="Имя ученика*" required></label></section>
-      <section><h3>Способ оплаты</h3><div class="roster-payment"><label><span class="roster-sr">Стоимость</span><input name="priceAmount" type="number" min="0" max="10000000" step="0.01" placeholder="Стоимость"></label><span class="roster-per">за</span><label><span class="roster-unit">минут</span><input name="durationMinutes" aria-label="Минут на занятие" type="number" min="15" max="240" step="5" value="60" required></label><label><span class="roster-sr">Валюта</span><select name="priceCurrency" aria-label="Валюта"><option value="RUB">RUB</option><option value="EUR">EUR</option><option value="USD">USD</option></select></label></div><p class="roster-payment-note">Стоимость можно подтвердить при настройке обучения после добавления ученика.</p></section>
-      <section class="roster-contact-section"><h3 class="roster-info-title">${svg('<circle cx="12" cy="12" r="10"/><path d="M9 8.5a3 3 0 0 1 6 0c0 2-3 2.5-3 4.5"/><path d="M12 16h.01"/>')}Дополнительная информация</h3><label><span class="roster-sr">Телефон</span><input name="contactPhone" type="tel" maxlength="100" placeholder="Телефон"></label><label><span class="roster-sr">Telegram (или иное)</span><input name="contactMessenger" maxlength="100" placeholder="Telegram (или иное)"></label><label><span class="roster-sr">Откуда появился</span><input name="contactSource" maxlength="200" placeholder="Откуда появился"></label><label><span class="roster-sr">Дополнительная информация</span><textarea name="notes" maxlength="4096" rows="4" placeholder="Доп. информация"></textarea></label></section>
-      <section class="roster-training-details"><h3>Параметры обучения</h3><label><span>Программа *</span><select name="programId" required>${programOptions}</select></label><div class="roster-form-pair"><label><span>Класс</span><input name="grade" maxlength="32" placeholder="Например, 11"></label><label><span>Целевой балл</span><input name="targetScore" maxlength="32" placeholder="Например, 85+"></label></div><div class="roster-form-pair"><label><span>Начальный балл</span><input name="initialScore" maxlength="32" placeholder="Например, 45"></label><label><span>Целевая оценка</span><input name="targetGrade" maxlength="32" placeholder="Например, 5"></label></div><label><span>Имя родителя</span><input name="parentName" maxlength="200" placeholder="Имя родителя"></label><label><span>Метка группы</span><input name="groupId" maxlength="128" placeholder="Метка группы (необязательно)"></label></section>
-      ${state.data.programs?.length?'':'<p role="alert">Нет активных программ.</p>'}
-    </div><footer class="roster-drawer-footer"><button type="submit" class="roster-button roster-solid" ${state.data.programs?.length&&!state.studentSaving?'':'disabled'}>Добавить ученика</button><button type="button" class="roster-button roster-outline" data-close-new-student>Отменить</button></footer>
-  </form>`}
- </section></div>`;
+ </div>`;
 }

@@ -8,7 +8,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "teacher-studio-ByNkgSyM.mjs"
+      "studio": "teacher-studio-B_8NPzSl.mjs"
     },
     "student": {
       "script": "student-react.mjs",
@@ -17,7 +17,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "student-studio-CjR987I8.mjs"
+      "studio": "student-studio-BFLzojGm.mjs"
     }
   },
   "files": [
@@ -137,38 +137,38 @@
     },
     {
       "fileName": "student-react.css",
-      "bytes": 72338,
-      "sha256": "9a3f93e894bbbc0c8e683bfa980c84a28ca3892f370fdf0cccc24601f15760b6",
+      "bytes": 75597,
+      "sha256": "bd62b73307016b079ebc6970ca707cf21cdf26e1f4be71dfc4e1be01d85ece39",
       "kind": "css"
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 371455,
-      "sha256": "e5bd200117e091b5de5870714a98556c79f9057426dbb3309e10f7119d9fbd09",
+      "bytes": 372256,
+      "sha256": "b366bbb12f494e6a8874f082399d2556fb5cf2f73d468b0ef989039b02b967d6",
       "kind": "script"
     },
     {
-      "fileName": "student-studio-CjR987I8.mjs",
-      "bytes": 72891,
-      "sha256": "924d6c33ff3c83d4c30781b074a5a65eeedb98d1e9012c3834b74a6616a9c531",
+      "fileName": "student-studio-BFLzojGm.mjs",
+      "bytes": 72837,
+      "sha256": "704ff9ebd2cdf2722f35b063f1bf091c34461d0eaa37f5d0e7e3c2234e7c2cba",
       "kind": "studio-script"
     },
     {
       "fileName": "teacher-react.css",
-      "bytes": 176441,
-      "sha256": "49e44fb59d667735c02ab43a9dab89366ac01df2e7520ad99b59060c185b718c",
+      "bytes": 175115,
+      "sha256": "507231f10ca14c4312bcbd50b3c0287082188c1c1f303e63c654f491bc03cbc3",
       "kind": "css"
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 998443,
-      "sha256": "c395762a6465e4d43387bf6470096a1be60b1b1c6078f6ba132a35a57a1f966e",
+      "bytes": 962045,
+      "sha256": "dc2012051c51808dbcdbea0f8ad62108d57fbbaf61c6125afb43dde0ca1407c3",
       "kind": "script"
     },
     {
-      "fileName": "teacher-studio-ByNkgSyM.mjs",
-      "bytes": 151048,
-      "sha256": "a0394e89c4fb26e06b2b390ffbb43b5de099a28f1c5764df8b1560ba01ad8ae7",
+      "fileName": "teacher-studio-B_8NPzSl.mjs",
+      "bytes": 150821,
+      "sha256": "53f260a61640a28a774bb4de0f7a1589104161273485b317f0678190905d5a4e",
       "kind": "studio-script"
     }
   ],

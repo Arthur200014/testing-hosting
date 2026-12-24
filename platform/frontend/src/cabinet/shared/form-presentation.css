@@ -1,0 +1,13 @@
+.tas-form-heading{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+.tas-form-heading :is(h1,h2){margin:0;min-width:0;overflow-wrap:anywhere}
+.tas-form-heading>span{display:grid;place-items:center;flex:none;width:52px;height:52px;border:1px solid color-mix(in srgb,var(--tas-accent,#9bb4ed) 32%,transparent);border-radius:16px;background:color-mix(in srgb,var(--tas-accent,#9bb4ed) 14%,transparent);color:var(--tas-ink,#ecf2ff)}
+.tas-form-heading>span svg{width:28px;height:28px}
+.tas-form-choices{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.tas-form-choices .tas-form-choice{position:relative;display:grid;cursor:pointer;min-width:0;max-width:100%}
+.tas-form-choices .tas-form-choice input{position:absolute;inset:40% auto auto 40%;width:1px;height:1px;opacity:0;pointer-events:none;margin:0;padding:0}
+.tas-form-choices .tas-form-choice span{display:grid;place-items:center;min-height:44px;padding:4px 11px;border:1px solid var(--tas-line,#49627e);border-radius:var(--tas-radius-control,12px);color:var(--tas-ink,#ecf2ff);overflow-wrap:anywhere;text-align:center}
+.tas-form-choices .tas-form-choice:hover input:not(:disabled)+span{border-color:var(--tas-accent,#9bb4ed)}
+.tas-form-choices .tas-form-choice input:checked+span{border-color:var(--tas-accent,#9bb4ed);background:color-mix(in srgb,var(--tas-accent,#9bb4ed) 18%,transparent);font-weight:650}
+.tas-form-choices .tas-form-choice input:focus-visible+span{outline:2px solid var(--tas-accent,#9bb4ed);outline-offset:2px}
+.tas-form-choices .tas-form-choice input:disabled+span{opacity:.6;cursor:not-allowed}
+@media(max-width:480px){.tas-form-heading{gap:9px}.tas-form-heading>span{width:44px;height:44px;border-radius:13px}.tas-form-heading>span svg{width:24px;height:24px}}

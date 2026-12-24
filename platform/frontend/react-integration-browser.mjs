@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {makeIntegrationFixture,teacherRows,invite,pupilPassword,teacherPassword,pupilAssignmentId,reviewTitle,refreshedTitle}
  from './react-integration-fixture.mjs';
-import { checkClassStatistics } from './src/cabinet/teacher/classes/class-statistics-browser.mjs';
+import { checkClassCatalog } from './src/cabinet/teacher/classes/class-statistics-browser.mjs';
 
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.TAS_PLAYWRIGHT||'playwright');
@@ -360,20 +360,13 @@ async function libraryAssignPass(page){
  page.once('dialog',d=>d.accept());await compose.getByRole('button',{name:'Закрыть',exact:true}).click();await compose.waitFor({state:'hidden'});assert.equal(writes().length,2);
  report.push('Library: template review starts with exact class/lesson recipient, one scoped POST each, cancels zero; class-only intent starts task step and preserves draft/guard');
 }
-async function statisticsPass(){
- const isolated=await makeIntegrationFixture({classStatistics:true});let context;
+async function classCatalogPass(){
+ const isolated=await makeIntegrationFixture({classStatistics:true,legacyPupil:true});let context;
  try{
   const t=await tab(isolated);context=t.context;await enterOwner(t.page,isolated);
-  await t.page.getByLabel('Ответов на проверку: 9',{exact:true}).waitFor();
-  await t.page.getByText('По последним 300 заданиям учеников.',{exact:false}).first().waitFor();
-  await goto(t.page,'homework');
-  await t.page.locator('[data-stage="review"]').getByLabel('Назначений: 8',{exact:true}).waitFor();
-  await t.page.getByText('Ответов учеников: 9',{exact:false}).waitFor();
-  await t.page.getByText('групповое назначение считается один раз',{exact:false}).waitFor();
-  assert.equal(await t.page.getByRole('button',{name:'Только просроченные'}).locator('.tas-dz-filter-count').innerText().then(s=>s.trim()),'1');
-  await checkClassStatistics(t.page,{...isolated,go:route=>goto(t.page,route),classStatistics:{groupName:'Fixture Group'}});
+  await checkClassCatalog(t.page,{...isolated,go:route=>goto(t.page,route)});
   assert.deepEqual(isolated.failures,[]);
-  report.push('Class Statistics: prior Moscow month, scoped group 50% attendance and 50% HW, 1 absence/overdue, individual no data, filters/mobile/real detail, no writes');
+  report.push('Class Catalog: two filters, only class count, no legacy learners/stats/tabs, mobile widths, exact detail, no writes');
  }finally{await context?.close();await isolated.close();}
 }
 async function legacyPupilPass(){
@@ -384,20 +377,25 @@ async function legacyPupilPass(){
   await page.getByRole('heading',{name:'Не удалось восстановить вход'}).waitFor();
   await page.getByRole('button',{name:'Повторить',exact:true}).click();
   await signTeacher(page,'north');const picker=page.getByRole('combobox',{name:'Выберите кабинет'});await picker.waitFor();await chooseSelect(picker, 'north');await page.getByRole('button',{name:'Войти',exact:true}).click();
-  await shell(page,'teacher').waitFor();await goto(page,'overview');
-  await page.getByRole('button',{name:'Открыть: Fixture Group Pupil',exact:true}).click();
-  // A legacy class card also used to preselect this exact pupil in one-time scheduling.
-  const sheet=page.getByRole('dialog',{name:'Fixture Group Pupil',exact:true});
+  await shell(page,'teacher').waitFor();
+  const legacy=page.locator('[data-tas-legacy-pupil]');
+  const openLegacy=async()=>{
+   await goto(page,'students');
+   await page.getByRole('searchbox',{name:'Поиск учеников и групп'}).fill('Fixture Group Pupil');
+   await page.locator('[data-tas-react-students] article').filter({hasText:'Fixture Group Pupil'}).getByRole('button',{name:'Открыть карточку',exact:true}).click();
+   await page.locator('[data-tas-react-students]').getByRole('button',{name:'Классы',exact:true}).click();
+   await page.getByRole('button',{name:'Обучение без класса',exact:true}).click();await legacy.waitFor();
+   assert.equal(await legacy.getAttribute('data-tas-legacy-pupil'),'00000023-0000-4000-8000-000000000023');
+  };
+  await openLegacy();
   {
-   await sheet.getByRole('button',{name:'Запланировать',exact:true}).click();
+   await legacy.getByRole('button',{name:'Запланировать',exact:true}).click();
    const plan=page.getByRole('dialog');await plan.getByRole('checkbox',{name:/Fixture Group Pupil/}).waitFor();
    assert.ok(await plan.getByRole('checkbox',{name:/Fixture Group Pupil/}).isChecked());assert.equal(await plan.locator('input[type=checkbox]:checked').count(),1);
    assert.equal(await plan.getByRole('group',{name:'Формат занятия'}).getByRole('button',{name:'Разовое занятие',exact:true}).getAttribute('aria-pressed'),'true');
    assert.equal(await plan.getByLabel('Дата',{exact:true}).inputValue(),isolated.today);
-   await plan.getByRole('button',{name:'Отменить',exact:true}).click();await goto(page,'overview');await page.getByRole('button',{name:'Открыть: Fixture Group Pupil',exact:true}).click();
+   await plan.getByRole('button',{name:'Отменить',exact:true}).click();await openLegacy();
   }
-  await page.getByRole('button',{name:'История и ДЗ ↗',exact:true}).click();
-  const legacy=page.locator('[data-tas-legacy-pupil]');await legacy.waitFor();assert.equal(await legacy.getAttribute('data-tas-legacy-pupil'),'00000023-0000-4000-8000-000000000023');
   await legacy.getByRole('button',{name:'Открыть занятие',exact:true}).click();await page.locator('[data-tas-react-lesson-journal]').waitFor();
   await page.getByText('Fixture Group Pupil',{exact:true}).last().waitFor();
   await page.locator('[data-tas-react-lesson-journal]').getByRole('button',{name:/Назад|К классу|К списку/}).first().click();await legacy.waitFor();
@@ -464,6 +462,26 @@ async function pupilPass(page){
  for(const width of [320,390,1440])await noOverflow(page,width);
  await sensitive(page);report.push('Student canonical invitation title without boards → one register; theme and tab keep draft node; held POST across tabs, one submit and GET-only recovery when refresh fails');
 }
+async function inviteFirstPupilPass(){
+ for(const react of [true,false]){
+  const app=await makeIntegrationFixture({react,unclaimedIndividual:true});const {context,page}=await tab(app);
+  try{
+   await page.goto(app.url+'student.html#invite='+invite);
+   await page.getByRole('heading',{name:'Fixture Student Invite',exact:true}).waitFor();
+   await page.getByRole('button',{name:'Принять приглашение',exact:true}).click();
+   await page.getByLabel(react?'Имя ученика':'Имя и фамилия',{exact:true}).fill('Самостоятельная регистрация');
+   await page.getByLabel('Логин',{exact:true}).fill('synthetic.student');
+   await page.getByLabel('Пароль',{exact:true}).fill(pupilPassword);
+   await page.getByRole('button',{name:'Зарегистрироваться',exact:true}).click();
+   if(react)await shell(page,'student').waitFor();else await page.locator('#dashboard').waitFor();
+   const posts=app.requests.filter(r=>r.path==='student-invitations/register'&&r.method==='POST');
+   assert.equal(posts.length,1);
+   assert.equal(posts[0].body.displayName,'Самостоятельная регистрация');
+   assert.deepEqual(app.failures,[]);
+  }finally{await context.close();await app.close();}
+ }
+ report.push('Unclaimed individual invitation: new pupil supplies their own name and registers once in both cabinet entry points');
+}
 async function fallback(){
  const app=await makeIntegrationFixture({react:false});
  const {context,page}=await tab(app);
@@ -488,14 +506,15 @@ async function fallback(){
 try{
  const scenarioFailures=[];
  const run=async(name,scenario)=>{try{await scenario();}catch(error){scenarioFailures.push(new Error(name+': '+String(error?.message||error)));}};
- const cases=new Set((process.env.TAS_QA_CASES||'teacher,student,fallback').split(','));
- assert.ok(cases.size&&[...cases].every(k=>['teacher','teacher-remaining','student','fallback','legacy-pupil','library-assign','class-statistics'].includes(k)));
+ const cases=new Set((process.env.TAS_QA_CASES||'teacher,student,invite-first,fallback').split(','));
+ assert.ok(cases.size&&[...cases].every(k=>['teacher','teacher-remaining','student','fallback','legacy-pupil','library-assign','class-statistics','invite-first'].includes(k)));
  if(cases.has('library-assign'))await run('Library native assignment targets',async()=>{const t=await tab();try{await libraryAssignPass(t.page);}finally{await t.context.close();}});
- if(cases.has('class-statistics'))await run('Class Statistics',statisticsPass);
+ if(cases.has('class-statistics'))await run('Class Catalog',classCatalogPass);
  if(cases.has('teacher'))await run('Teacher canonical',async()=>{const teacher=await tab();try{await teacherPass(teacher.page);}finally{await teacher.context.close();}});
  if(cases.has('teacher-remaining'))await run('Teacher classes/results and role boundary',async()=>{const teacher=await tab();try{await teacherRemaining(teacher.page);}finally{await teacher.context.close();}});
  if(cases.has('legacy-pupil'))await run('Legacy learner native actions',legacyPupilPass);
  if(cases.has('student'))await run('Student canonical',async()=>{const pupil=await tab();try{await pupilPass(pupil.page);}finally{await pupil.context.close();}});
+ if(cases.has('invite-first'))await run('Unclaimed individual invitation',inviteFirstPupilPass);
  if(cases.has('fallback'))await run('Canonical native fallback',fallback);
  for(const row of report)console.log('PASS '+row);
  if(scenarioFailures.length)throw new AggregateError(scenarioFailures,'Candidate scenarios failed');

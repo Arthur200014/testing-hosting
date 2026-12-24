@@ -51,6 +51,7 @@ internal sealed class TeacherClassMapping : IEntityTypeConfiguration<TeacherClas
         entity.ToTable(table =>
         {
             table.HasCheckConstraint("CK_TeacherClasses_Title_NotEmpty", "length(\"Title\") > 0");
+            table.HasCheckConstraint("CK_TeacherClasses_StudentPair", "(\"StudentMembershipId\" IS NULL) = (\"StudentId\" IS NULL)");
             table.HasCheckConstraint("CK_TeacherClasses_Kind", "\"Kind\" = 'individual'");
             table.HasCheckConstraint("CK_TeacherClasses_Cover", "\"CoverStyle\" IN ('lavender', 'sky', 'peach', 'mint')");
             table.HasCheckConstraint("CK_TeacherClasses_Invitation", "\"InvitationStatus\" IS NULL OR \"InvitationStatus\" IN ('pending', 'accepted', 'revoked')");

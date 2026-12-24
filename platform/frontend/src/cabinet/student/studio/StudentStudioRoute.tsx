@@ -3,6 +3,7 @@ import {useEffect,useId,useMemo,useRef,useState,useSyncExternalStore,type ReactN
 import {Button,IconButton} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
+import {FormHeading} from '../../shared/FormPresentation';
 import {StudioRenderer} from '../../shared/studio/renderer';
 import {parseStudioNumericAnswer,type StudioPublishedView} from '../../shared/studio/document';
 import {dateLabel,statusOf,type StudentSessionAdapter} from '../contracts';
@@ -37,7 +38,7 @@ function StudentList({api,open}:{api:StudentStudioApi;open:(id:string)=>void}){
   {state.phase==='ready'&&<section data-tas-surface className="tas-studio-panel" aria-label="Назначенные уроки">
    <h2>Назначенные уроки</h2>
    {state.value.items.length?<ul className="tas-studio-rows">{state.value.items.map(row=><li className="tas-studio-actions" key={row.id}>
-    <div><strong>{row.title}</strong><p>Версия {row.version} · {statusLabel[row.status]}</p></div>
+    <div><strong>{row.title}</strong><p><span className="tas-student-status" data-status-tone={row.status==='submitted'?'ok':row.status==='draft'?'wait':'neutral'}>{statusLabel[row.status]}</span></p></div>
     <Button aria-label={'Открыть: '+row.title} onClick={()=>open(row.id)}>Открыть</Button>
    </li>)}</ul>:<p>Преподаватель ещё не назначил вам уроки Studio.</p>}
    {(pages.length>1||state.value.nextOffset!==null)&&<div className="tas-studio-actions">
@@ -53,7 +54,7 @@ function ConfirmSubmission({busy,onConfirm,onClose}:{busy:boolean;onConfirm:()=>
  const ref=useRef<HTMLDialogElement>(null),label=useId();
  useNativeDialog(ref);
  return <dialog ref={ref} aria-labelledby={label} className="tas-lib-dialog tas-studio-dialog" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
-  <header><h2 id={label}>Сдать урок?</h2><IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose}/></header>
+  <header><FormHeading icon="homework" title="Сдать урок?" id={label}/><IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose}/></header>
   <p>После сдачи ответы сохранятся, изменить их уже нельзя.</p>
   <footer><Button disabled={busy} onClick={onClose}>Отмена</Button><Button variant="primary" disabled={busy} onClick={onConfirm}>{busy?'Сохраняем…':'Подтвердить сдачу'}</Button></footer>
  </dialog>;
@@ -187,7 +188,7 @@ function StudentStudio({session,registerExitGuard,initialAssignment,onBackToList
  const api=useMemo(()=>createStudentStudioApi(session),[session]),[selected,setSelected]=useState(initialAssignment??'');
  return <section className="tas-studio" aria-label="Уроки Studio" data-tas-studio-student>{selected?
   <OpenStudentStudio api={api} key={selected} id={selected} back={()=>{setSelected('');onBackToList();}} registerExitGuard={registerExitGuard}/>:
-  <><header><h1>Уроки Studio</h1><p>Интерактивные уроки, которые вам назначил преподаватель.</p></header>
+  <><header><h1>Уроки Studio</h1></header>
    {openRoom&&<StudentStudioLiveList session={session} open={openRoom}/>}<StudentList api={api} open={setSelected}/></>}
  </section>;
 }

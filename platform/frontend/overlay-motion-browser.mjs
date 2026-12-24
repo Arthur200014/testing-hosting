@@ -71,7 +71,7 @@ try{
  assert.equal(await p.getByRole('button',{name:'Назначить ДЗ',exact:true}).evaluate(e=>document.activeElement===e),true);
  // Every transient cabinet family shares native entry (no geometric
  // transforms) and immediate close. Other nested forms use the same primitives.
- const families=[['overview','+ Создать класс','tas-class-sheet'],['students','Добавить ученика','tas-stu-dialog'],
+ const families=[['overview','+ Создать класс','tas-class-sheet'],
   ['lessons','Добавить занятие','tas-day-dialog'],['library','Загрузить файл','tas-lib-dialog'],
   ['invoices','Новый счёт','tas-fin-dialog'],['subscriptions','Настроить абонемент','tas-fin-dialog']];
  for(const [route,title,cls] of families){
@@ -83,6 +83,13 @@ try{
    await p.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
    assert(await trigger.evaluate(e=>document.activeElement===e),title+' focus');
  }
+ await p.locator('[data-cabinet-nav=students]').click();
+ await p.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();
+ const editPupil=p.getByRole('button',{name:'Редактировать профиль',exact:true});await editPupil.click();
+ const pupilDialog=p.locator('dialog[open].tas-stu-dialog');await pupilDialog.waitFor();
+ assert.deepEqual(await pupilDialog.evaluate(e=>({animation:getComputedStyle(e).animationName,transform:getComputedStyle(e).transform,focus:e.contains(document.activeElement)})),{animation:'tas-overlay-enter',transform:'none',focus:true});
+ await p.keyboard.press('Escape');await pupilDialog.waitFor({state:'detached'});
+ assert(await editPupil.evaluate(e=>document.activeElement===e),'edit pupil focus');
  await p.locator('[data-cabinet-nav=results]').click();
  await p.getByRole('button',{name:/Арифметика/}).first().click();
  let detail=p.locator('dialog[open].tas-results-sheet');await detail.waitFor();

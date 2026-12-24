@@ -91,12 +91,12 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  </section>;
  const saved=item.saved!;
  const group=target.kind==='group', managed=policy.manage&&!!commands, editable=managed&&!item.archived;
- const canInvite=policy.invite&&!!commands&&!item.archived;
+ const canInvite=policy.invite&&!!commands&&!item.archived, awaitingStudent=!group&&!item.membershipId;
  const ownedRules=(rules.data??[]).filter(row=>row.classId===target.id&&row.classKind===target.kind);
  const ownedLessons=data.lessons.filter(row=>owns(target,row)||target.kind==='individual'&&!row.individualClassId&&!row.groupClassId&&row.participants.some(x=>x.membershipId===item.membershipId));
  const names=new Map(item.members.map(m=>[m.membershipId,m.name]));
  const programIds=new Set(data.students.filter(s=>names.has(s.membershipId)&&item.members.some(m=>m.membershipId===s.membershipId&&m.approved)).map(x=>x.programId));
- if('programId' in saved)programIds.add(saved.programId);
+ if('programId' in saved&&saved.programId)programIds.add(saved.programId);
  const canOpenBoard=policy.board&&!item.archived&&!!navigation.board;
  const canAnnounce=policy.announcements&&!item.archived&&!!transport;
  const edit=()=>setOpened({kind:'edit'}), openInvite=(membershipId?:string)=>setOpened({kind:'invite',...(membershipId?{membershipId}:{})});
@@ -110,7 +110,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
      {group&&editable&&!m.approved?<button type="button" onClick={()=>{writer.setError('');setOpened({kind:'approve',membershipId:m.membershipId});}}>Подтвердить</button>:null}
      {group&&canInvite?<button type="button" onClick={()=>openInvite(m.membershipId)}>Личная ссылка</button>:null}
     </div>:null}
-   </li>)}</ul>:<p>В классе пока нет учеников.</p>}
+   </li>)}</ul>:<p>{awaitingStudent?'Ученик появится после регистрации по ссылке.':'В классе пока нет учеников.'}</p>}
  </DetailPanel>;
  return <section ref={tabRef} className="tas-class-detail" aria-label="Класс">
   <header className="tcd-hero" data-tas-surface=""><button type="button" onClick={doneBack}>← Мои классы</button>
@@ -132,7 +132,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   {item.archived?<p role="status">Класс в архиве. Сохранённая история остаётся доступной.</p>:null}
   {notice?<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
   {showTab==='summary'?<>
-    <Upcoming item={item} lessons={ownedLessons} navigation={policy.planning?navigation:{...navigation,schedule:undefined}} changeTab={()=>switchTab('schedule')}/>
+    <Upcoming item={item} lessons={ownedLessons} navigation={policy.planning&&!awaitingStudent?navigation:{...navigation,schedule:undefined}} changeTab={()=>switchTab('schedule')}/>
     {roster}
     <DetailPanel title="Регулярные слоты"><LoadState {...rules}/>
      {rules.data?<ul className="tcd-list">{ownedRules.filter(x=>x.isActive).map(x=><li key={x.id}><strong>{ruleLabel(x)}</strong><span>{x.timeZoneId}</span></li>)}
@@ -142,7 +142,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   {showTab==='schedule'?<>
    <LoadState {...rules}/>
    <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport} writes={writes}
-     allow={policy.planning} rulesStatus={rules.data?'ready':rules.loading?'loading':'unavailable'} onRefresh={onRefresh} form={form}/>
+     allow={policy.planning&&!awaitingStudent} rulesStatus={rules.data?'ready':rules.loading?'loading':'unavailable'} onRefresh={onRefresh} form={form}/>
   </>:null}
   {showTab==='materials'?<>
     <LoadState {...materials}/>{wantLibrary&&(!library.data||library.error)?<LoadState {...library}/>:null}
@@ -180,13 +180,13 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
     <p>{inviteStatus(item)}</p><p>Ссылка позволяет ученику войти в свой кабинет. Вы можете скопировать и передать её самостоятельно.</p>
     {canInvite?<button type="button" onClick={()=>openInvite()}>Управлять ссылкой</button>:null}
    </DetailPanel>:null}
-   {policy.representatives&&!item.archived&&transport?<DetailPanel title="Представители">
+   {policy.representatives&&!awaitingStudent&&!item.archived&&transport?<DetailPanel title="Представители">
     <p>Доступ представителя относится к конкретному ученику этого класса.</p>
     <button type="button" onClick={()=>setOpened({kind:'representatives'})}>Представители</button>
    </DetailPanel>:null}
   </>:null}
   {opened?.kind==='edit'&&editable?<ClassForm kind={target.kind} data={data} existing={item} commands={commands!}
-   onClose={()=>setOpened(null)} onStudentCreated={()=>{}} onSaved={result=>updated(result,'Класс обновлён.')}/>:null}
+   onClose={()=>setOpened(null)} onSaved={result=>updated(result,'Класс обновлён.')}/>:null}
   {opened?.kind==='invite'&&canInvite?<InviteSheet item={item} data={data} commands={commands!} membershipId={opened.membershipId}
     onClose={()=>setOpened(null)} onChanged={()=>refresh([group?'groups':'classes'],onRefresh)}/>:null}
   {opened?.kind==='archive'&&managed?<Sheet title={item.archived?'Восстановить класс?':'Переместить класс в архив?'} busy={writer.busy} onClose={()=>setOpened(null)}>

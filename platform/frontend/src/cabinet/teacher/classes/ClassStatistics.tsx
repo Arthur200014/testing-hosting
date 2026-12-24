@@ -42,11 +42,11 @@ function shiftMonth(value:string,delta:-1|1){
 function scopeRows(data:ClassesData,includeLegacy:boolean):ScopeRow[]{
  const roster=new Map(data.students.map(s=>[s.membershipId,s])), saved=new Set(data.classes.map(x=>x.studentMembershipId));
  return [
-  ...data.classes.filter(c=>!c.isArchived).map(c=>({
+  ...data.classes.flatMap(c=>!c.isArchived&&c.studentMembershipId?[{
    id:c.id,title:c.title,kind:'individual' as const,persistent:true,studentMembershipId:c.studentMembershipId,
-   student:roster.get(c.studentMembershipId)??{studentName:c.studentName},
+   student:roster.get(c.studentMembershipId)??{studentName:c.studentName??''},
    target:{key:'individual:'+c.id,id:c.id,kind:'individual' as const,revision:c.revision,title:c.title,archived:false},
-  })),
+  }]:[]),
   ...(includeLegacy?data.students.filter(s=>!saved.has(s.membershipId)).map(s=>({
    id:s.membershipId,title:[s.studentName,s.grade,s.targetScore].filter(Boolean).join(' · '),
    kind:'individual' as const,persistent:false,studentMembershipId:s.membershipId,student:s,target:null,

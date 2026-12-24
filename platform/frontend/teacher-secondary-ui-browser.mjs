@@ -36,19 +36,23 @@ try {
   await page.setViewportSize({width,height:900});
   await open('overview','Мои классы');await fit('Classes@'+width);
   const lanes=page.locator('.tcl-lanes>.tas-classes-lane');
-  await lanes.first().waitFor();assert.deepEqual(await lanes.evaluateAll(rows=>rows.map(r=>r.dataset.classFormat)),['individual','pair','group']);
+  await lanes.first().waitFor();assert.deepEqual(await lanes.evaluateAll(rows=>rows.map(r=>r.dataset.classFormat)),['individual','pair']);
   const boxes=await lanes.evaluateAll(rows=>rows.map(r=>{const box=r.getBoundingClientRect();return {x:box.x,y:box.y}}));
-  if(width===1440){assert.ok(boxes[0].x<boxes[1].x&&boxes[1].x<boxes[2].x);assert.ok(Math.abs(boxes[0].y-boxes[2].y)<2);}
-  else if(width<=768){assert.ok(boxes.every(box=>Math.abs(box.x-boxes[0].x)<2));assert.ok(boxes[0].y<boxes[1].y&&boxes[1].y<boxes[2].y);}
+  if(width===1440){assert.ok(boxes[0].x<boxes[1].x);assert.ok(Math.abs(boxes[0].y-boxes[1].y)<2);}
+  else if(width<=768){assert.ok(boxes.every(box=>Math.abs(box.x-boxes[0].x)<2));assert.ok(boxes[0].y<boxes[1].y);}
   const classCard=page.locator('.tas-class-card').filter({has:btn(page,'Открыть: '+teacherRows.north.className)});assert.equal(await classCard.count(),1);
   const cardBox=await classCard.boundingBox();assert.ok(cardBox&&cardBox.height>=165,'approved C3-B card height');
   assert.equal(await classCard.getByRole('button').count(),1,'one actionable Open per card');
   await btn(classCard,'Открыть: '+teacherRows.north.className).click();const classDetail=dialog(teacherRows.north.className);await fit('Class detail@'+width,classDetail);await closeEscape(classDetail);
-  const cta=btn(page,'+ Создать класс');await cta.click();const choice=dialog('Создать класс');await choice.waitFor();await fit('Class selector@'+width,choice);
-  await btn(choice,/^Индивидуальный/).click();const solo=dialog('Создать индивидуальный класс');await solo.waitFor();
-  await solo.getByLabel('Название класса',{exact:true}).fill('Синтетическое занятие');await fit('Individual class form@'+width,solo);
-  await btn(solo,/К выбору формата/).click();await choice.waitFor();await btn(choice,/^Групповой/).click();
-  const group=dialog('Создать групповой класс');await group.waitFor();await fit('Group class form@'+width,group);await closeEscape(group);
+  const cta=btn(page,'+ Создать класс');await cta.click();const form=dialog('Создать класс');await form.waitFor();await fit('Class form@'+width,form);
+  assert.ok(await form.locator('.tas-form-heading svg').evaluate(svg=>svg.getBoundingClientRect().width>=22));
+  await form.getByLabel('Название класса',{exact:true}).fill('Синтетическое занятие');
+  await btn(form,'60 мин').click();await btn(form,'За месяц').click();
+  await btn(form,'Групповой').click();await form.getByLabel('Количество мест',{exact:true}).waitFor();
+  assert.equal(await form.getByLabel('Название класса',{exact:true}).inputValue(),'Синтетическое занятие');
+  assert.equal(await btn(form,'60 мин').getAttribute('aria-pressed'),'true');
+  assert.equal(await btn(form,'За месяц').getAttribute('aria-pressed'),'true');
+  await fit('Group class form@'+width,form);await closeEscape(form);
   await open('students','Ученики');await fit('Students@'+width);await btn(page,'Открыть карточку').first().click();await heading(teacherRows.north.pupil).waitFor();
   await btn(page,'Редактировать профиль').click();const editor=dialog('Редактирование ученика');await fit('Student edit@'+width,editor);await closeEscape(editor);
   await open('report','Аналитика и финансы');await fit('Analytics@'+width);
@@ -67,5 +71,5 @@ try {
   verified.push(width);
  }
  assert.equal(fixture.requests.filter(r=>r.path.startsWith('teacher/')&&r.method!=='GET').length,before,'read-only UI sweep never submits');assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);
- console.log('PASS secondary cabinet 4 widths '+verified.join('/')+' px: class format back/cancel, student edit, finance, invoice, subscription, profile settings, team access, journal; no teacher writes.');
+ console.log('PASS secondary cabinet 4 widths '+verified.join('/')+' px: unified class format/price/cancel, student edit, finance, invoice, subscription, profile settings, team access, journal; no teacher writes.');
 }finally{await ctx.close();await browser.close();await fixture.close();}

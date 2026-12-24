@@ -7,8 +7,14 @@
 :is(.tas-stu-route,.tas-stu-dialog) button{padding:8px 14px;border-radius:14px}
 .ts-panel{display:grid;gap:16px;min-width:0;background:var(--tas-surface);border:1px solid var(--tas-surface-edge);border-radius:24px;padding:20px}
 .ts-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.tas-stu-person{display:flex;align-items:center;gap:12px;min-width:0}
-.tas-stu-person>span{display:grid;place-items:center;min-width:52px;height:52px;border-radius:50%;background:var(--tas-surface-soft);color:var(--tas-library-accent);font-size:1.2rem}
+.tas-stu-person{display:grid;justify-items:start;gap:6px;min-width:0}
+.ts-program{--ts-program:var(--tas-library-accent);background:var(--tas-field);color:var(--ts-program);padding:3px 9px;border-radius:999px;font-size:.81rem;font-weight:650;overflow-wrap:anywhere;max-width:100%}
+.ts-program[data-tone="1"]{--ts-program:var(--tas-results-accent)}
+.ts-program[data-tone="2"]{--ts-program:var(--tas-lesson-accent)}
+.tas-stu-route .ts-roster-search{position:relative;width:min(100%,360px)}
+.ts-roster-search svg{position:absolute;inset:50% auto auto 14px;transform:translateY(-50%);width:18px;height:18px;color:var(--tas-muted);pointer-events:none}
+.tas-stu-route .ts-roster-search input{padding-inline-start:42px}
+.ts-roster-empty{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .ts-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .ts-metrics>div{display:grid;gap:6px;padding:8px;border-inline-start:1px solid var(--tas-line)}
 .ts-metrics strong{font-family:var(--tas-font);font-size:2rem}

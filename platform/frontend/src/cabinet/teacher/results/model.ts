@@ -141,7 +141,7 @@ export function homeworkRows(data:SourceMap,member:TeacherStudentView,from:strin
  return [...native,...imported].filter(x=>inPeriod(x.when,from,to)).sort(byNewest);
 }
 export function classChoices(data:ResultsRoster) {
- return [...data.classes.filter(x=>!x.isArchived).map(x=>({key:'i:'+x.id,title:x.title,members:[x.studentMembershipId]})),
+ return [...data.classes.filter(x=>!x.isArchived).map(x=>({key:'i:'+x.id,title:x.title,members:x.studentMembershipId?[x.studentMembershipId]:[]})),
   ...data.groups.filter(x=>!x.isArchived).map(x=>({key:'g:'+x.id,title:x.title,members:x.members.filter(m=>m.isApproved).map(m=>m.membershipId)}))]
   .sort((a,b)=>a.title.localeCompare(b.title,'ru-RU'));
 }

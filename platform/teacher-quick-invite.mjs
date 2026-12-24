@@ -69,7 +69,7 @@ export function createQuickInvite({ api, state, motion, changed }) {
       program.dispatchEvent(new Event('change', {bubbles:true}));
       replace.textContent = 'Создать ссылку';
       replace.hidden = false;
-      note('Программа определит занятия и задания новых учеников группы.');
+      note(current.root==='groups'?'Программа определит занятия и задания новых учеников группы.':'Программа определит занятия и задания ученика.');
       (programField.querySelector('[role=combobox]') || program).focus();
     } catch {
       if (active === current) note('Не удалось загрузить программы. Откройте приглашение снова.', true);
@@ -81,7 +81,7 @@ export function createQuickInvite({ api, state, motion, changed }) {
     if (writing || !current || current.generation !== state.generation || state.restrictedPilot) return;
     const { id, root, revision, membershipId } = current;
     if (!programField.hidden && !program.value) {
-      note('Выберите программу для новых учеников группы.', true);
+      note('Выберите программу обучения.', true);
       (programField.querySelector('[role=combobox]') || program).focus();
       return;
     }
@@ -113,7 +113,7 @@ export function createQuickInvite({ api, state, motion, changed }) {
       copy.focus({preventScroll:true});
     } catch (error) {
       if (current !== active || !dialog.open) return;
-      if (root === 'groups' && error.status === 409 && error.reason === 'program_required') {
+      if (error.status === 409 && error.reason === 'program_required') {
         await chooseProgram(current);
         return;
       }
@@ -177,6 +177,8 @@ export function createQuickInvite({ api, state, motion, changed }) {
       note('Приглашение уже действует. Если создать новую ссылку, прежнее приглашение перестанет работать.');
       replace.hidden = false;
       replace.focus();
+    } else if(!group&&!item.studentMembershipId){
+      void chooseProgram(active);
     } else {
       void issue();
     }

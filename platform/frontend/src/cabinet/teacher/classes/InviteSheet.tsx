@@ -15,9 +15,9 @@ export function InviteSheet({item,commands,data,membershipId,onClose,onChanged}:
  {item:ClassCard;commands:ClassCommands;data:ClassesData;membershipId?:string;onClose:()=>void;onChanged:()=>void}) {
   const request=useRef(false), alive=useRef(false), input=useRef<HTMLInputElement>(null), revision=useRef(item.target?.revision);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[note,setNote]=useState(''),[confirm,setConfirm]=useState(false),[revoked,setRevoked]=useState(false);
-  const [programId,setProgramId]=useState(()=>data.programs.find(p=>item.programs.length===1&&p.displayName===item.programs[0])?.id??'');
+  const [programId,setProgramId]=useState(()=>data.programs.find(p=>item.programs.length===1&&p.displayName===item.programs[0])?.id??(data.programs.length===1?data.programs[0].id:''));
   const [invite,setInvite]=useState<InviteResult|null>(null);
-  const target=item.target, chooseProgram=target?.kind==='group'&&!membershipId;
+  const target=item.target, chooseProgram=!!target&&!membershipId&&(target.kind==='group'||item.membershipId===null);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const address=invite?inviteAddress(invite):'';
   const existing=!revoked&&item.saved?.invitationStatus==='pending'&&(!item.saved?.invitationExpiresAt||Date.parse(item.saved.invitationExpiresAt)>Date.now());
@@ -47,7 +47,7 @@ export function InviteSheet({item,commands,data,membershipId,onClose,onChanged}:
     try {await navigator.clipboard.writeText(inviteAddress(invite));if(alive.current)setNote('Ссылка скопирована.');}
     catch {if(alive.current){input.current?.focus();input.current?.select();setNote('Скопируйте выделенную ссылку вручную.');}}
   }
-  return <Sheet title="Приглашение в класс" busy={busy} onClose={onClose}>
+  return <Sheet title="Приглашение в класс" icon="link" busy={busy} onClose={onClose}>
     <p><strong>{item.title}</strong>{membershipId?<> · {item.members.find(m=>m.membershipId===membershipId)?.name}</>:null}</p>
     <p>Платформа создаст ссылку, но никому её не отправит.</p>
     {chooseProgram&&data.programs.length?<label>Программа<TasSelect value={programId} disabled={busy} onChange={e=>setProgramId(e.currentTarget.value)}>

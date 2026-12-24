@@ -76,7 +76,7 @@ const setTextArea = (locator, value) => locator.evaluate((input, next) => {
   input.value = next;
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }, value);
-const browser = await chromium.launch({ headless: true, ...(process.env.TAS_IMPECCABLE?{args:['--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1']}: {}) });
+const browser = await chromium.launch({ headless: true, executablePath:process.env.CHROMIUM_PATH||undefined, ...(process.env.TAS_IMPECCABLE?{args:['--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1']}: {}) });
 
 async function loginStudent(page, { password = 'synthetic-password', touch = false } = {}) {
   await page.locator('#inviteAuth').waitFor();
@@ -118,22 +118,21 @@ async function mockApi(page) {
       if(request.method()==='GET'){if(financeReadFail){financeReadFail=false;return send({title:'Synthetic payment read failure'},503);}return send(financePayments);}
       if(request.method()==='POST'){financeWriteAttempts++;assert.equal(body.amount,200);assert.equal(body.receivedOn,calendarDay());assert.equal(body.note,'Тест оплаты');assert.ok(body.requestId);if(financeWriteAttempts===1){financeRetryId=body.requestId;return send({title:'Synthetic uncertain payment'},503);}assert.equal(body.requestId,financeRetryId);const payment={id:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',amount:body.amount,receivedOn:body.receivedOn,note:body.note};financePayments.push(payment);homeInvoices[0].paid+=body.amount;financeWrites++;return send(payment,201);}
     }
-    if(navMode&&path==='teacher/students'&&request.method()==='POST'){
-      assert.equal(body.studentName,'Новый ученик класса');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');
-      const created={membershipId:'dddddddd-dddd-4ddd-8ddd-dddddddddddd',studentId:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',programId,programName:programs[0].displayName,studentName:body.studentName,...body.profile};
-      assert.ok(!students.some(x=>x.membershipId===created.membershipId),'student must not be created twice on class retry');students.push(created);return send({...created,inviteCode:'SYNTHETIC-CLASS-CODE'},201);
+    if((navMode||rosterMode)&&path==='teacher/students'&&request.method()==='POST'){
+      createCount++;return send({title:'Ученики регистрируются по ссылке из класса.'},405);
     }
     if(navMode&&path==='teacher/classes'&&request.method()==='POST'){
-      assert.equal(body.studentMembershipId,'dddddddd-dddd-4ddd-8ddd-dddddddddddd');assert.equal(body.title,'Класс с новым учеником');assert.ok(body.requestId);
+      assert.equal(body.studentMembershipId,undefined);assert.equal(body.title,'Класс по приглашению');assert.ok(body.requestId);
+      assert.equal(createCount,0,'teacher did not create an enrollment');
       if(!navClassRetryId){navClassRetryId=body.requestId;return send({title:'Synthetic class retry'},503);}
       assert.equal(body.requestId,navClassRetryId);
-      const item={id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:body.title,studentMembershipId:body.studentMembershipId,studentName:'Новый ученик класса',programId,programName:programs[0].displayName,isArchived:false,revision:1,coverStyle:'lavender'};
+      const item={id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:body.title,studentMembershipId:null,studentName:null,programId:null,programName:null,isArchived:false,revision:1,coverStyle:'lavender'};
       statsClasses.push(item);return send(item,201);
     }
-    if(rosterMode&&path==='teacher/students'&&request.method()==='POST'){
-      assert.equal(body.studentName,'Новый синтетический ученик');assert.equal(body.programId,programId);assert.ok(body.requestId);assert.equal(body.profile.grade,'11');assert.equal(body.profile.targetScore,'90+');assert.equal(body.profile.initialScore,'45');assert.equal(body.profile.parentName,'Тестовый родитель');assert.equal(body.profile.notes,'Телефон: 000-TEST\nМессенджер: @synthetic\nИсточник: Тест\nУсловия для настройки обучения: 1500 RUB за 90 мин.\nПробное занятие');assert.equal(body.profile.targetGrade,'5');
-      const created={membershipId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',studentId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',programId,programName:programs[0].displayName,studentName:body.studentName,...body.profile};
-      createCount++;students.push(created);return send({...created,inviteCode:'SYNTHETIC-NEW-CODE'},201);
+    if(navMode&&path==='teacher/classes/ffffffff-ffff-4fff-8fff-ffffffffffff/invitation'&&request.method()==='POST'){
+      assert.deepEqual(body,{expectedRevision:1,quickLink:true,programId});
+      assert.equal(createCount,0,'the invite write did not create an enrollment');
+      return send({code:'f'.repeat(64),expiresAt:new Date(Date.now()+300000).toISOString(),revision:2},201);
     }
     if (path === 'teacher/students/' + memberId + '/edit' && request.method() === 'POST') {
       assert.equal(body.expectedStudentName, 'Test Student');
@@ -303,7 +302,7 @@ try {
   await teacher.locator('#app:not([hidden])').waitFor();
   await teacher.locator('#notice').waitFor({ state: 'hidden' });
   if(navMode){await verifyUnifiedNavigation({teacher,student,loginStudent,base,auditRendered,folderWrites:()=>navFolderWrites,seedStats:()=>{const at=new Date(Date.now()-1000).toISOString();for(let i=0;i<14;i++){const uid='a0000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),cid='b0000000-0000-4000-8000-'+String(i+1).padStart(12,'0');const pupil={...students[0],membershipId:uid,studentId:uid,studentName:'Ученик '+String(i+1).padStart(2,'0')};students.push(pupil);statsClasses.push({id:cid,title:'Класс '+String(i+1).padStart(2,'0'),studentMembershipId:uid,studentName:pupil.studentName,programId,programName:pupil.programName,isArchived:false,revision:1});lessons.push({id:'stat-lesson-'+i,individualClassId:cid,lessonAt:at,participants:[{membershipId:uid,attendanceStatus:i%3?'Present':'Absent',durationMinutes:60}]});assignments.push({id:'stat-task-'+i,membershipId:uid,individualClassId:cid,assignedAt:at,deadlineAt:at,submittedAt:i%3?at:null});if(i<4)rosterGroups[0].members.push({...pupil,isApproved:true});}const group=rosterGroups[0];lessons.push({id:'stat-group-lesson',groupClassId:group.id,lessonAt:at,participants:group.members.map((m,i)=>({membershipId:m.membershipId,attendanceStatus:i? 'Present':'Absent',durationMinutes:60}))});},seedCollections:()=>{const at=new Date().toISOString();for(let i=0;i<13;i++){const id='c0000000-0000-4000-8000-'+String(i+1).padStart(12,'0');tasks.push({id,programId,title:'Материал '+(i+1),prompt:'Решите задачу',createdAt:at});homeInvoices.push({id,membershipId:memberId,studentName:students[0].studentName,description:'Счёт '+(i+1),amount:1000,paid:0,dueOn:'2020-01-01'});navTests.push({membershipId:memberId,testId:'page-'+i,topicName:'Тест '+i,taskNumber:15,testDate:calendarDay(),scorePercent:i});}},seedMoreStudentWorks:()=>{for(let i=0;i<8;i++)navStudentWorks.push({id:'nav-extra-'+i,title:'Задание '+i,prompt:'Решите задачу',assignedAt:new Date().toISOString(),deadlineAt:new Date(Date.now()+86400000*(i+2)).toISOString()});},seedStudentWorks:()=>{const now=Date.now();const task=(id,title,offset,submitted=false)=>({id,title,prompt:'Решите задачу',assignedAt:new Date(now-172800000).toISOString(),deadlineAt:new Date(now+offset).toISOString(),submittedAt:submitted?new Date(now-86400000).toISOString():null,answer:submitted?'Решение':null,scorePercent:submitted?85:null,gradedAt:submitted?new Date(now-3600000).toISOString():null,teacherFeedback:submitted?'Хорошая работа':null});navStudentWorks.push(task('nav-overdue','Просроченная работа',-3600000),task('nav-next','Следующая работа',86400000),task('nav-graded','Проверенная работа',-86400000,true));}});} else if(rosterMode) {
-    await verifyRoster({teacher}); assert.equal(createCount,1,'one create request');
+    await verifyRoster({teacher}); assert.equal(createCount,0,'no manual student creation request');
   } else if(financeMode){
     await verifyFinanceReference({teacher,invoice:homeInvoices[0],counts:()=>({financeWrites,financeWriteAttempts}),auditRendered});
   } else if(hwMode){

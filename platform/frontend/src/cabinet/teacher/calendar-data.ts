@@ -60,7 +60,7 @@ export type PlanDraft={mode:'one-time'|'class';classKey:string;title:string;desc
 export type PlannedLesson={title:string;description:string|null;lessonAt:string;individualClassId:string|null;groupClassId:string|null;participants:{membershipId:string;durationMinutes:number;attendanceStatus:'Unknown';taskNumbers:null;topicComment:null}[]};
 export type PlanCommand={kind:'plannedLesson';path:'lessons';candidate:PlannedLesson}|{kind:'lesson';path:'lessons-with-homework';candidate:{lesson:PlannedLesson;nativeTaskId:string;deadlineHours:number}};
 export function classChoices(model:CalendarModel){return model.classes.filter(c=>!c.isArchived);}
-export function classMembers(item:CalendarClass|undefined):string[]{return !item?[]:item.kind==='individual'?[item.studentMembershipId]:item.members.filter(m=>m.isApproved).map(m=>m.membershipId);}
+export function classMembers(item:CalendarClass|undefined):string[]{return !item?[]:item.kind==='individual'?(item.studentMembershipId?[item.studentMembershipId]:[]):item.members.filter(m=>m.isApproved).map(m=>m.membershipId);}
 export function findPlanClass(draft:PlanDraft,model:CalendarModel){return classChoices(model).find(c=>c.kind+':'+c.id===draft.classKey);}
 export function planMembers(draft:PlanDraft,model:CalendarModel){
  const ids=draft.mode==='class'?classMembers(findPlanClass(draft,model)):null;
