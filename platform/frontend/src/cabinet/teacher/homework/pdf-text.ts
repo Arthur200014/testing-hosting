@@ -30,7 +30,7 @@ export async function extractPdfText(read:(signal:AbortSignal)=>Promise<Blob>,ex
   const workerFailed=()=>controller.abort(Error('PDF worker failed'));
   port.addEventListener('error',workerFailed,{once:true});port.addEventListener('messageerror',workerFailed,{once:true});
   worker=pdf.PDFWorker.create({port});
-  load=pdf.getDocument({data,worker,isEvalSupported:false,enableXfa:false,useWasm:false,disableFontFace:true,useSystemFonts:false,
+  load=pdf.getDocument({data,worker,enableXfa:false,useWasm:false,disableFontFace:true,useSystemFonts:false,
    useWorkerFetch:false,disableAutoFetch:true,disableStream:true,disableRange:true,maxImageSize:8_000_000,stopAtErrors:true,
    isOffscreenCanvasSupported:false,isImageDecoderSupported:false});
   const doc=await abortable(load.promise,signal);

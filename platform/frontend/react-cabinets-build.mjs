@@ -41,9 +41,9 @@ const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/
 // Independently pinned, lazy teacher-only PDF parser, worker and license. Never
 // bundle them into the cabinet or relax the generic script/extra-chunk limits.
 const pdfAssets=[
- ['pdf-preview-5-6-205.mjs','build/pdf.min.mjs','pdf-reader',430304,'2221020ea508479dcc1221f36f2731656339230097c69ba1f78802832c0ad685'],
- ['pdf-preview-worker-5-6-205.mjs','build/pdf.worker.min.mjs','pdf-worker',1244253,'51a2fd1ea47f1a9b0814e65e0c336c739c54957795ee774e8f93cb81e8028dd1'],
- ['pdf-preview-license-5-6-205.txt','LICENSE','pdf-license',10174,'0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594'],
+ ['pdf-preview-6-2-108.mjs','build/pdf.min.mjs','pdf-reader',454669,'e0be3863c23c8af2305b16548febd58e7f8874a460253317d7771cddbc1c0f6d'],
+ ['pdf-preview-worker-6-2-108.mjs','build/pdf.worker.min.mjs','pdf-worker',1262398,'0613f41490dd6aaceed7a93fbbd38c85e6d6aa60474b6588c6e7709cfbe18cb3'],
+ ['pdf-preview-license-6-2-108.txt','LICENSE','pdf-license',10174,'0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594'],
 ];
 const sha256=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ensure=(value,message)=>{if(!value)throw new Error(message);};
@@ -141,7 +141,7 @@ export async function buildReactCabinets(){
   byName.set(noticeName,{fileName:noticeName,kind:'notice',content:notice});
   const pdfRoot=join(root,'node_modules/pdfjs-dist');
   const packageInfo=JSON.parse(await readFile(join(pdfRoot,'package.json'),'utf8'));
-  ensure(packageInfo.name==='pdfjs-dist'&&packageInfo.version==='5.6.205'&&packageInfo.license==='Apache-2.0','Unexpected PDF renderer version/license');
+  ensure(packageInfo.name==='pdfjs-dist'&&packageInfo.version==='6.2.108'&&packageInfo.license==='Apache-2.0','Unexpected PDF renderer version/license');
   for(const [fileName,source,kind,length,digest] of pdfAssets){
     const content=await readFile(join(pdfRoot,source));
     ensure(content.length===length&&sha256(content)===digest,'Unapproved PDF bytes: '+fileName);

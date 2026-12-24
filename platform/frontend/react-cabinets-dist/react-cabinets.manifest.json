@@ -106,21 +106,21 @@
       "kind": "font"
     },
     {
-      "fileName": "pdf-preview-5-6-205.mjs",
-      "bytes": 430304,
-      "sha256": "2221020ea508479dcc1221f36f2731656339230097c69ba1f78802832c0ad685",
+      "fileName": "pdf-preview-6-2-108.mjs",
+      "bytes": 454669,
+      "sha256": "e0be3863c23c8af2305b16548febd58e7f8874a460253317d7771cddbc1c0f6d",
       "kind": "pdf-reader"
     },
     {
-      "fileName": "pdf-preview-license-5-6-205.txt",
+      "fileName": "pdf-preview-license-6-2-108.txt",
       "bytes": 10174,
       "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
       "kind": "pdf-license"
     },
     {
-      "fileName": "pdf-preview-worker-5-6-205.mjs",
-      "bytes": 1244253,
-      "sha256": "51a2fd1ea47f1a9b0814e65e0c336c739c54957795ee774e8f93cb81e8028dd1",
+      "fileName": "pdf-preview-worker-6-2-108.mjs",
+      "bytes": 1262398,
+      "sha256": "0613f41490dd6aaceed7a93fbbd38c85e6d6aa60474b6588c6e7709cfbe18cb3",
       "kind": "pdf-worker"
     },
     {
@@ -137,14 +137,14 @@
     },
     {
       "fileName": "student-react.css",
-      "bytes": 71908,
-      "sha256": "8b387b5fe5aa482830a03c6cfd586df9b22cc52fd7496a7e030562de1eec83d3",
+      "bytes": 66554,
+      "sha256": "d40d1460c0d19d3b1d38ea940a8838e2884a00fdad226453d0abf5999bda87ff",
       "kind": "css"
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 371710,
-      "sha256": "3b03b4a04e5e7a7c0ff88ada8fd16cd8ac55746d7d6724966703b9bf09112ab0",
+      "bytes": 358628,
+      "sha256": "f0b5394b259988f8d9b8d2da9ce1d8fb33bc37571a2b5af0cb3bb9ef4e560b4c",
       "kind": "script"
     },
     {
@@ -155,14 +155,14 @@
     },
     {
       "fileName": "teacher-react.css",
-      "bytes": 178638,
-      "sha256": "7571d0bcb599d99da64c34ef626b57c86f7ac6ba67ab7c398e69aae9b1f1cc3a",
+      "bytes": 173500,
+      "sha256": "7241098562a37687c08d12a76c58f389cc0a40011c9c8ac5d8d41111336671d3",
       "kind": "css"
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 978396,
-      "sha256": "e4114ffc61a6de03a54ea74f24002d7e4e01f764bc0915b35d88ab0f70ae1a27",
+      "bytes": 965305,
+      "sha256": "b694bfbe1874f6ab2e573994596e93d3b51f749296adaa2a7948914c8b872908",
       "kind": "script"
     },
     {

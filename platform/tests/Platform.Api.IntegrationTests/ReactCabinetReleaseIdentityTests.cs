@@ -72,9 +72,9 @@ public sealed class ReactCabinetReleaseIdentityTests
         var files = manifest["files"]!.AsArray();
         foreach (var (name, kind, size) in new[]
         {
-            ("pdf-preview-5-6-205.mjs", "pdf-reader", 430304),
-            ("pdf-preview-worker-5-6-205.mjs", "pdf-worker", 1244253),
-            ("pdf-preview-license-5-6-205.txt", "pdf-license", 10174)
+            ("pdf-preview-6-2-108.mjs", "pdf-reader", 454669),
+            ("pdf-preview-worker-6-2-108.mjs", "pdf-worker", 1262398),
+            ("pdf-preview-license-6-2-108.txt", "pdf-license", 10174)
         })
         {
             // Exact approved lengths, own matching SHA-256, but not official bytes.

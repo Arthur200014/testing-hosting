@@ -23,9 +23,9 @@ export async function checkDimension(page,env){
  await search.fill(className.slice(0,7));
  await btn(page,'Открыть: '+className).waitFor(options);
 
- const background=page.locator('[data-tas-liquid]'), appearance=page.locator('[data-tas-appearance]');
- assert.equal(await background.count(),1);
- await search.evaluate(el=>{window.__tasDimensionEdges={draft:el,canvas:document.querySelector('[data-tas-liquid]')};});
+ const background=page.locator('[data-tas-liquid],.tas-liquid-anchor'), appearance=page.locator('[data-tas-appearance]');
+ assert.equal(await background.count(),0);
+ await search.evaluate(el=>{window.__tasDimensionEdges={draft:el,frame:document.querySelector('[data-tas-appearance]')};});
  await btn(page,'Оформление').click();
  const look=page.getByRole('dialog',{name:'Оформление',exact:true});
  const themes=look.getByRole('combobox',{name:'Цветовая тема'}),font=look.getByRole('combobox',{name:'Шрифты'});
@@ -44,18 +44,17 @@ export async function checkDimension(page,env){
   return result.length===1&&result[0].status==='loaded';
  });
  assert(loaded,'self-hosted Cyrillic font must resolve, not a local fallback');
- await chooseSelect(look.getByRole('combobox',{name:'Отделка',exact:true}), 'marble');
- assert.equal(await appearance.getAttribute('data-finish'),'marble');
- await chooseSelect(look.getByRole('combobox',{name:'Фон',exact:true}), 'paused');
- await page.waitForSelector('[data-tas-liquid][data-running="false"]');
+ assert.equal(await look.getByRole('combobox',{name:'Отделка',exact:true}).count(),0);
+ await chooseSelect(look.getByRole('combobox',{name:'Анимация интерфейса',exact:true}), 'paused');
+ assert.equal(await background.count(),0);
  await btn(look,'Готово').click();
  assert.equal(await search.inputValue(),className.slice(0,7));
- assert.equal(await search.evaluate(el=>window.__tasDimensionEdges.draft===el&&window.__tasDimensionEdges.canvas===document.querySelector('[data-tas-liquid]')),true);
+ assert.equal(await search.evaluate(el=>window.__tasDimensionEdges.draft===el&&window.__tasDimensionEdges.frame===document.querySelector('[data-tas-appearance]')),true);
  await page.emulateMedia({reducedMotion:'reduce'});
  await btn(page,'Оформление').click();
- await chooseSelect(look.getByRole('combobox',{name:'Фон',exact:true}), 'on');
- await page.waitForSelector('[data-tas-appearance][data-motion-effective="off"]');
- assert.equal(await background.getAttribute('data-running'),'false');
+ await chooseSelect(look.getByRole('combobox',{name:'Анимация интерфейса',exact:true}), 'on');
+ await page.waitForSelector('[data-tas-appearance][data-ui-motion-effective="off"]');
+ assert.equal(await background.count(),0);
  await btn(look,'Готово').click();
  await page.emulateMedia({reducedMotion:'no-preference'});
 
@@ -78,8 +77,8 @@ export async function checkDimension(page,env){
  await page.getByRole('heading',{name:'Оплата',exact:true}).waitFor(options);
  await btn(sections,'Информация').click();
  await page.getByRole('heading',{name:'О классе',exact:true}).waitFor(options);
- assert.equal(await background.count(),1);
- assert.equal(await background.evaluate(el=>el===window.__tasDimensionEdges.canvas),true);
+ assert.equal(await background.count(),0);
+ assert.equal(await appearance.evaluate(el=>el===window.__tasDimensionEdges.frame),true);
  await btn(page,'← Мои классы').click();
  await btn(page,'+ Создать класс').waitFor(options);
 
@@ -168,8 +167,8 @@ export async function checkDimension(page,env){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'overflow '+width);
  }
- assert.equal(await background.count(),1);
- assert.equal(await background.evaluate(el=>el===window.__tasDimensionEdges.canvas),true);
+ assert.equal(await background.count(),0);
+ assert.equal(await appearance.evaluate(el=>el===window.__tasDimensionEdges.frame),true);
  assert.equal(apiRows(env,invitePath,'POST',before).length,1);
  return {themes:12,font:'TAS Cormorant Garamond',classes:'create/archive/restore/invite',results:'scoped mock tasks and zero',widths:[320,390,1440]};
 }

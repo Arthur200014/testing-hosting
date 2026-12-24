@@ -28,7 +28,7 @@ function boardFilesMime(path){
 const launch=await chromium.launch({executablePath:process.env.TAS_CHROMIUM,headless:true,args:['--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try {
  const context=await launch.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference',serviceWorkers:'block'});
- await context.addInitScript(()=>{ if(window===window.top){const old=HTMLCanvasElement.prototype.getContext; window.qaBackdropContexts=0; HTMLCanvasElement.prototype.getContext=function(...args){if(args[0]==='webgl'&&this.hasAttribute('data-tas-liquid'))window.qaBackdropContexts++;return old.apply(this,args);};}});
+ await context.addInitScript(()=>{ if(window===window.top){const old=HTMLCanvasElement.prototype.getContext; window.qaBackdropContexts=0; HTMLCanvasElement.prototype.getContext=function(...args){if(String(args[0]).includes('webgl'))window.qaBackdropContexts++;return old.apply(this,args);};}});
  await context.routeWebSocket('**/*',socket=>{
   if(socket.url()!=='ws://127.0.0.1:18081/board-pilot/hubs/board'){failures.push('unexpected socket');socket.close();return;}
   socket.onMessage(message=>{
@@ -85,6 +85,11 @@ try {
   }catch(error){failures.push(error.message);return route.abort('blockedbyclient').catch(()=>{});}
  });
  const page=await context.newPage();page.setDefaultTimeout(12000);
+ async function noBackground(stage){
+  assert.equal(await page.locator('[data-tas-liquid],.tas-liquid-anchor').count(),0,stage+' decorative DOM');
+  assert.equal(await page.evaluate(()=>window.qaBackdropContexts),0,stage+' cabinet WebGL contexts');
+ }
+
  page.on('pageerror',error=>failures.push(error.message));
  try {
   await page.goto(host+cabinetPath+'#invite='+invite);
@@ -93,15 +98,13 @@ try {
   await page.getByLabel('Пароль',{exact:true}).fill(pupilPassword);
   await page.getByRole('button',{name:'Зарегистрироваться',exact:true}).click();
   await page.locator('[data-tas-react-shell][data-cabinet-role=student]').waitFor();
-  await page.waitForSelector('[data-tas-liquid][data-engine=fallback]');
-  await page.evaluate(()=>window.qaLiquid=document.querySelector('[data-tas-liquid]'));
+  await noBackground('before opening board');
   await page.evaluate(id=>{location.hash='#board='+id;},classId);
   const modal=page.getByRole('dialog',{name:'Доска',exact:true}), iframe=modal.locator('iframe'); await modal.waitFor();
   const editor=await (await iframe.elementHandle()).contentFrame();
   await editor.locator('html[data-tas-board-chrome=mirror]').waitFor();
   await editor.waitForFunction(()=>window.__BOARD_EDITOR&&document.querySelector('#status').dataset.sync==='ready');
-  assert.ok(await page.evaluate(()=>document.querySelector('dialog .tas-liquid')===window.qaLiquid&&document.querySelectorAll('[data-tas-liquid]').length===1&&window.qaBackdropContexts===1));
-  assert.equal(await page.locator('dialog .tas-liquid').getAttribute('data-running'),'false');
+  await noBackground('open native board dialog');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).overflowY),'hidden');
   assert.equal(await editor.locator('.tas-pens').count(),0);
   const paper=await editor.evaluate(()=>window.__BOARD_EDITOR.getAppState().viewBackgroundColor);
@@ -111,12 +114,11 @@ try {
   assert.equal(await editor.evaluate(()=>window.__BOARD_EDITOR.getAppState().viewBackgroundColor),paper);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
   await modal.getByRole('button',{name:'Назад к доскам'}).click();await modal.waitFor({state:'detached'});
-  await page.waitForSelector('[data-tas-liquid][data-engine=fallback]');
-  assert.ok(await page.evaluate(()=>window.qaLiquid===document.querySelector('[data-tas-liquid]')&&window.qaBackdropContexts===1));
+  await noBackground('after closing board');
   assert.notEqual(await page.evaluate(()=>getComputedStyle(document.documentElement).overflowY),'hidden');
   assert.equal(boardRequests.length,1);assert.equal(hubCalls.filter(x=>x==='Join').length,1);assert.equal(assigned.length,0);
   assert.deepEqual(failures,[]);assert.deepEqual(fixture.failures,[]);
-  console.log('STUDENT_BOARD_BACKGROUND_PASS same canvas open/close, viewer, paper unchanged, no submit; 1440/390 viewport');
+  console.log('STUDENT_BOARD_BACKGROUND_PASS no decorative canvas/WebGL open/close, viewer, paper unchanged, no submit; 1440/390 viewport');
  }catch(e){console.error('Student diagnostics',{failures,fixture:fixture.failures,boardPermits:boardRequests.length,hubActions:hubCalls.slice(0,20),url:page.url(),frames:page.frames().map(r=>r.url()),body:(await page.locator('body').innerText()).slice(0,500)});throw e;}
  finally{await context.close();}
 }finally{await launch.close();await fixture.close();}

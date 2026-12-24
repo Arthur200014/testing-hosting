@@ -52,7 +52,7 @@ try{
  await actualFonts.focus();await actualFonts.press('Enter');await app.keyboard.press('Tab');assert(await actualSearch.evaluate(el=>el===document.activeElement));
  await actualSearch.fill('Manrope');await actualSearch.press('Home');assert.equal(await actualSearch.evaluate(el=>el.selectionStart),0);
  await actualSearch.press('End');assert.equal(await actualSearch.evaluate(el=>el.selectionStart),7);
- await actualSearch.press('Tab');assert(await actualSettings.getByRole('combobox',{name:'Отделка'}).evaluate(el=>el===document.activeElement));
+ await actualSearch.press('Tab');assert(await actualSettings.getByRole('combobox',{name:'Анимация интерфейса'}).evaluate(el=>el===document.activeElement));
  await actualSettings.getByRole('button',{name:'Готово'}).click();
  await app.locator('[data-cabinet-nav="overview"]').click();const filter=app.getByRole('combobox',{name:'Формат',exact:true});await filter.waitFor();
  for(const width of [1440,390]){

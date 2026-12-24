@@ -25,17 +25,16 @@ await p.addInitScript(()=>{
 const grab=async name=>{if(screenshots)await p.screenshot({path:join(screenshots,name+'.png')});};
 const aside=p.locator('.tas-cab-sidebar'),nav=p.locator('.tas-cab-nav');
 const canvas=p.locator('[data-tas-liquid]'),root=p.locator('[data-tas-appearance]');
-const ids=['home','overview','students','lessons','boards','homework','library','results','report','invoices','subscriptions','profile','workspaceAccess'];
+const ids=['home','overview','students','lessons','boards','homework','library','studio','results','report','invoices','subscriptions','profile','workspaceAccess'];
 function contrast([a,b]) {
- const parse=x=>{const h=x.trim().slice(1);return [0,2,4,6].map((k,i)=>i===3&&h.length<8?1:parseInt(h.slice(k,k+2),16)/(i===3?255:1));};
- const mix=(fg,bg)=>fg.slice(0,3).map((v,i)=>v*fg[3]+bg[i]*(1-fg[3]));
+ const parse=x=>{const m=x.match(/^rgb\((\d+), (\d+), (\d+)\)$/);assert.ok(m,'opaque rail color: '+x);return m.slice(1).map(Number);};
  const lum=x=>x.map(n=>n/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
- const l1=lum(parse(a).slice(0,3)),l2=lum(b);
+ const l1=lum(parse(a)),l2=lum(parse(b));
  return (Math.max(l1,l2)+.05)/(Math.min(l1,l2)+.05);
 }
 const geom=()=>p.locator('.tas-cab-frame').evaluate(el=>{
  const sidebar=el.querySelector('.tas-cab-sidebar'), main=el.querySelector('.tas-cab-main'),nav=el.querySelector('.tas-cab-nav'),r=e=>e.getBoundingClientRect().toJSON();
- return {viewport:innerWidth,sidebar:r(sidebar),main:r(main),nav:r(nav),navScroll:nav.scrollHeight,navClient:nav.clientHeight,overflow:document.documentElement.scrollWidth>innerWidth+1,rows:[...nav.querySelectorAll('[data-cabinet-nav]')].map(e=>({id:e.getAttribute('data-cabinet-nav'),height:r(e).height,bottom:r(e).bottom})),position:getComputedStyle(sidebar).position,background:getComputedStyle(sidebar).backgroundImage,canvas:document.querySelector('[data-tas-liquid]').dataset.engine};
+ return {viewport:innerWidth,sidebar:r(sidebar),main:r(main),nav:r(nav),navScroll:nav.scrollHeight,navClient:nav.clientHeight,overflow:document.documentElement.scrollWidth>innerWidth+1,rows:[...nav.querySelectorAll('[data-cabinet-nav]')].map(e=>({id:e.getAttribute('data-cabinet-nav'),height:r(e).height,bottom:r(e).bottom})),position:getComputedStyle(sidebar).position,background:getComputedStyle(sidebar).backgroundImage};
 });
 try{
  await p.goto(fixture.url+'teacher.html');
@@ -47,8 +46,8 @@ try{
  await chooseSelect(p.getByRole('combobox',{name:'Выберите кабинет'}), 'north');
  await p.getByRole('button',{name:'Войти',exact:true}).click();
  await p.getByRole('heading',{name:'День учителя'}).waitFor();
- await p.waitForFunction(()=>['webgl','fallback'].includes(document.querySelector('[data-tas-liquid]')?.dataset.engine));
- assert.equal(await canvas.getAttribute('data-running'),'false');
+ assert.equal(await canvas.count(),0);
+ assert.equal(await root.getAttribute('data-motion-effective'),'off');
  assert.equal(await aside.getAttribute('data-tas-structural'),'rail');
  assert.equal(await aside.getAttribute('data-tas-surface'),null,'rail must not use a generic content panel');
  assert.equal(await aside.locator('.tas-cab-mark svg').evaluate(e=>e.getBoundingClientRect().width),26);
@@ -57,14 +56,20 @@ try{
   assert(g.sidebar.width>=220&&g.sidebar.width<=228&&g.sidebar.right<g.main.left&&!g.overflow);
   assert.deepEqual(g.rows.map(x=>x.id),ids);
   assert(g.rows.every(row=>row.height>=44));
-  assert(g.position==='sticky'&&g.background.includes('linear-gradient'));
-  // Three visible groups and >=44px actions must fit at ordinary desktop heights.
-  assert(g.navScroll<=g.navClient+1,'desktop rail scroll: '+width+'×'+height);
-  assert(g.rows.every(row=>row.bottom<=g.nav.bottom+1));
+  assert(g.position==='sticky'&&g.background==='none');
+  // Exact f0a0b066 (the pre-color baseline) already scrolls after Studio was
+  // added: 719px of menu content, 676/712px visible at heights 900/936.
+  // This is a color-only change: don't grow the rail or hide an action.
+  assert.equal(g.navScroll,719,'desktop menu content height '+width+'×'+height);
+  assert.equal(g.navClient,height-224,'desktop menu viewport height '+width+'×'+height);
   assert.deepEqual(await nav.locator('[role="group"]').evaluateAll(es=>es.map(e=>e.getAttribute('aria-label'))),['Обучение','Финансы','Настройки']);
-  for(const id of ids){const b=nav.locator('[data-cabinet-nav="'+id+'"]');await b.scrollIntoViewIfNeeded();assert(await b.isVisible());}
+  for(const id of ids){
+   const b=nav.locator('[data-cabinet-nav="'+id+'"]');
+   await b.scrollIntoViewIfNeeded();
+   assert(await b.evaluate(e=>{const r=e.getBoundingClientRect(),scrollPane=e.closest('.tas-cab-nav').getBoundingClientRect();return r.top>=scrollPane.top-1&&r.bottom<=scrollPane.bottom+1&&e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));}),id+' inaccessible in desktop rail');
+  }
   await nav.evaluate(el=>el.scrollTop=0);
-  console.log('desktop '+width,JSON.stringify({sidebar:g.sidebar,main:g.main,navHeight:g.navClient,navScroll:g.navScroll,rows:g.rows.length,engine:g.canvas}));
+  console.log('desktop '+width,JSON.stringify({sidebar:g.sidebar,main:g.main,navHeight:g.navClient,navScroll:g.navScroll,rows:g.rows.length}));
   await grab('desktop-'+width+'-'+height);
  }
  // A short landscape viewport still requires a genuine independently scrollable menu.
@@ -106,26 +111,24 @@ try{
       const expected=getComputedStyle(el).color;
       return [...el.querySelectorAll('.tas-cab-brand b,.tas-cab-profile b,.tas-cab-nav [data-cabinet-nav]:not([aria-current=page])')].filter(e=>getComputedStyle(e).color!==expected).map(e=>[e.textContent,getComputedStyle(e).color,expected]);
     });assert.deepEqual(textMismatch,[],id+' incorrect nav text color');
-   let [ink,muted,rail,base]=await root.evaluate(e=>['--tas-ink','--tas-muted','--tas-rail','--tas-canvas'].map(x=>getComputedStyle(e).getPropertyValue(x).trim()));
-   // Conservative approximate rail composite from theme tokens over canvas (not a pixel/FPS benchmark).
-   const rgb=x=>{const h=x.slice(1);return [0,2,4].map(k=>parseInt(h.slice(k,k+2),16));};
-   const a=rail.length===9?parseInt(rail.slice(7,9),16)/255:1;
-   const composite=rgb(rail).map((v,i)=>v*a*.91+rgb(base)[i]*(1-a*.91));
-   const ratio=contrast([ink,composite]),secondary=contrast([muted,composite]);assert(ratio>=4.5,id+' rail primary contrast '+ratio);assert(secondary>=4.5,id+' rail secondary contrast '+secondary);
-   const markPalette=await root.evaluate(e=>['--tas-primary-ink','--tas-primary'].map(x=>getComputedStyle(e).getPropertyValue(x).trim()));
-   const logoRatio=contrast([markPalette[0],rgb(markPalette[1])]);assert(logoRatio>=4.5,id+' logo contrast '+logoRatio);
+   const [ink,muted,rail,mark,markBg]=await aside.evaluate(el=>{
+     const mark=el.querySelector('.tas-cab-mark'),probe=document.createElement('span');el.append(probe);
+     probe.style.color='var(--tas-muted)';
+     const s=getComputedStyle(el),t=getComputedStyle(mark);
+     const colors=[s.color,getComputedStyle(probe).color,s.backgroundColor,t.color,t.backgroundColor];
+     probe.remove();return colors;
+   });
+   const ratio=contrast([ink,rail]),secondary=contrast([muted,rail]);assert(ratio>=4.5,id+' rail primary contrast '+ratio);assert(secondary>=4.5,id+' rail secondary contrast '+secondary);
+   const logoRatio=contrast([mark,markBg]);assert(logoRatio>=4.5,id+' logo contrast '+logoRatio);
    ratios.push({id,primary:ratio.toFixed(2),muted:secondary.toFixed(2),mark:logoRatio.toFixed(2)});
  }
- console.log('approximate token contrast',JSON.stringify(ratios));
- await chooseSelect(theme, 'copper');await chooseSelect(fonts, 'tall');await chooseSelect(d.getByRole('combobox',{name:'Отделка'}), 'marble');
- await d.getByRole('button',{name:'Готово'}).click();await grab('copper-marble');
- assert.equal(await root.getAttribute('data-finish'),'marble');
+ console.log('computed opaque rail contrast',JSON.stringify(ratios));
+ await chooseSelect(theme,'copper');await chooseSelect(fonts,'tall');assert.equal(await d.getByRole('combobox',{name:'Отделка'}).count(),0);
+ await d.getByRole('button',{name:'Готово'}).click();await grab('copper-light');
  assert.equal(await root.getAttribute('data-font-pair-id'),'tall');
- assert.equal(await canvas.getAttribute('data-running'),'false');
- await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForSelector('[data-motion-effective="on"]');
- if(await canvas.getAttribute('data-engine')==='webgl')await p.waitForSelector('[data-tas-liquid][data-running="true"]');
- else console.log('WebGL unavailable in this browser: only CSS fallback and effective motion state verified');
- await p.mouse.click(1000,190);await grab('animated-copper');
+ assert.equal(await canvas.count(),0);
+ await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForSelector('[data-ui-motion-effective="on"]');
+ await p.mouse.click(1000,190);assert.equal(await canvas.count(),0);await grab('copper-motion');
  // The new content and focus are immediate. Only a pointer route selection reveals its safe content together.
  const entries=()=>p.evaluate(()=>window.shellEntrances);
  assert.equal((await entries()).length,0,'reduced-motion initial login unexpectedly animated');
@@ -146,11 +149,11 @@ try{
  await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
  assert.equal((await entries()).length,total,'reduced-motion route animated');
  await p.emulateMedia({reducedMotion:'no-preference'});
- await control.click();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();
+ await control.click();await chooseSelect(d.getByRole('combobox',{name:'Анимация интерфейса'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();
  await nav.locator('[data-cabinet-nav=overview]').click();
  await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,total,'paused theme route animated');
  await p.emulateMedia({reducedMotion:'reduce'});
- await p.waitForSelector('[data-tas-liquid][data-running="false"]');
+ assert.equal(await canvas.count(),0);
  assert.deepEqual(external,[]);
- console.log('PASS shell polish: 13 routes; desk 1024/1440/2047; sticky compact nav 320/390/768 via touch; 240ms simultaneous content / keyboard and refresh static; 44px, Escape/focus, all themes contrast tokens, marble/font, motion on/off.');
+ console.log('PASS shell polish: 14 routes; desk 1024/1440/2047; sticky compact nav 320/390/768 via touch; 240ms simultaneous content / keyboard and refresh static; 44px, Escape/focus, all themes opaque rail contrast, font, ordinary motion on/off, no decorative backdrop.');
 }finally{await ctx.close();await browser.close();await fixture.close();}

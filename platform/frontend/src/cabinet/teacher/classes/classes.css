@@ -120,7 +120,7 @@
  min-height:180px;padding:20px;gap:18px;border:1px solid transparent;
  background:var(--tas-surface);box-shadow:0 6px 20px var(--tas-shadow,#07102122);
 }
-.tas-class-card[data-class-state=today]{background:linear-gradient(145deg,color-mix(in srgb,var(--tas-accent) 15%,var(--tas-surface)),var(--tas-surface) 66%);border-color:color-mix(in srgb,var(--tas-accent) 30%,transparent)}
+.tas-class-card[data-class-state=today]{background:var(--tas-lesson-surface,var(--tas-surface));border-color:color-mix(in srgb,var(--tas-lesson-accent,var(--tas-accent)) 30%,var(--tas-surface-edge))}
 .tas-class-card-title{align-items:center;gap:14px}
 .tas-class-avatar{width:58px;height:58px;border-radius:18px;border:0;background:color-mix(in srgb,var(--class-cover) 38%,var(--tas-field));font-size:20px}
 .tas-class-card-title h3{font-size:clamp(1.1rem,1.8vw,1.4rem);font-weight:650}
@@ -137,12 +137,12 @@
 .tas-class-card[data-class-state=today] .tas-class-card-bottom button:hover:not(:disabled){background:var(--tas-primary-active,var(--tas-primary))}
 @media(max-width:690px){.tas-classes-grid{gap:12px}.tas-class-card{min-height:180px;padding:18px}.tas-classes-filter{gap:10px}.tas-class-card-title h3{font-size:1.2rem}}
 [data-tas-appearance] .tas-classes .tas-class-card[data-tas-surface]{
- background:var(--tas-surface-texture,none),var(--tas-matte-surface,none),var(--tas-surface);
- border-color:transparent;box-shadow:0 6px 20px var(--tas-shadow,#07102122);
+ background:var(--tas-surface);
+ border-color:var(--tas-surface-edge);box-shadow:var(--tas-matte-shadow,none);
 }
 [data-tas-appearance] .tas-classes .tas-class-card[data-class-state=today][data-tas-surface]{
- background:var(--tas-surface-texture,none),linear-gradient(145deg,color-mix(in srgb,var(--tas-accent) 15%,var(--tas-surface-strong,var(--tas-surface))),var(--tas-surface) 66%);
- border-color:color-mix(in srgb,var(--tas-accent) 30%,transparent);
+ background:var(--tas-lesson-surface,var(--tas-surface));
+ border-color:color-mix(in srgb,var(--tas-lesson-accent,var(--tas-accent)) 30%,var(--tas-surface-edge));
 }
 
 

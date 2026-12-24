@@ -1,10 +1,9 @@
-/* Shared React shell: a quiet structural rail, with a luminous active lens and
-   a learning-path brand mark. One AppearanceProvider background; no extra renderer. */
+/* Shared React shell: an opaque, quiet rail and one flat active state. */
 .tas-cab-frame{display:grid;grid-template-columns:224px minmax(0,1fr);column-gap:clamp(16px,1.8vw,26px);align-items:start;width:min(100%,1920px);min-height:100dvh;margin:0 auto;padding:20px 24px 24px 22px;box-sizing:border-box;font-family:var(--tas-font,var(--font-body,Plex,Arial,sans-serif));color:var(--tas-ink,var(--ink,#f4f8fc));font-variant-numeric:tabular-nums}
 .tas-cab-frame :where(button,a){color:inherit;font:inherit}.tas-cab-frame :where(button){border:0;cursor:pointer;background:transparent}.tas-cab-frame :where(button:disabled){cursor:not-allowed;opacity:.65}
 .tas-cab-frame :where(button,a):focus-visible{outline:2px solid var(--tas-focus,var(--focus,#c8f1ff));outline-offset:2px}
 .tas-cab-frame .tas-cab-icon{width:18px;height:18px;flex:none}
-[data-tas-appearance] .tas-cab-sidebar,.tas-cab-sidebar{position:sticky;top:20px;height:calc(100dvh - 40px);min-height:0;display:flex;box-sizing:border-box;padding:0;color:var(--tas-ink,#f4f8fc);flex-direction:column;overflow:hidden;border:1px solid color-mix(in srgb,var(--tas-surface-edge,#b4d2eb6b) 65%,transparent);border-radius:var(--tas-radius-panel,24px);background:var(--tas-feature-texture,none),linear-gradient(168deg,color-mix(in srgb,var(--tas-primary,#e8f4ff) 5%,transparent),transparent 26%,color-mix(in srgb,var(--tas-canvas,#111e30) 15%,transparent)),color-mix(in srgb,var(--tas-rail,#1d344c) 91%,transparent);box-shadow:inset 0 1px 0 var(--tas-matte-rim,#edf6ff29),0 18px 36px -12px var(--tas-shadow,#07102164)}
+[data-tas-appearance] .tas-cab-sidebar,.tas-cab-sidebar{position:sticky;top:20px;height:calc(100dvh - 40px);min-height:0;display:flex;box-sizing:border-box;padding:0;color:var(--tas-ink,#f4f8fc);flex-direction:column;overflow:hidden;border:1px solid var(--tas-surface-edge,#dedfe2);border-radius:var(--tas-radius-panel,24px);background:var(--tas-rail,#f5f5f3)}
 .tas-cab-brand-row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px 8px;flex:none}
 .tas-cab-brand{display:flex;gap:10px;align-items:center;min-height:44px;text-align:left;padding:0;min-width:0}
 .tas-cab-sidebar .tas-cab-brand,.tas-cab-sidebar .tas-cab-icon-button,.tas-cab-sidebar .tas-cab-menu{color:var(--tas-ink,#f4f8fc)}
@@ -12,7 +11,7 @@
 .tas-cab-brand b{font:700 22px/1.1 var(--tas-font-heading,var(--font-heading,Manrope,Arial,sans-serif));letter-spacing:-.03em}
 .tas-cab-brand small,.tas-cab-profile small,.tas-cab-crumb{color:var(--tas-muted,var(--muted,#bad0e0))}
 .tas-cab-brand small,.tas-cab-profile small{font-size:12px;line-height:1.15}
-.tas-cab-mark{width:39px;height:39px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--tas-primary,#e8f4ff);color:var(--tas-primary-ink,#152f43);border:1px solid var(--tas-emphasis-edge,var(--tas-surface-edge,#b4d2eb6b));box-shadow:inset 0 1px 0 var(--tas-matte-rim,#edf6ff29),0 6px 12px -6px var(--tas-shadow,#07102164)}
+.tas-cab-mark{width:39px;height:39px;border-radius:12px;display:grid;place-items:center;flex:none;background:var(--tas-primary,#e8f4ff);color:var(--tas-primary-ink,#152f43);border:1px solid transparent}
 .tas-cab-mark .tas-cab-icon{width:26px;height:26px}
 .tas-cab-sidebar-body{display:flex;flex-direction:column;min-height:0;flex:1}
 .tas-cab-nav{display:grid;align-content:start;gap:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--tas-line,#c3ddff3e) transparent;min-height:0;margin:0 10px;border-top:1px solid var(--tas-line,var(--line,#c3ddff3e));padding:5px 3px 4px;scroll-padding-block:5px}
@@ -23,7 +22,7 @@
 .tas-cab-nav-group>span{padding:10px 8px 4px;color:var(--tas-muted);font-size:.8125rem;font-weight:650}
 .tas-cab-nav-group+.tas-cab-nav-group{border-top:1px solid var(--tas-line);margin-top:5px}
 .tas-cab-nav [data-cabinet-nav]:hover:not(:disabled){background:var(--tas-selected,var(--selected,#bbdbf33e));border-color:color-mix(in srgb,var(--tas-surface-edge,#b4d2eb6b) 55%,transparent)}
-.tas-cab-nav [aria-current=page]{font-weight:700;color:var(--tas-selected-ink,var(--tas-ink,#f4f8fc));background:linear-gradient(130deg,var(--tas-matte-highlight,transparent),transparent 72%),var(--tas-selected,var(--selected,#bbdbf33e));border-color:var(--tas-emphasis-edge,var(--tas-surface-edge,#b4d2eb6b));box-shadow:inset 2px 0 0 var(--tas-accent,#d1ebfa),inset 0 1px 0 var(--tas-matte-rim,#edf6ff29),0 4px 10px -5px var(--tas-shadow,#07102164)}
+.tas-cab-nav [aria-current=page]{font-weight:700;color:var(--tas-selected-ink,var(--tas-ink,#f4f8fc));background:var(--tas-selected,var(--selected,#e5f7c5));border-color:var(--tas-emphasis-edge,var(--tas-surface-edge,#c6d6a5))}
 .tas-cab-nav small{font-size:12px;font-weight:700;background:var(--tas-selected,var(--selected,#bbdbf33e));padding:2px 6px;border-radius:8px}
 .tas-cab-sidebar-foot{display:grid;gap:0;margin:auto 12px 0;padding:4px 0 8px;flex:none;border-top:1px solid var(--tas-line,#c3ddff3e)}
 .tas-cab-sidebar-foot .tas-appearance-control,.tas-cab-sidebar-foot .tas-atlas-tools .tas-atlas-refresh{width:100%;text-align:left;background:transparent;border-color:transparent;color:var(--tas-muted,#bad0e0);font-weight:500;min-height:44px}
@@ -41,7 +40,7 @@
 .tas-cab-skip:focus{transform:none}
 @media(max-width:900px){
  .tas-cab-frame{display:block;padding:9px 10px 15px}
- [data-tas-appearance] .tas-cab-sidebar,.tas-cab-sidebar{position:sticky;top:9px;z-index:6;height:auto;max-height:none;overflow:visible;margin-bottom:8px;border-radius:var(--tas-radius-panel,18px);background:var(--tas-feature-texture,none),linear-gradient(168deg,color-mix(in srgb,var(--tas-primary,#e8f4ff) 5%,transparent),transparent 65%),var(--tas-surface-strong,var(--tas-dialog,#20364c))}
+ [data-tas-appearance] .tas-cab-sidebar,.tas-cab-sidebar{position:sticky;top:9px;z-index:6;height:auto;max-height:none;overflow:visible;margin-bottom:8px;border-radius:var(--tas-radius-panel,18px);background:var(--tas-rail,#f5f5f3)}
  .tas-cab-menu{display:grid;flex:none;border:1px solid var(--tas-control-border,var(--tas-surface-edge,#b4d2eb6b));background:var(--tas-field,#132940d1)}
  .tas-cab-brand-row{padding:7px 8px}
  .tas-cab-sidebar-body{position:absolute;inset-inline:0;top:calc(100% + 6px);max-height:calc(100dvh - 85px);border:1px solid var(--tas-surface-edge);border-radius:var(--tas-radius-panel);background:var(--tas-dialog);box-shadow:0 12px 30px var(--tas-shadow);overflow:hidden;visibility:hidden;opacity:0;pointer-events:none}

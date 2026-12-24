@@ -14,13 +14,13 @@ internal sealed class ReactCabinetAssets
     private const string Notice = "FONT_NOTICES.txt";
     private const int StudioCap = 240_000;
     private static readonly Regex StudioSuffix = new(@"\A[A-Za-z0-9_-]{8}\.mjs\z", RegexOptions.CultureInvariant);
-    // Fixed official PDF.js 5.6.205 artifacts. No general extra module permission.
+    // Fixed official PDF.js 6.2.108 artifacts. No general extra module permission.
     private sealed record PinnedPdf(string Name, string Kind, string ContentType, int Bytes, string Sha256);
     private static readonly PinnedPdf[] PdfAssets =
     [
-        new("pdf-preview-5-6-205.mjs", "pdf-reader", "text/javascript", 430304, "2221020ea508479dcc1221f36f2731656339230097c69ba1f78802832c0ad685"),
-        new("pdf-preview-worker-5-6-205.mjs", "pdf-worker", "text/javascript", 1244253, "51a2fd1ea47f1a9b0814e65e0c336c739c54957795ee774e8f93cb81e8028dd1"),
-        new("pdf-preview-license-5-6-205.txt", "pdf-license", "text/plain; charset=utf-8", 10174, "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594")
+        new("pdf-preview-6-2-108.mjs", "pdf-reader", "text/javascript", 454669, "e0be3863c23c8af2305b16548febd58e7f8874a460253317d7771cddbc1c0f6d"),
+        new("pdf-preview-worker-6-2-108.mjs", "pdf-worker", "text/javascript", 1262398, "0613f41490dd6aaceed7a93fbbd38c85e6d6aa60474b6588c6e7709cfbe18cb3"),
+        new("pdf-preview-license-6-2-108.txt", "pdf-license", "text/plain; charset=utf-8", 10174, "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594")
     ];
     private readonly Dictionary<string, Asset> assets;
 
