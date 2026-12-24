@@ -41,11 +41,30 @@ internal static class StudioDeliveryDocument
         return JsonSerializer.SerializeToElement(result, Wire);
     }
 
+    private static JsonElement GeometryConfig(JsonElement config) => JsonSerializer.SerializeToElement(new
+    {
+        label = config.GetProperty("label").GetString(),
+        points = config.GetProperty("points").EnumerateArray().Select(p => new
+        {
+            id = p.GetProperty("id").GetString(), label = p.GetProperty("label").GetString(),
+            x = p.GetProperty("x").GetDouble(), y = p.GetProperty("y").GetDouble()
+        }).ToArray(),
+        lines = config.GetProperty("lines").EnumerateArray().Select(l => new
+        {
+            @from = l.GetProperty("from").GetString(), to = l.GetProperty("to").GetString()
+        }).ToArray(),
+        circles = config.GetProperty("circles").EnumerateArray().Select(c => new
+        {
+            center = c.GetProperty("center").GetString(), radius = c.GetProperty("radius").GetDouble()
+        }).ToArray()
+    }, Wire);
+
     private static JsonElement BlockConfig(string type, JsonElement config) => type switch
     {
         "theory" => JsonSerializer.SerializeToElement(new { text = config.GetProperty("text").GetString() }, Wire),
         "numeric-question" => JsonSerializer.SerializeToElement(new { prompt = config.GetProperty("prompt").GetString() }, Wire),
         "graph" => GraphConfig(config),
+        "geometry" => GeometryConfig(config),
         _ => throw new InvalidOperationException("Unsupported Studio delivery block.")
     };
 

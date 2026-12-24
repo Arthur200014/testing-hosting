@@ -4,11 +4,15 @@ export type StudioParameter={label:string;min:number;max:number;step:number;init
 type StudioBlockBase<T extends string,C>={id:string;type:T;version:1;config:C};
 export type StudioTheory=StudioBlockBase<'theory',{text:string}>;
 export type StudioGraph=StudioBlockBase<'graph',{label:string;points:StudioPoint[];parameter?:StudioParameter}>;
+export type StudioGeometryPoint={id:string;label:string;x:number;y:number};
+export type StudioGeometryConfig={label:string;points:StudioGeometryPoint[];lines:{from:string;to:string}[];circles:{center:string;radius:number}[]};
+export type StudioGeometry=StudioBlockBase<'geometry',StudioGeometryConfig>;
+export const studioGeometryLimits={points:32,lines:48,circles:16,label:24,coordinate:10000,minRadius:1e-6} as const;
 export type StudioNumericPrompt=StudioBlockBase<'numeric-question',{prompt:string}>;
 export type StudioRubric={correctAnswer:number;tolerance:number};
 export type StudioQuestion=StudioNumericPrompt&{rubric:StudioRubric};
-export type StudioBlock=StudioTheory|StudioGraph|StudioQuestion;
-export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioNumericPrompt;
+export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioQuestion;
+export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioNumericPrompt;
 export type StudioBlockType=StudioBlock['type'];
 export type StudioPage={id:string;blocks:StudioBlock[]};
 export type StudioDocument={schemaVersion:1;title:string;pages:StudioPage[]};
@@ -79,6 +83,59 @@ function graph(config:unknown,path:string):StudioDocumentIssue|undefined{
  }
  if(Object.hasOwn(value,'parameter'))return parameter(value.parameter,path+'.parameter');
 }
+function geometry(config:unknown,path:string):StudioDocumentIssue|undefined{
+ const malformed=shape(config,path,['label','points','lines','circles']);
+ if(malformed)return malformed;
+ const value=config as Record<string,unknown>,limit=studioGeometryLimits;
+ const labelIssue=text(value.label,path+'.label',140);
+ if(labelIssue)return labelIssue;
+ if(!count(value.points,1,limit.points))return issue('limit',path+'.points');
+ if(!count(value.lines,0,limit.lines))return issue('limit',path+'.lines');
+ if(!count(value.circles,0,limit.circles))return issue('limit',path+'.circles');
+ // Point identifiers, labels and non-overlapping positions are local to a diagram.
+ const ids=new Set<string>(),labels=new Set<string>(),positions=new Set<string>();
+ for(const [index,entry] of value.points.entries()){
+  const pointPath=path+'.points['+index+']';
+  const pointShape=shape(entry,pointPath,['id','label','x','y']);
+  if(pointShape)return pointShape;
+  const {id,label,x,y}=entry as Record<string,unknown>;
+  const idIssue=validId(id,pointPath+'.id',ids);
+  if(idIssue)return idIssue;
+  const badLabel=text(label,pointPath+'.label',limit.label);
+  if(badLabel)return badLabel;
+  const name=label as string;
+  if(labels.has(name))return issue('duplicate_label',pointPath+'.label');
+  labels.add(name);
+  if(!range(x,-limit.coordinate,limit.coordinate))return issue('invalid_number',pointPath+'.x');
+  if(!range(y,-limit.coordinate,limit.coordinate))return issue('invalid_number',pointPath+'.y');
+  const position=x+'|'+y;
+  if(positions.has(position))return issue('coincident_point',pointPath);
+  positions.add(position);
+ }
+ const lines=new Set<string>();
+ for(const [index,entry] of value.lines.entries()){
+  const linePath=path+'.lines['+index+']';
+  const lineShape=shape(entry,linePath,['from','to']);
+  if(lineShape)return lineShape;
+  const {from,to}=entry as Record<string,unknown>;
+  if(typeof from!=='string'||typeof to!=='string'||!ids.has(from)||!ids.has(to)||from===to)return issue('invalid_reference',linePath);
+  const key=[from,to].sort().join('|'); // point IDs cannot contain "|" 
+  if(lines.has(key))return issue('duplicate_shape',linePath);
+  lines.add(key);
+ }
+ const circles=new Set<string>();
+ for(const [index,entry] of value.circles.entries()){
+  const circlePath=path+'.circles['+index+']';
+  const circleShape=shape(entry,circlePath,['center','radius']);
+  if(circleShape)return circleShape;
+  const {center,radius}=entry as Record<string,unknown>;
+  if(typeof center!=='string'||!ids.has(center))return issue('invalid_reference',circlePath+'.center');
+  if(!range(radius,limit.minRadius,limit.coordinate))return issue('invalid_number',circlePath+'.radius');
+  const key=center+'|'+radius;
+  if(circles.has(key))return issue('duplicate_shape',circlePath);
+  circles.add(key);
+ }
+}
 function templatePoints():StudioPoint[]{
  return Array.from({length:49},(_,index)=>{const x=(index-24)/8;return {x,y:x*x};});
 }
@@ -86,6 +143,12 @@ function templatePoints():StudioPoint[]{
 export const studioRegistry={
  theory:{version:1,label:'Теория',validate:theory,create:(id:string):StudioTheory=>({id,type:'theory',version:1,config:{text:'Запишите объяснение понятия или разбор примера.'}})},
  'numeric-question':{version:1,label:'Вопрос с числом',validate:question,create:(id:string):StudioQuestion=>({id,type:'numeric-question',version:1,config:{prompt:'Введите числовой ответ.'},rubric:{correctAnswer:0,tolerance:0}})},
+ geometry:{version:1,label:'Геометрический чертёж',validate:geometry,create:(id:string):StudioGeometry=>({id,type:'geometry',version:1,config:{
+  label:'Треугольник ABC, вписанный в окружность',
+  points:[{id:'p-a',label:'A',x:-3,y:0},{id:'p-b',label:'B',x:3,y:0},{id:'p-c',label:'C',x:0,y:3},{id:'p-o',label:'O',x:0,y:0}],
+  lines:[{from:'p-a',to:'p-b'},{from:'p-b',to:'p-c'},{from:'p-c',to:'p-a'}],
+  circles:[{center:'p-o',radius:3}]
+ }})},
  graph:{version:1,label:'График',validate:graph,create:(id:string):StudioGraph=>({id,type:'graph',version:1,config:{label:'График y = x²',points:templatePoints(),parameter:{label:'a',min:-2,max:8,step:.25,initial:2}}})},
 } as const;
 export function createStudioBlock(type:StudioBlockType,id:string):StudioBlock{return studioRegistry[type].create(id);}

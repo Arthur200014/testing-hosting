@@ -1,4 +1,5 @@
 import {useId,useState,type CSSProperties,type ReactNode} from 'react';
+import {StudioGeometryFigure} from './geometry';
 import {matchesStudioPreviewRubric,parseStudioNumericAnswer,validateStudioDocument,validateStudioPublishedView,type StudioDocument,type StudioGraph,type StudioNumericPrompt,type StudioParameter,type StudioPublishedView,type StudioRubric,type StudioVisibleBlock} from './document';
 
 export type StudioRendererProps={
@@ -103,6 +104,7 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
 
 type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
+ geometry:({block})=><StudioGeometryFigure config={block.config}/>,
  theory:({block})=><section data-studio-block="theory" aria-label="Теория" style={card}><p style={textStyle}>{block.config.text}</p></section>,
  graph:({block,parameterValues,onParameter,readOnly,readOnlyParameters})=><Graph key={JSON.stringify(block.config.parameter??null)} block={block} remembered={parameterValues&&Object.hasOwn(parameterValues,block.id)?parameterValues[block.id]:undefined} onParameter={onParameter} readOnly={readOnly||readOnlyParameters}/>,
  'numeric-question':({block,mode,onAnswer,answerValues,onAnswerChange,readOnly,readOnlyAnswers})=><Question block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioNumericPrompt&{rubric:StudioRubric}).rubric:undefined} onAnswer={mode==='student'?onAnswer:undefined} answer={answerValues&&Object.hasOwn(answerValues,block.id)?answerValues[block.id]:undefined} onAnswerChange={onAnswerChange} readOnly={readOnly||readOnlyAnswers}/>,
@@ -111,6 +113,7 @@ function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
   case 'theory':return components.theory({...props,block});
   case 'graph':return components.graph({...props,block});
+  case 'geometry':return components.geometry({...props,block});
   case 'numeric-question':return components['numeric-question']({...props,block});
  }
 }

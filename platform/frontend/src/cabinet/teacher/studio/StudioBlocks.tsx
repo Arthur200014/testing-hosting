@@ -1,8 +1,9 @@
 import {useEffect,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
-import {studioRegistry,type StudioBlock,type StudioBlockType} from '../../shared/studio/document';
+import {TasSelect} from '../../shared/TasSelect';
+import {studioGeometryLimits,studioRegistry,type StudioBlock,type StudioBlockType,type StudioGeometry} from '../../shared/studio/document';
 
-export const blockLabels:Record<StudioBlockType,string>={theory:studioRegistry.theory.label,graph:studioRegistry.graph.label,'numeric-question':studioRegistry['numeric-question'].label};
+export const blockLabels:Record<StudioBlockType,string>={theory:studioRegistry.theory.label,graph:studioRegistry.graph.label,geometry:studioRegistry.geometry.label,'numeric-question':studioRegistry['numeric-question'].label};
 
 function readNumber(value:string){
  const v=value.trim().replace(',','.');
@@ -40,10 +41,74 @@ function GraphForm({block,onChange}:{block:Extract<StudioBlock,{type:'graph'}>;o
  </>;
 }
 
+function GeometryForm({block,onChange}:{block:StudioGeometry;onChange:(block:StudioBlock)=>void}){
+ const {config}=block,{points,lines,circles}=config,limit=studioGeometryLimits;
+ const change=(patch:Partial<typeof config>)=>onChange({...block,config:{...config,...patch}});
+ function addPoint(){
+  const taken=new Set(points.map(p=>p.x+'|'+p.y)),labels=new Set(points.map(p=>p.label));
+  let pos:{x:number;y:number}|undefined;
+  for(let y=-4;y<=4&&!pos;y++)for(let x=-4;x<=4;x++)if(!taken.has(x+'|'+y)){pos={x,y};break;}
+  let n=1;while(labels.has('P'+n))n++;
+  if(pos&&points.length<limit.points)change({points:[...points,{id:crypto.randomUUID(),label:'P'+n,...pos}]});
+ }
+ const lineKeys=new Set(lines.map(l=>[l.from,l.to].sort().join('|')));
+ const availableLine=points.flatMap((p,i)=>points.slice(i+1).map(q=>({from:p.id,to:q.id}))).find(l=>!lineKeys.has([l.from,l.to].sort().join('|')));
+ function addCircle(){
+  const center=points[0]?.id;
+  if(!center||circles.length>=limit.circles)return;
+  let radius=1;while(circles.some(c=>c.center===center&&c.radius===radius))radius++;
+  change({circles:[...circles,{center,radius}]});
+ }
+ function removePoint(id:string){
+  if(points.length<=1)return;
+  change({points:points.filter(p=>p.id!==id),lines:lines.filter(l=>l.from!==id&&l.to!==id),circles:circles.filter(c=>c.center!==id)});
+ }
+ const pointOptions=()=>points.map(p=><option key={p.id} value={p.id}>{p.label}</option>);
+ return <>
+  <label>Подпись чертежа<input required maxLength={140} value={config.label} onChange={e=>change({label:e.target.value})}/></label>
+  <details className="tas-studio-points">
+   <summary>Точки · {points.length}</summary>
+   <p>Положение точки задаётся двумя координатами; её удаление также удаляет связанные отрезки и окружности.</p>
+   {points.map((point,index)=><div key={point.id} className="tas-studio-actions">
+    <div className="tas-studio-parameter" style={{minWidth:0,flex:1}}>
+     <label>Имя точки {index+1}<input required maxLength={limit.label} value={point.label} onChange={e=>{const label=e.target.value;change({points:points.map(p=>p.id===point.id?{...p,label}:p)});}}/></label>
+     <NumberField label={'X · точка '+(index+1)} value={point.x} onChange={x=>change({points:points.map(p=>p.id===point.id?{...p,x}:p)})}/>
+     <NumberField label={'Y · точка '+(index+1)} value={point.y} onChange={y=>change({points:points.map(p=>p.id===point.id?{...p,y}:p)})}/>
+    </div>
+    <IconButton icon="trash" tone="danger" label={'Удалить точку '+(index+1)} disabled={points.length<=1} onClick={()=>removePoint(point.id)}/>
+   </div>)}
+   <Button disabled={points.length>=limit.points} onClick={addPoint}>Добавить точку</Button>
+  </details>
+  <details className="tas-studio-points">
+   <summary>Отрезки · {lines.length}</summary>
+   {lines.map((l,i)=><div className="tas-studio-actions" key={i}>
+    <div className="tas-studio-parameter" style={{minWidth:0,flex:1}}>
+     <label>Начало отрезка {i+1}<TasSelect value={l.from} aria-label={'Начало отрезка '+(i+1)} onChange={e=>{const from=e.target.value;change({lines:lines.map((line,j)=>j===i?{...line,from}:line)});}}>{pointOptions()}</TasSelect></label>
+     <label>Конец отрезка {i+1}<TasSelect value={l.to} aria-label={'Конец отрезка '+(i+1)} onChange={e=>{const to=e.target.value;change({lines:lines.map((line,j)=>j===i?{...line,to}:line)});}}>{pointOptions()}</TasSelect></label>
+    </div>
+    <IconButton icon="trash" tone="danger" label={'Удалить отрезок '+(i+1)} onClick={()=>change({lines:lines.filter((_,j)=>i!==j)})}/>
+   </div>)}
+   <Button disabled={lines.length>=limit.lines||!availableLine} onClick={()=>{if(availableLine)change({lines:[...lines,availableLine]});}}>Добавить отрезок</Button>
+  </details>
+  <details className="tas-studio-points">
+   <summary>Окружности · {circles.length}</summary>
+   {circles.map((c,i)=><div className="tas-studio-actions" key={i}>
+    <div className="tas-studio-parameter" style={{minWidth:0,flex:1}}>
+     <label>Центр окружности {i+1}<TasSelect value={c.center} aria-label={'Центр окружности '+(i+1)} onChange={e=>{const center=e.target.value;change({circles:circles.map((circle,j)=>j===i?{...circle,center}:circle)});}}>{pointOptions()}</TasSelect></label>
+     <NumberField label={'Радиус окружности '+(i+1)} value={c.radius} onChange={radius=>change({circles:circles.map((circle,j)=>j===i?{...circle,radius}:circle)})}/>
+    </div>
+    <IconButton icon="trash" tone="danger" label={'Удалить окружность '+(i+1)} onClick={()=>change({circles:circles.filter((_,j)=>j!==i)})}/>
+   </div>)}
+   <Button disabled={circles.length>=limit.circles} onClick={addCircle}>Добавить окружность</Button>
+  </details>
+ </>;
+}
+
 export function StudioBlockFields({block,onChange}:{block:StudioBlock;onChange:(value:StudioBlock)=>void}){
  switch(block.type){
   case 'theory':return <label>Текст объяснения<textarea required maxLength={8000} rows={4} value={block.config.text} onChange={e=>onChange({...block,config:{text:e.target.value}})}/></label>;
   case 'graph':return <GraphForm block={block} onChange={onChange}/>;
+  case 'geometry':return <GeometryForm block={block} onChange={onChange}/>;
   case 'numeric-question':return <>
    <label>Вопрос<textarea required maxLength={2000} rows={3} value={block.config.prompt} onChange={e=>onChange({...block,config:{prompt:e.target.value}})}/></label>
    <div className="tas-studio-parameter">

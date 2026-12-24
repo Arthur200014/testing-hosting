@@ -35,7 +35,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes'
+          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -86,3 +86,9 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: node platform/frontend/studio-history-browser.mjs
+      - name: Structured geometry editor, drawing scale and validation
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node --test platform/frontend/studio-geometry.test.mjs
+          node platform/frontend/studio-geometry-browser.mjs

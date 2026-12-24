@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "TAS Studio lesson document v1 (teacher)",
-  "$comment": "Only teacher draft/preview/publish may carry rubrics. Runtime validators additionally enforce the 64 KiB UTF-8 byte limit, globally unique IDs, text safety, total blocks, graph point order, bounded minimum nonzero scalar magnitude (1e-12), and slider step alignment. Do not send this teacher document to students.",
+  "$comment": "Only teacher draft/preview/publish may carry rubrics. Runtime validators additionally enforce the 64 KiB UTF-8 byte limit, globally unique IDs, text safety, total blocks, graph point order, local geometry point/shape uniqueness and references, bounded minimum nonzero scalar magnitude (1e-12), and slider step alignment. Do not send this teacher document to students.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "title", "pages"],
@@ -28,7 +28,8 @@
             "oneOf": [
               { "$ref": "#/$defs/theory" },
               { "$ref": "#/$defs/question" },
-              { "$ref": "#/$defs/graph" }
+              { "$ref": "#/$defs/graph" },
+              { "$ref": "#/$defs/geometry" }
             ]
           }
         }
@@ -83,6 +84,49 @@
               }
             },
             "parameter": { "$ref": "#/$defs/parameter" }
+          }
+        }
+      }
+    },
+    "geometry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "type", "version", "config"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "type": { "const": "geometry" }, "version": { "const": 1 },
+        "config": {
+          "type": "object", "additionalProperties": false,
+          "required": ["label", "points", "lines", "circles"],
+          "properties": {
+            "label": { "$ref": "#/$defs/label" },
+            "points": {
+              "type": "array", "minItems": 1, "maxItems": 32,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["id", "label", "x", "y"],
+                "properties": {
+                  "id": { "$ref": "#/$defs/id" },
+                  "label": { "type": "string", "minLength": 1, "maxLength": 24 },
+                  "x": { "type": "number", "minimum": -10000, "maximum": 10000 },
+                  "y": { "type": "number", "minimum": -10000, "maximum": 10000 }
+                }
+              }
+            },
+            "lines": {
+              "type": "array", "minItems": 0, "maxItems": 48,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["from", "to"],
+                "properties": { "from": { "$ref": "#/$defs/id" }, "to": { "$ref": "#/$defs/id" } }
+              }
+            },
+            "circles": {
+              "type": "array", "minItems": 0, "maxItems": 16,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["center", "radius"],
+                "properties": {
+                  "center": { "$ref": "#/$defs/id" },
+                  "radius": { "type": "number", "minimum": 0.000001, "maximum": 10000 }
+                }
+              }
+            }
           }
         }
       }

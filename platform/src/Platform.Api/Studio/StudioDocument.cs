@@ -27,6 +27,7 @@ internal static partial class StudioDocument
             [("theory", 1)] = ValidateTheory,
             [("numeric-question", 1)] = ValidateQuestion,
             [("graph", 1)] = ValidateGraph,
+            [("geometry", 1)] = ValidateGeometry,
         };
 
     // Stable diagnostics contain only fixed field names and array offsets, never supplied text/keys.
@@ -65,7 +66,8 @@ internal static partial class StudioDocument
                 // ValueEquals avoids allocating or decoding an attacker-supplied type string.
                 var type = typeValue.ValueEquals("theory") ? "theory" :
                     typeValue.ValueEquals("numeric-question") ? "numeric-question" :
-                    typeValue.ValueEquals("graph") ? "graph" : string.Empty;
+                    typeValue.ValueEquals("graph") ? "graph" :
+                    typeValue.ValueEquals("geometry") ? "geometry" : string.Empty;
                 if (!Registry.TryGetValue((type, 1), out var validator)) return Issue("unknown_type", blockPath + ".type");
                 var required = type == "numeric-question" ? new[] { "id", "type", "version", "config", "rubric" } :
                     ["id", "type", "version", "config"];
