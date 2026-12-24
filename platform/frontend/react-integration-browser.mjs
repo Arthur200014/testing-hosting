@@ -125,6 +125,7 @@ async function teacherPass(page){
  await sensitive(page);report.push('Teacher: canonical preflight → restore retry → rejected login → real workspace picker → single ready root');
  const teacherTheme=await appearanceOf(page);
  await home(page).getByRole('heading',{name:new RegExp(teacherRows.north.teacher)}).waitFor();
+ assert.ok(await home(page).locator('.th-hero-mark svg').evaluate(e=>e.getBoundingClientRect().width>=80),'large Home brand mark must not inherit sidebar glyph size');
  const subscriptions=home(page).getByRole('region',{name:'Кто должен оплатить'});
  await subscriptions.getByText('Абонемент исчерпан',{exact:true}).waitFor();
  await subscriptions.getByRole('button',{name:'Открыть класс',exact:true}).click();

@@ -64,7 +64,7 @@ export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=fal
  return <div data-tas-react-teacher-home className="tas-home-route">
   <header className="tas-home-hero" data-tas-surface data-tas-tone="lesson">
    <div><p className="th-kicker"><Icon name="calendar"/>{formatDay(today)}</p><h1>{greeting(now)}{teacherLabel?', '+teacherLabel:''}!</h1></div>
-   <span className="th-hero-mark" aria-hidden="true"><Icon name="learningPath" kind="nav"/></span>
+   <span className="th-hero-mark" aria-hidden="true"><Icon name="learningPath" kind="material"/></span>
   </header>
   {error&&<p role="alert" className="th-error">{error}</p>}
   {narrow&&selected&&<section ref={mobileNext} className="th-panel tas-home-mobile-next" data-tas-surface aria-label="Выбранный урок" data-home-mobile-selected={selected.id}><span className="th-mobile-time">{selected.time.split(/[–—-]/)[0]}</span><div>{status(selected)&&<p className="th-kicker">{status(selected)}</p>}<strong>{selected.name}</strong></div>{button(lessonButton(selected),rowAction(selected),true)}</section>}
