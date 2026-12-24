@@ -32,6 +32,10 @@ internal static class AiGatewayModule
             sp.GetRequiredService<IWebHostEnvironment>().IsEnvironment("IntegrationTests")
                 ? new FixtureAiLocalWorker()
                 : new ChildAiLocalWorker(ChildAiLocalWorker.ProductionWorker));
+        builder.Services.AddSingleton<IAiStudioWorker>(sp =>
+            sp.GetRequiredService<IWebHostEnvironment>().IsEnvironment("IntegrationTests")
+                ? new FixtureAiStudioWorker()
+                : new ChildAiStudioWorker(ChildAiLocalWorker.ProductionWorker));
         builder.Services.AddHostedService<AiQueueCoordinator>();
     }
 }
@@ -44,10 +48,11 @@ internal sealed class AiQueueCoordinator : BackgroundService
     private readonly IConfiguration config;
     private readonly IWebHostEnvironment environment;
     private readonly IAiLocalWorker worker;
+    private readonly IAiStudioWorker studioWorker;
     private readonly ILogger<AiQueueCoordinator> logger;
     public AiQueueCoordinator(IConfiguration config, IWebHostEnvironment environment, IAiLocalWorker worker,
-        ILogger<AiQueueCoordinator> logger)
-    { this.config = config; this.environment = environment; this.worker = worker; this.logger = logger; }
+        IAiStudioWorker studioWorker, ILogger<AiQueueCoordinator> logger)
+    { this.config = config; this.environment = environment; this.worker = worker; this.studioWorker=studioWorker; this.logger = logger; }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -66,7 +71,7 @@ internal sealed class AiQueueCoordinator : BackgroundService
             };
             await using var data = NpgsqlDataSource.Create(connection.ConnectionString);
             var queue = new PostgresBackgroundJobQueue(data, BackgroundQueueSchema.Ai);
-            var runner = new BackgroundJobRunner(queue, [new AiJobHandler(data, worker)], TimeProvider.System,
+            var runner = new BackgroundJobRunner(queue, [new AiJobHandler(data, worker),new AiStudioGenerationHandler(data,studioWorker)], TimeProvider.System,
                 new(TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(3), TimeSpan.FromMilliseconds(300)));
             var after = Guid.Empty;
             var failures = 0;

@@ -8,7 +8,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "teacher-studio-B9tyaG5e.mjs"
+      "studio": "teacher-studio-C1Y433Sq.mjs"
     },
     "student": {
       "script": "student-react.mjs",
@@ -161,14 +161,14 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 935367,
-      "sha256": "ab81228cd10dabb3fdd984e6002b584d78c1ff612827bc92636105b18908ddfa",
+      "bytes": 935783,
+      "sha256": "abc7bfbd595732aae1d5c381c56eda50c1eb46917891026c91a01004ddcef87d",
       "kind": "script"
     },
     {
-      "fileName": "teacher-studio-B9tyaG5e.mjs",
-      "bytes": 127347,
-      "sha256": "b6678ba3e5145d2f04e500a44ca37e661bd143dedc2af1e7b93bd7b16491cb00",
+      "fileName": "teacher-studio-C1Y433Sq.mjs",
+      "bytes": 147398,
+      "sha256": "d4fbacc49d5533bc6f42c45ced10a8ed01714849fff3bd0bacddb76dcab71e4f",
       "kind": "studio-script"
     }
   ],

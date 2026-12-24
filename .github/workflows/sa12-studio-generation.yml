@@ -1,0 +1,67 @@
+name: SA-12 Studio generation
+on:
+  push:
+    branches: [main, 'codex/sa12-*']
+    paths:
+      - 'platform/src/Platform.Api/AI/**'
+      - 'platform/src/Platform.Api/Studio/**'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*StudioGeneration*'
+      - 'platform/src/Platform.BackgroundWorker/**'
+      - 'platform/frontend/src/cabinet/teacher/studio/**'
+      - 'platform/frontend/*studio-generation*'
+      - 'platform/tests/Platform.Api.IntegrationTests/*Sa12*'
+      - '.github/workflows/sa12-studio-generation.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sa12-generation-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Actual PostgreSQL gateway, artifact integrity, provenance and materialization
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~Sa12|FullyQualifiedName~StudioGenerationTemplateTests|FullyQualifiedName~Sa11AiGatewayAtomicReservationLeaseRecoveryAndZeroCost|FullyQualifiedName~RestrictedEndpointInventory'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Production-project local generation worker CLI
+        run: |
+          dotnet publish platform/src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj -c Release -o "$RUNNER_TEMP/sa12-worker" /p:UseAppHost=false
+          python3 platform/tests/verify_sa12_local_worker.py dotnet "$RUNNER_TEMP/sa12-worker/Platform.BackgroundWorker.dll"
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix platform/frontend
+      - run: npm --prefix platform/frontend run typecheck
+      - name: Rebuild and compare committed React assets
+        run: |
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/sa12-committed-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          for file in "$RUNNER_TEMP/sa12-committed-dist"/*; do
+            cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
+          done
+      - run: node --test platform/frontend/studio-generation-api.test.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Studio local generation, preview, explicit editable draft and existing publication
+        working-directory: platform/frontend
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node studio-generation-browser.mjs
+          node studio-workflow-browser.mjs

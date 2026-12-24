@@ -184,7 +184,10 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    }
    // Studio exposes a bounded set of deliberate conflict codes, never server exception text.
    let code:string|undefined;
-   if(path.startsWith('teacher/studio/')&&[400,409,413].includes(response.status)){
+   if(path.startsWith('teacher/studio/generations')&&[400,404,409,413,429,503].includes(response.status)){
+    const value=await response.json().catch(()=>null);
+    if(['invalid_spec','generation_unavailable','generation_conflict','generation_not_ready','generation_invalid','generation_materialized','generation_author_unavailable','lesson_id_conflict','ai_quota_exceeded','ai_worker_unavailable','not_found'].includes(value?.code))code=value.code;
+   }else if(path.startsWith('teacher/studio/')&&[400,409,413].includes(response.status)){
     const value=await response.json().catch(()=>null);
     if(['revision_conflict','lesson_limit','version_limit','invalid_document','request_too_large','material_unavailable','attach_class_materials_first'].includes(value?.code))code=value.code;
    }

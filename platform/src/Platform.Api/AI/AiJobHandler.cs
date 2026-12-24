@@ -33,7 +33,7 @@ internal sealed class AiJobHandler(NpgsqlDataSource data, IAiLocalWorker worker)
         // paid request are inherited by this handler or activated here.
     }
 
-    private static bool TryRequest(string payload, out Guid requestId)
+    internal static bool TryRequest(string payload, out Guid requestId)
     {
         requestId = Guid.Empty;
         try

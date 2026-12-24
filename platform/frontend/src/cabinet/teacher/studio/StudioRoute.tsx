@@ -1,3 +1,4 @@
+import {StudioGenerationDialog} from './StudioGenerationDialog';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
@@ -31,7 +32,7 @@ function StudioDialog({title,children,onClose,busy=false}:{title:string;children
  </dialog>;
 }
 
-function StudioCatalogue({api,onOpen,onNew}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:boolean)=>void}){
+function StudioCatalogue({api,onOpen,onNew,onGenerate}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:boolean)=>void;onGenerate:()=>void}){
  const [state,setState]=useState<ReadState<StudioLessonRow[]>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -46,7 +47,7 @@ function StudioCatalogue({api,onOpen,onNew}:{api:StudioApi;onOpen:(selected:Sele
  return <>
   <header className="tas-studio-actions">
    <div><h1>TAS Studio</h1><p>Соберите интерактивный урок из объяснения, графика и вопроса.</p></div>
-   {state.status==='ready'&&<div className="tas-studio-actions"><Button onClick={()=>onNew(true)}>Урок с параметром</Button><Button variant="primary" onClick={()=>onNew(false)}>Новый урок</Button></div>}
+   {state.status==='ready'&&<div className="tas-studio-actions"><Button onClick={onGenerate}>Сгенерировать урок</Button><Button onClick={()=>onNew(true)}>Урок с параметром</Button><Button variant="primary" onClick={()=>onNew(false)}>Новый урок</Button></div>}
   </header>
   {state.status==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
   {state.status==='error'&&<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
@@ -258,7 +259,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
 
 export function TeacherStudioRoute({host}:{host:TeacherCabinetController}){
  const api=useMemo(()=>createStudioApi(host.authorizedRequest),[host]);
- const [selected,setSelected]=useState<Selected|null>(null),[room,setRoom]=useState(()=>studioSessionId(location.hash));
+ const [selected,setSelected]=useState<Selected|null>(null),[generation,setGeneration]=useState(false),[generationBusy,setGenerationBusy]=useState(false),[room,setRoom]=useState(()=>studioSessionId(location.hash));
  useEffect(()=>{
   const sync=()=>setRoom(studioSessionId(location.hash));
   window.addEventListener('hashchange',sync);
@@ -271,8 +272,9 @@ export function TeacherStudioRoute({host}:{host:TeacherCabinetController}){
   setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});
  }
  return <div data-tas-studio className="tas-studio">
-  {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start}/>:selected.kind==='new'?
+  {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)}/>:selected.kind==='new'?
    <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back}/>:
    <OpenStudioDraft key={selected.id} api={api} lessonId={selected.id} host={host} onBack={back}/>}
+  {generation&&!room&&!selected&&<StudioDialog title="Создание по шаблону" busy={generationBusy} onClose={()=>setGeneration(false)}><StudioGenerationDialog host={host} onBusy={setGenerationBusy} onOpen={id=>{setGeneration(false);setSelected({kind:'saved',id});}}/></StudioDialog>}
  </div>;
 }

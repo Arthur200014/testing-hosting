@@ -233,7 +233,7 @@ internal static class AiGradeQueue
     {
         await using var query = data.CreateCommand("""
             SELECT workspace_id FROM tas_background_sa11.jobs
-            WHERE kind='sa11.homework.grade.v1' AND ((state='queued' AND available_at<=statement_timestamp()) OR
+            WHERE kind IN ('sa11.homework.grade.v1','sa12.studio.generate.v1') AND ((state='queued' AND available_at<=statement_timestamp()) OR
               (state='running' AND lease_expires_at<=statement_timestamp()))
             ORDER BY (workspace_id<=@after),workspace_id,available_at,job_id LIMIT 1
             """);
