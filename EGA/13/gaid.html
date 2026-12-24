@@ -1520,6 +1520,7 @@ window.MathJax={
       card.dataset.practiceIndex="0";const box=$(".practice-solution",card),show=$("[data-practice-show]",card);if(box){box.hidden=true;show.textContent="Показать решение";$$('.practice-solution-step',box).forEach(x=>x.classList.remove('shown'));const next=$("[data-practice-next]",box);if(next){next.disabled=false;next.textContent="Следующий шаг"}}
       if(window.__guideLatexify)window.__guideLatexify(wrap);if(emit)window.dispatchEvent(new CustomEvent("guide:bgenerator",{detail:{seed}}));
     }
+    if(new URLSearchParams(location.search).get("tas")==="1")window.__tasGuideRenderBGenerator=(wrap,seed)=>renderBGenerator(wrap,seed,false);
     function initBGenerator(){const wrap=$("[data-b-generator]");if(!wrap)return;renderBGenerator(wrap,Number(wrap.dataset.genSeed)||173,false);document.addEventListener("click",e=>{const b=e.target.closest("[data-b-generate]");if(!b)return;const w=b.closest("[data-b-generator]");renderBGenerator(w,Date.now()%2147483647,true)})}
     function initPractice(){
       document.addEventListener("click",e=>{
@@ -1701,7 +1702,7 @@ window.MathJax={
   window.__guideApplyChapterStates=()=>{sections.forEach(s=>{s.classList.remove("chapter-collapsed");refreshChapter(s)})};
 
   const overlay=$("#circleReferenceOverlay"),openBtn=$("#circleReferenceBtn"),closeBtn=$("#circleReferenceClose");
-  function setCircle(open,{emit=false}={}){overlay.hidden=!open;openBtn.setAttribute("aria-pressed",String(open));document.documentElement.classList.toggle("circle-reference-open",open);if(emit)window.dispatchEvent(new CustomEvent("guide:circlechange",{detail:{open}}))}
+  function setCircle(open,{emit=false}={}){if(emit&&new URLSearchParams(location.search).get("tas")==="1"&&!window.__tasGuideCanWrite?.())return;overlay.hidden=!open;openBtn.setAttribute("aria-pressed",String(open));document.documentElement.classList.toggle("circle-reference-open",open);if(emit)window.dispatchEvent(new CustomEvent("guide:circlechange",{detail:{open}}))}
   openBtn.addEventListener("click",()=>setCircle(overlay.hidden,{emit:true}));closeBtn.addEventListener("click",()=>setCircle(false,{emit:true}));overlay.addEventListener("click",e=>{if(e.target===overlay)setCircle(false,{emit:true})});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!overlay.hidden)setCircle(false,{emit:true})});
   window.__guideSetCircleOpen=(open)=>setCircle(Boolean(open),{emit:false});window.__guideCircleOpen=()=>!overlay.hidden;
 
@@ -1754,6 +1755,11 @@ window.MathJax={
   "use strict";
   const APP_ID = "ege13-guide-corporation-equations-v9";
   const SCHEMA_VERSION = 3;
+  const tasMode=new URLSearchParams(location.search).get('tas')==='1';
+  let earlyTasEvent=null,tasAdapter=null,tasApi=null,tasNotice=null,tasStatus='syncing',tasError=false,tasBusy=false,tasEffectId=null;
+  const pendingTas=[];
+  function captureTasEvent(event){if(earlyTasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;earlyTasEvent=event;}
+  if(tasMode){window.__tasGuideCanWrite=()=>!!tasAdapter?.canWrite()&&!tasBusy;window.addEventListener('message',captureTasEvent);}
   const FIXED_SESSION_ID = "currentSession";
   const HOST_SAVE_KEY = `${APP_ID}:host`;
   const STUDENT_SAVE_KEY = `${APP_ID}:student`;
@@ -1765,10 +1771,10 @@ window.MathJax={
   const clone = obj => obj == null ? obj : JSON.parse(JSON.stringify(obj));
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const randomId = (prefix="id") => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`;
-  const localGet = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
-  const localSet = (key,value) => { try { localStorage.setItem(key,value); } catch {} };
-  const sessionGet = (key) => { try { return sessionStorage.getItem(key); } catch { return null; } };
-  const sessionSet = (key,value) => { try { sessionStorage.setItem(key,value); } catch {} };
+  const localGet = (key) => { try { return tasMode?null:localStorage.getItem(key); } catch { return null; } };
+  const localSet = (key,value) => { try { if(!tasMode)localStorage.setItem(key,value); } catch {} };
+  const sessionGet = (key) => { try { return tasMode?null:sessionStorage.getItem(key); } catch { return null; } };
+  const sessionSet = (key,value) => { try { if(!tasMode)sessionStorage.setItem(key,value); } catch {} };
   const getJSON = (key, fallback=null) => { try { const v=localGet(key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } };
   const setJSON = (key, value) => { try { localSet(key, JSON.stringify(value)); } catch {} };
   let browserClientId = sessionGet(CLIENT_ID_KEY);
@@ -1809,7 +1815,7 @@ window.MathJax={
 
   function setMessage(el, text, kind="") { el.textContent=text||""; el.classList.toggle("ok",kind==="ok"); el.classList.toggle("err",kind==="err"); }
   function showOnly(which){ roleChoice.hidden=which!=="roles"; teacherForm.hidden=which!=="teacher"; teacherChoice.hidden=which!=="teacherChoice"; studentForm.hidden=which!=="student"; }
-  function openModal(){ modal.hidden=false; showOnly("roles"); setMessage(teacherMsg,""); setMessage(studentMsg,""); }
+  function openModal(){ if(tasMode)return;modal.hidden=false; showOnly("roles"); setMessage(teacherMsg,""); setMessage(studentMsg,""); }
   function closeModal(){ modal.hidden=true; }
   launcher.addEventListener("click", openModal);
   $("#sharedPanelToggle")?.addEventListener("click",()=>{panel.classList.toggle("compact");const compact=panel.classList.contains("compact");$("#sharedPanelToggle").textContent=compact?"⋯":"−";$("#sharedPanelToggle").setAttribute("aria-label",compact?"Развернуть панель":"Свернуть панель")});
@@ -1842,6 +1848,7 @@ window.MathJax={
   $("#teacherCodeInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("#teacherCodeSubmit").click()});
 
   function prepareData(){
+    if(tasMode)throw Error("Авторизация выполняется только в TAS");
     return dataPromise??=import(sharedBase+'platform-data.js').then(({createPlatformData})=>{
       data=createPlatformData();
       identityStore=data.createIdentity({key:STUDENT_SAVE_KEY,
@@ -1857,6 +1864,7 @@ window.MathJax={
     }).catch(error=>{dataPromise=null;throw error});
   }
   function prepareLesson(){
+    if(tasMode)throw Error("Урок открыт в TAS");
     return lessonPromise??=import(sharedBase+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
       const lesson=createInteractiveLessonRuntime({ui:false,data:false,results:false,
         realtime:{config:firebaseConfig,namespace:'sharedGuides',appId:APP_ID,sessionId:FIXED_SESSION_ID}});
@@ -1916,15 +1924,15 @@ window.MathJax={
     endLessonBtn.hidden=participant.role!=="teacher";
   }
   function updateBoardAccess(){
-    const canDraw=Boolean(participant)&&boardTool!=="cursor";
+    const canDraw=Boolean(participant)&&boardTool!=="cursor"&&(!tasMode||tasAdapter?.canInk()&&!tasBusy&&!pendingTas.length);
     boardModels.forEach(model=>{
       model.tool=boardTool;
       model.svg.classList.toggle("active",canDraw);
       model.svg.classList.toggle("eraser",boardTool==="eraser");
     });
-    if(boardToolbar){boardToolbar.hidden=!participant;const pull=$("[data-page-pull]",boardToolbar);if(pull)pull.hidden=participant?.role!=="teacher";}
+    if(boardToolbar){boardToolbar.hidden=!participant||tasMode&&(!tasAdapter?.canInk()||tasBusy||pendingTas.length>0);const pull=$("[data-page-pull]",boardToolbar);if(pull)pull.hidden=participant?.role!=="teacher";}
     if(boardClearBtn){
-      boardClearBtn.disabled=!participant||participant.role!=="teacher";
+      boardClearBtn.disabled=!participant||(tasMode?(!tasAdapter?.canInk()||!tasAdapter.teacher&&tasAdapter.stream()!=="personal"):participant.role!=="teacher");
       boardClearBtn.title=participant?.role==="teacher"?"Очистить все общие рисунки":"Очистить всё может только учитель";
     }
   }
@@ -1975,7 +1983,7 @@ window.MathJax={
     const r=section?.getBoundingClientRect();
     return{id:randomId("pull"),sectionId:section?.id||"",
       sectionRatio:r?Math.max(0,Math.min(1,-r.top/Math.max(1,r.height))):0,
-      pageRatio:Math.max(0,Math.min(1,y/max)),sentAt:transport.timestamp()};
+      pageRatio:Math.max(0,Math.min(1,y/max)),sentAt:tasMode?Date.now():transport.timestamp()};
   }
   function scrollToTeacher(command){
     const el=command.sectionId?document.getElementById(command.sectionId):null;
@@ -2136,12 +2144,21 @@ window.MathJax={
   }
 
   async function importantUiUpdate(mutator){
+    if(tasMode){
+      if(syncApplying||!tasAdapter?.canWrite()||tasBusy)return;
+      const previous=desiredTasUi(),next=clone(previous);mutator(next);
+      if(next.angleRange!=null)next.angleRange=Number(next.angleRange);
+      for(const group of Object.values(next.practice||{}))if(group.seed!==null)group.seed=Number(group.seed);
+      const patch=tasApi.diffEquationsGuideUi(previous,next);
+      if(Object.keys(patch).length)await sendTasPatch(patch);return;
+    }
     if(syncApplying||!participant||!transport)return;
     try{await transport.transaction(uiPath,cur=>{const ui=cur&&typeof cur==="object"?cur:captureUi();mutator(ui);return ui})}
     catch(err){console.warn("sync ui",err)}
   }
-  let angleSyncTimer=0;
-  function scheduleAngleSync(){ clearTimeout(angleSyncTimer); angleSyncTimer=setTimeout(()=>importantUiUpdate(ui=>ui.angleRange=$("#angleRange").value),75); }
+  let angleSyncTimer=0,angleScope=null,angleValue=null;
+  function flushAngleSync(){clearTimeout(angleSyncTimer);angleSyncTimer=0;const scope=angleScope,value=angleValue;angleScope=angleValue=null;const result=!tasMode||scope===tasAdapter?.stream()?importantUiUpdate(ui=>ui.angleRange=tasMode?value:$("#angleRange").value):Promise.resolve();if(tasMode)updateTasStatus();return result;}
+  function scheduleAngleSync(){clearTimeout(angleSyncTimer);angleScope=tasAdapter?.stream();angleValue=$("#angleRange").value;angleSyncTimer=setTimeout(flushAngleSync,75);if(tasMode)updateTasStatus();}
 
   function practiceSnapshotInto(ui,pid){ const p=readPracticeState(pid); if(!ui.practice)ui.practice={}; ui.practice[pid]=p; }
   document.addEventListener("input",e=>{ if(syncApplying||!participant)return; if(e.target.id==="angleRange")scheduleAngleSync(); });
@@ -2153,20 +2170,31 @@ window.MathJax={
     if(syncApplying||!participant||!e.target.matches?.('[data-sync-detail]'))return;
     const key=e.target.dataset.syncDetail,val=e.target.open; importantUiUpdate(ui=>{ui.details=ui.details||{};ui.details[key]=val});
   },true);
+  // Capture before the original practice controller replaces a card's DOM.
+  // Its trusted on-click snapshot is sent only after the local action finishes.
+  document.addEventListener("click",e=>{
+    if(!tasMode||syncApplying||!tasAdapter?.canWrite()||tasBusy)return;
+    const prac=e.target.closest?.("[data-practice-show],[data-practice-next],[data-practice-change],[data-practice-all],[data-b-generate]");
+    const pid=prac?.closest("[data-practice]")?.dataset.practice;
+    const scope=tasAdapter.stream();if(pid)setTimeout(()=>{if(scope===tasAdapter?.stream()&&!tasBusy)importantUiUpdate(ui=>practiceSnapshotInto(ui,pid));},0);
+  },true);
   document.addEventListener("click",e=>{
     if(syncApplying||!participant)return;
     const red=e.target.closest?.("#reductionTabs [data-red]"); if(red){queueMicrotask(()=>importantUiUpdate(ui=>{ui.tabs=ui.tabs||{};ui.tabs.reduction=red.dataset.red}));return;}
     const simple=e.target.closest?.("#simpleTabs [data-simple]"); if(simple){queueMicrotask(()=>importantUiUpdate(ui=>{ui.tabs=ui.tabs||{};ui.tabs.simple=simple.dataset.simple}));return;}
     if(e.target.closest?.("#nextAngle")){queueMicrotask(scheduleAngleSync);return;}
     const tip=e.target.closest?.(".tip-monster"); if(tip){const wrap=tip.closest("[data-sync-tip]");queueMicrotask(()=>importantUiUpdate(ui=>{ui.tips=ui.tips||{};ui.tips[wrap.dataset.syncTip]=wrap.classList.contains("open")}));return;}
-    const prac=e.target.closest?.("[data-practice-show],[data-practice-next],[data-practice-change],[data-practice-all],[data-b-generate]"); if(prac){const wrap=prac.closest("[data-practice]");if(prac.matches?.("[data-practice-change],[data-practice-all],[data-b-generate]"))clearAllBoards(); if(wrap)queueMicrotask(()=>importantUiUpdate(ui=>practiceSnapshotInto(ui,wrap.dataset.practice)));return;}
+    const prac=e.target.closest?.("[data-practice-show],[data-practice-next],[data-practice-change],[data-practice-all],[data-b-generate]"); if(prac){if(tasMode)return;const wrap=prac.closest("[data-practice]");if(prac.matches?.("[data-practice-change],[data-practice-all],[data-b-generate]"))clearAllBoards(); if(wrap)queueMicrotask(()=>importantUiUpdate(ui=>practiceSnapshotInto(ui,wrap.dataset.practice)));return;}
     const f=e.target.closest?.("[data-faq-filter]"); if(f){queueMicrotask(()=>importantUiUpdate(ui=>ui.faqFilter=f.dataset.faqFilter));return;}
     if(e.target.closest?.("#allExtraBtn,#faqToggleAll")){queueMicrotask(()=>{const details={};$$('[data-sync-detail]').forEach(d=>details[d.dataset.syncDetail]=d.open);importantUiUpdate(ui=>ui.details=details)});}
   });
 
   function applyPractice(pid,data){
     const wrap=$(`[data-practice="${CSS.escape(pid)}"]`); if(!wrap||!data?.cards)return;
-    if(pid==="skill-b-generator"&&data.seed!=null&&typeof renderBGenerator==="function"){renderBGenerator(wrap,Number(data.seed),false)}
+    if(pid==="skill-b-generator"&&data.seed!=null){
+      if(tasMode){if(Number(wrap.dataset.genSeed)!==Number(data.seed))window.__tasGuideRenderBGenerator(wrap,Number(data.seed));}
+      else if(typeof renderBGenerator==="function")renderBGenerator(wrap,Number(data.seed),false);
+    }
     data.cards.forEach((target,slot)=>{
       let card=$$(".practice-task",wrap)[slot]; if(!card)return;
       const cur=Number(card.dataset.practiceIndex||0),wanted=Number(target.index||0);
@@ -2185,7 +2213,7 @@ window.MathJax={
       if(ui.tips)Object.entries(ui.tips).forEach(([k,v])=>{const w=$(`[data-sync-tip="${CSS.escape(k)}"]`);if(!w)return;w.classList.toggle("open",Boolean(v));const b=$(".tip-monster",w),vault=$(".tip-vault",w);if(b){b.setAttribute("aria-expanded",String(Boolean(v)));const sp=$("span",b);if(sp)sp.textContent=v?"Лайфхаки открыты":"Монстр спрятал лайфхаки"}if(vault)vault.setAttribute("aria-hidden",String(!v))});
       if(ui.practice)Object.entries(ui.practice).forEach(([pid,data])=>applyPractice(pid,data));
       if(ui.chapters&&window.__guideApplyChapterStates)window.__guideApplyChapterStates(ui.chapters);
-      if(window.__guideSetCircleOpen)window.__guideSetCircleOpen(Boolean(ui.circleOverlayOpen));
+      if(window.__guideSetCircleOpen&&(!tasMode||Object.hasOwn(ui,"circleOverlayOpen")))window.__guideSetCircleOpen(Boolean(ui.circleOverlayOpen));
       if(ui.faqFilter){const b=$(`[data-faq-filter="${CSS.escape(ui.faqFilter)}"]`);if(b&&!b.classList.contains("active"))b.click()}
       const extras=$$('details.extra');const allExtra=$("#allExtraBtn");if(allExtra&&extras.length)allExtra.textContent=extras.every(d=>d.open)?"Свернуть пояснения":"Раскрыть пояснения";
     }finally{syncApplying=false}
@@ -2229,8 +2257,9 @@ window.MathJax={
           if(anchor)undoLastStroke(anchor);
           return;
         }
-        if(e.target.closest("[data-page-clear]")&&participant?.role==="teacher")clearAllBoards();
+        if(e.target.closest("[data-page-clear]")&&(participant?.role==="teacher"||tasMode&&tasAdapter?.stream()==="personal"))clearAllBoards();
         if(e.target.closest("[data-page-pull]")){
+          if(tasMode){if(tasAdapter?.teacher&&tasAdapter.canWrite()){const cmd=teacherScrollPosition();tasAdapter.action({type:'scroll',sectionId:cmd.sectionId,sectionRatio:Math.round(cmd.sectionRatio*1000),pageRatio:Math.round(cmd.pageRatio*1000)}).then(()=>flashStatus("Прокрутка отправлена ученикам")).catch(()=>flashStatus("Не сохранено в TAS"));}return;}
           if(participant?.role==="teacher"&&transport)transport.set(messagesPath+'/scrollCommand',teacherScrollPosition())
             .then(()=>flashStatus("Прокрутка отправлена ученикам")).catch(()=>flashStatus("Ошибка синхронизации"));
           return;
@@ -2449,6 +2478,7 @@ window.MathJax={
     return{meta:{id:st.id,anchorId:st.anchorId,authorId:st.authorId,authorName:st.authorName,color:st.color,width:st.width,epoch:st.epoch,createdAt:st.createdAt,rev:st.rev,done:false},segments:{"000000":[first]}};
   }
   function sendInitialStroke(model,st){
+    if(tasMode){sendTasStroke(model,st);return;}
     st.segmentMap={"000000":[st.points[0]]};
     st.lastSegmentKey="000000";
     st.segmentSeq=1;
@@ -2457,6 +2487,7 @@ window.MathJax={
   const STROKE_SEND_INTERVAL_MS=24;
   const STROKE_MAX_IN_FLIGHT=2;
   function queueStrokeFlush(model,st,done=false,immediate=false){
+    if(tasMode){st.pendingPoints=[];sendTasStroke(model,st);return;}
     if(done)st.pendingDone=true;
     if(immediate){
       if(st.flushTimer)clearTimeout(st.flushTimer);
@@ -2516,7 +2547,7 @@ window.MathJax={
   function beginDrawingPerformanceMode(){document.documentElement.classList.add("board-drawing-now")}
   function endDrawingPerformanceMode(){document.documentElement.classList.remove("board-drawing-now")}
   function boardPointerDown(model,e){
-    if(!participant)return;
+    if(!participant||tasMode&&(!tasAdapter?.canInk()||tasBusy||pendingTas.length))return;
     lastBoardAnchor=model.anchorId;
     try{model.svg.setPointerCapture?.(e.pointerId)}catch{}
     const p=pointFor(model,e);
@@ -2528,7 +2559,7 @@ window.MathJax={
       return;
     }
     const now=Date.now();
-    const st={id:randomId("stroke"),anchorId:model.anchorId,authorId:participant.id,authorName:participant.name,color:model.color?.value||"#d9ff68",width:Number(model.width?.value||4),points:[[p.x,p.y]],done:false,epoch:currentBoardEpoch,createdAt:now,rev:now,localOwned:true,segmentMap:{},lastSegmentKey:"000000",pendingPoints:[],segmentSeq:1,inFlight:0,pendingDone:false,flushTimer:0,initialPromise:null};
+    const st={id:tasMode?tasAdapter.newStrokeId():randomId("stroke"),anchorId:model.anchorId,authorId:participant.id,authorName:participant.name,color:model.color?.value||"#d9ff68",width:Number(model.width?.value||4),points:[[p.x,p.y]],done:false,epoch:currentBoardEpoch,createdAt:now,rev:now,localOwned:true,segmentMap:{},lastSegmentKey:"000000",pendingPoints:[],segmentSeq:1,inFlight:0,pendingDone:false,flushTimer:0,initialPromise:null};
     model.activeStroke=st;
     model.lastPoint=p;
     model.snapshot[st.id]=st;
@@ -2537,7 +2568,7 @@ window.MathJax={
     e.preventDefault();
   }
   function boardPointerMove(model,e){
-    if(!participant)return;
+    if(!participant||tasMode&&!tasAdapter?.canInk())return;
     if(model.tool==="eraser"&&model.lastErasePoint){
       const p=pointFor(model,e);
       scheduleErase(model,model.lastErasePoint,p);
@@ -2609,9 +2640,10 @@ window.MathJax={
         else for(let i=1;i<pts.length;i++){if(pointSegDistance(sx,sy,pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1])<=rad){hit=true;break}}
         if(hit)break;
       }
-      if(hit)removeIds.push(st.id);
+      if(hit&&(!tasMode||tasAdapter?.mayErase(st.id)))removeIds.push(st.id);
     });
     if(!removeIds.length)return;
+    if(tasMode){void tasAdapter.drawing.updateMany(Object.fromEntries(removeIds.map(id=>[id,null]))).catch(tasFailed);return;}
     const backup={};
     const updates={};
     removeIds.forEach(id=>{backup[id]=model.snapshot[id];removeStrokeLocal(model,id);updates[id]=null});
@@ -2620,17 +2652,18 @@ window.MathJax={
     });
   }
   async function undoLastStroke(anchorId){
-    if(!participant||!transport)return;
+    if(!participant||(!tasMode&&!transport))return;
     const model=boardModels.get(anchorId);
     if(!model)return;
     const own=Object.values(model.snapshot||{}).filter(st=>st&&st.authorId===participant.id&&Number(st.epoch||0)===currentBoardEpoch).sort((a,b)=>Number(b.createdAt||b.rev||0)-Number(a.createdAt||a.rev||0));
     if(!own.length)return;
     const st=own[0],backup=st;
+    if(tasMode){void tasAdapter?.drawing.updateMany({[st.id]:null}).catch(tasFailed);return;}
     removeStrokeLocal(model,st.id);
     try{await ink.remove(strokeKey(model,st.id))}
     catch{model.snapshot[st.id]=backup;markStrokeDirty(model,st.id);if(backup.segmentMap)attachSegmentStream(model,st.id)}
   }
-  async function clearAllBoards(){if(!participant||!transport)return;try{await transport.transaction(statePath,cur=>{if(!cur)return cur;const st=normalizeState(cur);st.boardEpoch=Number(st.boardEpoch||0)+1;st.strokes={};st.version=Number(st.version||0)+1;return st})}catch(err){console.warn("clear board",err)}}
+  async function clearAllBoards(){if(tasMode){if(tasAdapter?.canInk()&&(tasAdapter.teacher||tasAdapter.stream()==="personal"))await tasAdapter.drawing.clear().catch(tasFailed);return;}if(!participant||!transport)return;try{await transport.transaction(statePath,cur=>{if(!cur)return cur;const st=normalizeState(cur);st.boardEpoch=Number(st.boardEpoch||0)+1;st.strokes={};st.version=Number(st.version||0)+1;return st})}catch(err){console.warn("clear board",err)}}
   document.addEventListener("keydown",e=>{if(!(e.ctrlKey||e.metaKey)||e.key.toLowerCase()!=="z"||!participant)return;const tag=document.activeElement?.tagName?.toLowerCase();if(["input","textarea","select"].includes(tag))return;e.preventDefault();let anchor=lastBoardAnchor;if(!anchor){let best=null,bestDist=Infinity;boardModels.forEach(m=>{const r=m.anchor.getBoundingClientRect(),cy=r.top+r.height/2,d=Math.abs(cy-innerHeight/2);if(r.bottom>0&&r.top<innerHeight&&d<bestDist){best=m;bestDist=d}});anchor=best?.anchorId||""}if(anchor)undoLastStroke(anchor)});
 
   function cursorAnchorFromEvent(e){const el=$(".layout[data-board-anchor]");if(!el||e.target.closest?.("#sharedLessonPanel,#sharedLessonModal,#pageBoardToolbar,#circleReferenceOverlay"))return null;const r=el.getBoundingClientRect();if(!r.width||!r.height)return null;return{anchorId:el.dataset.boardAnchor,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height};}
@@ -2662,7 +2695,49 @@ window.MathJax={
   async function backupStateOnChanges(){ if(!participant||!transport)return; try{const snap=await transport.get(statePath);if(snap.exists()){lastStateSnapshot=normalizeState(snap.val());if(participant.role==="teacher")setJSON(HOST_SAVE_KEY,{hostId:participant.id,state:lastStateSnapshot,savedAt:Date.now(),schemaVersion:SCHEMA_VERSION})}}catch{} }
   document.addEventListener("click",()=>{if(participant?.role==="teacher")setTimeout(backupStateOnChanges,350)},{passive:true});
 
-  prepareStudentForm(); setOnline(false); updateBoardAccess();
+  function canonicalTasUi(){const ui=captureUi();ui.angleRange=Number(ui.angleRange);for(const group of Object.values(ui.practice))if(group.seed!==null)group.seed=Number(group.seed);return ui;}
+  const desiredTasUi=()=>pendingTas.reduce((ui,op)=>tasApi.mergeEquationsGuidePatch(ui,op.patch),tasAdapter.read().ui);
+  function tasFailed(){tasError=true;updateTasStatus();}
+  function updateTasStatus(){if(!tasNotice)return;const labels={syncing:'TAS · Подключение',ready:'TAS · Сохранено',pending:'TAS · Сохраняем',conflict:'TAS · Не сохранено',offline:'TAS · Нет связи',blocked:'TAS · Доступ закрыт',closed:'TAS · Занятие закрыто'};tasNotice.textContent=['blocked','closed','offline'].includes(tasStatus)?labels[tasStatus]:tasError?'TAS · Не сохранено':(pendingTas.length||angleSyncTimer)?'TAS · Сохраняем':tasAdapter?.inspection&&tasStatus==='ready'?'TAS · Только просмотр':labels[tasStatus]||labels.syncing;setOnline(tasStatus==='ready'||tasStatus==='pending');}
+  function resetPointer(){for(const model of boardModels.values()){model.activeStroke=null;model.lastPoint=null;model.lastErasePoint=null;model.pendingErase=null;}endDrawingPerformanceMode();}
+  function reflectTas(){
+    if(!tasMode)return;const allow=!!tasAdapter?.canWrite()&&!tasBusy;$('.layout').inert=!allow;$('#circleReferenceBtn').disabled=!allow;$('#circleReferenceClose').disabled=!allow;$('#circleReferenceOverlay').inert=!allow;
+    if(!tasAdapter?.canInk()||tasBusy||pendingTas.length){resetPointer();boardTool='cursor';boardToolbar?.querySelectorAll('[data-page-tool]').forEach(b=>b.classList.toggle('active',b.dataset.pageTool==='cursor'));}
+    document.querySelectorAll('[data-tas-scope]').forEach(b=>{b.setAttribute('aria-pressed',String(tasAdapter?.stream()===b.dataset.tasScope));b.disabled=tasBusy||!['ready','pending','conflict'].includes(tasStatus)});updateBoardAccess();updateTasStatus();
+  }
+  function acceptTasState(state){
+    if(currentBoardEpoch!==state.boardEpoch){currentBoardEpoch=state.boardEpoch;resetPointer();for(const m of boardModels.values()){Object.keys(m.snapshot).forEach(id=>removeStrokeLocal(m,id));}}
+    let ui=pendingTas.reduce((value,op)=>tasApi.mergeEquationsGuidePatch(value,op.patch),state.ui);if(angleSyncTimer&&angleScope===tasAdapter?.stream())ui={...ui,angleRange:Number(angleValue)};
+    const diff=tasApi.diffEquationsGuideUi(canonicalTasUi(),ui);if(Object.keys(diff).length)applyUi(diff);
+    if(state.effect?.id&&state.effect.id!==tasEffectId){tasEffectId=state.effect.id;if(!tasBusy&&!tasAdapter?.teacher&&tasAdapter?.stream()==='shared')scrollToTeacher(state.effect);}
+  }
+  function sendTasPatch(patch){
+    if(!tasApi.validEquationsGuidePatch(patch)){tasFailed();acceptTasState(tasAdapter.read());return Promise.resolve();}
+    tasError=false;const op={patch};pendingTas.push(op);reflectTas();
+    op.promise=tasAdapter.action({type:'patch',patch}).catch(tasFailed).finally(()=>{const i=pendingTas.indexOf(op);if(i>=0)pendingTas.splice(i,1);acceptTasState(tasAdapter.read());reflectTas();});return op.promise;
+  }
+  function sendTasStroke(model,st){void tasAdapter.drawing.set(st.id,{...st,points:st.points.map(p=>[...p])}).catch(()=>{tasFailed();if(model.activeStroke?.id===st.id)resetPointer();removeStrokeLocal(model,st.id);});}
+  function applyTasSnapshot(snapshot){for(const model of boardModels.values()){
+    const incoming=snapshot.val();for(const id of Object.keys(model.snapshot))if(!incoming[id]&&model.activeStroke?.id!==id)removeStrokeLocal(model,id);
+    for(const [id,stroke] of Object.entries(incoming)){if(stroke.anchorId!==model.anchorId||model.activeStroke?.id===id)continue;const old=model.snapshot[id];model.snapshot[id]=stroke;if(!old||old.rev!==stroke.rev||old.createdAt!==stroke.createdAt)markStrokeDirty(model,id);}
+    renderBoard(model);
+  }}
+  if(tasMode){
+    window.__guideApplyChapterStates?.({});launcher.hidden=true;launcher.inert=true;modal.hidden=true;modal.inert=true;panel.hidden=false;panel.classList.remove('compact');panel.style.zIndex='530';const circleButton=$('#circleReferenceBtn');circleButton.style.position='static';circleButton.style.margin='6px';panel.append(circleButton);
+    for(const el of [changeStudentBtn,endLessonBtn,leaveBtn,endedBanner]){el.hidden=true;el.inert=true;el.style.display='none'}
+    meEl.textContent='TAS';verifyEl.textContent='Вход через кабинет';tasNotice=document.createElement('span');tasNotice.dataset.tasStatus='';tasNotice.setAttribute('role','status');panel.append(tasNotice);
+    const choices=document.createElement('div');choices.hidden=true;choices.style.display='none';panel.append(choices);
+    for(const [scope,label] of [['shared','Общий экран'],['personal','Свой экран']]){const btn=document.createElement('button');btn.type='button';btn.className='shared-member';btn.dataset.tasScope=scope;btn.textContent=label;btn.onclick=async()=>{if(!tasAdapter||tasBusy||scope===tasAdapter.stream())return;const finalAngle=angleSyncTimer?flushAngleSync():Promise.resolve();tasBusy=true;reflectTas();try{await finalAngle;await Promise.allSettled(pendingTas.map(op=>op.promise));resetPointer();tasEffectId=null;tasAdapter.choose(scope);}finally{tasBusy=false;reflectTas()}};choices.append(btn);}
+    reflectTas();void(async()=>{try{
+      const [{acceptTasLessonChannel},api]=await Promise.all([import(sharedBase+'tas-lesson-channel.mjs'),import(sharedBase+'equations-guide-tas-adapter.mjs')]);tasApi=api;
+      window.removeEventListener('message',captureTasEvent);const channel=await acceptTasLessonChannel({initialEvent:earlyTasEvent});earlyTasEvent=null;
+      participant={id:channel.role==='teacher'?'teacher':'student-'+channel.session.participantSlot,role:channel.role,name:channel.role==='teacher'?'Учитель':'Ученик '+channel.session.participantSlot};meEl.textContent=participant.name;
+      tasAdapter=api.createEquationsGuideTasAdapter({channel,createState:()=>({boardEpoch:0,ui:api.createEquationsGuideUi(),effect:null}),onState:acceptTasState,onStatus(status){tasStatus=status.state;reflectTas();},onCursor:renderRemoteCursor,onError:tasFailed});
+      tasAdapter.drawing.subscribeSnapshot(applyTasSnapshot);
+      if(!tasAdapter.teacher&&!tasAdapter.inspection&&channel.session.mode!=='personal'){choices.hidden=false;choices.style.display='flex'}
+      window.addEventListener('pointermove',e=>{if(boardTool==='cursor'){const c=cursorAnchorFromEvent(e);if(c)tasAdapter.cursor(c.x,c.y,Date.now(),c.anchorId)}},{passive:true});window.addEventListener('pagehide',()=>tasAdapter.close(),{once:true});reflectTas();
+    }catch{window.removeEventListener('message',captureTasEvent);try{earlyTasEvent?.ports?.[0]?.close()}catch{}participant=null;tasStatus='blocked';reflectTas();tasNotice.textContent='Не удалось подтвердить урок в TAS. Вернитесь в кабинет.'}})();
+  }else prepareStudentForm(); setOnline(false); updateBoardAccess();
 })();
 </script>
 
