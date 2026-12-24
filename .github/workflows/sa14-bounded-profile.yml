@@ -1,0 +1,41 @@
+name: SA-14 bounded capacity observation
+on:
+  push:
+    branches: ['codex/sa14-*']
+    paths:
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.Sa14MixedCapacityProfile.cs'
+      - 'platform/tests/sa14_profile_report.py'
+      - '.github/workflows/sa14-bounded-profile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sa14-bounded-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  isolated-profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Bounded actual HTTP and durable queue sample (no production endpoints)
+        shell: bash
+        run: |
+          set -o pipefail
+          docker compose --env-file .env.example --profile test run --rm tests \
+            dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll \
+            '--TestCaseFilter:FullyQualifiedName~Sa14BoundedMixedApiQueueAndMediaControlProfile|FullyQualifiedName~Split40PoolConstructionTests' \
+            '--logger:console;verbosity=detailed' | tee "$RUNNER_TEMP/sa14-profile.log"
+          python3 platform/tests/sa14_profile_report.py "$RUNNER_TEMP/sa14-profile.log" "$RUNNER_TEMP/sa14-profile.md"
+          cat "$RUNNER_TEMP/sa14-profile.md" >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sa14-bounded-profile
+          path: |
+            ${{ runner.temp }}/sa14-profile.log
+            ${{ runner.temp }}/sa14-profile.md
+          if-no-files-found: warn
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
