@@ -113,7 +113,7 @@ try{
  page.once('dialog',d=>d.accept());await invoice.getByRole('button',{name:'Отмена',exact:true}).click();
  await page.getByRole('button',{name:'Выйти',exact:true}).click();
  await sign('south');await go('library');
- await lib.getByRole('heading',{name:'Каталог',exact:true}).waitFor();
+ await lib.getByRole('heading',{name:'Каталог материалов',exact:true}).waitFor();
  assert.equal(await button.count(),0,'existing limited-cabinet template eligibility must remain unchanged');
  assert.equal(createBodies.length,1);assert.deepEqual(writeRequests(),[]);
  assert.deepEqual(fixture.failures,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);

@@ -48,16 +48,16 @@ function RuleEditor({previous,item,onSave,form}:{previous:TeacherScheduleRuleVie
  }}>
    <fieldset disabled={writer.busy}>
      <legend>{previous?'Изменить слот':'Добавить слот'}</legend>
-     <div className="tas-detail-days" role="group" aria-label="Дни недели">{weekdays.map(([day,mask])=><label key={day}>
+     <div className="tcd-days" role="group" aria-label="Дни недели">{weekdays.map(([day,mask])=><label key={day}>
        <input type="checkbox" name="weekday" value={mask} defaultChecked={!!((previous?.daysMask??0)&mask)}/>{day}
      </label>)}</div>
-     <div className="tas-detail-form-columns">
+     <div className="tcd-form-columns">
        <label>Начало<input type="time" name="time" step={300} defaultValue={clock(previous?.startMinute??900)} required/></label>
        <label>Длительность, мин<input type="number" name="duration" min={15} max={240} step={5} defaultValue={previous?.durationMinutes??item.saved?.durationMinutes??60} required/></label>
        <label>Часовой пояс<input name="timeZone" list={zoneId} maxLength={64} defaultValue={previous?.timeZoneId??'Europe/Moscow'} required/>
         <datalist id={zoneId}>{zones.map(zone=><option key={zone} value={zone}/>)}</datalist></label>
      </div>
-     <label className="tas-detail-check"><input type="checkbox" name="active" defaultChecked={previous?.isActive??true}/>Активен</label>
+     <label className="tcd-check"><input type="checkbox" name="active" defaultChecked={previous?.isActive??true}/>Активен</label>
      {writer.error?<p role="alert">{writer.error}</p>:null}
      <button className="tas-class-primary" disabled={writer.busy} type="submit">{writer.busy?'Сохраняем…':'Сохранить слот'}</button>
    </fieldset>
@@ -84,7 +84,7 @@ function Period({target,writes,close,changed,form}:{target:ClassTarget;writes:Cl
  }
  const newCount=preview?.candidates.filter(x=>!x.existingLessonIds.length).length??0;
  return <Sheet title="Запланировать несколько занятий" busy={writer.busy} onClose={close}>
-   <div role="group" aria-label="Режим планирования" className="tas-detail-row">
+   <div role="group" aria-label="Режим планирования" className="tcd-row">
      <button type="button" disabled={writer.busy} aria-pressed={mode==='period'} onClick={()=>{setMode('period');setPreview(null);setSaved(null);setConfirm(false);}}>Период</button>
      <button type="button" disabled={writer.busy} aria-pressed={mode==='count'} onClick={()=>{setMode('count');setPreview(null);setSaved(null);setConfirm(false);}}>Количество</button>
    </div>
@@ -92,12 +92,12 @@ function Period({target,writes,close,changed,form}:{target:ClassTarget;writes:Cl
    <form className="tas-class-detail-form" onSubmit={request} onChange={()=>{setPreview(null);setSaved(null);setConfirm(false);form.dirty(true);}}>
     <fieldset disabled={writer.busy}>
       {mode==='count'?<label>Количество слотов<input type="number" name="count" min={1} max={31} step={1} autoFocus required/></label>:
-      <div className="tas-detail-form-columns"><label>С<input name="from" type="date" defaultValue={today} autoFocus required/></label><label>По<input name="to" type="date" defaultValue={defaultTo} required/></label></div>}
+      <div className="tcd-form-columns"><label>С<input name="from" type="date" defaultValue={today} autoFocus required/></label><label>По<input name="to" type="date" defaultValue={defaultTo} required/></label></div>}
       <button type="submit">{writer.busy&&!preview?'Загружаем…':'Показать слоты'}</button>
     </fieldset>
    </form>
    {preview?<><p>Новых слотов: {newCount}. Уже есть: {preview.candidates.length-newCount}.</p>
-    {preview.candidates.length?<ul className="tas-detail-list">{preview.candidates.slice(0,100).map((x,i)=><li key={x.ruleId+':'+x.lessonAt+':'+i}>
+    {preview.candidates.length?<ul className="tcd-list">{preview.candidates.slice(0,100).map((x,i)=><li key={x.ruleId+':'+x.lessonAt+':'+i}>
       <strong>{moscowLabel(x.lessonAt)}</strong><span>{x.durationMinutes} мин · {x.existingLessonIds.length?'Уже есть занятие':'Новый слот'}</span>
     </li>)}</ul>:<p>В этом периоде нет действующих слотов.</p>}
     {preview.candidates.length>100?<p>Показаны первые 100 слотов. Будут обработаны все слоты предпросмотра.</p>:null}
@@ -134,9 +134,9 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
  return <>
   <DetailPanel title="Регулярное расписание" action={writable&&!editor?<button type="button" onClick={()=>setEditor('new')}>Добавить слот</button>:null}>
    <p>Правила повторения сами по себе не создают занятия.</p>
-   {localRules.length?<ul className="tas-detail-list">{localRules.map(rule=><li key={rule.id}>
+   {localRules.length?<ul className="tcd-list">{localRules.map(rule=><li key={rule.id}>
     <div><strong>{ruleLabel(rule)}</strong><span>{rule.timeZoneId} · {rule.isActive?'Действует':'Отключён'}</span></div>
-    {writable?<div className="tas-detail-row"><button type="button" onClick={()=>form.discard()&&setEditor(rule)}>Изменить</button>
+    {writable?<div className="tcd-row"><button type="button" onClick={()=>form.discard()&&setEditor(rule)}>Изменить</button>
      {rule.isActive?<button type="button" onClick={()=>form.discard()&&setDisable(rule)}>Отключить</button>:null}</div>:null}
    </li>)}</ul>:rulesStatus==='ready'?<p>Повторяющихся слотов пока нет.</p>:null}
    {editor&&writable?<Sheet title={editor==='new'?'Новый слот':'Изменить слот'} onClose={()=>form.discard()&&setEditor(null)}>
@@ -159,9 +159,9 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
   </DetailPanel>
   <DetailPanel title="Сохранённые занятия" action={allow&&!item.archived&&navigation.schedule?
    <button type="button" className="tas-class-primary" onClick={()=>navigation.schedule?.(planningTarget(item))}>+ Добавить занятие</button>:null}>
-   <div className="tas-detail-row" role="group" aria-label="Фильтр занятий"><button type="button" aria-pressed={!completed} onClick={()=>{setCompleted(false);setLimit(15);}}>Все занятия</button>
+   <div className="tcd-row" role="group" aria-label="Фильтр занятий"><button type="button" aria-pressed={!completed} onClick={()=>{setCompleted(false);setLimit(15);}}>Все занятия</button>
     <button type="button" aria-pressed={completed} onClick={()=>{setCompleted(true);setLimit(15);}}>Завершённые</button></div>
-   {filtered.length?<ul className="tas-detail-list">{filtered.slice(0,limit).map(x=><li key={x.id}><div>
+   {filtered.length?<ul className="tcd-list">{filtered.slice(0,limit).map(x=><li key={x.id}><div>
     <strong>{x.title||'Занятие'} · {moscowLabel(x.lessonAt)}</strong>
     <span>{x.completedAt?'Завершено':Date.parse(x.lessonAt)>Date.now()?'Запланировано':'Дата прошла'}</span></div>
     {navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(x.id,target)}>Открыть занятие ↗</button>:null}

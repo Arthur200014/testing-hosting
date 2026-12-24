@@ -38,19 +38,23 @@ try{
  await chooseSelect(pupil, dimensions.memberId);
  await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).waitFor();
  const mock=p.getByRole('group',{name:'Динамика первичных баллов'});await mock.waitFor();
- await p.getByRole('button',{name:/Задание №1.*0%/}).waitFor();
+ const sections=p.getByRole('tablist',{name:'Разделы результатов'}),series=p.getByRole('tablist',{name:'Что сравнить'});
  await shot('1440-results-depth');
  const detail=p.locator('.tas-results-mock .tas-results-chart-data');await detail.locator('summary').click();await detail.getByRole('table').waitFor();
  assert.match(await detail.getByRole('table').innerText(),/16\s*\/\s*32/);
  await detail.locator('summary').click();
  await mock.getByRole('button').first().click();await p.getByRole('dialog').waitFor();await p.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await sections.getByRole('tab',{name:'По номерам',exact:true}).click();
  await p.getByRole('button',{name:/Задание №1.*0%/}).click();await p.getByRole('dialog',{name:'Задание № 1'}).waitFor();await p.getByRole('button',{name:'Закрыть',exact:true}).click();
+ await sections.getByRole('tab',{name:'Прогресс',exact:true}).click();
+ await series.getByRole('tab',{name:'Тесты',exact:true}).click();
  await p.getByRole('button',{name:'Попытки',exact:true}).click();assert.equal(await p.getByRole('button',{name:'Попытки',exact:true}).getAttribute('aria-pressed'),'true');
  await p.getByRole('button',{name:'По месяцам',exact:true}).click();
+ await sections.getByRole('tab',{name:'По номерам',exact:true}).click();
  await p.locator('#results-numbers').scrollIntoViewIfNeeded();await shot('1440-results-numbers-depth');
  for(const width of [320,390,768,1024,1440]){
    await overflow(width);
-   if(width===390){await p.locator('#results-mock-heading').scrollIntoViewIfNeeded();await shot('390-results-depth');}
+   if(width===390){await sections.getByRole('tab',{name:'Прогресс',exact:true}).click();await series.getByRole('tab',{name:'Пробники',exact:true}).click();await p.locator('#results-mock-heading').scrollIntoViewIfNeeded();await shot('390-results-depth');}
  }
  await chooseSelect(pupil, '');await p.getByRole('heading',{name:'История результатов',exact:true}).waitFor();
  assert.equal(await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).count(),0);

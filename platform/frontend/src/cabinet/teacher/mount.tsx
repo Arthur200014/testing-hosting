@@ -65,7 +65,7 @@ function choosePresenter(s:TeacherSnapshot,controller:TeacherCabinetController,o
  case 'lessons':{
   const c=s.calendar;
   const props={model:c.model,registerLeaveGuard:controller.registerLeaveGuard,onAction:async(a:CalendarAction|PeriodAction)=>{await controller.calendarAction(a);},save:controller.savePlan,refresh:()=>controller.refresh()};
-  return c.mode==='day'?<TeacherCalendarDay key={key} {...props} seed={c.seed} onSeedConsumed={controller.consumeCalendarSeed}/>:<TeacherCalendarPeriod key={key+':'+c.mode} {...props} mode={c.mode} today={s.today} miniDay={c.miniDay} miniStatus={c.miniStatus}/>;
+  return c.mode==='day'?<TeacherCalendarDay key={key} {...props} today={s.today} miniDay={c.miniDay} miniStatus={c.miniStatus} seed={c.seed} onSeedConsumed={controller.consumeCalendarSeed}/>:<TeacherCalendarPeriod key={key+':'+c.mode} {...props} mode={c.mode} today={s.today} miniDay={c.miniDay} miniStatus={c.miniStatus}/>;
  }
  case 'library':{
   const l=s.library;

@@ -41,11 +41,11 @@ try{
  await chooseSelect(p.locator('.tas-results-filters').getByRole('combobox',{name:'Ученик',exact:true}), dimensions.memberId);
  await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).waitFor();
  await p.getByRole('group',{name:'Динамика первичных баллов'}).waitFor();
- await p.getByRole('button',{name:/Задание №1.*0%/}).waitFor();
  await screenshot('results-selected');
  const detail=p.locator('.tas-results-mock .tas-results-chart-data');await detail.locator('summary').click();await detail.getByRole('table').waitFor();
  assert.match(await detail.getByRole('table').innerText(),/16\s*\/\s*32/);
  await detail.locator('summary').click();
+ await p.getByRole('tab',{name:'По номерам',exact:true}).click();
  await p.getByRole('button',{name:/Задание №1.*0%/}).click();await p.getByRole('dialog',{name:'Задание № 1'}).waitFor();await p.getByRole('button',{name:'Закрыть',exact:true}).click();
  await p.locator('#results-numbers').scrollIntoViewIfNeeded();await screenshot('results-numbers');
  await p.setViewportSize({width:390,height:844});await noOverflow();await screenshot('results-mobile');

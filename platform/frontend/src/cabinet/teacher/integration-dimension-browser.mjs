@@ -151,9 +151,12 @@ export async function checkDimension(page,env){
  const results=page.getByRole('region',{name:'Результаты',exact:true});
  await results.getByRole('heading',{name:'Результаты',exact:true}).waitFor(options);
  await chooseSelect(results.getByRole('combobox',{name:'Ученик',exact:true}), memberId);
+ await results.getByRole('tab',{name:'Тесты',exact:true}).click();
  await results.getByRole('heading',{name:'Динамика тестов',exact:true}).waitFor(options);
+ await results.getByRole('tab',{name:'По номерам',exact:true}).click();
  const zero=results.getByRole('button',{name:/Задание №1,.*0%/});
  await zero.waitFor(options);
+ await results.getByRole('tab',{name:'Прогресс',exact:true}).click();
  await results.getByRole('button',{name:'Fixture Mock ↗',exact:true}).click();
  const report=page.getByRole('dialog',{name:'Fixture Mock',exact:true});
  await report.waitFor(options);

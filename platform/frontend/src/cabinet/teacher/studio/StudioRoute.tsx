@@ -49,7 +49,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  const matching=state.status==='ready'?state.value.filter(lesson=>lesson.title.toLocaleLowerCase('ru-RU').includes(query.trim().toLocaleLowerCase('ru-RU'))):[];
  const pages=Math.max(1,Math.ceil(matching.length/cataloguePageSize)),current=Math.min(page,pages-1),start=current*cataloguePageSize,visible=matching.slice(start,start+cataloguePageSize);
  return <>
-  <header className="tas-studio-actions">
+  <header className="tas-studio-actions tas-studio-panel" data-tas-surface="">
    <div><h1>TAS Studio</h1><p>Соберите интерактивный урок по своему предмету.</p></div>
    {state.status==='ready'&&<div className="tas-studio-actions">
     <section aria-label="Цель урока" className="tas-studio-actions">

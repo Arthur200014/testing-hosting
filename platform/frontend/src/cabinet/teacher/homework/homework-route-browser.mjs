@@ -84,11 +84,18 @@ try {
   const waiting=stages.getByRole('button',{name:/Назначено/}),review=stages.getByRole('button',{name:/Сдано к проверке/}),checked=stages.getByRole('button',{name:/Проверено/});
   assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
   assert.equal(await page.locator('.tas-dz-stage').count(),1);
-  assert.equal(await page.locator('.tas-dz-card-prompt').getByText('Постройте график и обоснуйте ответ.',{exact:true}).count(),1,'preview uses actual native condition');
+  assert.equal(await page.locator('.tdz-prompt').getByText('Постройте график и обоснуйте ответ.',{exact:true}).count(),1,'preview uses actual native condition');
   assert.equal(await waiting.getByLabel('Назначений: 1').count(),1);
   assert.equal(await review.getByLabel('Назначений: 1').count(),1);
   assert.equal(await checked.getByLabel('Назначений: 1').count(),1);
   assert.equal(await review.getAttribute('aria-pressed'),'true');
+  const classFilter=page.getByRole('combobox',{name:'Класс',exact:true});
+  await chooseSelect(classFilter,'group:g1');
+  assert.equal(await page.locator('[data-tas-homework-card]').count(),1);
+  assert.equal(await checked.getByLabel('Назначений: 0').count(),1,'direct student assignment was not relabelled as a group assignment');
+  assert.equal(await waiting.getByLabel('Назначений: 0').count(),1,'external assignment without class metadata excluded from specific class');
+  await chooseSelect(classFilter,'');
+  assert.equal(await checked.getByLabel('Назначений: 1').count(),1);
   if(process.env.TAS_BROWSER_ARTIFACTS){await mkdir(process.env.TAS_BROWSER_ARTIFACTS,{recursive:true});await page.screenshot({path:process.env.TAS_BROWSER_ARTIFACTS+'/desktop.png'});}
   await page.getByRole('searchbox').fill('дроби');assert.equal(await page.locator('[data-tas-homework-card]').count(),0);
   await page.getByText('Нет заданий по выбранным фильтрам',{exact:true}).waitFor();

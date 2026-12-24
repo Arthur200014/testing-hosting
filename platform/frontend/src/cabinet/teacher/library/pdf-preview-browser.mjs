@@ -8,7 +8,8 @@ import {makeIntegrationFixture,teacherPassword} from '../../../../react-integrat
 const {chromium}=createRequire(import.meta.url)('playwright');
 // Synthetic two-page letter PDF, link and opening action must never execute.
 const stream='BT /F1 28 Tf 40 700 Td (Synthetic math PDF) Tj ET\n0 0 1 RG 2 w 70 500 m 170 400 l 260 500 l S\n';
-const objs=['<< /Type /Catalog /Pages 2 0 R /OpenAction 8 0 R >>','<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R /Annots [7 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+Buffer.byteLength(stream)+' >>\nstream\n'+stream+'endstream','<< /Type /Annot /Subtype /Link /Rect [20 600 400 750] /A << /S /URI /URI (https://invalid.example/should-not-fetch) >> >>','<< /S /JavaScript /JS (app.alert\\(Synthetic PDF scripting must not run\\)) >>'];
+const stream2='BT /F1 28 Tf 90 650 Td (Second page) Tj ET\n1 0 0 RG 3 w 40 400 m 300 500 l S\n';
+const objs=['<< /Type /Catalog /Pages 2 0 R /OpenAction 8 0 R >>','<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R /Annots [7 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 9 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Length '+Buffer.byteLength(stream)+' >>\nstream\n'+stream+'endstream','<< /Type /Annot /Subtype /Link /Rect [20 600 400 750] /A << /S /URI /URI (https://invalid.example/should-not-fetch) >> >>','<< /S /JavaScript /JS (app.alert\\(Synthetic PDF scripting must not run\\)) >>','<< /Length '+Buffer.byteLength(stream2)+' >>\nstream\n'+stream2+'endstream'];
 let body='%PDF-1.7\n',offsets=[0];for(const [i,obj] of objs.entries()){offsets.push(Buffer.byteLength(body));body+=(i+1)+' 0 obj\n'+obj+'\nendobj\n';}
 const xref=Buffer.byteLength(body);body+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
 const bytes=Buffer.from(body);
@@ -42,6 +43,19 @@ try{
  await preview();await p.getByText('Страница 1 из 2',{exact:true}).waitFor();
  const canvas=p.getByRole('img',{name:'Первая страница PDF'});await canvas.waitFor();
  const pixels=await canvas.evaluate(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<30&&d[i+1]<30&&d[i+2]<30&&d[i+3]>100)n++;return n});assert.ok(pixels>200,pixels);
+ const protectedCalls=requests.filter(u=>u.endsWith('/content')).length;
+ const firstImage=await canvas.evaluate(c=>c.toDataURL());
+ const next=p.getByRole('button',{name:'Следующая страница PDF',exact:true});
+ const prev=p.getByRole('button',{name:'Предыдущая страница PDF',exact:true});
+ assert.equal(await prev.getAttribute('aria-disabled'),'true');
+ await next.click();await p.getByText('Страница 2 из 2',{exact:true}).waitFor();
+ const second=p.getByRole('img',{name:'Страница 2 PDF',exact:true});await second.waitFor();
+ assert.notEqual(await second.evaluate(c=>c.toDataURL()),firstImage,'second actual page differs from first');
+ assert.equal(await next.getAttribute('aria-disabled'),'true');
+ await prev.click();await p.getByText('Страница 1 из 2',{exact:true}).waitFor();
+ assert.equal(await canvas.evaluate(c=>c.toDataURL()),firstImage);
+ assert.equal(requests.filter(u=>u.endsWith('/content')).length,protectedCalls,'page flips never refetch source bytes');
+
  assert.equal(await p.locator('.tas-lib-pdf iframe,.tas-lib-pdf a,.tas-lib-pdf script').count(),0);
  await p.setViewportSize({width:1440,height:900});
  const detailPane=p.getByRole('complementary',{name:'Сведения о материале'});assert.ok((await detailPane.boundingBox()).x>(await p.getByRole('region',{name:'Каталог материалов'}).boundingBox()).x);

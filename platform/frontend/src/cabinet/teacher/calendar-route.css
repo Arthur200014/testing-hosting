@@ -1,94 +1,112 @@
-.tas-day-header,.tas-day-controls,.tas-day-dialog header,.tas-day-dialog footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.tas-day-header,.tas-day-dialog header{justify-content:space-between}
-.tas-day-route h1,.tas-day-dialog h2{font-family:var(--tas-font-heading);margin:0;line-height:1.2;font-size:clamp(1.7rem,3vw,2.4rem)}
-.tas-day-route p{margin:0;color:var(--tas-muted)}
-.tas-day-route button,.tas-day-dialog button{border-radius:var(--tas-radius-md,14px);padding:9px 14px}
-.tas-day-surface{padding:16px;background:var(--tas-surface);border:1px solid var(--tas-surface-edge);border-radius:var(--tas-radius-xl,24px)}
-.tas-day-hint{color:var(--tas-muted);font-size:.875rem;line-height:1.5;padding:8px 0}
-.tas-day-scroll{height:min(75vh,720px);min-height:340px;overflow:auto;overscroll-behavior:contain}
-.tas-day-timeline{display:grid;grid-template-columns:58px minmax(0,1fr);height:1920px;padding-top:4px}
-.tas-day-axis{display:grid;grid-template-rows:repeat(24,1fr);position:relative;font-size:.8rem;color:var(--tas-muted);font-variant-numeric:tabular-nums}
-.tas-day-grid{display:grid;grid-template-rows:repeat(96,minmax(0,1fr));position:relative;isolation:isolate;background:var(--tas-surface-soft);border-radius:14px;min-width:0}
-.tas-day-route .tas-day-slot{border:0;border-bottom:1px solid var(--tas-line);border-radius:0;background:transparent;min-height:0;padding:0;position:relative;text-align:left;width:100%;font-size:.75rem}
-.tas-day-route .tas-day-slot:nth-child(4n+1){border-top:1px solid var(--tas-hour-line)}
-.tas-day-route .tas-day-slot span{opacity:0;position:absolute;left:8px;top:-.65em;background:var(--tas-surface);border-radius:8px;padding:2px 6px;z-index:1}
-.tas-day-route .tas-day-slot:focus-visible,.tas-day-route .tas-day-slot:active{background:var(--tas-selected);outline:2px solid var(--tas-focus);outline-offset:-2px;z-index:2}
-.tas-day-route .tas-day-slot:focus-visible span,.tas-day-route .tas-day-slot:active span{opacity:1}
-@media(hover:hover) and (pointer:fine){.tas-day-route .tas-day-slot:hover{background:var(--tas-selected);outline:2px solid var(--tas-focus);outline-offset:-2px;z-index:2}.tas-day-route .tas-day-slot:hover span{opacity:1}}
+/* V3: short private classes keep the strict teacher asset budget; legacy externally used hooks are retained in JSX. */
+.tcd,.tcp,.tdg{--cp:var(--tas-primary,var(--tas-accent));--cpi:var(--tas-primary-ink,var(--tas-ink));--cu:var(--tas-surface-subtle,var(--tas-surface));--csx:var(--tas-surface-strong,var(--tas-surface-soft));--ct:var(--tas-calendar-today,var(--tas-accent));--ca:var(--tas-accent);--cl:var(--tas-line);--ci:var(--tas-ink);--cm:var(--tas-muted);--cs:var(--tas-surface);--cti:var(--tas-selected);--css:var(--tas-surface-soft);--ce:var(--tas-surface-edge);--cf:var(--tas-font);}
+ .tdc,.tdg header,.tdg footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tdh,.tdg header{justify-content:space-between}
+.tdg h2{font-family:var(--tas-font-heading);margin:0;line-height:1.2;font-size:1.5rem}
+.tcd p{margin:0;color:var(--cm)}
+.tcd button,.tdg button{border-radius:var(--tas-radius-md,14px);padding:9px 14px}
+.tdht{color:var(--cm);font-size:.875rem;line-height:1.5;padding:8px 0}
+ .tdsc{height:min(75vh,720px);min-height:340px;overflow:auto;overscroll-behavior:contain;border:1px solid var(--cl);border-radius:14px;background:var(--cu);scrollbar-width:thin}
+.tdtl{display:grid;grid-template-columns:58px minmax(0,1fr);height:2688px;padding-top:0}
+.tda{display:grid;grid-template-rows:repeat(24,1fr);position:relative;font-size:.8rem;color:var(--cm);font-variant-numeric:tabular-nums;background:var(--css);padding-left:6px;border-inline-end:1px solid var(--cl)}
+.tdgr{display:grid;grid-template-rows:repeat(96,minmax(0,1fr));position:relative;isolation:isolate;min-width:0;background:var(--cu);border-radius:0 12px 12px 0}
+.tcd .tds{border:0;border-bottom:1px solid color-mix(in srgb,var(--cl) 38%,transparent);border-radius:0;background:transparent;min-height:0;padding:0;position:relative;text-align:left;width:100%;font-size:.75rem;cursor:pointer;opacity:1}
+.tcd .tds:nth-child(4n+1){border-top:1px solid var(--tas-hour-line)}
+.tcd .tds span{opacity:0;position:absolute;left:8px;top:-.65em;background:var(--cs);border-radius:8px;padding:2px 6px;z-index:1}
+.tcd .tds:is(:focus-visible,:active){background:var(--cti);outline:2px solid var(--tas-focus);outline-offset:-2px;z-index:2}
+.tcd .tds:is(:focus-visible,:active) span{opacity:1}
+@media(hover:hover) and (pointer:fine){.tcd .tds:hover{background:var(--cti);outline:2px solid var(--tas-focus);outline-offset:-2px;z-index:2}.tcd .tds:hover span{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
- :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) .tas-day-slot{transition:background-color var(--tas-motion-fast,120ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1))}
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) .tds{transition:background-color var(--tas-motion-fast,120ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1))}
 }
-.tas-day-route .tas-day-event{position:absolute;z-index:3;top:var(--event-top);height:var(--event-height);left:calc(var(--event-lane)*100%/var(--event-lanes) + 4px);width:calc(100%/var(--event-lanes) - 8px);min-height:0;border-radius:12px;border:1px solid var(--tas-accent);text-align:left;padding:4px 12px;display:grid;align-content:center;overflow:hidden}
-.tas-day-event strong,.tas-day-event span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
-.tas-day-event span{font-size:.75rem;color:var(--tas-muted)}
-.tas-day-route .tas-day-rule{border-style:dashed}
-.tas-day-dialog{max-height:90vh;width:min(620px,calc(100% - 24px));padding:24px;border:1px solid var(--tas-line);border-radius:24px;background:var(--tas-dialog,var(--tas-surface));color:var(--tas-ink);font-family:var(--tas-font)}
-.tas-day-dialog::backdrop{background:rgb(0 0 0/.45)}
-.tas-day-route h1{font-family:var(--tas-font);font-variant-numeric:lining-nums tabular-nums}.tas-day-dialog h2{font-size:1.5rem}
-.tas-day-dialog form,.tas-day-dialog fieldset{display:grid;gap:16px;margin:0;padding:0;border:0;min-width:0}
-.tas-day-dialog form{margin-top:20px}
-.tas-day-dialog label{display:grid;gap:6px;min-width:0}
-.tas-day-dialog :is(input:not([type=checkbox]),textarea,select){min-height:44px;width:100%;font:inherit;background:var(--tas-field);color:var(--tas-ink);border:1px solid var(--tas-line);border-radius:12px;padding:8px}
-.tas-day-fields{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px}
-.tas-day-dialog .tas-day-member{min-height:44px;overflow-wrap:anywhere}
-.tas-day-member small{display:block;color:var(--tas-muted)}
-.tas-day-dialog footer{justify-content:flex-end}
-@media(max-width:600px){.tas-day-surface{padding:8px}.tas-day-timeline{grid-template-columns:43px minmax(0,1fr)}.tas-day-route .tas-day-event{padding-inline:6px}.tas-day-fields{grid-template-columns:1fr 1fr}.tas-day-fields label:first-child{grid-column:1/-1}.tas-day-dialog{padding:16px}}
+.tde strong,.tde span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.15}
+.tde span{font-size:.75rem}
+.tdg{max-height:90vh;width:min(620px,calc(100% - 24px));padding:24px;border:1px solid var(--cl);border-radius:24px;background:var(--tas-dialog,var(--cs));color:var(--ci);font-family:var(--cf)}
+.tdg::backdrop{background:rgb(0 0 0/.45)}
+
+.tdg form,.tdg fieldset{display:grid;gap:16px;margin:0;padding:0;border:0;min-width:0}
+.tdg label{display:grid;gap:6px;min-width:0}
+.tdg :is(input:not([type=checkbox]),textarea,select){min-height:44px;width:100%;font:inherit;background:var(--tas-field);color:var(--ci);border:1px solid var(--cl);border-radius:12px;padding:8px}
+.tdf{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;align-items:start}
+.tdm small{display:block;color:var(--cm)}
+@media(max-width:600px){.tdtl{grid-template-columns:43px minmax(0,1fr)}.tdf{grid-template-columns:1fr 1fr}.tdf label:first-child{grid-column:1/-1}.tdg{padding:16px}}
 
 /* Continuous timeline; explicit today jump doesn't change the quarter-hour grid. */
-.tas-day-route .tas-day-controls [role=group],.tas-period-controls [role=group]{display:flex;flex-wrap:wrap;gap:4px}
-.tas-day-now{position:absolute;height:2px;inset-inline:0;pointer-events:none;z-index:1}
-.tas-day-now-label{position:absolute;right:4px;transform:translateY(-45%);padding:2px 6px;border-radius:6px;color:var(--tas-ink);background:var(--tas-surface);font-size:.75rem;line-height:1;pointer-events:none}
-.tas-day-dialog[open]{display:flex;flex-direction:column;max-height:min(90dvh,900px);overflow:hidden;padding:0;box-sizing:border-box}
-.tas-day-dialog>header{flex:0 0 auto;padding:18px 24px;border-bottom:1px solid var(--tas-line)}
-.tas-day-dialog>form{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:0;margin:0;padding:0}
-.tas-day-form-scroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 24px}
-.tas-day-planner-state{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.tas-day-planner-state p{margin:0;color:var(--tas-muted)}
+.tdn{position:absolute;height:2px;inset-inline:0;pointer-events:none;z-index:1;background:var(--ct)}
+.tdnl{position:absolute;right:4px;transform:translateY(-45%);padding:2px 6px;border-radius:6px;color:var(--ci);background:var(--cs);font-size:.75rem;line-height:1;pointer-events:none}
+.tdg[open]{display:flex;flex-direction:column;max-height:min(90dvh,900px);overflow:hidden;padding:0;box-sizing:border-box}
+.tdg>header{flex:0 0 auto;padding:18px 24px;border-bottom:1px solid var(--cl)}
+.tdg>form{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:0;margin:0;padding:0}
+.tdfs{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 24px}
+.tdps{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tdps p{margin:0;color:var(--cm)}
 .tas-home-plan-notice{margin:0 0 12px;color:var(--tas-ink)}
-.tas-day-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.tas-day-dialog .tas-day-member{display:grid;grid-template-columns:20px minmax(0,1fr);justify-content:start;align-items:center;gap:12px;padding:6px 10px;border:1px solid var(--tas-line);border-radius:12px;cursor:pointer}
-.tas-day-dialog .tas-day-member input[type=checkbox]{width:18px;height:18px;min-width:0;min-height:0;margin:0;padding:0;justify-self:start;accent-color:var(--tas-accent)}
-.tas-day-dialog .tas-day-member span{min-width:0;text-align:left}
-.tas-day-dialog .tas-day-members{gap:6px}
-.tas-day-dialog footer{flex:0 0 auto;padding:14px 24px;border-top:1px solid var(--tas-line)}
-.tas-day-dialog form>p[role=alert]{padding:4px 24px;margin:0;flex:0 0 auto}
+.tdsr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.tdg .tdm{min-height:44px;overflow-wrap:anywhere;display:grid;grid-template-columns:20px minmax(0,1fr);justify-content:start;align-items:center;gap:12px;padding:6px 10px;border:1px solid var(--cl);border-radius:12px;cursor:pointer}
+.tdg .tdm input[type=checkbox]{width:18px;height:18px;min-width:0;min-height:0;margin:0;padding:0;justify-self:start;accent-color:var(--ca)}
+.tdg .tdm span{min-width:0;text-align:left}
+.tdg .tdms{gap:6px}
+.tdg footer{justify-content:flex-end;flex:0 0 auto;padding:14px 24px;border-top:1px solid var(--cl)}
+.tdg form>p[role=alert]{padding:4px 24px;margin:0;flex:0 0 auto}
 @media(max-width:600px){
- .tas-day-dialog>header,.tas-day-dialog footer{padding:12px 16px}
- .tas-day-form-scroll{padding:16px}
- .tas-day-scroll{height:min(68dvh,720px)}
+ .tdg>header,.tdg footer{padding:12px 16px}
+ .tdfs{padding:16px}
 }
-.tas-day-route .tas-day-event{background:var(--tas-lesson-surface,var(--tas-dialog,var(--tas-surface)))}
-.tas-day-route .tas-day-rule{background:var(--tas-dialog,var(--tas-surface))}
-.tas-day-form-scroll>fieldset{gap:12px}
-.tas-day-fields{align-items:start}
-.tas-day-fields>label{align-content:start}
-.tas-day-dialog .tas-day-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.tas-day-dialog .tas-day-presets button{padding-inline:6px}
-.tas-day-dialog .tas-day-durations{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.tas-day-dialog .tas-day-durations button{padding-inline:4px;min-width:0}
+.tdfs>fieldset{gap:12px}
+.tdf>label{align-content:start;grid-template-rows:auto 44px}
+.tdg .tdpt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.tdg .tdpt button{padding-inline:6px}
+.tdg .tdd{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.tdg .tdd button{padding-inline:4px;min-width:0}
 /* Coarse pointers and narrow layouts get taller quarter-hour targets while
    preserving the continuous 24-hour scale and all proportional event lanes. */
-@media(max-width:900px),(pointer:coarse){
- .tas-day-timeline{height:2688px}
-}
 
 /* Hour bands and quiet minor ticks support visual scanning. The 24-hour
    canonical summary is independent of the platform's native date picker. */
-.tas-day-route .tas-day-slot{border-bottom-color:color-mix(in srgb,var(--tas-line) 38%,transparent)}
-.tas-day-route .tas-day-slot:nth-child(4n){border-bottom-color:var(--tas-hour-line)}
-.tas-day-route .tas-day-event{border-inline-start:3px solid var(--tas-lesson-accent,var(--tas-calendar-event,var(--tas-accent)))}
-.tas-day-now{background:var(--tas-calendar-today,var(--tas-accent))}
-.tas-day-when{display:grid;gap:8px;padding:12px;border:1px solid var(--tas-line);border-radius:14px;background:var(--tas-surface-soft)}
-.tas-day-dialog .tas-day-time-readout{font-size:.875rem;line-height:1.5;margin:0;color:var(--tas-ink);font-variant-numeric:tabular-nums}
-.tas-day-when>small{font-size:.75rem;color:var(--tas-muted);line-height:1.4}
-.tas-day-fields>label{grid-template-rows:auto 44px}
-.tas-day-route .tas-day-event:not(.tas-day-rule){color:var(--tas-ink)}
-.tas-day-route .tas-day-event:not(.tas-day-rule) span{color:var(--tas-muted)}
+.tcd .tds:nth-child(4n){border-bottom-color:var(--tas-hour-line)}
+.tdw{display:grid;gap:8px;padding:12px;border:1px solid var(--cl);border-radius:14px;background:var(--css)}
+.tdg .tdtr{font-size:.875rem;line-height:1.5;margin:0;color:var(--ci);font-variant-numeric:tabular-nums}
+.tdw>small{font-size:.75rem;color:var(--cm);line-height:1.4}
 
 
 /* Physical touch targets: retain exact quarter-hour timeline, including
    proportions and scroll-to-current-time behavior. Desktop mouse density stays unchanged. */
-@media(pointer:coarse){
- .tas-day-timeline{height:4228px}
-}
+
+/* Calendar V3: compact segmented toolbar, selected date and one real create action. */
+.tcd{container-type:inline-size}
+.tcd .tcb,.tcp .tcb{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;margin-bottom:12px}
+.tcb .tcbm,.tcb .tcbd{display:flex;align-items:center;gap:3px;min-width:0}
+.tcb .tcbm{padding:3px;border:1px solid var(--ce);background:var(--cu);border-radius:24px}
+.tcb .tcbm button{min-height:44px;min-width:44px;padding:8px 14px;border:1px solid transparent;background:transparent;color:var(--cm);border-radius:21px}
+.tcb .tcbm button[aria-pressed=true]{background:var(--cp);color:var(--cpi);font-weight:650;border-color:var(--ce);box-shadow:0 1px 5px rgb(0 0 0/.15)}
+.tcb .tcbd{justify-content:center;flex-wrap:wrap}
+.tcd .tcbd h1,.tcp .tcbd h1{font-family:var(--cf);font-variant-numeric:lining-nums tabular-nums;font-size:clamp(.95rem,1.3vw,1.18rem);line-height:1.2;text-transform:capitalize;margin:0;text-align:center;min-width:0;font-weight:650}
+.tcb .tcbd button{min-height:44px;min-width:44px}
+.tcb .tcba{min-height:44px;border-radius:22px;justify-self:end;padding-inline:16px;white-space:nowrap}
+.tdl{display:grid;grid-template-columns:minmax(0,69fr) minmax(290px,31fr);gap:16px;align-items:start}
+.tdp,.tdsi,.tps,.tpsi{min-width:0;padding:12px;background:var(--tas-matte-surface,none),var(--cs);border:1px solid var(--ce);border-radius:24px;box-shadow:var(--tas-matte-shadow,none)}.tdp,.tdsi{border-radius:var(--tas-radius-xl,24px)}
+.tdph{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;min-height:30px;font-size:.81rem;padding:2px 2px 10px}
+.tdph strong{color:var(--ci)}
+/* 112px/hour in the approved V3 template; only coarse input needs 44px per quarter. */
+.tda>span:not(.tdnl){padding-top:5px}
+.tcd .tds:disabled{opacity:1;cursor:default;background:transparent;outline:0;pointer-events:none}
+.tcd .tds:not(:disabled):nth-child(4n+1){border-top-color:var(--cl)}
+.tcd .tde{position:absolute;z-index:3;top:var(--event-top);height:var(--event-height);left:calc(var(--event-lane)*100%/var(--event-lanes) + 4px);width:calc(100%/var(--event-lanes) - 8px);min-height:0;text-align:left;align-content:center;display:grid;grid-template-columns:minmax(96px,.32fr) minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px;overflow:hidden;color:var(--cpi);border-radius:12px;border:1px solid var(--ca);border-inline-start-width:2px;background:linear-gradient(120deg,var(--cp) 0%,var(--tas-primary-active,var(--ca)) 100%);box-shadow:0 1px 4px rgb(0 0 0/.12)}
+.tcd .tde:not(.tdr),.tcd .tde:not(.tdr) span{color:var(--cpi)}
+.tcd .tde.tdr{color:var(--ci);background:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in srgb,var(--ca) 7%,transparent) 6px 12px),var(--csx);border-style:dashed;border-color:color-mix(in srgb,var(--ca) 55%,var(--cl))}
+.tdec,.tden{display:grid;gap:3px;min-width:0}
+.tdec strong{font-size:.83rem;font-variant-numeric:tabular-nums}
+.tden strong{font-size:.98rem;font-weight:650}
+.tdec small,.tden small{font-size:.73rem;line-height:1.25;color:inherit;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tdec small{border-radius:10px;padding:1px 5px;background:transparent;border:1px solid color-mix(in srgb,currentColor 35%,transparent);width:fit-content;max-width:100%}
+.tdeo{display:flex;align-items:center;gap:3px;font-size:.77rem;line-height:1.2;border:1px solid color-mix(in srgb,currentColor 42%,transparent);padding:7px;border-radius:12px}
+.tdeo svg{width:13px;height:13px}
+.tcd .tde[data-compact=short]{padding:2px 6px;grid-template-columns:minmax(78px,auto) minmax(0,1fr);gap:4px}
+.tde[data-compact=short] small,.tde[data-compact=short] .tdeo,.tde[data-compact=medium] .tdec small{display:none}
+@container(max-width:850px){.tdl{grid-template-columns:minmax(0,1fr)}.tdsi{max-width:480px;width:100%}}
+@container(max-width:700px){.tcd .tcb,.tcp .tcb{grid-template-columns:minmax(0,1fr) auto}.tcb .tcbd{grid-column:1/-1;grid-row:2;justify-content:flex-start}.tcb .tcbm{justify-self:start}}
+@container(max-width:420px){.tcd .tcb,.tcp .tcb{grid-template-columns:minmax(0,1fr)}.tcb .tcba{grid-row:3;justify-self:stretch}.tcb .tcbm{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.tcb .tcbd{justify-content:space-between}.tcb .tcbd h1{flex:1}.tcb .tcbm button{padding-inline:6px}.tdp,.tdsi{padding:8px}}
+@media(max-width:600px){.tcd .tde:not([data-compact=short]){grid-template-columns:minmax(0,1fr);padding:4px 6px;gap:3px;align-content:center}.tdeo{display:none}.tden strong{font-size:.85rem}.tdec,.tden{gap:1px}.tdec small{display:none}.tcd .tde[data-compact=short]{grid-template-columns:minmax(0,1fr)}.tde[data-compact=short] .tdec{display:none}}
+@media(pointer:coarse){.tdtl{height:4224px}.tdsc{height:min(68dvh,720px)}}
+
+.tcd .tdr :is(.tdec,.tden,.tdeo){color:inherit}

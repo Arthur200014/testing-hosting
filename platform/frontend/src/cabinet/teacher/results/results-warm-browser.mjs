@@ -10,7 +10,7 @@ const scores=[16,16,16,16,18,18,18,24,24,24,24,24];
 const mocks=scores.map((value,i)=>({membershipId:dimensions.memberId,mockId:'results-fixture-'+i,
  mockDate:'2026-12-'+(10+Math.floor(i/4)),variantName:'Пробник '+(i+1),score:value,
  primaryScore:value,maxPrimaryScore:32,scorePercent:Math.round(value*100/32),gradeMark:null}));
-const inputs=[['Пробники','results-mock-heading'],['Тесты','results-tests-heading'],['По номерам','results-numbers-heading'],['ДЗ','results-homework-heading']];
+const inputs=[['Прогресс','results-progress-heading'],['ДЗ','results-homework-heading'],['По номерам','results-numbers-heading'],['Тесты','results-tests-heading'],['Пробники','results-mock-heading']];
 
 async function test(width,exam) {
  const context=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width,height:width<850?844:900},reducedMotion:'reduce',serviceWorkers:'block'});
@@ -44,32 +44,75 @@ async function test(width,exam) {
   if(await menu.isVisible())await menu.click();
   await page.locator('[data-cabinet-nav="results"]').click();
   await page.getByRole('heading',{name:'Результаты',exact:true}).waitFor();
-  const pupil=page.locator('.tas-results-filters').getByLabel('Ученик');
+  const pupil=page.locator('.tas-results-filters').getByLabel('Ученик',{exact:true});
   await chooseSelect(pupil,dimensions.memberId);
   const plot=kind=>page.locator('.tas-results-chart-'+kind+' .tas-results-chart-plot');
-  const heights=async()=>await page.locator('.tas-results-chart-plot').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().height));
-  const surfaces=async()=>await page.locator('.tas-results-mock,.tas-results-test-surface').evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().height));
+  const nav=page.getByRole('tablist',{name:'Разделы результатов'}),series=page.getByRole('tablist',{name:'Что сравнить'});
+  const height=async kind=>await plot(kind).evaluate(el=>el.getBoundingClientRect().height);
+  const surface=async kind=>await page.locator(kind==='mock'?'.tas-results-mock':'.tas-results-test-surface').evaluate(el=>el.getBoundingClientRect().height);
+  let beforeMock,surfaceMock;
+  if(exam){
+   await plot('mock').getByRole('status').waitFor();
+   beforeMock=await height('mock');surfaceMock=await surface('mock');
+   await series.getByRole('tab',{name:'Тесты',exact:true}).click();
+  }
   await plot('test').getByRole('status').waitFor();
-  if(exam)await plot('mock').getByRole('status').waitFor();
-  const before=await heights(), surfaceBefore=await surfaces();
+  const before=await height('test'),surfaceBefore=await surface('test');
   release();
   await plot('test').getByRole('button').first().waitFor();
-  if(exam)await plot('mock').getByRole('button').first().waitFor();
-  assert.deepEqual(await heights(),before,'loading reserves real chart heights in '+width);
-  assert.deepEqual(await surfaces(),surfaceBefore,'surfaces stay stable on loading→data transition in '+width);
-  const nav=page.getByRole('navigation',{name:'Разделы результатов'});
-  for(const [name,id] of (exam?inputs:inputs.filter(([label])=>label==='Тесты'||label==='ДЗ'))){
-    const original=page.url(), link=nav.getByRole('link',{name,exact:true});
-    await link.click();
+  assert.equal(await height('test'),before,'loading reserves real chart height in '+width);
+  assert.equal(await surface('test'),surfaceBefore,'test surface stays stable in '+width);
+  if(exam){
+   await series.getByRole('tab',{name:'Пробники',exact:true}).click();
+   await plot('mock').getByRole('button').first().waitFor();
+   assert.equal(await height('mock'),beforeMock);
+   assert.equal(await surface('mock'),surfaceMock);
+  }
+  const filtersToggle=page.getByRole('button',{name:'Фильтры результатов'});
+  if(await filtersToggle.isVisible()){
+   // Mobile filter disclosure is real and never resets student or period.
+   await filtersToggle.click();
+   assert.equal(await filtersToggle.getAttribute('aria-expanded'),'false');
+   assert.equal(await pupil.isVisible(),false);
+   await filtersToggle.click();
+   assert.equal(await filtersToggle.getAttribute('aria-expanded'),'true');
+   await pupil.waitFor();assert.equal(await selectValue(pupil),dimensions.memberId);
+   await filtersToggle.click();
+  }
+  for(const [name,id] of (exam?inputs:inputs.filter(([label])=>['Прогресс','ДЗ','Тесты'].includes(label)))){
+    const original=page.url();
+    const isChart=name==='Тесты'||name==='Пробники';
+    if(isChart)await nav.getByRole('tab',{name:'Прогресс',exact:true}).click();
+    const tab=(isChart?series:nav).getByRole('tab',{name,exact:true});
+    await tab.click();
     assert.equal(page.url(),original);
     assert.equal(await selectValue(pupil),dimensions.memberId);
-    assert.equal(await page.evaluate(()=>document.activeElement?.id),id);
-    assert.ok(await page.locator('#'+id).evaluate(el=>el.getBoundingClientRect().top>=0&&el.getBoundingClientRect().bottom<=innerHeight),id+' unobscured');
-    await link.press('Enter');
-    assert.equal(await page.evaluate(()=>document.activeElement?.id),id);
+    assert.equal(await tab.getAttribute('aria-selected'),'true');
+    assert.equal(await tab.evaluate(el=>document.activeElement===el),true);
+    await page.locator('#'+id).waitFor();
+    await tab.press('Enter');
+    assert.equal(await tab.getAttribute('aria-selected'),'true');
     assert.equal(page.url(),original);
+    const panels=page.locator('[id^="results-workspace-panel-"]:not([hidden])');
+    assert.equal(await panels.count(),1,'one analytical workspace at a time');
   }
+  // Manual keyboard activation: navigation moves focus without changing panel.
+  const progress=nav.getByRole('tab',{name:'Прогресс',exact:true}),hw=nav.getByRole('tab',{name:'ДЗ',exact:true});
+  await progress.click();await progress.press('ArrowRight');
+  assert.equal(await hw.evaluate(el=>document.activeElement===el),true);
+  assert.equal(await progress.getAttribute('aria-selected'),'true');
+  await hw.press('Enter');assert.equal(await hw.getAttribute('aria-selected'),'true');
+  await page.locator('#results-homework-heading').waitFor();
+  const statusButtons=page.getByRole('group',{name:'Статусы домашних заданий'}).getByRole('button');
+  if(await statusButtons.count()){
+   await statusButtons.first().click();
+   assert.equal(await statusButtons.first().getAttribute('aria-pressed'),'true');
+   await page.getByRole('button',{name:'Все задания',exact:true}).click();
+   assert.equal(await statusButtons.first().getAttribute('aria-pressed'),'false');
+  }
+  await progress.click();
   if(exam){
+   await series.getByRole('tab',{name:'Пробники',exact:true}).click();
    const mock=plot('mock'),dots=mock.getByRole('button');
    assert.equal(await dots.count(),4);
    const observed=[];
@@ -105,10 +148,14 @@ async function test(width,exam) {
    const attempt=table.getByRole('button',{name:'Пробник 12',exact:true});
    await attempt.click();await page.getByRole('dialog',{name:'Пробник 12',exact:true}).waitFor();await page.keyboard.press('Escape');
    assert.equal(await attempt.evaluate(el=>document.activeElement===el),true);
+   await nav.getByRole('tab',{name:'По номерам',exact:true}).click();
    await page.getByRole('button',{name:/Задание №1.*0%/}).waitFor();
+   const without=page.locator('.tas-results-number-ungraded');await without.locator('summary').click();
+   await without.getByRole('button',{name:/Задание №2,/}).waitFor();
+   await without.locator('summary').click();
   } else {
-   assert.equal(await nav.getByRole('link',{name:'Пробники',exact:true}).count(),0);
-   assert.equal(await nav.getByRole('link',{name:'По номерам',exact:true}).count(),0);
+   assert.equal(await series.getByRole('tab',{name:'Пробники',exact:true}).count(),0);
+   assert.equal(await nav.getByRole('tab',{name:'По номерам',exact:true}).count(),0);
    await page.getByRole('button',{name:'Попытки',exact:true}).click();
    await plot('test').getByRole('button',{name:/Тест по грамматике.*0%/}).click();
    await page.getByRole('dialog',{name:'Тест по грамматике',exact:true}).waitFor();
@@ -117,8 +164,8 @@ async function test(width,exam) {
   assert.equal(await page.locator('.tas-results [data-motion-running]').count(),0,'reduced motion');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(errors,[]);
-  console.log('PASS',width,exam?'exam: 4 anchors, 4 reachable plotted groups / 12 rows, keyboard focus':'general: tests & homework, no empty exam blocks',
-    'plot heights',before.join('/'),'surface heights',surfaceBefore.join('/'));
+  console.log('PASS',width,exam?'exam: five workspace/chart tabs, 4 reachable plotted groups / 12 rows, keyboard focus':'general: tests & homework, no empty exam blocks',
+    'plot heights',beforeMock??'-',before,'surface heights',surfaceMock??'-',surfaceBefore);
  } finally {release();await context.close();}
 }
 try{

@@ -31,3 +31,5 @@
 @media print{.tap-nav,.tas-account-context,.tas-account-route :is(form,dialog){display:none!important}}
 
 .tas-account-route .tas-account-context{color:inherit;background:transparent;border:0;box-shadow:none;padding:0;align-content:start}
+
+.tap-nav button[aria-current=page]{border-color:var(--tas-lesson-accent)}

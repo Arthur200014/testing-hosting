@@ -116,14 +116,14 @@ export function examTaskCount(programCode:string,programName:string) {
 export type NumberMark=Readonly<{number:number;score:number|null;label:string;count:number;evidence:readonly ResultRow[]}>;
 export function numberMarks(rows:readonly ResultRow[],programCode:string,programName:string):NumberMark[]{
  const build=new Map<number,ResultRow[]>();
- for(const row of rows)if(row.kind==='test'&&row.score!==null&&row.taskNumber){
+ for(const row of rows)if(row.kind==='test'&&row.taskNumber){
    const group=build.get(row.taskNumber)??[];group.push(row);build.set(row.taskNumber,group);
  }
  const count=examTaskCount(programCode,programName);
  const numbers=new Set([...Array.from({length:count},(_,i)=>i+1),...build.keys()]);
  return [...numbers].sort((a,b)=>a-b).map(number=>{
-   const evidence=build.get(number)??[], best=[...evidence].sort((a,b)=>b.score!-a.score!||byNewest(a,b))[0];
-   return {number,score:best?.score??null,label:best?.title??'',count:evidence.length,evidence};
+   const evidence=build.get(number)??[], graded=evidence.filter(x=>x.score!==null), best=[...graded].sort((a,b)=>b.score!-a.score!||byNewest(a,b))[0];
+   return {number,score:best?.score??null,label:best?.title??evidence[0]?.title??'',count:graded.length,evidence};
  });
 }
 export function homeworkRows(data:SourceMap,member:TeacherStudentView,from:string,to:string,now:number):HomeworkRow[]{

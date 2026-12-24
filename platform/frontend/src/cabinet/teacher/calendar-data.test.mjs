@@ -4,7 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 const cwd=dirname(fileURLToPath(import.meta.url));
 const result=await build({entryPoints:[join(cwd,'calendar-data.ts')],bundle:true,format:'esm',platform:'node',write:false});
-const {calendarOccurrences,calendarInitialMinute,calendarNow,calendarDefaultPlanSeed,occurrenceSeed,newPlan,selectPlanClass,setPlanDuration,planCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+const {calendarOccurrences,calendarQuarterOccupied,availableQuarter,calendarInitialMinute,calendarNow,calendarDefaultPlanSeed,occurrenceSeed,newPlan,selectPlanClass,setPlanDuration,planCommand}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 const student=(membershipId,programId)=>({membershipId,programId,studentName:membershipId,programName:programId});
 const model={day:'2030-06-02',status:'ready',restricted:false,students:[student('a','p1'),student('b','p2'),student('c','p1')],
 classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:90},{id:'group',kind:'group',title:'Группа',isArchived:false,durationMinutes:60,members:[{membershipId:'a',isApproved:true},{membershipId:'c',isApproved:true},{membershipId:'b',isApproved:false}]},{id:'archived',kind:'individual',studentMembershipId:'b',title:'Архив',isArchived:true}],
@@ -21,6 +21,10 @@ assert.equal(calendarInitialMinute(model.day,rows,Date.parse('2030-06-01T21:15:0
 assert.equal(calendarInitialMinute(model.day,[],Date.parse('2030-06-03T02:00:00Z')),480);
 assert.equal(calendarInitialMinute(model.day,[],Date.parse('2030-06-02T09:00:00Z')),660);
 assert.equal(rows.find(r=>r.id==='saved').name,'Класс Анны');
+assert.equal(rows.find(r=>r.id==='saved').detail,'a');
+assert.equal(rows.find(r=>r.id==='rule').detail,'a · c','unapproved participant excluded from rule label');
+assert.equal(calendarQuarterOccupied(rows,5),true);assert.equal(calendarQuarterOccupied(rows,9),false);
+assert.equal(availableQuarter(rows,5,1),9);assert.equal(availableQuarter(rows,5,-1),4);
 assert.equal(rows.find(r=>r.id==='saved').top,75*100/1440);
 assert.equal(rows[0].lanes,2);
 assert.equal(occurrenceSeed(rows.find(r=>r.id==='rule')).minute,75);
