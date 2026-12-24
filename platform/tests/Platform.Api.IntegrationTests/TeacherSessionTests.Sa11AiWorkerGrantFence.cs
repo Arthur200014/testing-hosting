@@ -284,7 +284,10 @@ public sealed partial class TeacherSessionTests
             feedback="Synthetic invalid receipt",evaluationId=control,decision="accepted"},ct))
         {
             Assert.Equal(HttpStatusCode.Conflict,invalidGrade.StatusCode);
-            Assert.Equal("evaluation_not_ready",(await invalidGrade.Content.ReadFromJsonAsync<JsonElement>(cancellationToken:ct)).GetProperty("code").GetString());
+            // Existing NativeWrite returns ProblemDetails for grade conflicts.
+            var problem=await invalidGrade.Content.ReadFromJsonAsync<JsonElement>(cancellationToken:ct);
+            Assert.Equal(409,problem.GetProperty("status").GetInt32());
+            Assert.Equal("{ code = evaluation_not_ready }",problem.GetProperty("title").GetString());
         }
         Assert.Equal(counts,await Counts());
         await using(var scope=factory.Services.CreateAsyncScope())

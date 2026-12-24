@@ -29,7 +29,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa11|FullyQualifiedName~NumericHomeworkEvaluatorGoldenTests|FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName~AssignedHomeworkShadowScopesAnswersResultsAndGradeBeforeIdempotency|FullyQualifiedName~StudentProgressTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~PostgresBackgroundJobQueueTests|FullyQualifiedName~BackgroundJobRunnerLifecycleTests'
+          '--TestCaseFilter:FullyQualifiedName~Sa11|FullyQualifiedName~NumericHomeworkEvaluatorGoldenTests|FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName~AssignedHomeworkShadowScopesAnswersResultsAndGradeBeforeIdempotency|FullyQualifiedName~StudentProgressTests|FullyQualifiedName~RestrictedEndpointInventory'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -40,6 +40,26 @@ jobs:
         run: |
           dotnet publish platform/src/Platform.BackgroundWorker/Platform.BackgroundWorker.csproj -c Release -o "$RUNNER_TEMP/sa11-worker" /p:UseAppHost=false
           python3 platform/tests/verify_sa11_local_worker.py dotnet "$RUNNER_TEMP/sa11-worker/Platform.BackgroundWorker.dll"
+      - name: Validate leases, retry and isolation on disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="sa09-queue-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          export POSTGRES_USER=tas_sa09_fixture POSTGRES_DB=tas_sa09_queue_fixture
+          export POSTGRES_PASSWORD="local-only-fixture-$GITHUB_RUN_ID"
+          docker run --detach --name "$container" --publish 127.0.0.1::5432 \
+            -e POSTGRES_USER -e POSTGRES_DB -e POSTGRES_PASSWORD postgres:17-alpine >/dev/null
+          for n in {1..30}; do
+            if docker exec "$container" pg_isready -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/dev/null; then break; fi
+            test "$n" -lt 30
+            sleep 1
+          done
+          port=$(docker port "$container" 5432/tcp | cut -d: -f2)
+          [[ "$port" =~ ^[0-9]+$ ]]
+          export TAS_SA09_ISOLATED_POSTGRES="Host=127.0.0.1;Port=$port;Database=$POSTGRES_DB;Username=$POSTGRES_USER;Password=$POSTGRES_PASSWORD"
+          dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj -c Release \
+            --filter 'FullyQualifiedName~PostgresBackgroundJobQueueTests|FullyQualifiedName~BackgroundJobRunner' --logger 'console;verbosity=normal'
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 14

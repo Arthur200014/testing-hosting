@@ -111,7 +111,7 @@ async function dispatch(route){
    writes.push({method,path,body});const seen=gradeRequests.get(body.requestId);
    if(seen){assert.deepEqual(seen.body,body);return reply(200,clone(seen.result));}
    if(r.scorePercent!==null)return reply(409,'This answer has already been graded. Refresh the assignment.');
-   if(r===d&&staleD){rejections.push({path,code:'evaluation_not_ready'});return reply(409,{code:'evaluation_not_ready'});}
+   if(r===d&&staleD){rejections.push({path,code:'evaluation_not_ready'});return reply(409,{status:409,title:'{ code = evaluation_not_ready }'});}
    if(r===manual){assert.deepEqual(Object.keys(body).sort(),['assignmentId','feedback','requestId','scorePercent']);assert.equal(body.scorePercent,40);}
    else{
     const j=jobs.get(r.id);assert.equal(j?.state,'ready');assert.equal(body.evaluationId,j.id);
@@ -192,7 +192,7 @@ try{
  await retry.click();await waitFor(()=>jobs.has(d.id),'retry did not create one fixture job');
  assert.equal(evaluationWrites(d).length,2);assert.deepEqual(evaluationWrites(d)[0].body,evaluationWrites(d)[1].body,'lost request retry must keep immutable operation ID');
  ready(d);await refresh().click();await use().waitFor();await use().click();assert.equal(await score().inputValue(),'100');
- staleD=true;const denied=await grade(d);assert.equal(denied.status(),409);assert.equal((await denied.json()).code,'evaluation_not_ready');await drawer.getByRole('alert').waitFor();
+ staleD=true;const denied=await grade(d);assert.equal(denied.status(),409);assert.equal((await denied.json()).title,'{ code = evaluation_not_ready }');await drawer.getByRole('alert').waitFor();
  assert.equal(d.scorePercent,null);assert.equal(gradeRequests.size,2);expectReport(38,46);
  p.once('dialog',dialog=>dialog.accept());await close();
  // An unpinned legacy native submission remains manually gradable; no AI request.
