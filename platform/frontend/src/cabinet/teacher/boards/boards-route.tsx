@@ -72,7 +72,7 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
     finally{opening.current=false;}
   }
   return <section className="tas-board-index" aria-label="Доски классов">
-    <header className="tbc-header"><div><h1 ref={head} tabIndex={-1}>Доски</h1><p>Продолжайте работу на сохранённой доске класса.</p></div>
+    <header className="tbc-header"><div><h1 ref={head} tabIndex={-1}>Доски</h1></div>
       <button onClick={host.openClasses}>Мои классы</button>
     </header>
     {(host.status==='ready'||host.data)&&<div className="tbc-filters">
@@ -89,8 +89,8 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
     {host.status==='ready'&&host.data&&Boolean(entries.length)&&!paging.total&&<p className="tbc-message" role="status">Доски по этим условиям не найдены.</p>}
     {paging.total>0&&<><ul className="tbc-grid" aria-busy={host.status==='loading'}>{paging.items.map(row=>
       <li key={boardKey(row)} className="tbc-card" data-tas-surface>
-        <div className="tbc-label"><BoardGlyph/><span>{row.kind==='group'?'Групповая доска':'Индивидуальная доска'}</span></div>
-        <div className="tbc-detail"><h2>{row.title}</h2><p>{row.kind==='group'?participants(row.count??0):row.studentName||'Доска класса'}</p></div>
+        <div className="tbc-label"><BoardGlyph/><span>{row.kind==='group'?'Группа':'Индивидуально'}</span></div>
+        <div className="tbc-detail"><h2>{row.title}</h2>{row.kind==='group'?<p>{participants(row.count??0)}</p>:row.studentName&&row.studentName!==row.title?<p>{row.studentName}</p>:null}</div>
         <button className="tbc-primary" data-tas-board-catalog-open={boardKey(row)} disabled={host.status!=='ready'}
           onClick={()=>open(row)} aria-label={'Открыть доску: '+row.title}>Открыть доску</button>
       </li>)}</ul>

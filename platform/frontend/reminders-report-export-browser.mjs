@@ -87,6 +87,21 @@ const markWrites=()=>writes.filter(w=>w.path.startsWith(reminders+'/'));
 const exportReads=()=>reads.filter(r=>r.path.endsWith('/report-export'));
 async function context(teacher=true,viewport={width:1440,height:900}){const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport,reducedMotion:'reduce',serviceWorkers:'block',acceptDownloads:true});await ctx.route('**/*',dispatch);await ctx.addCookies([{name:teacher?'qa_teacher':'qa_student',value:teacher?'north':'1',url:f.origin,httpOnly:true}]);return ctx;}
 async function cabinet(ctx,kind='teacher'){const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));if(kind==='teacher')await p.clock.install({time:new Date()});await p.goto(f.url+kind+'.html');const ready=p.locator('[data-tas-react-shell][data-cabinet-role="'+kind+'"]'),retry=button(p,'Повторить');await ready.or(retry).first().waitFor();if(await retry.isVisible())await retry.click();await ready.waitFor();return p;}
+async function openInbox(p){
+ await p.locator('[data-cabinet-nav=profile]').click();
+ await p.getByRole('region',{name:'Профиль преподавателя'}).waitFor();
+ assert.equal(await panel(p).count(),0,'other profile tabs must not host the inbox');
+ await button(p,'Уведомления').click();
+ await panel(p).waitFor();
+}
+async function homeWithoutInbox(p,side){
+ const before=reads.filter(r=>r.path===reminders&&r.side===side).length;
+ await p.locator('[data-cabinet-nav=home]').click();
+ await p.locator('[data-cabinet-route=home] .tas-home-route').waitFor();
+ assert.equal(await panel(p).count(),0,'inbox must exist only in profile notifications');
+ await p.clock.fastForward(61_000);
+ assert.equal(reads.filter(r=>r.path===reminders&&r.side===side).length,before,'Home must not poll profile reminders');
+}
 async function waitFor(fn,label){for(let i=0;i<100;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100));}assert.fail(label);}
 async function response(p,method,path,act){const [r]=await Promise.all([p.waitForResponse(r=>r.request().method()===method&&pathOf(new URL(r.url()))===path),act()]);return r;}
 function parseCsv(bytes){
@@ -97,12 +112,18 @@ function parseCsv(bytes){
 }
 try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
- const ctx=await context(),p=await cabinet(ctx);let inbox=panel(p);await inbox.getByText('Напоминания выключены. Их можно включить в профиле.',{exact:true}).waitFor();assert.ok(await inbox.evaluate(node=>node.getBoundingClientRect().height<=60));assert.equal(await inbox.getByRole('button',{name:'Настройки',exact:true}).count(),1);assert.equal(await inbox.getByRole('button',{name:'Обновить',exact:true}).count(),0);assert.equal(markWrites().length,0);
- // Actual settings navigation and one scoped existing profile writer.
- await button(inbox,'Настройки').click();await p.getByRole('region',{name:'Профиль преподавателя'}).waitFor();await button(p,'Уведомления').click();
+ const ctx=await context(),p=await cabinet(ctx);let inbox=panel(p);
+ await p.locator('[data-cabinet-route=home] .tas-home-route').waitFor();
+ assert.equal(await inbox.count(),0);assert.equal(reads.filter(r=>r.path===reminders).length,0);
+ // Inbox and scoped existing settings writer now share the profile notifications tab.
+ await openInbox(p);await inbox.getByText('Напоминания выключены. Их можно включить ниже.',{exact:true}).waitFor();
+ assert.equal(await inbox.getByRole('button',{name:'Обновить',exact:true}).count(),0);assert.equal(markWrites().length,0);
  await p.getByRole('checkbox',{name:'Занятие начнётся в ближайшие 30 минут'}).check();await p.getByRole('checkbox',{name:'Есть просроченные счета'}).check();
  const saved=await response(p,'PATCH',profile+'/reminders',()=>button(p,'Сохранить напоминания').click());assert.equal(saved.status(),204);await p.getByText('Напоминания сохранены.',{exact:true}).waitFor();
- await p.locator('[data-cabinet-nav=home]').click();await inbox.getByText(name,{exact:true}).waitFor();assert.equal(await inbox.getByRole('listitem').count(),3);assert.equal(markWrites().length,0);assert.equal(await inbox.getByText('Новых на этой странице: 20',{exact:true}).count(),1);
+ await inbox.getByText(name,{exact:true}).waitFor();assert.equal(await inbox.getByRole('listitem').count(),3);assert.equal(markWrites().length,0);assert.equal(await inbox.getByText('Новых на этой странице: 20',{exact:true}).count(),1);
+ for(const width of [390,320]){await p.setViewportSize({width,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true,'notifications fit '+width);assert.equal(await inbox.getByRole('listitem').count(),3);}
+ await p.setViewportSize({width:1440,height:900});
+ await homeWithoutInbox(p,'north');await openInbox(p);await inbox.getByText(name,{exact:true}).waitFor();
  // One in-app acknowledgement, confirmed via fresh server GET. Refresh or
  // periodic polling must not send a second mutation or lose the receipt.
  const beforeId=rows[0].id;const ack=await response(p,'PUT',reminders+'/'+rows[0].id+'/read',()=>mark(inbox,name).click());assert.equal(ack.status(),204);
@@ -125,10 +146,10 @@ try{
  // Pagination and direct typed source actions; no hidden grade/payment write.
  await button(inbox,'Все напоминания (20)').click();assert.equal(await inbox.getByRole('listitem').count(),20);await button(inbox,'Следующие').click();await inbox.getByText(invoiceTitle,{exact:true}).waitFor();assert.equal(await inbox.getByRole('listitem').count(),1);
  await button(inbox,'К оплатам').click();await p.locator('[data-tas-react-finance]').getByRole('heading',{name:'Счета учеников',exact:true}).waitFor();
- await p.locator('[data-cabinet-nav=home]').click();await inbox.getByText(name,{exact:true}).waitFor();await button(rowFor(inbox,name),'К занятию').click();await p.locator('[data-tas-react-lesson-journal]').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
+ await openInbox(p);await inbox.getByText(name,{exact:true}).waitFor();await button(rowFor(inbox,name),'К занятию').click();await p.locator('[data-tas-react-lesson-journal]').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
  noBusinessWrites();
  // Outage drops obsolete rows rather than displaying a fake current list.
- await p.locator('[data-cabinet-nav=home]').click();await inbox.getByText(name,{exact:true}).waitFor();failReminders=true;await button(inbox,'Обновить').click();await inbox.getByRole('alert').filter({hasText:'Не удалось загрузить напоминания.'}).waitFor();assert.equal(await inbox.getByText(name,{exact:true}).count(),0);await button(inbox,'Повторить').click();await inbox.getByText(name,{exact:true}).waitFor();
+ await openInbox(p);await inbox.getByText(name,{exact:true}).waitFor();failReminders=true;await button(inbox,'Обновить').click();await inbox.getByRole('alert').filter({hasText:'Не удалось загрузить напоминания.'}).waitFor();assert.equal(await inbox.getByText(name,{exact:true}).count(),0);await button(inbox,'Повторить').click();await inbox.getByText(name,{exact:true}).waitFor();
  // Actual canonical report route: no export snapshot before explicit click.
  await p.locator('[data-cabinet-nav=report]').click();await button(p,'Отчёт ученика').click();const report=p.locator('[data-tas-react-report]');await report.getByRole('heading',{name:'Отчёт ученика',exact:true}).waitFor();const csv=button(report,'Скачать CSV');await csv.waitFor();assert.equal(exportReads().length,0);
  await chooseSelect(report.getByRole('combobox',{name:'Ученик',exact:true}),member);
@@ -154,12 +175,12 @@ try{
  for(const width of [390,320]){await p.setViewportSize({width,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);}
  // A late reminder list from prior workspace cannot leak into another
  // teacher cabinet. Finance-disabled new scope sees no invoice rows.
- await p.setViewportSize({width:1440,height:900});await p.locator('[data-cabinet-nav=home]').click();await inbox.getByText(name,{exact:true}).waitFor();holdReminder=true;await button(inbox,'Обновить').click();await waitFor(()=>enteredReminder,'reminder request not held');
- try{await button(p,'Выйти').click();await p.getByLabel('Почта преподавателя',{exact:true}).fill('south@example.invalid');await p.getByLabel('Пароль',{exact:true}).fill(teacherPassword);await button(p,'Войти').click();await panel(p).getByText('Сейчас нет актуальных напоминаний.',{exact:true}).waitFor();}finally{releaseReminder?.();}
+ await p.setViewportSize({width:1440,height:900});await openInbox(p);await inbox.getByText(name,{exact:true}).waitFor();holdReminder=true;await button(inbox,'Обновить').click();await waitFor(()=>enteredReminder,'reminder request not held');
+ try{await button(p,'Выйти').click();await p.getByLabel('Почта преподавателя',{exact:true}).fill('south@example.invalid');await p.getByLabel('Пароль',{exact:true}).fill(teacherPassword);await button(p,'Войти').click();await p.locator('[data-tas-react-shell][data-cabinet-role=teacher]').waitFor();await homeWithoutInbox(p,'south');await openInbox(p);await panel(p).getByText('Сейчас нет актуальных напоминаний.',{exact:true}).waitFor();}finally{releaseReminder?.();}
  await panel(p).getByText(/доступны только с правом просмотра финансов/).waitFor();assert.equal(await panel(p).getByText(name,{exact:true}).count(),0);assert.equal(await panel(p).getByText(invoiceTitle,{exact:true}).count(),0);
  const pupilCtx=await context(false),s=await cabinet(pupilCtx,'student');assert.equal(await s.locator('[data-tas-reminders]').count(),0);assert.equal(await button(s,'Скачать CSV').count(),0);assert(!reads.some(r=>r.side==='pupil'));
  assert.equal(writes.filter(w=>w.path===profile+'/reminders').length,1);assert.equal(markWrites().length,2);assert.equal(receipts.size,1);noBusinessWrites();
  assert.deepEqual(f.requests.filter(r=>!['GET','HEAD'].includes(r.method)&&!r.path.includes('sessions')),[],'no legacy/gradebook/finance/email writes');
  assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);
- console.log('PASS SA13 canonical reminders/export: explicit settings, one read receipt, stale occurrence and reschedule, pagination, scoped navigation, refresh/poll, outage, fresh CSV 80/20/zero/missing/inert formulas, denied/invalid/oversize/aborted export, mobile, workspace and pupil boundary. Synthetic HTTP journal.');
+ console.log('PASS SA13 canonical reminders/export: profile-only inbox, Home has no reminder requests, explicit settings, one read receipt, stale occurrence and reschedule, pagination, scoped navigation, refresh/poll, outage, fresh CSV 80/20/zero/missing/inert formulas, denied/invalid/oversize/aborted export, mobile, workspace and pupil boundary. Synthetic HTTP journal.');
 }finally{releaseExport?.();releaseReminder?.();await browser?.close();await f.close();}

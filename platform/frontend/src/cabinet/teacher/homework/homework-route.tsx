@@ -29,7 +29,6 @@ const workTextClass='tas-dz-text';
 const tabs=[{id:'all',label:'По этапам'},{id:'templates',label:'Шаблоны'},{id:'external',label:'Внешний каталог'},{id:'history',label:'История сдач'}] as const;
 const stageIcons={waiting:'calendar',review:'task',checked:'results'} as const;
 const stageTitles={waiting:'Ожидают сдачи',review:'Работы на проверку',checked:'Проверенные работы'} as const;
-const stageCaptions={waiting:'Ожидают сдачи',review:'Ждут оценки',checked:'Работы завершены'} as const;
 const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(x=>x[0]??'').join('').toLocaleUpperCase('ru')||'У';
 // Only actual assignment context, not guessed class membership or external legacy rows.
 const workClass=(r:WorkRow)=>r.source==='native'?(r.groupClassId?'group:'+r.groupClassId:r.individualClassId?'individual:'+r.individualClassId:''):'';
@@ -199,17 +198,17 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const loadError=(resources:string[])=>unavailable.some(k=>resources.includes(k))?<p role="alert" className="tdz-msg" data-tas-read-state="error">Не удалось загрузить часть данных. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>:null;
   return <div ref={root} className="tas-dz" data-tas-react-teacher-homework>
     {!templateOnly&&<>
-    <header className="tdz-head"><div><h1>{nested?'ДЗ занятия':'Домашние задания'}</h1><p>{nested?'Только работы, связанные с этим занятием.':'Назначайте задания и проверяйте ответы учеников.'}</p></div>
+    <header className="tdz-head"><div><h1>{nested?'ДЗ занятия':'Домашние задания'}</h1></div>
       {!readonly&&<button ref={mainAction} className="tdz-primary" type="button" disabled={status==='loading'} onClick={()=>begin()}>Назначить ДЗ</button>}</header>
     <RouteTabs prefix={tabPrefix} tabs={sections} active={scopeTab} select={selectScope} label="Разделы домашних заданий" className="tdz-tabs"/>
     {sections.map(t=><RouteTabPanel key={t.id} prefix={tabPrefix} tab={t.id} active={t.id===scopeTab} className="tdz-panel">
     {t.id===scopeTab&&<>
     {status==='ready'&&checklist&&<nav className="tas-dz-stage-tabs" aria-label="Этапы сдачи">
         {stages.map(s=><button type="button" key={s.id} data-stage={s.id} aria-pressed={stage===s.id} aria-controls="tas-dz-current-stage" onClick={()=>setStage(s.id)}>
-          <span className="tdz-icon"><Icon name={stageIcons[s.id]}/></span><span className="tdz-label"><strong>{s.name}</strong><small>{stageCaptions[s.id]}</small></span><span className="tdz-count" aria-label={`Назначений: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
+          <span className="tdz-icon"><Icon name={stageIcons[s.id]}/></span><span className="tdz-label"><strong>{s.name}</strong></span><span className="tdz-count" aria-label={`Назначений: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
         </button>)}
       </nav>}
-    <div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tdz-toolbar tas-filter-anchor"><label><span>Поиск</span><input type="search" value={query} placeholder={checklist?'Ученик или название задания':'Название или ученик'} onChange={e=>{setQuery(e.currentTarget.value);setPages({});}}/></label>
+    <div ref={floatingFilters.anchor} onKeyDown={floatingFilters.onKeyDown} className="tdz-toolbar tas-filter-anchor"><label><input aria-label="Поиск" type="search" value={query} placeholder="Поиск: ученик или задание" onChange={e=>{setQuery(e.currentTarget.value);setPages({});}}/></label>
       {checklist&&<button ref={floatingFilters.toggle} type="button" className="tas-dz-filter-toggle" aria-expanded={mobileFilters} aria-controls={mobileFilterId} onClick={()=>setMobileFilters(v=>!v)}>Фильтры{onlyLate?' •':''}</button>}
       <div id={mobileFilterId} className="tdz-filters tas-filter-float" data-expanded={mobileFilters}>
       {checklist&&!nested&&classOptions.length>0&&<label className="tdz-class"><span>Класс</span><TasSelect aria-label="Класс" value={selectedClass} onChange={e=>{setClassFilter(e.currentTarget.value);setPages({});}}><option value="">Все классы</option>{classOptions.map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</TasSelect></label>}
@@ -225,7 +224,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     {status==='error'&&<p role="alert" className="tdz-msg" data-tas-read-state="error">Не удалось загрузить задания. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>}
     {status==='ready'&&checklist&&<>
       <section ref={panelRef} id="tas-dz-current-stage" className="tas-dz-stage" data-stage={stage} aria-labelledby="tas-dz-stage-title">
-        <div className="tdz-feed-head"><h2 id="tas-dz-stage-title">{stageTitles[stage]}</h2><span className="tdz-feed-count">{stage==='review'?`Ответов: ${stageItems.reduce((n,c)=>n+c.review,0)}`:`Назначений: ${stageItems.length}`}</span></div>
+        <h2 id="tas-dz-stage-title" className="tdz-sr-only">{stageTitles[stage]}</h2>{stage==='review'&&stageItems.some(c=>c.review>1)&&<p className="tdz-feed-count">Ответов к проверке: {stageItems.reduce((n,c)=>n+c.review,0)}</p>}
         {stageItems.length?<ul>{pageOf(stageItems,stage).map(renderCard)}</ul>:
           <div className="tdz-empty" data-tas-read-state="empty"><p>{filter||onlyLate||selectedClass?'Нет заданий по выбранным фильтрам':stage==='review'?'Нет работ, ожидающих проверки':stage==='waiting'?'Нет назначений, ожидающих сдачи':'Проверенных работ пока нет'}</p>{filter||onlyLate||selectedClass?<button type="button" onClick={()=>{setQuery('');setOnlyLate(false);setClassFilter('');setPages({});}}>Сбросить фильтры</button>:stage==='waiting'&&!readonly?<button type="button" onClick={()=>begin()}>Назначить задание</button>:null}</div>}
         {pager(stageItems.length,stage)}
@@ -233,17 +232,17 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
       <details className="tdz-limits"><summary>О фильтрах и счётчиках</summary><p>Счётчики этапов — назначения, не ответы: групповое назначение считается один раз. Просроченные — отдельные несданные работы учеников. {nested?'Показаны до 300 последних назначений занятия.':'Показаны до 300 последних заданий учеников и внешние ДЗ. Фильтр класса учитывает только назначения через выбранный класс. Внешние сдачи не требуют ручной проверки.'}</p></details>
     </>}
     {status==='ready'&&scope==='templates'&&<section ref={panelRef} data-tas-surface className="tas-dz-list">
-      <div className="tdz-feed-head"><h2>Шаблоны заданий</h2>{!nested&&!controller.restricted&&<button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>}</div>{loadError(['nativeTasks'])}
+      <div className="tdz-feed-head"><h2 className="tdz-sr-only">Шаблоны заданий</h2>{!nested&&!controller.restricted&&<button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>}</div>{loadError(['nativeTasks'])}
       {pageOf(templateRows,'templates').map(r=><article key={r.id}><div><strong>{r.title}</strong><p>{r.prompt.slice(0,160)}{r.prompt.length>160?'…':''}</p></div>{!readonly&&<div className="tas-dz-form-actions">{controller.assistant&&<button type="button" onClick={()=>start({kind:'rubric',taskId:r.id})}>Критерии проверки</button>}<button type="button" onClick={()=>begin(r.id)}>Назначить</button></div>}</article>)}
       {!templateRows.length&&!unavailable.includes('nativeTasks')&&<p className="tdz-empty" data-tas-read-state="empty">Нет подходящих шаблонов.</p>}{pager(templateRows.length,'templates')}
     </section>}
     {status==='ready'&&scope==='external'&&<section ref={panelRef} data-tas-surface className="tas-dz-list">
-      <div className="tdz-feed-head"><h2>Внешний каталог</h2><button type="button" onClick={()=>beginAdmin('catalog')}>Добавить внешнюю работу</button></div>{loadError(['catalog'])}
+      <div className="tdz-feed-head"><h2 className="tdz-sr-only">Внешний каталог</h2><button type="button" onClick={()=>beginAdmin('catalog')}>Добавить внешнюю работу</button></div>{loadError(['catalog'])}
       {pageOf(catalogRows,'external').map(r=><article key={r.id}><div><strong>{r.name}</strong><p>Задание №{r.taskNumber}</p>{safeExternal(r.url)&&<a href={safeExternal(r.url)} target="_blank" rel="noopener noreferrer">Открыть материал ↗</a>}</div>{r.isActive&&<button type="button" onClick={()=>begin(r.id,'external')}>Назначить</button>}</article>)}
       {!catalogRows.length&&!unavailable.includes('catalog')&&<p className="tdz-empty" data-tas-read-state="empty">Нет подходящих внешних работ.</p>}{pager(catalogRows.length,'external')}
     </section>}
     {status==='ready'&&scope==='history'&&<section ref={panelRef} data-tas-surface className="tas-dz-list">
-      <h2>История внешних сдач</h2>{loadError(['submissions'])}
+      <h2 className="tdz-sr-only">История внешних сдач</h2>{loadError(['submissions'])}
       {pageOf(history,'history').map(r=><article key={r.id}><div><strong>{data.assignments.find(a=>a.id===r.assignmentId)?.name||'Внешнее ДЗ'}</strong>
         <p>{data.students.find(s=>s.membershipId===r.membershipId)?.studentName||'Ученик'} · {date(r.completedAt)}{r.isLate?' · с опозданием':''}</p></div><strong>{r.scorePercent}%</strong></article>)}
       {!history.length&&!unavailable.includes('submissions')&&<p className="tdz-empty" data-tas-read-state="empty">Сдач пока нет.</p>}{pager(history.length,'history')}
@@ -365,10 +364,10 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   const taskTitle=draft.mode==='new'?draft.title.trim():chosen?.label;
   return <form className="tas-dz-form" onSubmit={advance}>
     <ol className="tdz-steps" role="list" aria-label="Шаги назначения">{progressNames.map((name,i)=><li key={name} aria-current={step===i+1?'step':undefined}>{step===i+1?<strong>{i+1}. {name}</strong>:i+1+'. '+name}</li>)}</ol>
-    <h3 ref={heading} tabIndex={-1}>{step}. {stepNames[step-1]}</h3>
+    <h3 className="tdz-sr-only" ref={heading} tabIndex={-1}>{step}. {stepNames[step-1]}</h3>
     {validation&&<p role="alert" className="tdz-msg">{validation}</p>}
     {step===1&&<fieldset disabled={disabled}>
-      <legend>Для кого</legend>
+      <legend className="tdz-sr-only">Для кого</legend>
       {scoped?<>{scopedPupils.map(pupil=><label key={pupil.membershipId} className="tdz-scope"><input type="checkbox" checked={(draft.lessonMemberIds??[]).includes(pupil.membershipId)}
         onChange={event=>change({lessonMemberIds:event.currentTarget.checked?[...(draft.lessonMemberIds??[]),pupil.membershipId]:(draft.lessonMemberIds??[]).filter(id=>id!==pupil.membershipId)})}/>{pupil.studentName}</label>)}
         {!scopedPupils.length&&<p>Нет доступных участников занятия.</p>}
@@ -381,7 +380,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
       </TasSelect></label></>}
     </fieldset>}
     {step===2&&<fieldset disabled={disabled}>
-      <legend>Содержание</legend>
+      <legend className="tdz-sr-only">Содержание</legend>
       <label><span>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:'',rubricVersion:null})}>
         <option value="new">Новое задание</option><option value="template">Из шаблона</option>{!scoped&&!controller.restricted&&<option value="external">Из внешнего каталога</option>}
       </TasSelect></label>

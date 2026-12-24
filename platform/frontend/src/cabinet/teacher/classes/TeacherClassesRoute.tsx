@@ -29,7 +29,6 @@ function classDate(item:ClassCard, now:number) {
   const next=item.nearest&&formatLesson(item.nearest.lessonAt);
   return next ? (todayLesson(item.nearest!.lessonAt,now)?'Сегодня':next.day)+' · '+next.time+' МСК' : 'Нет ближайшего занятия';
 }
-const formatDescriptions:Record<Format,string>={individual:'Один ученик',pair:'Два ученика на одном уроке',group:'Общее расписание группы'};
 const memberColors=['mint','lavender','sky','peach'] as const;
 function PeopleGlyph({format}:{format:Format}){
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx={format==='individual'?12:9} cy="8" r="3"/><path d={format==='individual'?'M5 20v-1a7 5 0 0 1 14 0v1':'M2 19v-1a7 5 0 0 1 14 0v1'}/>{format!=='individual'&&<path d="M16 5.2a3 3 0 0 1 0 5.6m3 2.4a4.2 4.2 0 0 1 3 4v1"/>}{format==='group'&&<path d="M20 5.7a2.1 2.1 0 0 1 .8 3.6"/>}</svg>;
@@ -47,7 +46,7 @@ function ClassCardView({item,now,grades,open}:{item:ClassCard;now:number;grades:
       </div>
     </div>
     <div className="tcl-bottom"><div className="tcl-timing">
-      <span className="tcl-time-icon" aria-hidden="true"><ActionIcon name="calendar"/></span><div><span className="tas-class-muted">{item.archived?'Статус':!item.target?'Без оформленного класса':next?'Ближайшее · '+(today?'Сегодня':next.day)+' · МСК':'Ближайшее занятие'}</span>
+      <span className="tcl-time-icon" aria-hidden="true"><ActionIcon name="calendar"/></span><div>{!item.archived&&(!item.target||next)&&<span className="tas-class-muted">{!item.target?'Без класса'+(next?' · ':''):''}{next?(today?'Сегодня':next.day)+' · МСК':''}</span>}
       <strong className="tcl-date">{item.archived?'В архиве':next?next.time:'Не запланировано'}</strong></div></div>
       <button type="button" aria-label={'Открыть: '+item.title} onClick={open}>Открыть <ActionIcon name="open"/></button>
     </div>
@@ -82,7 +81,6 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
   const filtered=filterClasses(cards,filters.archived?{...filters,sort:'name'}:filters,now);
   const saved=filtered.filter(x=>x.target),unlinkedRows=filtered.filter(x=>!x.target),savedCount=saved.length;
   const uniqueStudents=new Set(saved.flatMap(x=>x.members.filter(m=>m.approved).map(m=>m.membershipId))).size;
-  const activeCount=cards.filter(x=>x.target&&!x.archived).length;
   const todayCount=cards.filter(x=>x.target&&!x.archived&&x.nearest&&todayLesson(x.nearest.lessonAt,now)).length;
   const grades=useMemo(()=>new Map(merged.students.map(student=>[student.membershipId,student.grade])),[merged.students]);
 
@@ -135,11 +133,11 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     finally{archiving.current=false;if(alive.current)setArchiveBusy(false);}
   }
   return <section ref={modeRef} className="tas-classes" aria-label="Мои классы">
-    <header className="tas-classes-hero" data-tas-surface=""><div><span className="tcl-kicker"><PeopleGlyph format="group"/>Учебные пространства</span><h1>Мои классы</h1><p>Ученики и ближайшие занятия по форматам.</p></div>
+    <header className="tas-classes-hero" data-tas-surface=""><div><h1>Мои классы</h1></div>
       {canCreate?<button className="tas-class-primary" type="button" onClick={()=>setModal({type:'choose'})}>+ Создать класс</button>:null}
     </header>
     <div role="group" aria-label="Раздел классов" className="tas-classes-tabs">
-      <button type="button" aria-pressed={!statsOpen&&!filters.archived} aria-label="Активные" onClick={()=>switchTab(false)}>Активные{status==='ready'&&<span className="tcl-count">{activeCount}</span>}</button>
+      <button type="button" aria-pressed={!statsOpen&&!filters.archived} aria-label="Активные" onClick={()=>switchTab(false)}>Активные</button>
       {statistics?<button type="button" aria-pressed={statsOpen} onClick={()=>{setStatsVisited(true);setStatsOpen(true);setModal(null);}}>Статистика</button>:navigation.stats?<button type="button" onClick={navigation.stats}>Статистика</button>:null}
       <button type="button" aria-pressed={!statsOpen&&filters.archived} onClick={()=>switchTab(true)}>Архив</button>
     </div>
@@ -167,16 +165,16 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     {savedCount>0&&<div className="tcl-lanes">{CLASS_FORMATS.filter(format=>filters.format==='all'||filters.format===format).map(format=>{
       const list=saved.filter(x=>x.format===format),limit=visible[format]??pageSize;
       return <section className="tas-classes-lane" data-class-format={format} key={format} aria-label={FORMAT_LABELS[format]}>
-        <header className="tcl-head"><span className="tcl-glyph"><PeopleGlyph format={format}/></span><div><h2>{FORMAT_LABELS[format]} <span className="tcl-count">{list.length}</span></h2><p>{formatDescriptions[format]}</p></div></header>
+        <header className="tcl-head"><span className="tcl-glyph"><PeopleGlyph format={format}/></span><div><h2>{FORMAT_LABELS[format]} <span className="tcl-count">{list.length}</span></h2></div></header>
         <div className="tas-classes-grid">{list.slice(0,limit).map(item=><ClassCardView key={item.key} item={item} now={now} grades={grades} open={()=>setModal({type:'detail',key:item.key})}/>)}
         {!list.length&&<p className="tcl-empty">{filterActive?'Нет подходящих классов':'Пока нет классов'}</p>}</div>
         {list.length>limit&&<button type="button" onClick={()=>setVisible(current=>({...current,[format]:limit+pageSize}))}>Показать ещё · {list.length-limit}</button>}
       </section>;
     })}</div>}
-    {unlinkedRows.length>0&&<section className="tas-classes-lane tcl-unlinked" aria-label="Ученики без класса"><header className="tcl-head"><span className="tcl-glyph"><PeopleGlyph format="individual"/></span><div><h2>Ученики без класса <span className="tcl-count">{unlinkedRows.length}</span></h2><p>Их история и задания доступны.</p></div></header><div className="tas-classes-grid">{unlinkedRows.slice(0,visible.unlinked??pageSize).map(item=><ClassCardView key={item.key} item={item} now={now} grades={grades} open={()=>setModal({type:'detail',key:item.key})}/>)}</div>{unlinkedRows.length>(visible.unlinked??pageSize)&&<button type="button" onClick={()=>setVisible(current=>({...current,unlinked:(current.unlinked??pageSize)+pageSize}))}>Показать ещё · {unlinkedRows.length-(visible.unlinked??pageSize)}</button>}</section>}</>:null}
+    {unlinkedRows.length>0&&<section className="tas-classes-lane tcl-unlinked" aria-label="Ученики без класса"><header className="tcl-head"><span className="tcl-glyph"><PeopleGlyph format="individual"/></span><div><h2>Ученики без класса <span className="tcl-count">{unlinkedRows.length}</span></h2></div></header><div className="tas-classes-grid">{unlinkedRows.slice(0,visible.unlinked??pageSize).map(item=><ClassCardView key={item.key} item={item} now={now} grades={grades} open={()=>setModal({type:'detail',key:item.key})}/>)}</div>{unlinkedRows.length>(visible.unlinked??pageSize)&&<button type="button" onClick={()=>setVisible(current=>({...current,unlinked:(current.unlinked??pageSize)+pageSize}))}>Показать ещё · {unlinkedRows.length-(visible.unlinked??pageSize)}</button>}</section>}</>:null}
     {modal?.type==='choose'&&canCreate?<Sheet title="Создать класс" onClose={close}>
       <div className="tas-class-choice">
-        <button type="button" onClick={()=>setModal({type:'create',kind:'individual'})}><strong>Индивидуальный</strong><span>Один ученик</span></button>
+        <button type="button" aria-label="Индивидуальный Один ученик" onClick={()=>setModal({type:'create',kind:'individual'})}><strong>Индивидуальный</strong></button>
         <button type="button" onClick={()=>setModal({type:'create',kind:'group'})}><strong>Групповой</strong><span>Несколько учеников; для пары укажите 2 места</span></button>
         {navigation.schedule?<button type="button" onClick={()=>{close();navigation.schedule?.({});}}><strong>Разовое занятие</strong><span>Перейти в расписание, не создавая класс</span></button>:null}
       </div>

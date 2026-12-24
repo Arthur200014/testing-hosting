@@ -35,7 +35,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes'
+          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v

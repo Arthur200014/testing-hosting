@@ -115,7 +115,7 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
 
  return <section className="tas-class-statistics" aria-label="Статистика классов" hidden={!active}>
   <header className="tcs-head">
-   <div><h2>Как идут занятия</h2><p>Месячная сводка активных классов · МСК</p></div>
+   <div><h2>Как идут занятия</h2><p>Активные классы · МСК</p></div>
    <div className="tcs-month">
     <button type="button" aria-label="Предыдущий месяц" disabled={ui.month<='1900-01'} onClick={()=>change({month:shiftMonth(ui.month,-1)})}>‹</button>
     <strong aria-live="polite">{view.monthLabel}</strong>
@@ -152,7 +152,7 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
     <StatPager pager={view.pager} label="Страницы классов" onPage={page=>change({page})}/>
    </section>
    {selected?<section ref={detail} className="tcs-detail" data-tas-surface="" tabIndex={-1} aria-label="Статистика выбранного класса">
-    <header><span>Выбранный класс</span><h3>{selected.title}</h3><p>{selected.subtitle}</p></header>
+    <header><h3>{selected.title}</h3><p>{selected.subtitle}</p></header>
     <div className="tcs-detail-metrics"><StatMeter motionKey={motionScope+':detail:'+selected.id+':attendance'} value={selected.attendance} label="Посещение" note={selected.attendanceNote}/>
      <StatMeter motionKey={motionScope+':detail:'+selected.id+':homework'} value={selected.homework} label="Сдано ДЗ" note={selected.homeworkNote}/></div>
     <p>{selected.lessonNote} · {selected.insight}</p>

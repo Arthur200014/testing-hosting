@@ -22,6 +22,8 @@ try{
  // synthetic read responses. Never send these synthetic variants to production.
  const path=f.origin+'/api/v1/homework/native/assignments';let mode='graded';
  const gradedId='00000000-0000-4000-8000-000000000650';
+ // The injected checked assignment also has an exact synthetic attachment read.
+ await p.route(path+'/'+gradedId+'/attachments',route=>{assert.equal(route.request().method(),'GET');return route.fulfill({json:{assignmentId:gradedId,submissionId:gradedId,available:false,maxBytes:5242880,attachment:null}});});
  await p.route(path,async route=>{assert.equal(route.request().method(),'GET');if(mode==='error')return route.fulfill({status:503,json:{title:'Fixture read failure'}});if(mode==='empty')return route.fulfill({json:[]});const response=await route.fetch();const body=await response.json();return route.fulfill({response,json:[...body,{id:gradedId,title:'Fixture Checked Zero',prompt:'Проверенное условие',deadlineAt:new Date(Date.now()+3600000).toISOString(),submittedAt:new Date(Date.now()-10000).toISOString(),gradedAt:new Date().toISOString(),scorePercent:0,answer:'0',teacherFeedback:'Проверь знак функции'}]});});
  await btn(p,'Обновить').click();
  const latest=p.locator('.tas-student-latest');await latest.getByText('Fixture Checked Zero',{exact:true}).waitFor();assert.equal(await latest.getByText('0%',{exact:true}).count(),1);await latest.getByText('Проверь знак функции',{exact:true}).waitFor();
@@ -40,7 +42,7 @@ try{
  await t.p.getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
  assert.equal(await t.p.getByRole('navigation',{name:'Разделы класса'}).getByRole('button',{name:'Сводка',exact:true}).getAttribute('aria-current'),'page');
  await btn(t.p,'ДЗ ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному классу').click();
- await go(t.p,'home');await t.p.locator('[data-home-action=lesson]').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();await btn(t.p,'Результаты ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному занятию').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();
+ await go(t.p,'home');await t.p.locator('[data-home-action=mark-lesson]').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();await btn(t.p,'Результаты ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному занятию').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();
  assert.equal(f.requests.filter(r=>r.method==='POST'&&r.path.startsWith('teacher/')).length,0);
  assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);await t.c.close();
  console.log('PASS teacher class→specific pupil tasks/results→same class summary; journal→same pupil results→same journal; no writes');

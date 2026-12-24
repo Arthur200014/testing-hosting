@@ -124,6 +124,19 @@ async function teacherPass(page){
  assert.ok(await page.context().cookies().then(rows=>rows.some(c=>c.name==='qa_teacher'&&c.httpOnly)));
  await sensitive(page);report.push('Teacher: canonical preflight → restore retry → rejected login → real workspace picker → single ready root');
  const teacherTheme=await appearanceOf(page);
+ await home(page).getByRole('heading',{name:new RegExp(teacherRows.north.teacher)}).waitFor();
+ assert.ok(await home(page).locator('.th-hero-mark svg').evaluate(e=>e.getBoundingClientRect().width>=80),'large Home brand mark must not inherit sidebar glyph size');
+ const subscriptions=home(page).getByRole('region',{name:'Кто должен оплатить'});
+ await subscriptions.getByText('Абонемент исчерпан',{exact:true}).waitFor();
+ await subscriptions.getByRole('button',{name:'Открыть класс',exact:true}).click();
+ await page.getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
+ await goto(page,'home');
+ await home(page).getByRole('button',{name:'Создать класс',exact:true}).click();
+ const createClass=opened(page);await createClass.getByRole('heading',{name:'Создать класс',exact:true}).waitFor();
+ await createClass.getByRole('button',{name:'Индивидуальный',exact:true}).waitFor();
+ await page.keyboard.press('Escape');await createClass.waitFor({state:'hidden'});
+ await goto(page,'home');
+ report.push('Home: authenticated teacher name, actual due-package class and real class creation dialog (no write)');
 
  await goto(page,'homework');
  await page.getByRole('tab',{name:'Шаблоны',exact:true}).click();
@@ -151,11 +164,11 @@ async function teacherPass(page){
  const reads=fixture.requests.slice(from).filter(r=>r.method==='GET');
  assert.equal(reads.filter(r=>r.path==='teacher/homework/native/assignments').length,1);
  const selectedReads=reads.filter(r=>r.path==='teacher/lessons');
- assert.equal(selectedReads.length,1);
- const window=new URLSearchParams(selectedReads[0].query);
- assert.equal(Date.parse(window.get('from')),Date.parse(fixture.tomorrow+'T00:00:00+03:00'),'wrong Moscow day after explicit refresh');
- assert.equal(Date.parse(window.get('to'))-Date.parse(window.get('from')),86400000,'wrong Moscow day window');
- report.push('Home regressions: exact off-page review opens after Templates; force refresh reads active Moscow day and assignments once');
+ assert.equal(selectedReads.length,2,'today homework roster and viewed day read exactly once');
+ const windows=selectedReads.map(read=>new URLSearchParams(read.query));
+ assert.deepEqual(windows.map(window=>Date.parse(window.get('from'))).sort((a,b)=>a-b),[fixture.today,fixture.tomorrow].map(day=>Date.parse(day+'T00:00:00+03:00')),'wrong Moscow days after explicit refresh');
+ for(const window of windows)assert.equal(Date.parse(window.get('to'))-Date.parse(window.get('from')),86400000,'wrong Moscow day window');
+ report.push('Home regressions: exact off-page review opens after Templates; refresh reads today roster and active Moscow day and assignments once');
 
  await home(page).getByRole('button',{name:'Запланировать урок'}).click();
  const planner=opened(page);
@@ -167,9 +180,13 @@ async function teacherPass(page){
  await planner.waitFor({state:'hidden'});
  assert.equal(posts('teacher/lessons'),beforeCancel);
  await goto(page,'home');
- const saved=home(page).getByRole('region',{name:'Расписание'}).locator('[data-home-action=lesson][data-home-lesson="'+teacherRows.north.nextLessonId+'"]');
- await saved.waitFor();assert.equal(await saved.getAttribute('data-home-lesson'),teacherRows.north.nextLessonId);
+ const saved=home(page).getByRole('region',{name:'Расписание'}).locator('[data-home-action=class][data-home-class="'+teacherRows.north.classId+'"]');
+ await saved.waitFor();assert.equal(await saved.getAttribute('data-home-class-kind'),'individual');
  await saved.click();
+ await page.getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
+ await goto(page,'home');
+ await home(page).getByRole('region',{name:'Расписание'}).locator('[data-home-select="'+teacherRows.north.nextLessonId+'"]').click();
+ await home(page).locator('[data-home-action=mark-lesson]').click();
  await page.locator('[data-tas-react-lesson-journal]').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
  const beforeEdit=n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET');
  await page.locator('[data-lj-correct]').click();
@@ -194,8 +211,9 @@ async function teacherPass(page){
  await page.getByText('Исправления сохранены.',{exact:true}).waitFor();
  assert.equal(posts(correctionPath),1);
  const people=page.getByRole('region',{name:'Участники',exact:true});
- await people.getByText('Присутствовали 1 из 1',{exact:true}).waitFor();
- await people.getByRole('listitem').filter({hasText:teacherRows.north.pupil}).getByText('Присутствовал · 60 мин',{exact:true}).waitFor();
+ assert.equal(await people.getByText('Присутствовали 1 из 1',{exact:true}).count(),0,'single participant status must not be duplicated');
+ await people.getByRole('listitem').filter({hasText:teacherRows.north.pupil}).getByText('Присутствовал',{exact:true}).waitFor();
+ await page.locator('.tas-lj-header').getByText(/· 60 мин$/).waitFor();
  report.push('Teacher: real saved lesson, theme/cancel/validation, exact Moscow-time attendance correction persists with one write');
  await goto(page,'profile');
  const nameField=page.getByRole('textbox',{name:'Имя в кабинете'});

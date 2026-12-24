@@ -1,3 +1,4 @@
+import {TeacherReminders} from '../reminders/TeacherReminders';
 import {WorkspaceUsage} from '../usage/WorkspaceUsage';
 import {useSectionMotion} from '../../shared/motion';
 import {useReadReveal} from '../../shared/ReadState';
@@ -67,6 +68,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false);
   const [notice,setNotice]=useState<Notice|null>(null),[confirm,setConfirm]=useState<Confirm|null>(null);
   const [invitation,setInvitation]=useState<NewInvitation|null>(null),[formKey,resetForm]=useState(0);
+  const [reminderRevision,setReminderRevision]=useState(0);
   const heading=useRef<HTMLHeadingElement>(null);
   const workRef=useRef<HTMLDivElement>(null);useSectionMotion(tab,workRef,{kind:'panel'});
   const [account,readAccount]=useResource<TeacherProfile>(true,PROFILE,host);
@@ -157,7 +159,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     if(tab==='reminders'){
       const body={lessonReminders:field(form,'lessonReminders')==='on',overdueInvoiceReminders:field(form,'overdueInvoiceReminders')==='on'};
       void act(()=>host.current.request(SETTINGS+'/reminders',{method:'PATCH',body}),()=>{
-        finishEditing();readSettings();host.current.onSettingsChanged?.();setNotice({text:'Напоминания сохранены.'});
+        finishEditing();readSettings();setReminderRevision(n=>n+1);host.current.onSettingsChanged?.();setNotice({text:'Напоминания сохранены.'});
       });
       return;
     }
@@ -193,7 +195,6 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     if(!canOwn)return <Panel title="Доступ команды"><p>Управление доступно только владельцу рабочего пространства.</p><button onClick={()=>leave('personal')}>В профиль</button></Panel>;
     if(!team.value&&!invitation)return <Loading title="Доступ команды" error={team.phase==='error'} retry={readTeam}/>;
     return <><Panel title="Преподаватели">
-      <p className="tap-muted">Доступом к этому пространству управляет владелец.</p>
       {team.phase==='error'&&<div role="alert">Не удалось обновить список. <button onClick={readTeam}>Повторить загрузку</button></div>}
       {team.value?.members.length?<ul className="tap-list">{team.value.members.map(row=><li key={row.id}><div>
         <strong>{row.email}</strong><span>{roleName(row.role)} · {row.isActive?'Доступ открыт':'Доступ закрыт'}</span>
@@ -230,7 +231,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   </Panel>;
   else if(!s||(!dirty&&settings.phase==='loading'))content=<Loading title={tab==='reminders'?'Встроенные напоминания':'Реквизиты для оплаты'} error={settings.phase==='error'} retry={readSettings}/>;
   else if(tab==='reminders')content=<Panel title="Встроенные напоминания">
-    <p className="tap-muted">Напоминания появляются на главной странице. Почта, мессенджеры и уведомления браузера недоступны.</p>
+    <p className="tap-muted">Напоминания показываются в этом разделе. Почта, мессенджеры и уведомления браузера недоступны.</p>
     {settings.phase==='error'&&<div role="alert">Не удалось обновить настройки. <button onClick={readSettings}>Повторить загрузку</button></div>}
     {editing(<><label className="tap-choice"><input type="checkbox" name="lessonReminders" defaultChecked={s.lessonReminders}/>Занятие начнётся в ближайшие 30 минут</label>
       <label className="tap-choice"><input type="checkbox" name="overdueInvoiceReminders" defaultChecked={s.overdueInvoiceReminders}/>Есть просроченные счета</label></>,'Сохранить напоминания',settings.phase==='ready')}
@@ -252,10 +253,10 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     {(!shellNavigation||initialTab!=='team')&&<nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
       <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>}
     <Status notice={notice}/>
-    <div className="tap-layout"><div ref={workRef} className="tap-work">{content}</div><aside className="tas-account-context" aria-label="Сведения о кабинете">
-      <Panel title="Кабинет ученика"><p className="tap-muted">Вход для ученика и представителя.</p><a href="./student.html">Открыть кабинет ученика</a></Panel>
-      {controller.onSubscriptions&&<Panel title="Абонементы учеников"><p className="tap-muted">Управляйте пакетами занятий в разделе «Абонементы».</p>
-      <button disabled={busy} onClick={()=>{if(guard())controller.onSubscriptions?.();}}>К абонементам</button></Panel>}
+    <div className="tap-layout"><div ref={workRef} className="tap-work">{tab==='reminders'&&controller.reminderApi&&controller.onOpenReminder&&<TeacherReminders key={reminderRevision} api={controller.reminderApi} open={controller.onOpenReminder}/>} {content}</div><aside className="tas-account-context" aria-label="Сведения о кабинете">
+      <Panel title="Кабинет ученика"><a href="./student.html" aria-label="Открыть кабинет ученика">Открыть</a></Panel>
+      {controller.onSubscriptions&&<Panel title="Абонементы учеников">
+      <button disabled={busy} aria-label="К абонементам" onClick={()=>{if(guard())controller.onSubscriptions?.();}}>Открыть</button></Panel>}
     </aside></div>
     {confirm&&<Confirmation item={confirm} close={()=>setConfirm(null)}/>}
   </section>;

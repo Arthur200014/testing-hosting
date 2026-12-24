@@ -24,8 +24,8 @@
 .tas-results .tr-filter-btn{display:none}
 .tas-results-panel{padding:clamp(15px,2.1vw,30px)}
 .tr-sections{display:grid;gap:16px;margin:22px 0 32px}
-.tr-member p,.tr-muted,.tr-empty,.tr-hint{color:var(--tas-muted)}
-.tr-member p{margin-top:5px}
+.tr-muted,.tr-empty,.tr-hint{color:var(--tas-muted)}
+
 .tr-hint{margin:12px 0 25px!important}
 .tr-warning{margin:14px 0;padding:8px 12px;border-radius:var(--tas-radius-control);border:1px solid var(--tas-line);display:flex;justify-content:space-between;align-items:center;gap:12px}
 .tr-head{margin-bottom:20px}

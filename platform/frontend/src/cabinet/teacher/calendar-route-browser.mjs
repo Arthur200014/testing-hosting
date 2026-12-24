@@ -62,6 +62,7 @@ try{
  await page.locator('[data-calendar-occurrence=saved]').click();
  assert.deepEqual(await page.evaluate(()=>window.actions),[{kind:'lesson',id:'saved'}]);
  assert.equal(await page.getByText('Не показывать',{exact:true}).count(),0);
+ const savedEvent=page.locator('[data-calendar-occurrence=saved]');assert.equal(await savedEvent.getByText('Занятие сохранено',{exact:true}).count(),0);assert.match(await savedEvent.getAttribute('aria-label'),/Занятие сохранено/);
  assert.equal(await page.locator('[data-slot-minute="540"]').isDisabled(),true);
  assert.equal(await page.locator('[data-slot-minute="600"]').isDisabled(),true);
  await page.locator('[data-slot-minute="525"]').focus();await page.keyboard.press('ArrowDown');
@@ -71,7 +72,8 @@ try{
  const dialog=page.getByRole('dialog',{name:'Добавить занятие'});
  await dialog.waitFor();
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
- assert.match(await dialog.locator('.tas-day-time-readout').textContent(),/По Москве · 02\.06\.2030 · 01:15–02:15/);
+ assert.equal(await dialog.locator('.tas-day-time-readout').textContent(),'Время по Москве (МСК)');
+ assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-06-02');assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
  assert.equal(await dialog.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom),true);
  await dialog.getByLabel('Название').fill('Отмена');
  page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'Отменить'}).click();
@@ -119,7 +121,7 @@ try{
   await touch.locator('[data-slot-minute="75"]').tap();
   const planner=touch.getByRole('dialog',{name:'Добавить занятие'});
   assert.equal(await planner.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
-  assert.match(await planner.locator('.tas-day-time-readout').textContent(),/01:15–02:15/);
+  assert.equal(await planner.locator('.tas-day-time-readout').textContent(),'Время по Москве (МСК)');assert.equal(await planner.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
   await planner.locator('.tas-day-form-scroll').evaluate(el=>el.scrollTop=el.scrollHeight);
   assert.ok(await planner.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom));
   assert.ok(await planner.getByLabel('Описание').isVisible());

@@ -33,3 +33,10 @@
 .tas-account-route .tas-account-context{color:inherit;background:transparent;border:0;box-shadow:none;padding:0;align-content:start}
 
 .tap-nav button[aria-current=page]{border-color:var(--tas-lesson-accent)}
+
+.tap-reminders header{justify-content:space-between}
+.tap-reminders .tap-actions{display:flex}
+.tap-reminder-copy{overflow-wrap:anywhere}
+.tap-reminder-copy small{color:var(--tas-muted)}
+.tap-reminders [data-status=late] strong{color:var(--tas-late)}
+.tap-reminders [data-status=review] strong{color:var(--tas-lesson-accent)}

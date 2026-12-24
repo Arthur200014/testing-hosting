@@ -211,6 +211,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
        const rows=[pupilFor(teacher),...(teacher.side==='north'?[pupilFor({...teacher,memberId:groupMateId,pupil:'Fixture Group Pupil'})]:[])];
        return reply(res,200,url.searchParams.get('summary')==='dashboard'?rows.map(({membershipId,studentName})=>({membershipId,studentName})):rows);
       }
+      if(name==='teacher/subscriptions'&&url.searchParams.get('summary')==='dashboard')return reply(res,200,{total:teacher.side==='north'?1:0,unknown:0,items:teacher.side==='north'?[{membershipId:teacher.memberId,name:teacher.pupil,remaining:0,classId:teacher.classId,classKind:'individual'}]:[]});
       if(name==='teacher/classes')return reply(res,200,teacher.side==='north'?classes:[individualFor(teacher)]);
       if(name==='teacher/groups')return reply(res,200,teacher.side==='north'?[group]:[]);
       if(name==='teacher/programs')return reply(res,200,[{id:programId,displayName:'Fixture Program',isActive:true}]);

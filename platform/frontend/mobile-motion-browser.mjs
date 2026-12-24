@@ -10,8 +10,8 @@ const metrics=page=>page.evaluate(()=>{const main=document.querySelector('.tas-c
 const focus=loc=>loc.evaluate(e=>document.activeElement===e);
 async function open(page){
  await page.goto(f.url+'teacher.html');
- const retry=page.getByRole('button',{name:'Повторить',exact:true});await Promise.race([retry.waitFor(),page.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor()]);
- if(await retry.isVisible())await retry.click();await page.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor();
+ const retry=page.getByRole('button',{name:'Повторить',exact:true});await Promise.race([retry.waitFor(),page.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor()]);
+ if(await retry.isVisible())await retry.click();await page.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();
 }
 try{
 for(const [w,h,touch] of [[320,667,true],[390,844,true],[667,320,true],[768,900,true],[1440,900,false]]){

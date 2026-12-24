@@ -41,8 +41,6 @@
 @media(max-width:600px){.tpws{max-height:68dvh}.tpsi{padding:10px}.tpmc{min-height:100px}}
 @media(max-width:900px),(pointer:coarse){.tpms{max-height:min(67dvh,620px)}.tpwd{position:sticky;top:0;z-index:1;background:var(--cs)}}
 .tpwh,.tpwh>span,.tpa{background:var(--tas-dialog,var(--cs))}
-.tpsh{display:none;margin:0 0 8px;font-size:.8rem}
-@media(max-width:1100px){.tpsh{display:block}}
 
 /* The calendar's content width (not the viewport) decides whether the week
    and mini-calendar fit side by side. Account for the 770px week minimum,
@@ -60,7 +58,6 @@
 .tcp .tpsl:nth-child(2n){border-bottom-color:var(--cl)}
 .tcp .tpe small{font-size:.72rem;line-height:1.15}
 .tpwn{display:none}
-.tpwn p{font-size:.8rem;margin:0 0 6px}
 .tpwn>div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
 .tcp .tpwn button{font-size:.76rem;padding:4px 2px;white-space:nowrap;min-width:44px}
 .tcp .tpwn button[aria-current=date]{color:var(--ct);font-weight:700}
