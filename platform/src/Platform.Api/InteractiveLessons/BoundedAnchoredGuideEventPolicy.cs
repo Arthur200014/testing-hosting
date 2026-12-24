@@ -30,16 +30,16 @@ internal static class BoundedAnchoredGuideEventPolicy
         if(s.Length!=38||s[0] is <'0' or >'2'||s[1]!=':'||!Guid.TryParseExact(s[2..],"D",out var id)||id==Guid.Empty||!s[2..].SequenceEqual(id.ToString("D")))return false;
         owner=s[0]-'0';return true;
     }
-    private static bool Ink(JsonElement v,IReadOnlyCollection<string> anchors)
+    private static bool Ink(JsonElement v,IReadOnlyCollection<string> anchors,int inkYMax)
     {
         if(v.ValueKind!=JsonValueKind.Object||!v.TryGetProperty("epoch",out var epoch)||!v.TryGetProperty("rev",out var rev)||!Integer(epoch,0,65536,out _)||!Integer(rev,1,65536,out _))return false;
         if(v.TryGetProperty("deleted",out var flag))return Shape(v,"epoch","rev","deleted")&&flag.ValueKind==JsonValueKind.True;
         if(!Shape(v,"epoch","rev","anchor","color","width","done","points")||!anchors.Contains(ReadString(v.GetProperty("anchor")),StringComparer.Ordinal)||ReadString(v.GetProperty("color")) is not {Length:7} color||
             color[0]!='#'||!color.AsSpan(1).ToString().All(Uri.IsHexDigit)||!Integer(v.GetProperty("width"),1,30,out _)||!Bool(v.GetProperty("done")))return false;
         var points=v.GetProperty("points");return points.ValueKind==JsonValueKind.Array&&points.GetArrayLength() is >=1 and <=256&&points.EnumerateArray().All(p=>
-            p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2&&p.EnumerateArray().All(n=>Integer(n,0,1000,out _)));
+            p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2&&Integer(p[0],0,1000,out _)&&Integer(p[1],0,inkYMax,out _));
     }
-    internal static void Validate(Session session,string role,Guid member,string stream,int seat,Submission request,string materialId,string prefix,IReadOnlyCollection<string> anchors,Func<JsonElement,bool> action)
+    internal static void Validate(Session session,string role,Guid member,string stream,int seat,Submission request,string materialId,string prefix,IReadOnlyCollection<string> anchors,Func<JsonElement,bool> action,int inkYMax=1000)
     {
         if(member==Guid.Empty||session.MaterialId!=materialId||session.MaterialVersion!=1||role is not("teacher" or "student")||
             role=="teacher"&&(seat!=0||stream!="shared"||session.Mode=="personal")||role=="student"&&(seat is <1 or >2||stream=="shared"&&session.Mode!="shared"||stream!="shared"&&stream!="student/"+member.ToString("N")))throw Invalid();
@@ -54,6 +54,6 @@ internal static class BoundedAnchoredGuideEventPolicy
             if(role!="teacher"||stream!="shared"||!Shape(v,"anchor","x","y","rev")||!anchors.Contains(ReadString(v.GetProperty("anchor")),StringComparer.Ordinal)||!Integer(v.GetProperty("x"),0,1000,out _)||!Integer(v.GetProperty("y"),0,1000,out _)||!Integer(v.GetProperty("rev"),1,9_007_199_254_740_991,out _))throw Invalid();
             return;
         }
-        if(request.Kind!="ink"||!Stroke(request.Target,prefix+":stroke:",out var owner)||!Ink(v,anchors)||owner!=seat&&!(role=="teacher"&&stream=="shared"&&v.TryGetProperty("deleted",out var deleted)&&deleted.ValueKind==JsonValueKind.True))throw Invalid();
+        if(request.Kind!="ink"||!Stroke(request.Target,prefix+":stroke:",out var owner)||!Ink(v,anchors,inkYMax)||owner!=seat&&!(role=="teacher"&&stream=="shared"&&v.TryGetProperty("deleted",out var deleted)&&deleted.ValueKind==JsonValueKind.True))throw Invalid();
     }
 }

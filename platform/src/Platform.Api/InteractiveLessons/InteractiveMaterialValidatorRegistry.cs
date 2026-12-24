@@ -35,7 +35,8 @@ internal static class InteractiveMaterialValidatorRegistry
             [(LogTheoryEventPolicy.MaterialId, 1)] = ValidateLogTheory,
             [(AlgebraGuideEventPolicy.MaterialId, 1)] = ValidateAlgebraGuide,
             [(Probability5EventPolicy.MaterialId, 1)] = ValidateProbability5,
-            [(MinecraftGuideEventPolicy.MaterialId, 1)] = ValidateMinecraftGuide
+            [(MinecraftGuideEventPolicy.MaterialId, 1)] = ValidateMinecraftGuide,
+            [(EquationsGuideEventPolicy.MaterialId, 1)] = ValidateEquationsGuide
         };
 
     internal static Task<WritePolicy> ValidateAsync(
@@ -131,6 +132,19 @@ internal static class InteractiveMaterialValidatorRegistry
             if(roster.Length is <1 or >2 || seat is <1 or >2)throw new HubException("ACCESS_DENIED");
         }
         MinecraftGuideEventPolicy.Validate(context.Session,context.Role,context.Member,context.Stream,seat,context.Request);
+        return new WritePolicy(0,false);
+    }
+
+    private static async Task<WritePolicy> ValidateEquationsGuide(Context context)
+    {
+        var seat=0;
+        if(context.Role=="student")
+        {
+            var roster=await context.Journal.ParticipantRoster(context.Workspace,context.Session.Id,context.CancellationToken);
+            seat=Array.IndexOf(roster,context.Member)+1;
+            if(roster.Length is <1 or >2 || seat is <1 or >2)throw new HubException("ACCESS_DENIED");
+        }
+        EquationsGuideEventPolicy.Validate(context.Session,context.Role,context.Member,context.Stream,seat,context.Request);
         return new WritePolicy(0,false);
     }
 

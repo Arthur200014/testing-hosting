@@ -158,7 +158,7 @@ public sealed partial class TeacherSessionTests
         {
             old.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", t);
             var catalog = await Require(old.GetAsync("/api/v1/teacher/interactive-lessons/catalog",ct),HttpStatusCode.OK);
-            Assert.Equal(10,catalog.GetArrayLength());
+            Assert.Equal(11,catalog.GetArrayLength());
             var rows = await Require(old.GetAsync($"/api/v1/teacher/interactive-lessons/sessions?classKind=group&classId={group:D}",ct),HttpStatusCode.OK);
             Assert.Empty(rows.EnumerateArray());
             Assert.Equal(HttpStatusCode.NotFound,(await old.GetAsync($"/api/v1/teacher/interactive-lessons/sessions/{room:D}",ct)).StatusCode);

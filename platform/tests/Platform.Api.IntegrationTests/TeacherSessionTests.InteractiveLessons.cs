@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(10,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(11,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -307,6 +307,33 @@ public sealed partial class TeacherSessionTests
             var minecraftPersonal=(await RtCall(mcRestoredSocket,"Replay","personal",0)).GetProperty("result").GetProperty("events");Assert.Single(minecraftPersonal.EnumerateArray());Assert.Equal(10,minecraftPersonal[0].GetProperty("value").GetProperty("value").GetInt32());
             await Join(mcTeacherSocket,teacher,minecraftLed);await Join(mcLearnerA,a,minecraftLed);await Error(mcLearnerA,"Submit",MinecraftAction("shared",0,minecraftPrice));Assert.Equal(1,(await RtCall(mcLearnerA,"Submit",MinecraftAction("personal",0,minecraftPrice))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(minecraftBefore,await minecraftDb.TestAttempts.CountAsync());
+        }
+        const string equationsId="ege13-guide-corporation-equations-v9";
+        Assert.Equal("EGA/13/gaid.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==equationsId).GetProperty("path").GetString());
+        var eq=Guid.NewGuid();var eqLed=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(eq,"shared"),(eqLed,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=equationsId,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var before=await db.TestAttempts.CountAsync();
+            using var et=await InteractiveConnect(host);using var ea=await InteractiveConnect(host);using var eb=await InteractiveConnect(host);
+            await Join(et,teacher,eq);var seat=(await Join(ea,a,eq)).GetProperty("participantSlot").GetInt32();await Join(eb,b,eq);
+            object EqAction(string stream,int revision,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="equations-guide:action",value};
+            object EqPatch(string stream,int revision,object patch)=>EqAction(stream,revision,new{type="patch",patch});
+            Assert.Equal(1,(await RtCall(et,"Submit",EqPatch("shared",0,new{angleRange=135}))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(ea,"Submit",EqPatch("shared",1,new{angleRange=136}));await Error(ea,"Submit",EqPatch("shared",1,new{score=100}));
+            var practice=new Dictionary<string,object>{["p1"]=new{seed=(long?)null,cards=new[]{new{index=3,open=true,shown=2},new{index=1,open=false,shown=0},new{index=2,open=false,shown=0}}}};
+            Assert.Equal(2,(await RtCall(ea,"Submit",EqPatch("shared",1,new{practice}))).GetProperty("result").GetProperty("revision").GetInt32());
+            var pull=new{type="scroll",sectionId="p1",sectionRatio=10,pageRatio=650};await Error(ea,"Submit",EqAction("shared",2,pull));
+            Assert.Equal(3,(await RtCall(et,"Submit",EqAction("shared",2,pull))).GetProperty("result").GetProperty("revision").GetInt32());
+            var stroke=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=3,stream="shared",kind="ink",target=$"equations-guide:stroke:{seat}:{Guid.NewGuid():D}",value=new{epoch=1,rev=1,anchor="page-document",color="#b0392b",width=6,done=true,points=new[]{new[]{10,1800},new[]{30,1850}}}};
+            await Error(eb,"Submit",stroke);Assert.Equal(4,(await RtCall(ea,"Submit",stroke)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(eb,"Submit",EqPatch("personal",0,new{angleRange=315}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(ea,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            var replay=(await RtCall(eb,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(4,replay.GetArrayLength());Assert.Equal(135,replay[0].GetProperty("value").GetProperty("patch").GetProperty("angleRange").GetInt32());Assert.Equal(1800,replay[3].GetProperty("value").GetProperty("points")[0][1].GetInt32());
+            await Join(et,teacher,eqLed);await Join(ea,a,eqLed);await Error(ea,"Submit",EqPatch("shared",0,new{angleRange=90}));Assert.Equal(1,(await RtCall(ea,"Submit",EqPatch("personal",0,new{angleRange=90}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         var teacherJoin=await Join(t,teacher,shared);

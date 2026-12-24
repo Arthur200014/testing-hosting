@@ -1,7 +1,7 @@
 import {createInteractiveSessionClient} from './interactive-session-client.mjs';
 import {createSandboxedInteractiveFrame} from './interactive-lesson-broker.mjs';
 const formulaId='ege-task17-planimetry-kitchen-v1';
-const finiteGuideIds=new Set(['ege13-trig-diary-shared-guide-v1','ege07-mud-academy-trig-any-angle-guide','ege06-log-academy-shrek-guide','ege9-algebra-bikini-bottom-guide-v2','ege05-probability-minion-guide-v3','ege10-minecraft-guide-v15-stable-ui-systems']);
+const finiteGuideIds=new Set(['ege13-trig-diary-shared-guide-v1','ege07-mud-academy-trig-any-angle-guide','ege06-log-academy-shrek-guide','ege9-algebra-bikini-bottom-guide-v2','ege05-probability-minion-guide-v3','ege10-minecraft-guide-v15-stable-ui-systems','ege13-guide-corporation-equations-v9']);
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const modes=Object.freeze({'teacher-led':'Учитель ведёт','shared':'Общая работа','personal':'Самостоятельная работа'});
 const key=c=>c.kind+'/'+c.id;
