@@ -90,7 +90,7 @@ internal static class InteractiveEndpoints
             var available=await ClassMembers(db,workspace,request.ClassKind,request.ClassId,ct);
             var members=request.ParticipantIds??available;
             if(members.Length==0||members.Length>100||members.Except(available).Any()||
-                (request.MaterialId is "ege-task17-planimetry-kitchen-v1" or "ege-task17-planimetry-tasks-v1" or TrigTheoryEventPolicy.MaterialId or MudTrigEventPolicy.MaterialId)&&members.Length>2)return Results.BadRequest();
+                (request.MaterialId is "ege-task17-planimetry-kitchen-v1" or "ege-task17-planimetry-tasks-v1" or TrigTheoryEventPolicy.MaterialId or MudTrigEventPolicy.MaterialId or LogTheoryEventPolicy.MaterialId)&&members.Length>2)return Results.BadRequest();
             try
             {
                 var writeScope=await db.IsRestrictedWorkspaceAsync(workspace,ct)

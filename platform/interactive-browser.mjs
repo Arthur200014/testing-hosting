@@ -14,6 +14,7 @@ const formulaPath='/testing-hosting/EGA/17/formula.html';
 const trigPath='/testing-hosting/EGA/6/триг-теория.html';
 const trigId='ege13-trig-diary-shared-guide-v1';
 const mudId='ege07-mud-academy-trig-any-angle-guide',mudPath='/testing-hosting/EGA/7/привидение.html';
+const logId='ege06-log-academy-shrek-guide',logPath='/testing-hosting/EGA/7/лог-теория.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -70,12 +71,13 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,6);
+ assert.equal(catalog.length,7);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
  const trigMaterial=catalog.find(x=>x.id===trigId);assert.equal(trigMaterial.path,'EGA/6/триг-теория.html');assert.equal(trigMaterial.launchReady,true);
  assert.equal(catalog.find(x=>x.id===mudId&&x.launchReady===true).path,'EGA/7/привидение.html');
+ assert.equal(catalog.find(x=>x.id===logId&&x.launchReady===true).path,'EGA/7/лог-теория.html');
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -105,8 +107,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
-   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath].includes(decodeURIComponent(u.pathname)))
-    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
+   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath].includes(decodeURIComponent(u.pathname)))
+    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
    // The original diary imports public font CSS; keep static typography separate
    // from Firebase/GAS credentials/results. The CI itself never loads it.
    if(finiteGuide&&(u.hostname==='fonts.googleapis.com'||u.hostname==='cdn.jsdelivr.net'))return route.fulfill({contentType:u.pathname.endsWith('.js')?'text/javascript':'text/css',body:''});
@@ -126,7 +128,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId].includes(s.materialId));
+  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId].includes(s.materialId));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -548,6 +550,21 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   for(const x of [mudTeacher,mudRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
   assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 second ungraded finite guide, shared slider/bridge, anchored ink, private restore; no result writer');
+  const log=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:logId,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const logTeacher=await open('teacher',north.token,log,null,true),logLearner=await open('student',students[0].accessToken,log,null,true);
+  const logLadder=async(x,n)=>{const a=x.f.locator('#ogre1');await a.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));const r=await a.boundingBox();const px=r.x+r.width/2,py=r.y+r.height/2;await x.p.mouse.move(px,py);await x.p.mouse.down();await x.p.mouse.move(px,py-48*n,{steps:10});await x.p.mouse.up();};
+  const textIs=async(x,selector,v)=>x.f.locator(selector).evaluate((node,value)=>new Promise((resolve,reject)=>{const end=Date.now()+15000;function check(){if(node.textContent.trim()===value)return resolve();if(Date.now()>end)return reject(Error('Incorrect value: '+node.textContent));requestAnimationFrame(check)}check()}),String(v));
+  const order=async x=>x.f.locator('#s6shelf .domino').evaluateAll(nodes=>nodes.map(i=>i.dataset.l+'-'+i.dataset.r));assert.deepEqual(await order(logTeacher),['2-5','7-9','3-2','5-7']);assert.deepEqual(await order(logTeacher),await order(logLearner));
+  await logTeacher.f.locator('#s1base button[data-v="5"]').click();await logLadder(logTeacher,2);await textIs(logLearner,'#s1n',2);await ready(logTeacher);
+  await logLearner.f.locator('#s6shelf .domino[data-l="3"][data-r="2"]').dragTo(logLearner.f.locator('#s6chain'));await logTeacher.f.locator('#s6chain .domino').waitFor({state:'attached'});await ready(logLearner);
+  await logTeacher.f.locator('#toolPen').click();const area=logTeacher.f.locator('#s2');await area.evaluate(node=>node.scrollIntoView({block:'center',behavior:'instant'}));const box=await area.boundingBox();
+  const pair=await area.evaluate(el=>{const r=el.getBoundingClientRect(),ink=el.querySelector('svg.shared-board-layer');for(const fy of [.35,.45,.55,.65])for(const fx of [.35,.45,.55,.65]){const x=r.left+r.width*fx,y=r.top+r.height*fy,x2=x+60,y2=y+25;if(document.elementFromPoint(x,y)===ink&&document.elementFromPoint(x2,y2)===ink)return {x:x-r.left,y:y-r.top,x2:x2-r.left,y2:y2-r.top}}return null});assert.ok(pair,'visible anchored pen surface');
+  await logTeacher.p.mouse.move(box.x+pair.x,box.y+pair.y);await logTeacher.p.mouse.down();await logTeacher.p.mouse.move(box.x+pair.x2,box.y+pair.y2,{steps:10});await logLearner.f.locator('#s2 [data-stroke]').first().waitFor({state:'attached',timeout:15000});await logTeacher.p.mouse.up();await ready(logTeacher);
+  await logLearner.f.getByRole('button',{name:'Свой экран'}).click();await textIs(logLearner,'#s1n',0);assert.equal(await logLearner.f.locator('[data-stroke]').count(),0);await logLadder(logLearner,1);await ready(logLearner);await textIs(logTeacher,'#s1n',2);
+  await logLearner.c.close();const logRestored=await open('student',students[0].accessToken,log,null,true);await logRestored.f.getByRole('button',{name:'Свой экран'}).click();await textIs(logRestored,'#s1n',1);await logRestored.f.getByRole('button',{name:'Общий экран'}).click();await textIs(logRestored,'#s1n',2);assert.equal(await logRestored.f.locator('[data-stroke]').count(),1);
+  for(const x of [logTeacher,logRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
+  assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 third ungraded finite guide, ladder, deterministic domino, anchored ink, private restore; no result writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
