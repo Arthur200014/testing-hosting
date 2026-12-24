@@ -1594,6 +1594,9 @@ html.noanim .page,html.noanim .bub{animation:none!important}
 <button aria-label="Спросить Осла" class="dbtn" id="dbtn">🐴</button>
 </div>
 <script>
+window.__swamp7TasMode=new URLSearchParams(location.search).get('tas')==='1';window.__swamp7TasEvent=null;
+function captureSwamp7TasEvent(event){if(window.__swamp7TasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;window.__swamp7TasEvent=event;}
+if(window.__swamp7TasMode){window.addEventListener('message',captureSwamp7TasEvent);for(const node of document.querySelectorAll('[data-property-carousel], [data-pair-topic], #trigInteractive, #trigAngleRange, #trigAngleChips, .ct-lesson, #boardToolbar, #joinFab, #lessonModal'))node.inert=true;window.GuideSession={isTeacher:()=>false,isJoined:()=>true,hasQuestionBank:()=>true,generatePair:()=>Promise.reject(Error('Урок ещё не подключён')),generatePrototype:()=>Promise.reject(Error('Урок ещё не подключён'))};}
 (()=>{
 "use strict";
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
@@ -1641,6 +1644,7 @@ initTrigCircle();
 
 window.GuideApp={
   toast,
+  ...(window.__swamp7TasMode?{tasProperty:setProperty,tasAngle:renderTrigCircle,tasAngleValue:()=>trigState.angle,tasProperties:()=>({...local.property})}:{}),
   applySharedUi(ui={}){
   for(const t of ['powers','roots','logs','trig','mixed']){
    selectPractice(t,ui.practice?.[t]??0,false);
@@ -2254,7 +2258,7 @@ function createStep(row,step,i){
  const math=document.createElement('div');math.className='pair-step-math';body.appendChild(math);
  row.className='pair-step';row.append(label,body);renderMath(math,step.tex);
 }
-function emitSolution(el){const id=el.dataset.pairSlot,item=active[id];if(!item)return;const panel=el.querySelector('.pair-solution');window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'pair-solution-'+id,value:{tex:item.tex,count:panel.hidden?0:panel.querySelectorAll('.pair-step').length}}}));}
+function emitSolution(el){const id=el.dataset.pairSlot,item=active[id];if(!item)return;const panel=el.querySelector('.pair-solution');if(window.__swamp7TasMode){window.dispatchEvent(new CustomEvent('tas:swamp7-solution',{detail:{slot:id,count:panel.hidden?0:panel.querySelectorAll('.pair-step').length}}));return;}window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'pair-solution-'+id,value:{tex:item.tex,count:panel.hidden?0:panel.querySelectorAll('.pair-step').length}}}));}
 function revealNext(el,external=false){if(!external&&!window.GuideSession?.isTeacher())return;const panel=el.querySelector('.pair-solution'),item=active[el.dataset.pairSlot];if(!item||!panel)return;
  const index=panel.querySelectorAll('.pair-step').length;
  if(index>=item.steps.length)return;
@@ -2275,11 +2279,11 @@ function paint(el,item,external=false){
  const topic=id.split('-')[0],counter=el.closest('[data-pair-topic]')?.querySelector('.pair-prototype-counter');
  if(counter&&id.endsWith('-a'))counter.textContent=`Прототип ${(prototypeKind(topic,item)??0)+1} / ${prototypeCount(topic)}`;
  el.querySelector('.pair-feedback').textContent='';el.querySelector('input').value='';el.classList.remove('correct','incorrect');
- if(!external)window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'pair-'+id,value:item}}));
+ if(!external&&!window.__swamp7TasMode)window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'pair-'+id,value:item}}));
 }
 function receive(id,item){const el=document.querySelector(`[data-pair-slot="${id}"]`);if(el&&item&&JSON.stringify(item)!==JSON.stringify(active[id]))paint(el,item,true);}
 function receiveSolution(id,value){const el=document.querySelector(`[data-pair-slot="${id}"]`),item=active[id];if(!el||!item||value?.tex!==item.tex)return;const panel=el.querySelector('.pair-solution');const want=Math.max(0,Math.min(item.steps.length,Number(value.count)||0));if(!want){closeSolution(el);return;}if(panel.hidden||panel.querySelectorAll('.pair-step').length>want){closeSolution(el);toggleSolution(el,true);}while(panel.querySelectorAll('.pair-step').length<want)revealNext(el,true);const next=panel.querySelector('.pair-next-step');if(next)next.disabled=!window.GuideSession?.isTeacher()||want>=item.steps.length;}
-function sendPair(id,kind,value){window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'pair-'+kind+'-'+id,value}}));}
+function sendPair(id,kind,value){if(window.__swamp7TasMode)return;window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'pair-'+kind+'-'+id,value}}));}
 function receiveInput(id,value){const el=document.querySelector(`[data-pair-slot="${id}"]`),input=el?.querySelector('input');if(!input||value?.tex!==active[id]?.tex)return;if(input.value===String(value.text||''))return;input.value=String(value.text||'');el.querySelector('.pair-feedback').textContent='';el.classList.remove('correct','incorrect');}
 const checkedEventAt={};
 function receiveCheck(id,value,fresh=false){const el=document.querySelector(`[data-pair-slot="${id}"]`);if(!el||value?.tex!==active[id]?.tex||value.at===checkedEventAt[id])return;el.classList.toggle('correct',!!value.ok);el.classList.toggle('incorrect',!value.ok);el.querySelector('.pair-feedback').textContent=String(value.text||'');if(fresh&&value.valid&&value.at!==checkedEventAt[id]&&Math.abs(Date.now()-Number(value.at))<3500){feedbackSound(!!value.ok);flash(!!value.ok);}checkedEventAt[id]=value.at;}
@@ -2330,9 +2334,11 @@ for(const practice of document.querySelectorAll('[data-pair-topic]')){
   window.dispatchEvent(new Event('guide:resizeboard'));
  });
 }
-window.GuidePair={receive,receiveSolution,receiveInput,receiveCheck,feedbackSound,generators,starts,active,verify,make:topic=>generators[topic](),makeDistinct:freshForSlot,set:paint,toggleSolution,uniqueForSlot,prototypeKind,prototypeCount,pdfPrototype};
+window.GuidePair={receive,receiveSolution,receiveInput,receiveCheck,feedbackSound,generators,starts,active,verify,make:topic=>generators[topic](),makeDistinct:freshForSlot,set:paint,toggleSolution,uniqueForSlot,prototypeKind,prototypeCount,pdfPrototype,...(window.__swamp7TasMode?{makePrototype,numberSignature,tasClearAnswers(){for(const el of document.querySelectorAll('[data-pair-slot], [data-ct-formula]')){const input=el.querySelector('input');if(input)input.value='';const feedback=el.querySelector('.pair-feedback,.ct-ex-feedback');if(feedback)feedback.textContent='';el.classList.remove('correct','incorrect');}}}: {})};
 })();
 </script><script type="module">
+if(window.__swamp7TasMode){import('../../shared/interactive/v1/swamp7-tas-page.mjs').then(m=>m.startSwamp7TasPage()).catch(()=>{document.getElementById('sessionPanel')?.classList.add('show');const status=document.getElementById('sessionStatus');status.style.setProperty('display','inline-block','important');status.textContent='TAS · Подключение недоступно';});}
+else {
 const firebaseConfig={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomain:"ega-mathematica.firebaseapp.com",databaseURL:"https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ega-mathematica",storageBucket:"ega-mathematica.firebasestorage.app",messagingSenderId:"177632223541",appId:"1:177632223541:web:fbc532216359e34665ec7c",measurementId:"G-K9FZYGKPZS"};
 const APP_ID="ege07-swamp-guide-shrek-scroll-v3",FIXED_SESSION_ID="currentSession",SCHEMA_VERSION=4;
 const statePath='state',strokesPath='strokes',padsPath='pads',interactionsPath='interactions',questionsPath='questions',membersPath='members',messagesPath='messages';
@@ -2677,11 +2683,12 @@ $('#newSessionBtn').onclick=()=>{if(role==='teacher'&&confirm('Начать но
  }catch{joined=false;setStatus('offline')}
  showJoin(true);
 })();
+}
 </script>
 <script>document.documentElement.classList.add('noanim');document.getElementById('sessionMiniToggle')?.addEventListener('click',()=>{const p=document.getElementById('sessionPanel');p.classList.toggle('expanded');document.getElementById('sessionMiniToggle').setAttribute('aria-expanded',String(p.classList.contains('expanded')))});document.getElementById('boardCollapse')?.addEventListener('click',()=>document.getElementById('boardToolbar').classList.toggle('collapsed'));document.getElementById('boardSettingsToggle')?.addEventListener('click',()=>document.getElementById('boardSettings').classList.toggle('hidden'));</script><script id="compact-trig-checks">(()=>{
  const area=document.querySelector('#theory-trig .ct-exercises');
   area.querySelectorAll('.ct-exercise').forEach((row,i)=>{row.dataset.ctSyncId=String(i)});
-  const send=(type,row,value)=>window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'ct-'+type+'-'+row.dataset.ctSyncId,value}}));
+  const send=(type,row,value)=>{if(!window.__swamp7TasMode)window.dispatchEvent(new CustomEvent('guide:interaction',{detail:{id:'ct-'+type+'-'+row.dataset.ctSyncId,value}}));};
   const lastChecks=new Map();
   function remoteRow(id){return /^\d{1,3}$/.test(String(id))?area.querySelector('[data-ct-sync-id="'+id+'"]'):null}
   window.GuideFormula={
