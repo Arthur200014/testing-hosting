@@ -20,7 +20,8 @@ internal static class InteractiveProtocol
         new("ege-task17-planimetry-kitchen-v1", 1, "Формулы планиметрии ЕГЭ №17", "EGA/17/formula.html", true),
         new(TrigTheoryEventPolicy.MaterialId, 1, "Тригонометрическая окружность · теория", "EGA/6/триг-теория.html", true),
         new(MudTrigEventPolicy.MaterialId, 1, "Тригонометрия любых углов · теория", "EGA/7/привидение.html", true),
-        new(LogTheoryEventPolicy.MaterialId, 1, "Болотная Академия · логарифмы", "EGA/7/лог-теория.html", true)
+        new(LogTheoryEventPolicy.MaterialId, 1, "Болотная Академия · логарифмы", "EGA/7/лог-теория.html", true),
+        new(AlgebraGuideEventPolicy.MaterialId, 1, "Алгебра Бикини Боттом · преобразования", "EGA/9/алгебра.html", true)
     ];
     internal sealed record Session(Guid Id, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, int ParticipantCount = 0, int ParticipantSlot = 0);
     internal sealed record CreateRequest(Guid RequestId, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, Guid[]? ParticipantIds = null);

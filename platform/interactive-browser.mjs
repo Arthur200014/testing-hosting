@@ -15,6 +15,7 @@ const trigPath='/testing-hosting/EGA/6/триг-теория.html';
 const trigId='ege13-trig-diary-shared-guide-v1';
 const mudId='ege07-mud-academy-trig-any-angle-guide',mudPath='/testing-hosting/EGA/7/привидение.html';
 const logId='ege06-log-academy-shrek-guide',logPath='/testing-hosting/EGA/7/лог-теория.html';
+const algebraId='ege9-algebra-bikini-bottom-guide-v2',algebraPath='/testing-hosting/EGA/9/алгебра.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -71,13 +72,14 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,7);
+ assert.equal(catalog.length,8);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
  const trigMaterial=catalog.find(x=>x.id===trigId);assert.equal(trigMaterial.path,'EGA/6/триг-теория.html');assert.equal(trigMaterial.launchReady,true);
  assert.equal(catalog.find(x=>x.id===mudId&&x.launchReady===true).path,'EGA/7/привидение.html');
  assert.equal(catalog.find(x=>x.id===logId&&x.launchReady===true).path,'EGA/7/лог-теория.html');
+ assert.equal(catalog.find(x=>x.id===algebraId&&x.launchReady===true).path,'EGA/9/алгебра.html');
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -107,8 +109,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
-   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath].includes(decodeURIComponent(u.pathname)))
-    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
+   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath].includes(decodeURIComponent(u.pathname)))
+    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
    // The original diary imports public font CSS; keep static typography separate
    // from Firebase/GAS credentials/results. The CI itself never loads it.
    if(finiteGuide&&(u.hostname==='fonts.googleapis.com'||u.hostname==='cdn.jsdelivr.net'))return route.fulfill({contentType:u.pathname.endsWith('.js')?'text/javascript':'text/css',body:''});
@@ -128,7 +130,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId].includes(s.materialId));
+  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId].includes(s.materialId));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -565,6 +567,23 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   for(const x of [logTeacher,logRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
   assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 third ungraded finite guide, ladder, deterministic domino, anchored ink, private restore; no result writer');
+  const algebra=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:algebraId,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const algTeacher=await open('teacher',north.token,algebra,null,true),algLearner=await open('student',students[0].accessToken,algebra,null,true);
+  const algStation=(x,name)=>x.f.locator('#stationGrid .station').filter({hasText:name});const algOptions=x=>x.f.locator('#optionGrid .option').allTextContents();
+  await algStation(algTeacher,'Гараж скобок').click();await algLearner.f.locator('#stationTitle').filter({hasText:'Гараж скобок'}).waitFor();await ready(algTeacher);
+  await algTeacher.f.locator('[data-mode="self"]').click();await algLearner.f.locator('#optionGrid .option').first().waitFor();await ready(algTeacher);
+  assert.deepEqual(await algOptions(algTeacher),await algOptions(algLearner));assert.equal(await algTeacher.f.locator('.formulaStage').first().textContent(),await algLearner.f.locator('.formulaStage').first().textContent());
+  await algLearner.f.locator('#optionGrid .option').first().click();await algTeacher.f.locator('#feedback.good,#feedback.bad').waitFor();await ready(algLearner);assert.equal(await algLearner.f.locator('#feedback').textContent(),await algTeacher.f.locator('#feedback').textContent());
+  await algTeacher.f.locator('[data-board-tool="pencil"]').click();const algArea=algTeacher.f.locator('#mainLesson');await algArea.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));const abox=await algArea.boundingBox();
+  const apair=await algArea.evaluate(el=>{const r=el.getBoundingClientRect(),ink=document.querySelector('#sharedBoardSvg');for(const fy of [.35,.45,.55,.65])for(const fx of [.35,.45,.55,.65]){const x=r.left+r.width*fx,y=r.top+r.height*fy,x2=x+50,y2=y+25;if(document.elementFromPoint(x,y)===ink&&document.elementFromPoint(x2,y2)===ink)return {x:x-r.left,y:y-r.top,x2:x2-r.left,y2:y2-r.top}}return null});assert.ok(apair,'visible algebra pen target');
+  await algTeacher.p.mouse.move(abox.x+apair.x,abox.y+apair.y);await algTeacher.p.mouse.down();await algTeacher.p.mouse.move(abox.x+apair.x2,abox.y+apair.y2,{steps:10});await algLearner.f.locator('#sharedBoardSvg path[data-stroke-id]').first().waitFor({state:'attached',timeout:15000});await algTeacher.p.mouse.up();await ready(algTeacher);
+  await algLearner.f.getByRole('button',{name:'Свой экран'}).click();await algLearner.f.locator('#mapView:not(.hidden)').waitFor();assert.equal(await algLearner.f.locator('#sharedBoardSvg path').count(),0);
+  await algStation(algLearner,'Весы Мистера Крабса').click();await algLearner.f.locator('[data-mode="self"]').click();await algLearner.f.locator('#optionGrid .option').first().waitFor();await ready(algLearner);const ownOptions=await algOptions(algLearner);
+  await algLearner.c.close();const algRestored=await open('student',students[0].accessToken,algebra,null,true);await algRestored.f.getByRole('button',{name:'Свой экран'}).click();await algRestored.f.locator('#stationTitle').filter({hasText:'Весы Мистера Крабса'}).waitFor();assert.deepEqual(await algOptions(algRestored),ownOptions);
+  await algRestored.f.getByRole('button',{name:'Общий экран'}).click();await algRestored.f.locator('#stationTitle').filter({hasText:'Гараж скобок'}).waitFor();assert.deepEqual(await algOptions(algRestored),await algOptions(algTeacher));assert.equal(await algRestored.f.locator('#sharedBoardSvg path').count(),1);
+  for(const x of [algTeacher,algRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
+  assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 fourth seeded algebra guide, options/feedback reconstructed locally, ink and private restore; no result writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
