@@ -538,6 +538,13 @@ button:focus-visible,input:focus-visible{outline:4px solid rgba(217,154,43,.45);
 "use strict";
 
 const $ = id => document.getElementById(id);
+const tasMode=new URLSearchParams(location.search).get('tas')==='1';
+let earlyTasEvent=null,tasScopeEpoch=0;
+function captureTasEvent(event){
+ if(earlyTasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;
+ earlyTasEvent=event;
+}
+if(tasMode)window.addEventListener('message',captureTasEvent);
 const storage = {
   get(key, fallback = null) {
     try {
@@ -662,7 +669,7 @@ const Snd=(()=>{
 })();
 $("musicBtn").addEventListener("click",()=>Snd.toggle());
 document.addEventListener("pointerdown",function firstSound(){
-  if(!Snd.on)Snd.start();
+  if(!tasMode&&!Snd.on)Snd.start();
 },{once:true});
 
 /* ---------- ЛОКАЛЬНЫЙ МОСТ СОВМЕСТНОГО ГАЙДА ---------- */
@@ -675,8 +682,8 @@ window.GuideLocal={applying:false,onPatch:null,
  defaultState(){return{journeyStarted:false,done:[],s1:{angle:150},s2:{step:0},s3:{active:null,visited:[]},s4:{gate:'even',touched:false},exam:{started:false,questionIndex:0,currentStep:0,questionClean:true,finished:false}}},
  patch(p){if(!this.applying&&typeof this.onPatch==='function')this.onPatch(p)},
  applyState(st){if(!st)return;this.applying=true;try{
-   journeyStarted=!!st.journeyStarted;$('journey').classList.toggle('active',journeyStarted);$('startCard').style.display=journeyStarted?'none':'';
-   learned.clear();for(let n=1;n<=5;n++){const c=$('chip'+n),w=$('s'+n+'win');if(c){c.classList.remove('done');const z=c.querySelector('.n');if(z)z.textContent=String(n)}if(w)w.classList.remove('show')}(st.done||[]).forEach(n=>applyStationDone(+n));
+   if(Object.hasOwn(st,'journeyStarted')){journeyStarted=!!st.journeyStarted;$('journey').classList.toggle('active',journeyStarted);$('startCard').style.display=journeyStarted?'none':'';}
+   if(Object.hasOwn(st,'done')){learned.clear();for(let n=1;n<=5;n++){const c=$('chip'+n),w=$('s'+n+'win');if(c){c.classList.remove('done');const z=c.querySelector('.n');if(z)z.textContent=String(n)}if(w)w.classList.remove('show')}(st.done||[]).forEach(n=>applyStationDone(+n));}
    if(st.s1&&Number.isFinite(+st.s1.angle)){$('angleSlider').value=+st.s1.angle;updateCircle()}
    if(st.s2)applyBridgeStep(+st.s2.step||0,false);
    if(st.s3)applySignState(st.s3,false);
@@ -910,7 +917,9 @@ function chooseOption(button, spec) {
     addTrail("=");
     addTrail(q.answer,true);
   }
+  const actionScope=tasScopeEpoch,actionQuestion=questionIndex,actionStep=currentStep;
   setTimeout(() => {
+    if(tasMode&&(tasScopeEpoch!==actionScope||questionIndex!==actionQuestion||currentStep!==actionStep))return;
     if (currentStep < 3) {
       currentStep++; $("stepTitle").textContent = STEP_TITLES[currentStep]; updateStepDots(); renderOptions();sharedPatch({exam:{started:true,questionIndex,currentStep,questionClean,finished:false}});
     } else {
@@ -993,6 +1002,7 @@ const statePath='state',membersPath='members',padsPath='pads',epochPath='pads/bo
 const HOST_KEY=`${APP}:host`,STUDENT_KEY=`${APP}:student`,TB_KEY=`${APP}:toolbar`,CID_KEY=`${APP}:client`,$=id=>document.getElementById(id),clone=o=>JSON.parse(JSON.stringify(o));
 let lessonPromise=null,data=null,realtime=null,transport=null,ink=null,cursor=null,presence=null;
 function prepareSharedLesson(){
+ if(tasMode)throw Error('Авторизация выполняется только в TAS');
  if(!lessonPromise){
   const base=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
   lessonPromise=import(base+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
@@ -1013,7 +1023,7 @@ function prepareSharedLesson(){
  return lessonPromise;
 }
 function merge(a,b){const o=a&&typeof a==='object'&&!Array.isArray(a)?{...a}:{};for(const[k,v]of Object.entries(b||{}))o[k]=v&&typeof v==='object'&&!Array.isArray(v)?merge(o[k],v):clone(v);return o}function uuid(){return crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)}function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}function readj(s){try{return JSON.parse(s)}catch{return null}}
-let cid=sessionStorage.getItem(CID_KEY);
+let cid=tasMode?'tas':sessionStorage.getItem(CID_KEY);
 if(!cid){cid='c-'+uuid();sessionStorage.setItem(CID_KEY,cid)}
 let role='',pid='',pname='',pcode='',realStudentId='',connected=false,unsubs=[],members={},verificationRun=0;
 let boardEpoch=0,boardCache={},tool='off',drawing=null,lastPoint=null,lastSend=0,localRev=new Map();
@@ -1154,10 +1164,11 @@ window.GuideLocal.onPatch=patch=>{
  }).catch(()=>{});
 };
 function updateUi(){$('lessonFab').classList.add('hidden');$('lessonMini').classList.remove('hidden');$('boardToolbar').classList.remove('hidden');$('lessonRole').textContent=(role==='teacher'?'👨‍🏫 ':'🐸 ')+pname;$('toolClear').style.display=role==='teacher'?'':'none'}function renderMembers(){const a=Object.values(members).filter(x=>x&&x.online),u=new Map();a.forEach(x=>u.set(x.userId||x.id,x));$('lessonOnline').textContent=u.size+' онлайн';if($('participantsList'))fillMembers()}function fillMembers(){const h=$('participantsList');if(!h)return;h.innerHTML=Object.values(members).filter(Boolean).map(m=>`<div class="participant ${m.online?'':'offline'}"><span class="dot"></span><b>${esc(m.name||'Участник')}</b><small>${m.role==='teacher'?'учитель':m.online?'онлайн':'не в сети'}</small></div>`).join('')||'<p>Пока никого.</p>'}
-$('lessonFab').onclick=()=>{home();open()};
+$('lessonFab').onclick=()=>{if(!tasMode){home();open()}};
 $('lessonClose').onclick=close;
-$('lessonPeople').onclick=()=>{$('lessonModalTitle').textContent='Участники';body.innerHTML='<div class="participants" id="participantsList"></div>';fillMembers();open()};
+$('lessonPeople').onclick=()=>{if(tasMode)return;$('lessonModalTitle').textContent='Участники';body.innerHTML='<div class="participants" id="participantsList"></div>';fillMembers();open()};
 $('lessonIdentity').onclick=async()=>{
+ if(tasMode)return;
  verificationRun++;connected=false;clearSubscriptions();realtime.session.stop();
  if(role==='student')data.identity.clear();
  await presence?.stop();
@@ -1165,8 +1176,8 @@ $('lessonIdentity').onclick=async()=>{
  $('lessonMini').classList.add('hidden');$('lessonFab').classList.remove('hidden');$('boardToolbar').classList.add('hidden');
  setTool('off');home();open();
 };
-/* board */const layers=new Map(),cursors=new Map();document.querySelectorAll('[data-board-anchor]').forEach(a=>{const id=a.dataset.boardAnchor,svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('shared-board-layer');svg.dataset.anchor=id;a.appendChild(svg);layers.set(id,svg);const c=document.createElement('div');c.className='teacher-cursor hidden';a.appendChild(c);cursors.set(id,c);svg.onpointerdown=down;svg.onpointermove=move;svg.onpointerup=up;svg.onpointercancel=up});function setTool(t){tool=t;layers.forEach(x=>x.classList.toggle('active',connected&&(t==='pen'||t==='eraser')));$('toolPen').classList.toggle('on',t==='pen');$('toolEraser').classList.toggle('on',t==='eraser');$('toolOff').classList.toggle('on',t==='off')}$('toolPen').onclick=()=>setTool('pen');$('toolEraser').onclick=()=>setTool('eraser');$('toolOff').onclick=()=>setTool('off');function pt(svg,e){const r=svg.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}function down(e){if(!connected)return;const svg=e.currentTarget,p=pt(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id='s-'+uuid();drawing={id,anchorId:svg.dataset.anchor,authorId:pid,name:pname,color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoard();ink.set(id,drawing).catch(()=>{})}else if(tool==='eraser')erase(svg,p,p);e.preventDefault()}function move(e){if(!connected)return;const svg=e.currentTarget,p=pt(svg,e);if(tool==='pen'&&drawing){const q=drawing.points.at(-1),r=svg.getBoundingClientRect();if(Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height)<2)return;drawing.points.push(p);drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoard();if(performance.now()-lastSend>55){lastSend=performance.now();ink.set(drawing.id,clone(drawing)).catch(()=>{})}}else if(tool==='eraser'&&(e.buttons&1))erase(svg,lastPoint||p,p);lastPoint=p}function up(){if(drawing){drawing.done=true;drawing.rev++;drawing.updatedAt=Date.now();boardCache[drawing.id]=clone(drawing);ink.set(drawing.id,clone(drawing)).catch(()=>{});drawing=null}lastPoint=null}function applyPads(p){const ep=+p.boardEpoch||0;if(ep!==boardEpoch){boardEpoch=ep;drawing=null}const incoming=p.strokes||{},merged={};for(const[id,st]of Object.entries(incoming)){if(!st||+st.epoch!==boardEpoch)continue;const lr=localRev.get(id)||0;if(st.authorId===pid&&lr>(+st.rev||0)&&boardCache[id])merged[id]=boardCache[id];else merged[id]=st}for(const[id,st]of Object.entries(boardCache)){if(st&&st.authorId===pid&&+st.epoch===boardEpoch&&(localRev.get(id)||0)>(+(incoming[id]?.rev||0)))merged[id]=st}boardCache=merged;renderBoard()}function renderBoard(){layers.forEach((svg,aid)=>{const r=svg.getBoundingClientRect();svg.innerHTML='';Object.values(boardCache).forEach(s=>{if(!s||s.anchorId!==aid||!s.points?.length)return;const p=document.createElementNS('http://www.w3.org/2000/svg','path');p.setAttribute('stroke',s.color||'#b5471f');p.setAttribute('stroke-width',s.width||4);p.setAttribute('d',s.points.map((q,i)=>(i?'L':'M')+(q.x*r.width).toFixed(1)+' '+(q.y*r.height).toFixed(1)).join(' '));svg.appendChild(p)})})}function ds(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,wx=px-ax,wy=py-ay,c1=vx*wx+vy*wy;if(c1<=0)return Math.hypot(px-ax,py-ay);const c2=vx*vx+vy*vy;if(c2<=c1)return Math.hypot(px-bx,py-by);const t=c1/c2;return Math.hypot(px-(ax+t*vx),py-(ay+t*vy))}function erase(svg,a,b){const r=svg.getBoundingClientRect(),rad=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(rad*.55))),sm=[];for(let i=0;i<=steps;i++){const t=i/steps;sm.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}Object.entries(boardCache).forEach(([id,s])=>{if(!s||s.anchorId!==svg.dataset.anchor||!s.points?.length)return;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j];for(const z of sm)if(ds(z.x,z.y,p.x*r.width,p.y*r.height,q.x*r.width,q.y*r.height)<=rad+(+s.width||4)/2){hit=true;break}}if(hit){const bk=boardCache[id];delete boardCache[id];renderBoard();ink.remove(id).catch(()=>{boardCache[id]=bk;renderBoard()})}})}$('toolUndo').onclick=()=>{const own=Object.values(boardCache).filter(s=>s&&s.authorId===pid).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));if(own[0])ink.remove(own[0].id).catch(()=>{})};$('toolClear').onclick=()=>{if(role==='teacher')transport.transaction(epochPath,v=>(+v||0)+1)};document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&connected){e.preventDefault();$('toolUndo').click()}});window.addEventListener('resize',renderBoard);
-/* toolbar + cursor */const tb=$('boardToolbar'),h=$('boardHandle');let drag=null,old=readj(localStorage.getItem(TB_KEY));if(old){if(old.left)tb.style.left=old.left;if(old.top){tb.style.top=old.top;tb.style.bottom='auto'}if(old.collapsed)tb.classList.add('collapsed')}function saveTb(){localStorage.setItem(TB_KEY,JSON.stringify({left:tb.style.left,top:tb.style.top,collapsed:tb.classList.contains('collapsed')}))}h.onpointerdown=e=>{if(e.target.tagName==='BUTTON')return;const r=tb.getBoundingClientRect();drag={x:e.clientX-r.left,y:e.clientY-r.top};h.setPointerCapture(e.pointerId)};h.onpointermove=e=>{if(!drag)return;tb.style.left=Math.max(4,Math.min(innerWidth-tb.offsetWidth-4,e.clientX-drag.x))+'px';tb.style.top=Math.max(4,Math.min(innerHeight-tb.offsetHeight-4,e.clientY-drag.y))+'px';tb.style.bottom='auto'};h.onpointerup=()=>{drag=null;saveTb()};$('boardCollapse').onclick=()=>{tb.classList.toggle('collapsed');$('boardCollapse').textContent=tb.classList.contains('collapsed')?'+':'−';saveTb()};
+/* board */const layers=new Map(),cursors=new Map();document.querySelectorAll('[data-board-anchor]').forEach(a=>{const id=a.dataset.boardAnchor,svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('shared-board-layer');svg.dataset.anchor=id;a.appendChild(svg);layers.set(id,svg);const c=document.createElement('div');c.className='teacher-cursor hidden';a.appendChild(c);cursors.set(id,c);svg.onpointerdown=down;svg.onpointermove=move;svg.onpointerup=up;svg.onpointercancel=up});function setTool(t){if(tasMode&&t!=='off'&&!tasAdapter?.canInk())return;tool=t;layers.forEach(x=>x.classList.toggle('active',connected&&(t==='pen'||t==='eraser')));$('toolPen').classList.toggle('on',t==='pen');$('toolEraser').classList.toggle('on',t==='eraser');$('toolOff').classList.toggle('on',t==='off')}$('toolPen').onclick=()=>setTool('pen');$('toolEraser').onclick=()=>setTool('eraser');$('toolOff').onclick=()=>setTool('off');function pt(svg,e){const r=svg.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}function down(e){if(!connected||tasMode&&!tasAdapter?.canInk())return;const svg=e.currentTarget,p=pt(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id=tasMode?tasAdapter.newStrokeId():'s-'+uuid();drawing={id,anchorId:svg.dataset.anchor,authorId:pid,name:pname,color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoard();ink.set(id,drawing).catch(()=>{})}else if(tool==='eraser')erase(svg,p,p);e.preventDefault()}function move(e){if(!connected||tasMode&&!tasAdapter?.canInk())return;const svg=e.currentTarget,p=pt(svg,e);if(tool==='pen'&&drawing){const q=drawing.points.at(-1),r=svg.getBoundingClientRect();if(Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height)<2)return;drawing.points.push(p);drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoard();if(performance.now()-lastSend>55){lastSend=performance.now();ink.set(drawing.id,clone(drawing)).catch(()=>{})}}else if(tool==='eraser'&&(e.buttons&1))erase(svg,lastPoint||p,p);lastPoint=p}function up(){if(drawing){drawing.done=true;drawing.rev++;drawing.updatedAt=Date.now();boardCache[drawing.id]=clone(drawing);ink.set(drawing.id,clone(drawing)).catch(()=>{});drawing=null}lastPoint=null}function applyPads(p){const ep=+p.boardEpoch||0;if(tasMode){if(ep!==boardEpoch){drawing=null;localRev.clear()}boardEpoch=ep;boardCache=p.strokes||{};renderBoard();return}if(ep!==boardEpoch){boardEpoch=ep;drawing=null}const incoming=p.strokes||{},merged={};for(const[id,st]of Object.entries(incoming)){if(!st||+st.epoch!==boardEpoch)continue;const lr=localRev.get(id)||0;if(st.authorId===pid&&lr>(+st.rev||0)&&boardCache[id])merged[id]=boardCache[id];else merged[id]=st}for(const[id,st]of Object.entries(boardCache)){if(st&&st.authorId===pid&&+st.epoch===boardEpoch&&(localRev.get(id)||0)>(+(incoming[id]?.rev||0)))merged[id]=st}boardCache=merged;renderBoard()}function renderBoard(){layers.forEach((svg,aid)=>{const r=svg.getBoundingClientRect();svg.innerHTML='';Object.values(boardCache).forEach(s=>{if(!s||s.anchorId!==aid||!s.points?.length)return;const p=document.createElementNS('http://www.w3.org/2000/svg','path');if(tasMode)p.dataset.tasInk=s.id;p.setAttribute('stroke',s.color||'#b5471f');p.setAttribute('stroke-width',s.width||4);p.setAttribute('d',s.points.map((q,i)=>(i?'L':'M')+(q.x*r.width).toFixed(1)+' '+(q.y*r.height).toFixed(1)).join(' '));svg.appendChild(p)})})}function ds(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,wx=px-ax,wy=py-ay,c1=vx*wx+vy*wy;if(c1<=0)return Math.hypot(px-ax,py-ay);const c2=vx*vx+vy*vy;if(c2<=c1)return Math.hypot(px-bx,py-by);const t=c1/c2;return Math.hypot(px-(ax+t*vx),py-(ay+t*vy))}function erase(svg,a,b){const r=svg.getBoundingClientRect(),rad=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(rad*.55))),sm=[];for(let i=0;i<=steps;i++){const t=i/steps;sm.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}Object.entries(boardCache).forEach(([id,s])=>{if(!s||s.anchorId!==svg.dataset.anchor||!s.points?.length||tasMode&&!tasAdapter?.mayErase(id))return;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j];for(const z of sm)if(ds(z.x,z.y,p.x*r.width,p.y*r.height,q.x*r.width,q.y*r.height)<=rad+(+s.width||4)/2){hit=true;break}}if(hit){const bk=boardCache[id];delete boardCache[id];renderBoard();ink.remove(id).catch(()=>{boardCache[id]=bk;renderBoard()})}})}$('toolUndo').onclick=()=>{const own=Object.values(boardCache).filter(s=>s&&s.authorId===pid).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));if(own[0])ink.remove(own[0].id).catch(()=>{})};$('toolClear').onclick=()=>{if(tasMode){if(tasAdapter?.canInk()&&(tasAdapter.teacher||tasAdapter.stream()==='personal'))void tasAdapter.drawing.clear().catch(()=>{});return}if(role==='teacher')transport.transaction(epochPath,v=>(+v||0)+1)};document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&connected){e.preventDefault();$('toolUndo').click()}});window.addEventListener('resize',renderBoard);
+/* toolbar + cursor */const tb=$('boardToolbar'),h=$('boardHandle');let drag=null,old=tasMode?null:readj(localStorage.getItem(TB_KEY));if(old){if(old.left)tb.style.left=old.left;if(old.top){tb.style.top=old.top;tb.style.bottom='auto'}if(old.collapsed)tb.classList.add('collapsed')}function saveTb(){if(tasMode)return;localStorage.setItem(TB_KEY,JSON.stringify({left:tb.style.left,top:tb.style.top,collapsed:tb.classList.contains('collapsed')}))}h.onpointerdown=e=>{if(e.target.tagName==='BUTTON')return;const r=tb.getBoundingClientRect();drag={x:e.clientX-r.left,y:e.clientY-r.top};h.setPointerCapture(e.pointerId)};h.onpointermove=e=>{if(!drag)return;tb.style.left=Math.max(4,Math.min(innerWidth-tb.offsetWidth-4,e.clientX-drag.x))+'px';tb.style.top=Math.max(4,Math.min(innerHeight-tb.offsetHeight-4,e.clientY-drag.y))+'px';tb.style.bottom='auto'};h.onpointerup=()=>{drag=null;saveTb()};$('boardCollapse').onclick=()=>{tb.classList.toggle('collapsed');$('boardCollapse').textContent=tb.classList.contains('collapsed')?'+':'−';saveTb()};
 function cursorPayload(e){
  const anchor=e.target.closest?.('[data-board-anchor]');if(!anchor)return null;
  const r=anchor.getBoundingClientRect();
@@ -1178,7 +1189,61 @@ function cursorShow(p){
  c.style.left=Math.max(0,Math.min(1,p.x))*100+'%';c.style.top=Math.max(0,Math.min(1,p.y))*100+'%';c.classList.remove('hidden');
  cursorShow.timer=setTimeout(()=>c.classList.add('hidden'),1600);
 }
+let tasAdapter=null;
 setTool('off');
+if(tasMode){
+ const hero=$('startCard'),journey=$('journey');hero.inert=true;journey.inert=true;
+ for(const id of ['lessonFab','lessonModal','lessonOnline','lessonPeople','lessonIdentity']){const el=$(id);el.hidden=true;el.inert=true;el.style.display='none'}
+ $('lessonMini').classList.remove('hidden');$('lessonRole').textContent='Подключение к TAS…';
+ const notice=document.createElement('span');notice.dataset.tasStatus='';notice.setAttribute('role','status');notice.textContent='TAS · Восстанавливаем урок…';$('lessonMini').append(notice);
+ const choices=document.createElement('span');choices.hidden=true;choices.style.display='none';$('lessonMini').append(choices);
+ let timer=null,inflight=null,sendTask=null,queued={},lastView=null,busy=false,failed=false;
+ const statusLabel={syncing:'TAS · Восстанавливаем урок…',ready:'TAS · Сохранено',pending:'TAS · Сохранение…',offline:'TAS · Нет связи',conflict:'TAS · Не сохранено',blocked:'TAS · Доступ закрыт',closed:'TAS · Урок закрыт'};
+ function reflect(){
+  const allowed=!!tasAdapter?.canWrite(),canInk=!!tasAdapter?.canInk();hero.inert=!allowed;journey.inert=!allowed;
+  $('boardToolbar').classList.toggle('hidden',!canInk);$('toolClear').style.display=canInk&&(tasAdapter.teacher||tasAdapter.stream()==='personal')?'':'none';
+  if(!canInk){drawing=null;setTool('off')}
+  for(const button of choices.querySelectorAll('button'))button.setAttribute('aria-pressed',String(tasAdapter?.stream()===button.dataset.scope));
+ }
+ function renderState(state,force=false){
+  const view={...state,...inflight,...queued};const keys=['journeyStarted','done','s1','s2','s3','s4','exam'];
+  const changed=Object.fromEntries(keys.filter(k=>force||!lastView||JSON.stringify(lastView[k])!==JSON.stringify(view[k])).map(k=>[k,view[k]]));
+  lastView=clone(view);window.GuideLocal.applyState(changed);reflect();
+ }
+ let lastStatus='syncing';function status(){notice.textContent=['blocked','closed','offline'].includes(lastStatus)?statusLabel[lastStatus]:failed?'TAS · Не сохранено':lastStatus==='ready'&&(timer!==null||inflight||Object.keys(queued).length)?statusLabel.pending:tasAdapter?.inspection&&lastStatus==='ready'?'TAS · Только просмотр':statusLabel[lastStatus]||statusLabel.syncing;}
+ async function flush(){
+  if(timer!==null){clearTimeout(timer);timer=null}
+  if(sendTask)return sendTask;
+  if(inflight||!tasAdapter?.canWrite()||!Object.keys(queued).length)return;
+  const keys=Object.keys(queued).slice(0,2);inflight=Object.fromEntries(keys.map(k=>[k,queued[k]]));for(const k of keys)delete queued[k];status();
+  sendTask=(async()=>{try{await tasAdapter.action({type:'patch',patch:inflight});}
+   catch{failed=true;queued={};}
+   finally{inflight=null;sendTask=null;if(failed){lastView=null;renderState(tasAdapter.read(),true);}status();}})();
+  await sendTask;if(Object.keys(queued).length&&tasAdapter.canWrite())return flush();
+ }
+ for(const [which,label] of [['shared','Общий экран'],['personal','Свой экран']]){
+  const button=document.createElement('button');button.type='button';button.dataset.scope=which;button.textContent=label;
+  button.onclick=async()=>{if(busy||!tasAdapter||tasAdapter.stream()===which)return;busy=true;
+   // Scope changes cannot carry a delayed exam answer or slider patch into a different scene.
+   tasScopeEpoch++;do{await flush()}while(tasAdapter.canWrite()&&(inflight||Object.keys(queued).length));if(inflight||Object.keys(queued).length){busy=false;return;}
+   drawing=null;localRev.clear();lastView=null;setTool('off');tasAdapter.choose(which);reflect();busy=false;};choices.append(button);
+ }
+ void(async()=>{try{
+  const [{acceptTasLessonChannel},{createMudTrigTasAdapter,validMudTrigAction}]=await Promise.all([import('../../shared/interactive/v1/tas-lesson-channel.mjs'),import('../../shared/interactive/v1/mud-trig-tas-adapter.mjs')]);
+  window.removeEventListener('message',captureTasEvent);const channel=await acceptTasLessonChannel({initialEvent:earlyTasEvent});earlyTasEvent=null;
+  role=channel.role;pid=role==='teacher'?'teacher':'student-'+channel.session.participantSlot;pname=role==='teacher'?'Учитель':'Ученик '+channel.session.participantSlot;$('lessonRole').textContent='TAS · '+pname;
+  tasAdapter=createMudTrigTasAdapter({channel,createState:()=>({...window.GuideLocal.defaultState(),boardEpoch:0}),onState:value=>renderState(value),onCursor:cursorShow,onError(){failed=true;connected=!!tasAdapter?.canWrite();status();reflect()},onStatus(value){lastStatus=value.state;connected=['ready','pending','conflict'].includes(lastStatus);if(!connected)tasScopeEpoch++;status();reflect();if(connected&&Object.keys(queued).length)void flush();}});
+  ink={set:(id,value)=>tasAdapter.drawing.set(id,value),remove:id=>tasAdapter.drawing.updateMany({[id]:null})};
+  tasAdapter.drawing.subscribeSnapshot(snap=>applyPads({boardEpoch:tasAdapter.read().boardEpoch,strokes:snap.val()}));
+  window.GuideLocal.onPatch=patch=>{
+   if(busy||!tasAdapter.canWrite()||!validMudTrigAction({type:'patch',patch}))return;
+   failed=false;Object.assign(queued,clone(patch));if(lastView)Object.assign(lastView,clone(patch));status();if(timer===null)timer=setTimeout(()=>{timer=null;void flush()},80);
+  };
+  if(!tasAdapter.teacher&&!tasAdapter.inspection&&channel.session.mode!=='personal'){choices.hidden=false;choices.style.display='inline-flex'}
+  window.addEventListener('pointermove',e=>{if(tool!=='off')return;const v=cursorPayload(e);if(v)tasAdapter.cursor(v.x,v.y,Date.now(),v.anchorId)},{passive:true});
+  window.addEventListener('pagehide',()=>tasAdapter.close(),{once:true});reflect();status();
+ }catch{window.removeEventListener('message',captureTasEvent);try{earlyTasEvent?.ports?.[0]?.close()}catch{}connected=false;notice.textContent='Не удалось подтвердить урок в TAS. Вернитесь в кабинет.';reflect()}})();
+}
 
 </script>
 </body>
