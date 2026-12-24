@@ -52,7 +52,7 @@ internal static class WorkspaceUsageEndpoints
         // Aggregate values are informational; actual admissions own the
         // existing atomic quota transactions.
         await using var tx=await db.Database.BeginTransactionAsync(ct);
-        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        await WorkspaceAccessEndpoints.LockReadsAsync(db,ct);
         if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock,"workspace-owner"))return Results.Forbid();
         var asOf=clock.GetUtcNow();
         var w=actor.Workspace;

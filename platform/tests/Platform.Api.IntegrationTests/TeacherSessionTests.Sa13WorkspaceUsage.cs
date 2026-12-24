@@ -129,16 +129,29 @@ public sealed partial class TeacherSessionTests
                 """,ct);
         }
 
-        async Task<JsonElement> View(HttpClient c)
+        async Task<JsonElement> View(HttpClient c,CancellationToken? requestToken=null)
         {
-            using var response=await c.GetAsync(usage,ct);response.EnsureSuccessStatusCode();Assert.True(response.Headers.CacheControl?.NoStore==true);
-            var view=await response.Content.ReadFromJsonAsync<JsonElement>(ct);var text=view.GetRawText();
+            var token=requestToken??ct;
+            using var response=await c.GetAsync(usage,token);response.EnsureSuccessStatusCode();Assert.True(response.Headers.CacheControl?.NoStore==true);
+            var view=await response.Content.ReadFromJsonAsync<JsonElement>(token);var text=view.GetRawText();
             foreach(var privateText in new[]{tag,owner.WorkspaceId.ToString(),pupil.ToString(),assignment.ToString(),lesson.ToString(),digest,
                 "PRIVATE_", "privateA.txt", "privateB.txt"})
                 Assert.DoesNotContain(privateText,text,StringComparison.OrdinalIgnoreCase);
             return view;
         }
-        var actual=await View(own);var ai=actual.GetProperty("ai");var studio=actual.GetProperty("studio");var storage=actual.GetProperty("storage");
+        JsonElement actual;
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            await using var fence=await db.Database.BeginTransactionAsync(deadline.Token);
+            // The aggregate GET must complete before a concurrent shared read releases.
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(8175201964312)",deadline.Token);
+            actual=await View(own,deadline.Token);
+            await fence.CommitAsync(deadline.Token);
+        }
+        var ai=actual.GetProperty("ai");var studio=actual.GetProperty("studio");var storage=actual.GetProperty("storage");
         Assert.True(ai.GetProperty("available").GetBoolean());Assert.Equal("local-deterministic",ai.GetProperty("provider").GetString());
         Assert.Equal(7,ai.GetProperty("acceptedToday").GetInt32());Assert.Equal(2,ai.GetProperty("generationToday").GetInt32());
         Assert.Equal(3,ai.GetProperty("outstanding").GetInt32());Assert.Equal(1,ai.GetProperty("generationOutstanding").GetInt32());

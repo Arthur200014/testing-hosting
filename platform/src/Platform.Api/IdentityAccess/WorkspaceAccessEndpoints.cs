@@ -66,6 +66,11 @@ internal static class WorkspaceAccessEndpoints
     internal static Task LockEditsAsync(PlatformDbContext db, CancellationToken ct) =>
         db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(8175201964312)", ct);
 
+    // Keep read-only authorization snapshots fenced against edits without
+    // serializing independent readers from every workspace.
+    internal static Task LockReadsAsync(PlatformDbContext db, CancellationToken ct) =>
+        db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(8175201964312)", ct);
+
     private static async Task<IResult> ListAsync(ClaimsPrincipal user, PlatformDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var workspace = WorkspaceId(user);

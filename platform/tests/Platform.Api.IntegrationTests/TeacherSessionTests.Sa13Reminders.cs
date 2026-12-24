@@ -84,11 +84,11 @@ public sealed partial class TeacherSessionTests
         const string settings="/api/v1/teacher/profile/settings/reminders";
         const string invoices="/api/v1/teacher/tuition-invoices";
         const string access="/api/v1/teacher/workspace-access/";
-        async Task<JsonElement> Get(HttpClient client,string? suffix=null)
+        async Task<JsonElement> Get(HttpClient client,string? suffix=null,CancellationToken ct=default)
         {
-            using var result=await client.GetAsync(reminders+suffix);
+            using var result=await client.GetAsync(reminders+suffix,ct);
             result.EnsureSuccessStatusCode();Assert.True(result.Headers.CacheControl?.NoStore==true);
-            return await result.Content.ReadFromJsonAsync<JsonElement>();
+            return await result.Content.ReadFromJsonAsync<JsonElement>(ct);
         }
         static JsonElement[] Items(JsonElement result)=>result.GetProperty("items").EnumerateArray().ToArray();
         static JsonElement Row(JsonElement result,Guid source)=>Items(result).Single(r=>r.GetProperty("sourceId").GetGuid()==source);
@@ -108,7 +108,18 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(HttpStatusCode.NoContent,(await c.PatchAsJsonAsync(settings,
                 new{lessonReminders=true,overdueInvoiceReminders=true})).StatusCode);
 
-        var ownerPage=await Get(own);
+        JsonElement ownerPage;
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await using var fence=await db.Database.BeginTransactionAsync(deadline.Token);
+            // Represent another workspace's in-flight read. The HTTP read must
+            // finish before this shared fence releases, not queue behind it.
+            await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock_shared(8175201964312)",deadline.Token);
+            ownerPage=await Get(own,ct:deadline.Token);
+            await fence.CommitAsync(deadline.Token);
+        }
         Assert.Equal(new[]{soon,groupSoon,unpaid},Items(ownerPage).Select(r=>r.GetProperty("sourceId").GetGuid()));
         Assert.Equal("Reminder class",Row(ownerPage,soon).GetProperty("title").GetString());
         Assert.Equal("group",Row(ownerPage,groupSoon).GetProperty("classKind").GetString());

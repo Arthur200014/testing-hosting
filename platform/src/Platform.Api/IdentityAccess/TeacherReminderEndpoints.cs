@@ -94,9 +94,9 @@ internal static class TeacherReminderEndpoints
         var start=offset??0;
         if(start is <0 or >TeacherReminderPolicy.MaximumOffset)return Results.BadRequest();
         await using var tx=await db.Database.BeginTransactionAsync(ct);
-        // Serialize the short read with class/finance grant/revoke. No grant
-        // cache or lesson/finance mutations. No lock is held across the network.
-        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        // Fence the short read against class/finance grant/revoke. Independent
+        // polls can overlap. No lock is held across the response network write.
+        await WorkspaceAccessEndpoints.LockReadsAsync(db,ct);
         if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock))return Results.Forbid();
         var now=clock.GetUtcNow();
         var flags=await ReadFlags(db,Membership(p),ct);
