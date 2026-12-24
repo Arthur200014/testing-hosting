@@ -58,7 +58,7 @@ if (process.env.GITHUB_ACTIONS==='true') {
   assert.equal(process.env.GITHUB_REF,'refs/heads/main','Hosted board admission requires main');
   assert.equal(process.env.GITHUB_SHA,expectedCommit,'Checkout is not the event head');
 }
-const gate=spawnSync('python3',['-B','platform/scripts/hosted-board-admission.py','--commit',expectedCommit,'--source',expectedSource],
+const gate=spawnSync('python3',['-B','platform/scripts/hosted-board-admission.py','--commit',expectedCommit,'--source',expectedSource,'--attempts',lifecycle?'8':'16'],
   {encoding:'utf8',timeout:330000,maxBuffer:16384});
 const gateNote=(gate.stdout||'').trim();
 assert.ok(gate.status===0 && /^ADMITTED: (?:COMMIT_AND_SOURCE|SOURCE_ONLY_COMMIT_UNVERIFIED); 2 consecutive exact-source snapshots x 9 probes; not a release verdict$/.test(gateNote),

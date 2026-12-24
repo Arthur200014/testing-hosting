@@ -48,11 +48,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--commit', required=True)
     parser.add_argument('--source', required=True)
+    parser.add_argument('--attempts', type=int, choices=range(2, 17), default=8)
     args = parser.parse_args()
     verifier = load_verifier()
     mode = wait_for_stable(
         lambda: verifier.verify(verifier.ORIGIN, args.commit, args.source),
         lambda report: verified_snapshot(verifier, report, args.commit, args.source),
+        attempts=args.attempts,
     )
     if mode is None:
         print('BLOCKED: hosted release did not have two consecutive exact-source readiness snapshots; no browser started')
