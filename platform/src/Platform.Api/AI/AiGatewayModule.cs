@@ -25,11 +25,13 @@ internal static class AiGatewayModule
             limiter.PermitLimit = 4;
             limiter.QueueLimit = 0;
         }));
-        if (!Enabled(builder.Configuration, builder.Environment)) return;
-        if (builder.Environment.IsEnvironment("IntegrationTests"))
-            builder.Services.AddSingleton<IAiLocalWorker>(new FixtureAiLocalWorker());
-        else
-            builder.Services.AddSingleton<IAiLocalWorker>(new ChildAiLocalWorker(ChildAiLocalWorker.ProductionWorker));
+        // Resolve the final configuration and environment from the built host.
+        // Delayed configuration providers (including WebApplicationFactory)
+        // must not leave the API enabled without the corresponding worker.
+        builder.Services.AddSingleton<IAiLocalWorker>(sp =>
+            sp.GetRequiredService<IWebHostEnvironment>().IsEnvironment("IntegrationTests")
+                ? new FixtureAiLocalWorker()
+                : new ChildAiLocalWorker(ChildAiLocalWorker.ProductionWorker));
         builder.Services.AddHostedService<AiQueueCoordinator>();
     }
 }
@@ -49,6 +51,9 @@ internal sealed class AiQueueCoordinator : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Disabled hosts do not inspect the database or start a child. This is
+        // the same final runtime admission predicate used by the HTTP routes.
+        if (!AiGatewayModule.Enabled(config, environment)) return;
         try
         {
             // The product's normal startup/migrations are not delayed by AI.
