@@ -1,7 +1,7 @@
 import {StudioMediaBlock,type StudioMediaReader} from './StudioMediaBlock';
 import {useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {StudioGeometryFigure} from './geometry';
-import {StudioDrawingPractice} from './drawing';
+import {StudioDrawingPractice,type StudioDrawingControl} from './drawing';
 import type {StudioInkSnapshot} from './drawing-model';
 import type {StudioVisibleInk} from './realtime-state';
 import {GeometryBlock} from './GeometryBlock';
@@ -113,13 +113,15 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
  </section>;
 }
 
-type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void};
+type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
  media:({block,readMedia})=><StudioMediaBlock block={block} read={readMedia} style={card}/>,
  geometry:({block})=><StudioGeometryFigure config={block.config}/>,
- drawing:({block,drawingScope,drawingValues,onDrawing,readOnlyDrawing,readOnly})=>{
+ drawing:({block,drawingScope,drawingValues,onDrawing,readOnlyDrawing,readOnly,localInk,changeLocalInk})=>{
   const value=drawingScope&&drawingValues&&Object.hasOwn(drawingValues,block.id)?drawingValues[block.id]:undefined;
-  const control=drawingScope?{own:value?.own??[],peers:value?.peers??[],commit:(strokes:StudioInkSnapshot)=>onDrawing?.(block.id,strokes)}:undefined;
+  const control:StudioDrawingControl=drawingScope?
+   {kind:'live',own:value?.own??[],peers:value?.peers??[],commit:strokes=>onDrawing?.(block.id,strokes)}:
+   {kind:'local',own:localInk,commit:changeLocalInk};
   return <StudioDrawingPractice key={drawingScope??'local'} config={block.config} control={control} disabled={readOnly||!!drawingScope&&(readOnlyDrawing||!value||!onDrawing)}/>;
  },
 
@@ -145,9 +147,20 @@ function renderBlock({block,...props}:BlockProps):ReactNode{
 }
 
 const emptyPrivateValues:StudioPrivateValues=new Map();
+const emptyInk:StudioInkSnapshot=[];
 export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,readOnlyNavigation,...interaction}:StudioRendererProps){
  const [active,setActive]=useState('');
  const pendingMedia=useRef(false);
+ // Retain committed standalone lines while switching pages. They stay private
+ // to this mounted document; live drawing still uses its separate room state.
+ const [localInk,setLocalInk]=useState(()=>({document,blocks:new Map<string,StudioInkSnapshot>()}));
+ if(localInk.document!==document)setLocalInk({document,blocks:new Map()});
+ const inkFor=(blockId:string)=>localInk.document===document?localInk.blocks.get(blockId)??emptyInk:emptyInk;
+ const changeLocalInk=(blockId:string,strokes:StudioInkSnapshot)=>setLocalInk(previous=>{
+  const blocks=new Map(previous.document===document?previous.blocks:undefined);
+  if(strokes.length)blocks.set(blockId,strokes);else blocks.delete(blockId);
+  return {document,blocks};
+ });
  const reader=interaction.readMedia;
  const readMedia:StudioMediaReader|undefined=reader?async(blockId,type,signal)=>{
   if(pendingMedia.current)throw Error('Загружается другой материал.');
@@ -173,7 +186,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
    {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
   </nav>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
-   {renderBlock({block,mode,...interaction,readMedia,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values)})}
+   {renderBlock({block,mode,...interaction,readMedia,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes)})}
   </div>)}</div>
  </article>;
 }

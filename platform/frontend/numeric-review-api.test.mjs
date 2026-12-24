@@ -46,3 +46,13 @@ test('zero differs from unknown, malformed or cross-submission recommendations f
  const historical=await parse(makeReview(makeJob(),'graded',{evaluationId:jobId,decision:'overridden',scorePercent:73,reviewedAt:stamp}));
  assert.equal(historical.decision.scorePercent,73);assert.equal(historical.request.evidence.suggestedScorePercent,100);
 });
+test('a submitted attachment can require manual review despite a pinned numeric rubric',async()=>{
+ const parse=value=>createNumericReviewApi(async()=>value).review(assignment);
+ const pinned=makeReview(null,'manual_only');
+ assert.deepEqual(await parse(pinned),pinned);
+ const unpinned={...pinned,rubricVersion:null,rubric:null};
+ assert.deepEqual(await parse(unpinned),unpinned);
+ await assert.rejects(parse({...pinned,submissionId:null}));
+ await assert.rejects(parse({...pinned,request:makeJob()}));
+ await assert.rejects(parse({...pinned,rubric:null}));
+});

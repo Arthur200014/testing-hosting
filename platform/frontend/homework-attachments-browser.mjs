@@ -180,7 +180,10 @@ try{
  async function open(r){await button(t,'По этапам').click();await button(stages,/Сдано к проверке/).click();await t.locator('[data-tas-homework-card]').filter({hasText:r.title}).getByRole('button').click();await drawer.getByRole('heading',{name:r.title,exact:true}).waitFor();}
  async function close(){await button(drawer,'Закрыть').click();await drawer.waitFor({state:'hidden'});}
  const score=()=>drawer.getByLabel('Оценка, %',{exact:true}),recommend=()=>button(drawer,'Получить рекомендацию');
- await open(a);await drawer.getByText(pdfFile.name,{exact:true}).waitFor();assert.equal(counts(a,true),0);assert.equal(await recommend().count(),0);assert.equal(await score().inputValue(),'');
+ await open(a);await drawer.getByText(pdfFile.name,{exact:true}).waitFor();
+ await drawer.getByText('Нет текстового ответа для числовой рекомендации. Проверьте работу вручную.',{exact:true}).waitFor();
+ assert.ok(reads.some(r=>r.role==='teacher'&&r.path===teacherRoot+'/assignments/'+a.id+'/review'));
+ assert.equal(counts(a,true),0);assert.equal(await recommend().count(),0);assert.equal(await score().inputValue(),'');
  await download(t,drawer,a,true);allowARead=false;
  const da=await response(t,'GET',attachmentPath(a,true)+'/'+records.get(a.id).meta.id+'/content',()=>button(drawer,'Скачать PDF').click());assert.equal(da.status(),404);
  await drawer.getByRole('alert').waitFor();assert.equal(grades(),0);assert.equal(a.scorePercent,null);

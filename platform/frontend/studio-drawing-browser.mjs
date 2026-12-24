@@ -9,10 +9,16 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const sourceDir=dirname(fileURLToPath(import.meta.url));
 test('bounded local drawing receives mouse and keyboard ink; cancel/undo/clear; mobile layout and no external network',async()=>{
  const bundled=await build({stdin:{resolveDir:sourceDir,loader:'tsx',contents:`
-import React from 'react';import {createRoot} from 'react-dom/client';
-import {StudioDrawingPractice,studioInkPoint,appendStudioInkPoint,validStudioInkStroke} from './src/cabinet/shared/studio/drawing';
+import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+import {studioInkPoint,appendStudioInkPoint,validStudioInkStroke} from './src/cabinet/shared/studio/drawing';
+import {StudioRenderer} from './src/cabinet/shared/studio/renderer';
+import {createStudioBlock} from './src/cabinet/shared/studio/document';
 window.ink={studioInkPoint,appendStudioInkPoint,validStudioInkStroke};
-createRoot(document.getElementById('root')).render(<StudioDrawingPractice config={{label:'Чертёж',prompt:'Постройте треугольник',grid:true}}/>);
+const drawing=(id,label)=>({...createStudioBlock('drawing',id),config:{label,prompt:'Постройте треугольник',grid:true}});
+const first={schemaVersion:1,title:'Первый урок',pages:[{id:'p1',blocks:[drawing('ink-1','Чертёж 1')]},{id:'p2',blocks:[drawing('ink-2','Чертёж 2')]}]};
+const second={...first,title:'Другой урок'};
+function Fixture(){const [doc,setDoc]=useState(first);return <><button onClick={()=>setDoc(d=>d===first?second:first)}>Сменить урок</button><StudioRenderer document={doc} mode={location.search==='?student'?'student':'teacher-preview'}/></>;}
+createRoot(document.getElementById('root')).render(<Fixture/>);
  `},bundle:true,format:'iife',jsx:'automatic',write:false,logLevel:'silent',outdir:'fixture'});
  const js=bundled.outputFiles.find(f=>f.path.endsWith('.js')).text,css=bundled.outputFiles.find(f=>f.path.endsWith('.css'))?.text??'';
  const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><style>body{margin:12px;--tas-line:#ddd;--tas-ink:#111;--tas-muted:#444;--tas-accent:#285493;--tas-surface:white;--tas-field:#eee;font:16px sans-serif}*{box-sizing:border-box}</style><div id="root"></div><script src="/fixture.js"></script>';
@@ -38,7 +44,25 @@ createRoot(document.getElementById('root')).render(<StudioDrawingPractice config
   await surface.focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowLeft');await page.keyboard.press('Escape');
   assert.equal(await strokes.count(),2);
   await page.getByRole('button',{name:'Отменить линию'}).click();assert.equal(await strokes.count(),1);
+  const firstInk=await strokes.first().locator('polyline').getAttribute('points');
+  await page.getByRole('button',{name:'Страница 2',exact:true}).click();
+  assert.equal(await strokes.count(),0,'page two starts with its own empty drawing');
+  await surface.focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowLeft');await page.keyboard.press('Space');
+  assert.equal(await strokes.count(),1);
+  await page.getByRole('button',{name:'Страница 1',exact:true}).click();
+  assert.equal(await strokes.count(),1,'page navigation must retain the committed preview stroke');
+  assert.equal(await strokes.first().locator('polyline').getAttribute('points'),firstInk);
   await page.getByRole('button',{name:'Очистить'}).click();assert.equal(await strokes.count(),0);
+  await page.getByRole('button',{name:'Страница 2',exact:true}).click();assert.equal(await strokes.count(),1,'clearing page one does not change page two');
+  await page.getByRole('button',{name:'Сменить урок',exact:true}).click();assert.equal(await strokes.count(),0,'another document never inherits ink, even with matching block ids');
+  await page.getByRole('button',{name:'Сменить урок',exact:true}).click();assert.equal(await strokes.count(),0,'opening the prior document again still starts fresh');
+  await page.goto(base+'/?student');
+  await page.getByRole('button',{name:'Страница 1',exact:true}).waitFor();
+  await surface.focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowUp');await page.keyboard.press('Space');
+  assert.equal(await strokes.count(),1);
+  await page.getByRole('button',{name:'Страница 2',exact:true}).click();assert.equal(await strokes.count(),0);
+  await page.getByRole('button',{name:'Страница 1',exact:true}).click();assert.equal(await strokes.count(),1,'personal learner view retains its own ink across pages');
+  await page.reload();await surface.waitFor();assert.equal(await strokes.count(),0,'standalone ink is not stored across reload');
   assert.deepEqual(await page.evaluate(()=>{const a=window.ink;let stroke=[];for(let i=0;i<200;i++)stroke=a.appendStudioInkPoint(stroke,[i,i]);return [stroke.length,a.studioInkPoint(-1,700),a.validStudioInkStroke(stroke),a.validStudioInkStroke([[1001,0]]),a.validStudioInkStroke([[0.5,0]])];}),[128,[0,600],true,false,false]);
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);
   assert.deepEqual(errors,[]);assert.ok(requests.every(url=>url.startsWith(base+'/')));

@@ -146,6 +146,11 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
  const dirty=saved.draftRevision===0||JSON.stringify(doc)!==JSON.stringify(saved.document);
  const mayLeave=()=>!inFlight.current&&!mediaPending.current.size&&!assignBusy&&!sharedBusy&&(!dirty||window.confirm('Покинуть редактор без сохранения изменений?'));
  useLeaveGuard(host.registerLeaveGuard,mayLeave);
+ useEffect(()=>{
+  if(!dirty&&!busy&&!mediaBusy&&!assignBusy&&!sharedBusy)return;
+  const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
+  window.addEventListener('beforeunload',warn);return ()=>window.removeEventListener('beforeunload',warn);
+ },[dirty,busy,mediaBusy,assignBusy,sharedBusy]);
  const pageIndex=Math.max(0,doc.pages.findIndex(p=>p.id===pageId)),page=doc.pages[pageIndex]!;
  const count=doc.pages.reduce((total,p)=>total+p.blocks.length,0);
  const mayAdd=page.blocks.length<24&&count<128;

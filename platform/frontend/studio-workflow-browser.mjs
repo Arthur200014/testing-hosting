@@ -95,6 +95,8 @@ try{
  assert.equal(new URL(p.url()).searchParams.get('tas-view'),'studio');
  await button(root,'Урок с параметром').click();
  const name=field(root,'Название урока');await name.fill(title);
+ const reloadAllowed=()=>p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+ assert.equal(await reloadAllowed(),false,'dirty Studio draft must ask before closing or reloading the browser');
  const theory=field(root,'Текст объяснения');const originalExplanation=await theory.inputValue();
  await theory.fill('<em>QA текст без исполнения</em>');
  await button(root,'Предпросмотр').click();
@@ -131,6 +133,7 @@ try{
  assert.equal(documents.size,1);
  await root.getByText('Черновик сохранён.',{exact:true}).waitFor();
  noWrites(1,'first save once');
+ assert.equal(await reloadAllowed(),true,'confirmed save removes the browser reload warning');
  // Reload the actual same canonical URL and reopen via list, not a test-only API.
  await p.reload();root=studio(p);await root.waitFor();
  if(!await field(root,'Название урока').isVisible())await button(root,new RegExp(title)).click();

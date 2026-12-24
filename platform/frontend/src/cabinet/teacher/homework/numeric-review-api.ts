@@ -63,7 +63,7 @@ function review(value:unknown,expected:string):NumericReview{
     !['unsubmitted','manual_only','ready','queued','running','evaluated','failed','cancelled','graded'].includes(String(status)))throw malformed();
  const parsed=rule===null?null:rubric(rule),current=request===null?null:job(request,submissionId as string|null,n as number|null);
  if((n!==null)!==(parsed!==null)||status==='evaluated'&&current?.state!=='ready'||['queued','running','failed','cancelled'].includes(String(status))&&current?.state!==status||
-    status==='ready'&&(!parsed||!submissionId||current!==null)||status==='manual_only'&&n!==null)throw malformed();
+    status==='ready'&&(!parsed||!submissionId||current!==null)||status==='manual_only'&&(!submissionId||current!==null))throw malformed();
  let decision:ReviewDecision|null=null;
  if(decisionWire!==null){
   const {evaluationId,decision:kind,scorePercent,reviewedAt}=obj(decisionWire);

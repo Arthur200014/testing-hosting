@@ -10,7 +10,8 @@ function Ink({stroke}:{stroke:StudioInkStroke}){
  return stroke.length===1?<circle cx={stroke[0]![0]} cy={stroke[0]![1]} r="2" fill="var(--tas-ink)"/>:
   <polyline points={pointText(stroke)} stroke="var(--tas-ink)" fill="none" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>;
 }
-export type StudioDrawingControl={own:StudioInkSnapshot;peers:ReadonlyArray<StudioInkSnapshot>;commit:(strokes:StudioInkSnapshot)=>void};
+export type StudioDrawingControl={own:StudioInkSnapshot;commit:(strokes:StudioInkSnapshot)=>void}&(
+ {kind:'local'}|{kind:'live';peers:ReadonlyArray<StudioInkSnapshot>});
 export function StudioDrawingPractice({config,disabled=false,control}:{config:StudioDrawingConfig;disabled?:boolean;control?:StudioDrawingControl}){
  const [saved,setSaved]=useState<StudioInkStroke[]>([]),[draft,setDraft]=useState<StudioInkStroke>([]),[cursor,setCursor]=useState(initial);
  const pending=useRef<StudioInkStroke>([]),pointer=useRef<number|null>(null),keyboard=useRef(false);
@@ -58,13 +59,13 @@ export function StudioDrawingPractice({config,disabled=false,control}:{config:St
     {Array.from({length:19},(_,i)=><line key={'x'+i} x1={(i+1)*50} x2={(i+1)*50} y1={0} y2={height}/>)}
     {Array.from({length:11},(_,i)=><line key={'y'+i} y1={(i+1)*50} y2={(i+1)*50} x1={0} x2={width}/>)}
    </g>}
-   <g pointerEvents="none">{control?.peers.map((peer,i)=><g data-studio-peer-ink={i} key={i} opacity=".7">{peer.map((stroke,j)=><Ink key={j} stroke={stroke}/>)}</g>)}{current.map((stroke,i)=><g data-studio-ink={i} key={i}><Ink stroke={stroke}/></g>)}{draft.length>0&&<Ink stroke={draft}/>}</g>
+   <g pointerEvents="none">{control?.kind==='live'&&control.peers.map((peer,i)=><g data-studio-peer-ink={i} key={i} opacity=".7">{peer.map((stroke,j)=><Ink key={j} stroke={stroke}/>)}</g>)}{current.map((stroke,i)=><g data-studio-ink={i} key={i}><Ink stroke={stroke}/></g>)}{draft.length>0&&<Ink stroke={draft}/>}</g>
    {!disabled&&<circle cx={cursor[0]} cy={cursor[1]} r="6" fill="none" stroke="var(--tas-accent)" pointerEvents="none"/>}
   </svg>
   <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
    <Button disabled={disabled||!current.length} onClick={()=>{cancel();commit(current.slice(0,-1));}}>Отменить линию</Button>
    <Button disabled={disabled||!current.length} onClick={()=>{cancel();commit([]);}}>Очистить</Button>
   </div>
-  <small role="status">{control?'Ваши линии и линии участников этого экрана. Без оценки.':'Локальный черновик. Не отправляется и не оценивается.'}{current.length>=strokeLimit||pointsUsed>=totalPoints?' Достигнут предел линий.':''}</small>
+  <small role="status">{control?.kind==='live'?'Ваши линии и линии участников этого экрана. Без оценки.':'Локальный черновик. Не отправляется и не оценивается.'}{current.length>=strokeLimit||pointsUsed>=totalPoints?' Достигнут предел линий.':''}</small>
  </section>;
 }
