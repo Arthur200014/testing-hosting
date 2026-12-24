@@ -94,7 +94,7 @@ try {
   const settings=page.getByRole('dialog',{name:'Оформление'});
   await chooseSelect(settings.getByRole('combobox',{name:'Цветовая тема'}), 'rose');
   await chooseSelect(settings.getByRole('combobox',{name:'Шрифты'}), 'tall');
-  await chooseSelect(settings.getByRole('combobox',{name:'Отделка'}), 'marble');
+  assert.equal(await settings.getByRole('combobox',{name:'Отделка'}).count(),0);
   await settings.getByRole('button',{name:'Готово'}).click();
   await page.locator('[data-cabinet-nav="boards"]').click();
   const boardHistory=await page.evaluate(()=>history.state?.tasTeacherNav);assert.ok(boardHistory&&boardHistory.v===1);

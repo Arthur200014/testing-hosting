@@ -54,6 +54,6 @@ try{
  });
  assert(Math.min(...opacity.map(x=>x.v))<.6,'modal opening imperceptible');assert(opacity.some(x=>x.v>.55&&x.v<.98),'modal missing mid-frame');assert.equal(opacity.at(-1).v,1);
  console.log('PASS modal',opacity[0],opacity.find(x=>x.t>=100),opacity.at(-1));
- await chooseSelect(dialog.getByRole('combobox',{name:'Фон'}),'paused');await dialog.getByRole('button',{name:'Готово'}).click();await clear();await nav('home').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
+ await chooseSelect(dialog.getByRole('combobox',{name:'Анимация интерфейса'}),'paused');await dialog.getByRole('button',{name:'Готово'}).click();await clear();await nav('home').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
  console.log('PASS reduced / paused / keyboard static, no engine transform');
 }finally{await ctx.close();await b.close();await f.close()}
