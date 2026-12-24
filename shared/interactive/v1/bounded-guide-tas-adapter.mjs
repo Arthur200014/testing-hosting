@@ -2,7 +2,6 @@
 import {tasUuid} from './tas-ink-adapter.mjs';
 const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
-const strokeId=/^s([012])-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 const clone=v=>JSON.parse(JSON.stringify(v));
 const empty=()=>({shared:new Map(),personal:new Map()});
 const statesFor=createState=>({shared:createState(),personal:createState()});
@@ -18,11 +17,13 @@ function strokeView(id,seat,v){return {id,anchorId:'content-v2',authorId:seat===
 export function createBoundedGuideTasAdapter({channel,createState,reduce,policy,onState=()=>{},onStatus=()=>{},onCursor=()=>{},onError=()=>{}}){
  const {materialId,prefix,validAction,validInk,validCursor,inkEncode=(_raw)=>({}),pointEncode=wirePoints,strokeDecode=strokeView,cursorEncode=(_anchor)=>({}),optimisticInk=false,cursorDecode=v=>({x:v.x/1000,y:v.y/1000,rev:v.rev})}=policy;
  if(!/^[a-z][a-z0-9-]{0,20}$/.test(prefix))throw Error('Некорректная политика');
- const actionTarget=prefix+':action',cursorTarget=prefix+':cursor',inkTarget=new RegExp('^'+prefix+':stroke:([012]):([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$');
+ const maxSeats=policy.maxSeats===8&&materialId==='ege9-spongebob-guide-current-v1'?8:2;
  const {session,role,capabilities}=channel,teacher=role==='teacher',inspection=!!capabilities.readOnly;
  if(session.materialId!==materialId||session.materialVersion!==1||!['teacher','student'].includes(role)||!['teacher-led','shared','personal'].includes(session.mode)||
-  !int(session.participantCount,1,2)||(!teacher&&!int(session.participantSlot,1,session.participantCount))||teacher&&session.mode==='personal')throw Error('Несовместимый урок');
+  !int(session.participantCount,1,maxSeats)||(!teacher&&!int(session.participantSlot,1,session.participantCount))||teacher&&session.mode==='personal')throw Error('Несовместимый урок');
  const seat=teacher?0:session.participantSlot;
+ const owner='([0-'+session.participantCount+'])',guid='([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})';
+ const strokeId=new RegExp('^s'+owner+'-'+guid+'$'),actionTarget=prefix+':action',cursorTarget=prefix+':cursor',inkTarget=new RegExp('^'+prefix+':stroke:'+owner+':'+guid+'$');
  let stream=teacher?'shared':inspection||session.mode==='personal'?'personal':'shared';
  if(!capabilities.streams.includes(stream))throw Error('Недоступный экран');
  const scenes=statesFor(createState),ink=empty(),inkOrder=empty(),drafts=empty(),heads={shared:0,personal:0},inkListeners=new Set(),releases=[];
@@ -95,7 +96,7 @@ export function createBoundedGuideTasAdapter({channel,createState,reduce,policy,
   stream=which;changed();onCursor(null);return true;
  }
  function newStrokeId(){return 's'+seat+'-'+tasUuid();}
- function targetFor(id){const m=strokeId.exec(id);if(!m||!uuid.test(m[2]))throw Error('Некорректный штрих');return {seat:Number(m[1]),target:prefix+':stroke:'+m[1]+':'+m[2]};}
+ function targetFor(id){const m=strokeId.exec(id);if(!m||!uuid.test(m[2])||m[2]==='00000000-0000-0000-0000-000000000000')throw Error('Некорректный штрих');return {seat:Number(m[1]),target:prefix+':stroke:'+m[1]+':'+m[2]};}
  function schedule(){if(closed||running||timer!==null)return;timer=setTimeout(()=>{timer=null;void drain();},80);}
  async function drain(){
   if(running||closed||!queued.size)return;

@@ -4,6 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Задание 9 · Полный гайд ЕГЭ</title>
+<script>
+if(new URLSearchParams(location.search).get('tas')==='1'){
+ window.__tasSponge=true;document.documentElement.classList.add('tas-sponge');
+ const media=document.createElement('meta');media.httpEquiv='Content-Security-Policy';media.content="media-src 'none'; connect-src 'none'";document.head.append(media);
+ const style=document.createElement('style');style.textContent='.tas-sponge #collabLauncher,.tas-sponge #collabModalBack,.tas-sponge #openSessionPanel,.tas-sponge #leaveSessionBtn,.tas-sponge #musicBtn,.tas-sponge .volume-wrap{display:none!important}.tas-sponge .reveal{opacity:1!important;transform:none!important;transition:none!important}';document.head.append(style);
+ window.captureSpongeTasEvent=e=>{if(e.source===parent&&['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(e.origin)&&e.data?.type==='tas:interactive-channel'&&e.data.protocolVersion===1&&e.ports?.length===1&&!window.__spongeTasEvent)window.__spongeTasEvent=e};addEventListener('message',window.captureSpongeTasEvent);
+}
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
@@ -748,6 +756,7 @@ secs.forEach(s=>s&&spy.observe(s));
 
 <script>
 (function(){
+  if(window.__tasSponge){document.getElementById('bgMusic')?.remove();return;}
   const audio=document.getElementById('bgMusic'), btn=document.getElementById('musicBtn'), slider=document.getElementById('musicVolume'), label=document.getElementById('musicVolumeText');
   const KEY='ege9GuideMusicVolume'; let wanted=true, started=false;
   let v=Number(localStorage.getItem(KEY)); if(!Number.isFinite(v))v=38; v=Math.max(0,Math.min(100,v));
@@ -764,6 +773,9 @@ secs.forEach(s=>s&&spy.observe(s));
 </script>
 
 <script type="module">
+if(window.__tasSponge){
+ const base='../../shared/interactive/v1/';await import(base+'sponge-guide-tas-page.mjs').then(m=>m.startSpongeGuideTasPage()).catch(()=>{const panel=document.getElementById('sessionPanel');panel.classList.add('show');document.getElementById('sessionStatus').textContent='TAS · Доступ закрыт'});
+}else{
 
 const firebaseConfig={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomain:"ega-mathematica.firebaseapp.com",databaseURL:"https://ega-mathematica-default-rtdb.europe-west1.firebasedatabase.app",projectId:"ega-mathematica",storageBucket:"ega-mathematica.firebasestorage.app",messagingSenderId:"177632223541",appId:"1:177632223541:web:fbc532216359e34665ec7c",measurementId:"G-K9FZYGKPZS"};
 const APP_ID="ege9-spongebob-guide-current-v1", FIXED_SESSION_ID="currentSession", SCHEMA_VERSION=2, MAX_STUDENTS=8;
@@ -937,6 +949,7 @@ function makeToolbarDraggable(){const tb=$('boardToolbar'),handle=$('boardDragHa
 function installTeacherCursor(){document.addEventListener('pointermove',e=>{if(!connected||role!=='teacher'||boardTool!=='cursor'||performance.now()-lastCursorPush<75)return;lastCursorPush=performance.now();const x=(e.clientX+scrollX)/Math.max(1,document.documentElement.scrollWidth),y=(e.clientY+scrollY)/Math.max(1,document.documentElement.scrollHeight);transport.update(cursorPath,{x,y,at:Date.now(),visible:true}).catch(()=>{})},{passive:true});document.addEventListener('pointerleave',()=>{if(connected&&role==='teacher')transport.update(cursorPath,{visible:false,at:Date.now()}).catch(()=>{})})}
 
 $('collabLauncher').onclick=requestSharedLesson;$('openSessionPanel').onclick=openModal;$('collabClose').onclick=closeModal;$('collabModalBack').addEventListener('click',e=>{if(e.target===$('collabModalBack'))closeModal()});$('leaveSessionBtn').onclick=()=>leaveSession(false);addEventListener('offline',()=>{if(connected)statusText('Нет сети · состояние сохранено',true)});document.addEventListener('guide:sync-ui',async ev=>{if(!connected||!serverState)return;const id=String(ev.detail?.id||'').replace(/[^a-zA-Z0-9_-]/g,'');if(!id)return;const value=clone(ev.detail?.value);const initial=clone(serverState);try{await transport.transaction(statePath,current=>{const st=normalizeState(current||clone(initial));st.ui.interactions[id]=value;st.version++;return st},{applyLocally:false})}catch(e){console.warn('Не удалось синхронизировать действие гайда',id,e)}});addEventListener('online',()=>{if(connected)statusText('Связь восстановлена',false)});installBoards();installTeacherCursor();
+}
 </script>
 
 </body>
