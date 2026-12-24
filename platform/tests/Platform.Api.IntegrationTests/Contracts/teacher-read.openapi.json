@@ -8457,14 +8457,36 @@
             "format": "uuid"
           },
           "answer": {
-            "type": "string",
-            "description": "1–10000 characters after trimming."
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "1–10000 trimmed characters unless a verified attachment is selected."
+          },
+          "attachmentIds": {
+            "anyOf": [
+              {
+                "type": "array",
+                "maxItems": 1,
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional exact staged attachment ID. Omit for text-only submission."
           }
         },
         "required": [
           "submissionId",
-          "assignmentId",
-          "answer"
+          "assignmentId"
         ]
       },
       "GradeNativeAnswerRequest": {

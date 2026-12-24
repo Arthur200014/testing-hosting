@@ -169,7 +169,7 @@ export function NumericReviewPanel({api,assignmentId,disabled,historical=false,c
   {error&&<p role="alert" className="tas-dz-message">{error}</p>}
   {actionError&&<p role="alert" className="tas-dz-message">{actionError}</p>}
   {!review&&!error&&<p role="status" data-tas-read-state="loading">Загружаем состояние…</p>}
-  {review?.status==='manual_only'&&<p>Для этого назначения нет закреплённых критериев. Проверьте ответ вручную.</p>}
+  {review?.status==='manual_only'&&<p>{review.rubricVersion!==null?'Нет текстового ответа для числовой рекомендации. Проверьте работу вручную.':'Для этого назначения нет закреплённых критериев. Проверьте ответ вручную.'}</p>}
   {review?.status==='unsubmitted'&&<p>Ожидается ответ ученика.</p>}
   {review?.status==='graded'&&<p>Работа уже оценена.</p>}
   {review?.rubric&&<dl className="tas-dz-numeric-facts">

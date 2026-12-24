@@ -71,6 +71,7 @@ internal static class HomeworkEndpoints
     internal static void MapTeacherAndNative(WebApplication app)
     {
         NativeHomeworkReviewEndpoints.Map(app);
+        NativeHomeworkAttachmentEndpoints.Map(app);
         app.MapGet("/api/v1/teacher/students/{membershipId:guid}/homework", async (Guid membershipId, int? page, bool? results,
             string? month, Guid? classId, string? classKind, ClaimsPrincipal principal, NativeHomeworkService homework, PlatformDbContext db, CancellationToken ct) =>
         {

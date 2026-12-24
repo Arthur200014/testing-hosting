@@ -8,13 +8,14 @@ function asset(name:string){
  if(url.origin!==location.origin)throw Error('Viewer origin');
  return url.href;
 }
-async function pdfReader(){
+export async function pdfReader(){
  const readerUrl=asset(readerName);
  const pdf:typeof import('pdfjs-dist')=await import(/* @vite-ignore */ readerUrl);
  if(pdf.version!=='5.6.205')throw Error('Viewer version');
  pdf.GlobalWorkerOptions.workerSrc=asset(workerName);
  return pdf;
 }
+export const pdfWorkerUrl=()=>asset(workerName);
 type State={kind:'closed'|'loading'|'ready'|'error';pages?:number};
 export function PdfPreview({fileId,read}:{fileId:string;read:(id:string,signal?:AbortSignal)=>Promise<Blob>}){
  const [state,setState]=useState<State>({kind:'closed'});

@@ -1,3 +1,4 @@
+import {TeacherHomeworkAttachment} from '../../homework/TeacherHomeworkAttachment';
 import {TasSelect} from '../../../shared/TasSelect';
 import {useState} from 'react';
 import type {ReactNode} from 'react';
@@ -202,7 +203,7 @@ export function ClassHomework({target,rows,names,writable,navigation,reload,tran
    {rows.length>limit?<button type="button" onClick={()=>setLimit(n=>n+12)}>Показать ещё</button>:null}
    {detail?<Sheet title={detail.title} busy={writer.busy} onClose={close}>
     <p>Дедлайн: {moscowLabel(detail.deadlineAt)}</p><h3>Условие</h3><p className="tas-detail-long">{detail.prompt}</p>
-    {detail.submittedAt?<><h3>Ответ ученика</h3><p className="tas-detail-long">{detail.answer??'Ответ отсутствует'}</p></>:null}
+    {detail.submittedAt?<><h3>Ответ ученика</h3><p className="tas-detail-long">{detail.answer||'Текст ответа не добавлен.'}</p>{transport?.homeworkAttachments&&<TeacherHomeworkAttachment key={detail.id} assignmentId={detail.id} transport={transport.homeworkAttachments}/>}</>:null}
     {detail.scorePercent!==null?<p>Результат: <strong>{detail.scorePercent}%</strong></p>:null}
     {detail.teacherFeedback?<p className="tas-detail-long">{detail.teacherFeedback}</p>:null}
     {writable&&transport&&detail.submittedAt&&detail.scorePercent===null?<form className="tas-class-detail-form" onChange={()=>form.dirty(true)}

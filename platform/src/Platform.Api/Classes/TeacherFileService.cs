@@ -1,3 +1,4 @@
+using TestingHosting.Platform.Homework;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using TestingHosting.Platform.IdentityAccess;
@@ -142,6 +143,9 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
         }
         var used = await db.TeacherFileAssets.Where(x => x.WorkspaceId == workspace && x.DeletedAt == null)
             .SumAsync(x => (long?)x.SizeBytes, ct) ?? 0;
+        // The homework reservation ledger shares this exact quota advisory.
+        // Retained/uncertain bytes remain charged; no separate paid allocation.
+        used += await NativeHomeworkAttachmentStore.UsedBytes(db,workspace,ct);
         if (used + bytes.Length > MaxWorkspaceBytes) return (409, "Достигнут лимит файлов пространства — 100 МБ.");
         if (preflightOnly) return (0, null);
 

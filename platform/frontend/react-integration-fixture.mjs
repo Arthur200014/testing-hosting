@@ -191,6 +191,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
       return reply(res,200,[{id:pupilAssignmentId,title:confirmedTitle,prompt:'Вымышленное условие',
        assignedAt:dayText(day),deadlineAt:dayText(tomorrow),submittedAt:null,scorePercent:null,...(studentSubmitted||{})}]);
      }
+     if(name==='homework/native/assignments/'+pupilAssignmentId+'/attachments')return reply(res,200,{assignmentId:pupilAssignmentId,submissionId:studentSubmitted?pupilAssignmentId:null,available:false,maxBytes:5242880,attachment:null});
      if(['files','recordings','class-announcements','student/live-lessons','student/board-prototype/classes','student/board-prototype/boards'].includes(name))return reply(res,200,[]);
     }
     if(teacher){
@@ -236,6 +237,11 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
       if(manualReview){
        const row=[...teacherWork(teacher,updated),...(teacher.side==='north'?[...contextWork,...(classStatistics?priorWork:[])]:[])].find(item=>item.id===manualReview[1]);
        return row?reply(res,200,{assignmentId:row.id,submissionId:row.submittedAt?row.id:null,rubricVersion:null,rubric:null,status:row.scorePercent!=null?'graded':row.submittedAt?'manual_only':'unsubmitted',available:false,request:null,decision:null}):reply(res,404,{code:'not_found'});
+      }
+      const attachmentRead=/^teacher\/homework\/native\/assignments\/([a-f0-9-]{36})\/attachments$/i.exec(name);
+      if(attachmentRead){
+       const row=[...teacherWork(teacher,updated),...(teacher.side==='north'?[...contextWork,...(classStatistics?priorWork:[])]:[])].find(item=>item.id===attachmentRead[1]);
+       return row?reply(res,200,{assignmentId:row.id,submissionId:row.submittedAt?row.id:null,available:false,maxBytes:5242880,attachment:null}):reply(res,404,{code:'not_found'});
       }
       if(name==='teacher/homework/native/tasks')return reply(res,200,teacher.side==='north'?[{id:uuid(999),programId,title:'Fixture Library Template',prompt:'Fixture exact template content',createdAt:dayText(day)}]:[]);
       if(name==='teacher/homework/native/assignments')return reply(res,200,[...teacherWork(teacher,updated),

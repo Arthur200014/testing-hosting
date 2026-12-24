@@ -27,6 +27,8 @@ public sealed class NativeHomeworkAssignment
     public DateTimeOffset DeadlineAt { get; set; }
     public string? Answer { get; set; }
     public Guid? SubmissionId { get; set; }
+    public Guid? SubmissionAttachmentId { get; set; }
+    public string? SubmissionAttachmentSha256 { get; set; }
     public DateTimeOffset? SubmittedAt { get; set; }
     public int? ScorePercent { get; set; }
     public Guid? GradeRequestId { get; set; }
@@ -36,7 +38,7 @@ public sealed class NativeHomeworkAssignment
 
 public sealed record CreateNativeTaskRequest(Guid RequestId, Guid ProgramId, string? Title, string? Prompt);
 public sealed record AssignNativeTaskRequest(Guid RequestId, Guid TaskId, Guid[]? MembershipIds, int DeadlineHours, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, int? RubricVersion = null);
-public sealed record SubmitNativeAnswerRequest(Guid SubmissionId, Guid AssignmentId, string? Answer);
+public sealed record SubmitNativeAnswerRequest(Guid SubmissionId, Guid AssignmentId, string? Answer, Guid[]? AttachmentIds = null);
 public sealed record GradeNativeAnswerRequest(Guid RequestId, Guid AssignmentId, int ScorePercent, string? Feedback, Guid? EvaluationId = null, string? Decision = null);
 public sealed record NativeTaskView(Guid Id, Guid ProgramId, string Title, string Prompt, DateTimeOffset CreatedAt);
 public sealed record StudentHomeworkPage(IReadOnlyList<NativeAssignmentView> Items, int Total, int Page, int PageSize);

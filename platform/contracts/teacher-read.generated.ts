@@ -789,7 +789,8 @@ export interface AssignNativeTaskRequest {
 export interface SubmitNativeAnswerRequest {
   submissionId: string;
   assignmentId: string;
-  answer: string;
+  answer?: string | null;
+  attachmentIds?: Array<string> | null;
 }
 
 export interface GradeNativeAnswerRequest {
@@ -5176,14 +5177,36 @@ const schemas: Readonly<Record<string, Schema>> = {
         "format": "uuid"
       },
       "answer": {
-        "type": "string",
-        "description": "1–10000 characters after trimming."
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "1–10000 trimmed characters unless a verified attachment is selected."
+      },
+      "attachmentIds": {
+        "anyOf": [
+          {
+            "type": "array",
+            "maxItems": 1,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Optional exact staged attachment ID. Omit for text-only submission."
       }
     },
     "required": [
       "submissionId",
-      "assignmentId",
-      "answer"
+      "assignmentId"
     ]
   },
   "GradeNativeAnswerRequest": {
@@ -7013,6 +7036,8 @@ export class TasStudentHomeworkClient extends TasTransport {
     const schema = {"$ref":"#/components/schemas/SubmitNativeAnswerRequest"};
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    const answerLength = typeof input.answer === "string" ? input.answer.trim().length : 0;
+    if (answerLength > 10000 || (answerLength === 0 && input.attachmentIds?.length !== 1)) throw new TypeError("Invalid TAS homework answer");
     return this.request<NativeSubmissionReceipt>("/api/v1/homework/native/submissions", {"$ref":"#/components/schemas/NativeSubmissionReceipt"}, signal, { method: "POST", json: JSON.stringify(body), success: [200, 201] });
   }
 }

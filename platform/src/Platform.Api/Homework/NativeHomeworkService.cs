@@ -239,8 +239,12 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
     public async Task<(int Status, object? Value)> SubmitAsync(ClaimsPrincipal principal, SubmitNativeAnswerRequest request, CancellationToken ct)
     {
         var answer = request.Answer?.Trim() ?? "";
-        if (request.AssignmentId == Guid.Empty || request.SubmissionId == Guid.Empty || answer.Length is < 1 or > 10000)
-            return (400, "Answer must contain 1–10000 characters.");
+        var attachments=request.AttachmentIds??[];
+        if (request.AssignmentId == Guid.Empty || request.SubmissionId == Guid.Empty || answer.Length>10000 ||
+            attachments.Length>1||attachments.Any(id=>id==Guid.Empty)||attachments.Length==0&&answer.Length==0)
+            return (400, "Provide text (1–10000 characters) or one verified attachment.");
+        Guid? selected=attachments.Length==1?attachments[0]:null;
+        string? submittedAnswer=answer.Length>0?answer:null;
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return (401, null);
         var (workspace, membership, student) = identity.Value;
@@ -251,13 +255,41 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             x.Id == request.AssignmentId && x.MembershipId == membership &&
             x.StudentId == student, ct);
         if (assignment is null) return (404, null);
+        if(selected.HasValue)
+        {
+            var strict=await NativeHomeworkAttachmentStore.LockStudent(db,principal,request.AssignmentId,clock,ct);
+            if(strict.Assignment is null)return (strict.Status,null);
+        }
         if (assignment.SubmissionId is not null)
-            return assignment.SubmissionId == request.SubmissionId && assignment.Answer == answer
-                ? (200, new { assignment.Id, assignment.SubmittedAt })
-                : (409, "This assignment has already been submitted.");
-        assignment.Answer = answer;
+        {
+            bool exact=assignment.SubmissionId==request.SubmissionId&&assignment.Answer==submittedAnswer&&
+                assignment.SubmissionAttachmentId==selected;
+            if(exact&&selected.HasValue)
+            {
+                var sealedRow=await NativeHomeworkAttachmentStore.Read(db,workspace,assignment.Id,selected.Value,ct);
+                exact=sealedRow?.SealedFor(assignment)==true;
+            }
+            return exact?(200,new {assignment.Id,assignment.SubmittedAt}):(409,"This assignment has already been submitted.");
+        }
+        var active=await NativeHomeworkAttachmentStore.Active(db,workspace,assignment.Id,ct);
+        if(selected.HasValue)
+        {
+            if(active is not {State:"staged"}||active.Id!=selected.Value||!active.Belongs(assignment))
+                return (409,new {code="attachment_not_staged"});
+        }
+        else if(active is not null)
+            return (409,new {code="attachment_remove_or_include"});
+        var now=clock.GetUtcNow();
+        if(active is not null)
+        {
+            if(await NativeHomeworkAttachmentStore.Seal(db,active,request.SubmissionId,now,ct)!=1)
+                throw new InvalidOperationException("Homework attachment seal missing.");
+            assignment.SubmissionAttachmentId=active.Id;
+            assignment.SubmissionAttachmentSha256=active.Sha256;
+        }
+        assignment.Answer = submittedAnswer;
         assignment.SubmissionId = request.SubmissionId;
-        assignment.SubmittedAt = clock.GetUtcNow();
+        assignment.SubmittedAt = now;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return (201, new { assignment.Id, assignment.SubmittedAt });

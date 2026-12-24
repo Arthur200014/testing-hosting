@@ -51,6 +51,7 @@ internal sealed class NativeHomeworkAssignmentMapping : IEntityTypeConfiguration
         entity.HasIndex(x => new { x.WorkspaceId, x.RequestId, x.MembershipId }).IsUnique();
         entity.HasIndex(x => new { x.WorkspaceId, x.MembershipId, x.AssignedAt });
         entity.Property(x => x.Answer).HasMaxLength(10000);
+        entity.Property(x => x.SubmissionAttachmentSha256).HasMaxLength(64);
         entity.Property(x => x.TeacherFeedback).HasMaxLength(2000);
         entity.ToTable(t => t.HasCheckConstraint("CK_NativeHomeworkAssignments_Grade",
             "(\"ScorePercent\" IS NULL AND \"GradeRequestId\" IS NULL AND \"GradedAt\" IS NULL AND \"TeacherFeedback\" IS NULL) OR (\"ScorePercent\" BETWEEN 0 AND 100 AND \"GradeRequestId\" IS NOT NULL AND \"GradedAt\" IS NOT NULL AND \"SubmittedAt\" IS NOT NULL)"));
@@ -62,7 +63,7 @@ internal sealed class NativeHomeworkAssignmentMapping : IEntityTypeConfiguration
             .HasPrincipalKey(x => new { x.WorkspaceId, x.Id, x.StudentId, x.ProgramId })
             .OnDelete(DeleteBehavior.Restrict);
         entity.ToTable(t => t.HasCheckConstraint("CK_NativeHomeworkAssignments_DeadlineAnswer",
-            "\"DeadlineAt\" > \"AssignedAt\" AND ((\"Answer\" IS NULL AND \"SubmittedAt\" IS NULL AND \"SubmissionId\" IS NULL) OR (length(\"Answer\") > 0 AND \"SubmittedAt\" IS NOT NULL AND \"SubmissionId\" IS NOT NULL))"));
+            "\"DeadlineAt\" > \"AssignedAt\" AND ((\"Answer\" IS NULL AND \"SubmittedAt\" IS NULL AND \"SubmissionId\" IS NULL AND \"SubmissionAttachmentId\" IS NULL AND \"SubmissionAttachmentSha256\" IS NULL) OR (\"SubmittedAt\" IS NOT NULL AND \"SubmissionId\" IS NOT NULL AND ((\"Answer\" IS NOT NULL AND length(\"Answer\") > 0) OR \"SubmissionAttachmentId\" IS NOT NULL) AND ((\"SubmissionAttachmentId\" IS NULL AND \"SubmissionAttachmentSha256\" IS NULL) OR (\"SubmissionAttachmentId\" IS NOT NULL AND \"SubmissionAttachmentSha256\" IS NOT NULL AND \"SubmissionAttachmentSha256\" ~ '^[0-9a-f]{64}$'))))"));
     }
 }
 

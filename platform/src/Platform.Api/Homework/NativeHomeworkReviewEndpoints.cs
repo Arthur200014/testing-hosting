@@ -127,7 +127,7 @@ internal static class NativeHomeworkReviewEndpoints
         var pin=await NativeHomeworkRubricStore.Pin(db,w,row.Id,ct);
         if(pin is not null&&!pin.Valid())return Error(503,"evaluation_unavailable");
         var request=await NativeHomeworkReviewStore.ReadRequest(db,w,row,pin,ct);
-        var status=row.GradedAt.HasValue?"graded":row.SubmissionId is null?"unsubmitted":pin is null?"manual_only":
+        var status=row.GradedAt.HasValue?"graded":row.SubmissionId is null?"unsubmitted":pin is null||string.IsNullOrWhiteSpace(row.Answer)?"manual_only":
             request is null?"ready":request.State=="ready"?"evaluated":request.State;
         return Results.Ok(new { assignmentId=row.Id,submissionId=row.SubmissionId,rubricVersion=pin?.Version,
             rubric=pin?.Rubric,status,available=AiGatewayModule.Enabled(config,environment),request,
@@ -147,8 +147,9 @@ internal static class NativeHomeworkReviewEndpoints
         if(row is null)return Error(404,"not_found");
         var pin=await NativeHomeworkRubricStore.Pin(db,w,id,ct);
         if(pin is null||!pin.Valid())return Error(409,"rubric_version_unavailable");
-        if(row.SubmissionId is not Guid submission||row.SubmittedAt is null||row.Answer is null)
+        if(row.SubmissionId is not Guid submission||row.SubmittedAt is null)
             return Error(409,"submission_required");
+        if(string.IsNullOrWhiteSpace(row.Answer))return Error(409,"manual_review_required");
         if(await NativeHomeworkReviewStore.ReadRequest(db,w,row,pin,ct) is {} prior)
         {
             if(!await AiGradeQueue.OperationMatchesAsync(NativeHomeworkRubricStore.Transaction(db),w,input.OperationId,id,submission,ct))

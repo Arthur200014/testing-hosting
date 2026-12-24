@@ -2,6 +2,7 @@ import type {
  ClassAnnouncementView, NativeAssignmentView, NativeTaskView, TasReadClient, TasWriteClient, TeacherClassMaterialView,
  TeacherClassTopicView, TeacherMaterialView, TeacherScheduleRuleView, TeacherTopicMaterialView, TeacherTopicTaskView,
 } from '../../../../../../contracts/teacher-read.generated';
+import type {TeacherHomeworkAttachmentTransport} from '../../homework/TeacherHomeworkAttachment';
 import type {ReactNode} from 'react';
 import type {AuthorizedClassesTransport} from '../commands.js';
 import type {ClassCommands,ClassKind,ClassNavigation,ClassTarget,ClassesData,SavedClass} from '../types.js';
@@ -16,6 +17,7 @@ export type RepresentativeRead=Readonly<{id:string;membershipId:string;name:stri
 export type ClassDetailTransport=AuthorizedClassesTransport & Readonly<{
  read<T>(path:string,signal:AbortSignal):Promise<T>;
  postEmpty(path:string):Promise<void>;
+ homeworkAttachments?:TeacherHomeworkAttachmentTransport;
 }>;
 export type DetailPolicy=Readonly<{
  manage:boolean;invite:boolean;board:boolean;planning:boolean;curriculum:boolean;materials:boolean;

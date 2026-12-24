@@ -162,6 +162,10 @@ export class TasReadClient extends TasTransport {
      "    const schema = "+JSON.stringify(input)+";",
      "    const body = requestBody(input, schema);",
      "    if (!matches(body, schema)) throw new TypeError(\"Invalid TAS request body\");",
+     ...(path===studentWritePath ? [
+       "    const answerLength = typeof input.answer === \"string\" ? input.answer.trim().length : 0;",
+       "    if (answerLength > 10000 || (answerLength === 0 && input.attachmentIds?.length !== 1)) throw new TypeError(\"Invalid TAS homework answer\");"
+     ] : []),
      "    return this.request<"+ts(output)+">("+url+", "+JSON.stringify(output)+", signal, { method: "+JSON.stringify(method.toUpperCase())+", json: JSON.stringify(body), success: ["+success.join(", ")+"] });",
      "  }");
   }

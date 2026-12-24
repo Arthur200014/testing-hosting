@@ -1,3 +1,4 @@
+import {TeacherHomeworkAttachment} from './TeacherHomeworkAttachment';
 import {NumericReviewPanel,NumericRubricChoice,NumericRubricEditor} from './numeric-review-ui';
 import {reviewFeedback,type GradeReviewContext,type NumericReviewApi} from './numeric-review-api';
 import {noticeReadState} from '../../shared/ReadState';
@@ -243,8 +244,8 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
         <p className="tas-dz-muted">Срок: {date(selected.deadlineAt)} (МСК)</p>
         {selected.source==='native'?<>
           <h4>Условие</h4><p className="tas-dz-text">{selected.prompt}</p>
-          {selected.submittedAt&&<><h4>Ответ ученика</h4><p className="tas-dz-text">{selected.answer||'Ответ без текста'}</p></>}
-          {(selected.status==='review'&&!readonly||selected.status==='checked')&&controller.assistant&&<NumericReviewPanel key={selected.id+':'+selected.status} api={controller.assistant} assignmentId={selected.id} historical={selected.status==='checked'} disabled={busy||locked||readonly||selected.status==='checked'}
+          {selected.submittedAt&&<><h4>Ответ ученика</h4><p className="tas-dz-text">{selected.answer||'Текст ответа не добавлен.'}</p>{controller.attachments&&<TeacherHomeworkAttachment key={selected.id} assignmentId={selected.id} transport={controller.attachments}/>}</>}
+          {!!selected.answer?.trim()&&(selected.status==='review'&&!readonly||selected.status==='checked')&&controller.assistant&&<NumericReviewPanel key={selected.id+':'+selected.status} api={controller.assistant} assignmentId={selected.id} historical={selected.status==='checked'} disabled={busy||locked||readonly||selected.status==='checked'}
            choice={gradeReview}
            onUse={job=>{
             const evidence=job.evidence;

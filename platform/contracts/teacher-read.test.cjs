@@ -590,3 +590,17 @@ test('tuition invoice creation validates the receipt and never posts undeclared 
   await assert.rejects(writer.createTuitionInvoice(input),e=>e instanceof TasApiError&&e.status===409);
   assert.equal(calls.length,4,'a conflicting invoice is not automatically repeated');
 });
+
+test('native homework attachment-only submit is explicit and bounded, old invalid text stays rejected',async()=>{
+  const calls=[];
+  const student=new TasStudentHomeworkClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(u,i)=>{
+    calls.push(JSON.parse(i.body));return Response.json({id,submittedAt:'2026-12-24T00:00:00Z'},{status:201});
+  }});
+  await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:null}),TypeError);
+  await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:null,attachmentIds:[id,id]}),TypeError);
+  await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:' '.repeat(3),attachmentIds:[]}),TypeError);
+  await assert.rejects(student.submitHomework({assignmentId:id,submissionId:id,answer:'x'.repeat(10001),attachmentIds:[id]}),TypeError);
+  assert.equal(calls.length,0);
+  await student.submitHomework({assignmentId:id,submissionId:id,answer:null,attachmentIds:[id]});
+  assert.deepEqual(calls[0],{submissionId:id,assignmentId:id,answer:null,attachmentIds:[id]});
+});

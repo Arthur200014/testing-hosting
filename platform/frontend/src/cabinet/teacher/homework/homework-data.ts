@@ -1,3 +1,5 @@
+import type {HomeworkAttachmentReader} from '../../shared/homework/attachments';
+import {validStudioMediaId} from '../../shared/studio/media-binary';
 import {createNumericReviewApi,numericReviewError,type AssistantRequest} from './numeric-review-api';
 import type {
   NativeAssignmentView, NativeTaskView, TeacherClassView, TeacherGroupClassView, TeacherStudentView,
@@ -85,7 +87,7 @@ export type HomeworkSnapshot={data:HomeworkData;status:'loading'|'ready'|'error'
 type Mutation=(kind:string,path:string,build:()=>Record<string,unknown>)=>Promise<unknown>;
 type Options={
   scopeId:string;restricted:boolean;request:(path:string)=>Promise<unknown>;mutate:Mutation;
-  invalidate?:(keys:string[])=>void;now?:()=>number;lesson?:HomeworkLessonScope;assistantRequest?:AssistantRequest;
+  invalidate?:(keys:string[])=>void;now?:()=>number;lesson?:HomeworkLessonScope;assistantRequest?:AssistantRequest;attachmentReader?:HomeworkAttachmentReader;
 };
 
 export function projectCards(data:HomeworkData, now=Date.now()):Card[] {
@@ -217,6 +219,10 @@ export function createTeacherHomeworkController(options:Options) {
   };
   return {
     restricted:options.restricted, scopeId:options.scopeId,lesson:options.lesson,assistant:options.assistantRequest?createNumericReviewApi(options.assistantRequest):undefined,
+    attachments:options.assistantRequest&&options.attachmentReader?{list:(id:string,signal:AbortSignal)=>{
+      if(!validStudioMediaId(id)||disposed)throw Error('Вложение недоступно.');
+      return options.assistantRequest!('homework/native/assignments/'+id+'/attachments',{signal});
+    },read:options.attachmentReader}:undefined,
     start(){if(!started&&!disposed){started=true;void load(keys);}},
     getSnapshot:()=>snapshot,
     subscribe(fn:()=>void){if(disposed)return ()=>{};listeners.add(fn);return ()=>listeners.delete(fn);},

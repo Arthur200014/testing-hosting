@@ -5,6 +5,11 @@ on:
     paths:
       - 'platform/src/Platform.Api/AI/**'
       - 'platform/src/Platform.Api/Homework/**'
+      - 'platform/src/Platform.Api/Classes/Sa09PrimaryMaterialStore.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherFileService.cs'
+      - 'platform/src/Platform.Api/Classes/TeacherFileCopyVerifier.cs'
+      - 'platform/frontend/src/cabinet/student/**'
+      - 'platform/frontend/*homework-attachment*'
       - 'platform/src/Platform.Api/BackgroundJobs/**'
       - 'platform/src/Platform.Api/Persistence/**'
       - 'platform/src/Platform.Api/Program.cs'
@@ -29,7 +34,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa11|FullyQualifiedName~NumericHomeworkEvaluatorGoldenTests|FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName~AssignedHomeworkShadowScopesAnswersResultsAndGradeBeforeIdempotency|FullyQualifiedName~StudentProgressTests|FullyQualifiedName~RestrictedEndpointInventory'
+          '--TestCaseFilter:FullyQualifiedName~Sa11|FullyQualifiedName~NumericHomeworkEvaluatorGoldenTests|FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses|FullyQualifiedName~AssignedHomeworkShadowScopesAnswersResultsAndGradeBeforeIdempotency|FullyQualifiedName~StudentProgressTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~TeacherFileCopyVerifierBoundaryTests'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -84,3 +89,13 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: node platform/frontend/homework-ai-review-browser.mjs
+      - name: Native private homework attachment controller and authenticated flow
+        working-directory: platform/frontend
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node --test homework-attachment-controller.test.mjs
+          node homework-attachment-workspace-browser.mjs
+          node homework-attachment-nested-browser.mjs
+          node homework-attachments-browser.mjs
+          node homework-pdf-text-browser.mjs

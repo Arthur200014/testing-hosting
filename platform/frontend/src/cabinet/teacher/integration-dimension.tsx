@@ -62,6 +62,7 @@ function controllerPorts(controller:TeacherCabinetController){
   if(keys.length)controller.invalidate(keys);
  }
  const transport:ClassDetailTransport={
+   homeworkAttachments:controller.homeworkAttachments,
    read:(path,signal)=>controller.authorizedRequest(path,{signal}),
    mutation:async<T,>(kind:string,path:string,build:()=>object)=>{
      const data=await controller.authorizedMutation<T>(kind,path,build);

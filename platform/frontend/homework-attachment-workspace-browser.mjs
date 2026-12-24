@@ -1,0 +1,32 @@
+import {build} from 'esbuild';
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
+const out=await build({entryPoints:['homework-attachment-workspace-fixture.tsx'],bundle:true,format:'esm',write:false,outdir:'out',define:{'process.env.NODE_ENV':'"production"'}});
+const js=out.outputFiles.find(x=>x.path.endsWith('.js')).contents,css=out.outputFiles.find(x=>x.path.endsWith('.css')).contents;
+const server=createServer((req,res)=>{if(req.url==='/'){res.writeHead(200,{'content-type':'text/html'});return res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{margin:12px;background:#102039;color:white}</style><link rel="stylesheet" href="/ws.css"><div id="host"></div><script type="module" src="/ws.js"></script>');}if(req.url==='/ws.js'){res.writeHead(200,{'content-type':'text/javascript'});return res.end(js);}if(req.url==='/ws.css'){res.writeHead(200,{'content-type':'text/css'});return res.end(css);}res.writeHead(404);res.end();});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+let browser;try{
+ browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});page.setDefaultTimeout(10000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('http://127.0.0.1:'+server.address().port);
+ await page.getByText('Открыть задание',{exact:true}).click();
+ const button=name=>page.getByRole('button',{name,exact:true});
+ const state=()=>page.evaluate(()=>window.fixtureState());
+ await page.getByLabel('Прикрепить фото или PDF').setInputFiles({name:'tiny.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0uUAAAAASUVORK5CYII=','base64')});
+ await button('Загрузить файл').click();await page.getByText('Прикреплён файл:',{exact:false}).waitFor();assert.equal((await state()).uploads,1);
+ assert.equal((await state()).reads,0);await button('Показать изображение').click();
+ const img=page.locator('img[src^="blob:"]');await img.waitFor();const before=await img.getAttribute('src');assert.ok(before?.startsWith('blob:'));
+ await button('Скрыть изображение').click();assert.equal(await img.count(),0);
+ assert.equal(await page.evaluate(async url=>{try{await fetch(url);return true;}catch{return false;}},before),false,'preview blob URL must be revoked');
+ await page.evaluate(()=>window.selectFixture('board'));await page.evaluate(()=>window.selectFixture('tasks'));assert.equal(await page.getByLabel('Ваш ответ').inputValue(),'');
+ await button('Отправить ответ').click();await page.getByText('Не удалось подтвердить отправку. Повторите её с тем же ответом.').waitFor();
+ assert.equal((await state()).posts.length,1);assert.equal(await page.getByLabel('Ваш ответ').isEditable(),false);
+ await button('Отправить ответ').click();await page.getByText('Сдано',{exact:true}).waitFor();
+ const final=await state();assert.equal(final.posts.length,2);assert.deepEqual(final.posts[0],final.posts[1]);assert.equal(final.wire.attachment.state,'sealed');
+ await button('Показать изображение').click();await img.waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.evaluate(()=>window.switchFixtureAccount());await page.locator('.tas-student-workspace').waitFor({state:'detached'});
+ assert.deepEqual(errors,[]);console.log('PASS embedded native lesson: one staged upload, no implicit binary read, protected image object URL revoke, file-only submission, exact same-ID retry, sealed reopened preview, 390px, session switch');
+}finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

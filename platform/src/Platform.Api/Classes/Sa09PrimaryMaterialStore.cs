@@ -4,6 +4,7 @@ using System.Text.Json;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
+using TestingHosting.Platform.Homework;
 
 namespace TestingHosting.Platform.Classes;
 
@@ -57,6 +58,10 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
             !string.Equals(primary["AccessKey"], read["AccessKey"], StringComparison.Ordinal);
         builder.Services.AddSingleton<IPrimaryTeacherMaterialStore>(_ => new Sa09PrimaryMaterialStore(
             writable ? Client(primary, true) : null, Client(read, false), workspace, Bucket, writable, true));
+        // Both views share the same owner, configured clients and concurrency permits.
+        // The homework view is not disposable and may not acquire separate credentials.
+        builder.Services.AddSingleton<IHomeworkAttachmentStore>(sp => new HomeworkAttachmentAdapter(
+            sp.GetRequiredService<IPrimaryTeacherMaterialStore>() as Sa09PrimaryMaterialStore));
     }
 
     private static AmazonS3Client Client(IConfiguration section, bool put) =>
@@ -175,6 +180,144 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
                 asset, response.ResponseStream, capture, attempt.Token);
             attempt.Token.ThrowIfCancellationRequested();
             return verified == TeacherFileCopyVerification.Verified ? capture.ToArray() : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+        catch (Exception e) when (ProviderFailure(e) && !ct.IsCancellationRequested) { return null; }
+        finally { reads.Release(); }
+    }
+
+    // Distinct private namespace; callers supply only immutable, server-authorized
+    // attachment metadata. This adapter does not grant classroom/file permissions.
+    internal IHomeworkAttachmentStore HomeworkAttachments() => new HomeworkAttachmentAdapter(this);
+
+    private sealed class HomeworkAttachmentAdapter(Sa09PrimaryMaterialStore? owner) : IHomeworkAttachmentStore
+    {
+        public bool WritesTo(Guid workspace) => owner?.WritesTo(workspace) == true;
+        public Task<HomeworkAttachmentWrite> PutVerifiedAsync(HomeworkAttachmentObject reference,
+            byte[] bytes, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return owner?.PutHomeworkVerifiedAsync(reference, bytes, ct) ??
+                Task.FromResult(HomeworkAttachmentWrite.Unavailable);
+        }
+        public Task<byte[]?> ReadVerifiedAsync(HomeworkAttachmentObject reference, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return owner?.ReadHomeworkVerifiedAsync(reference, ct) ?? Task.FromResult<byte[]?>(null);
+        }
+    }
+
+    private bool IsBound(HomeworkAttachmentObject reference) =>
+        reference.WorkspaceId == workspaceId && workspaceId != Guid.Empty &&
+        reference.AssignmentId != Guid.Empty && reference.Id != Guid.Empty &&
+        reference.SizeBytes is > 0 and <= HomeworkAttachmentBinary.MaxBytes &&
+        HomeworkAttachmentBinary.ValidName(reference.FileName) &&
+        HomeworkAttachmentBinary.ValidDigest(reference.Sha256) &&
+        (Path.GetExtension(reference.FileName).ToLowerInvariant(), reference.ContentType) is
+            (".pdf", "application/pdf") or (".png", "image/png") or
+            (".jpg" or ".jpeg", "image/jpeg");
+
+    // Tag and complete typed identity bind even identical bytes to a distinct
+    // immutable request. Keep the existing teacher material intent format intact.
+    private static string Intent(HomeworkAttachmentObject reference) => Convert.ToHexString(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new object[] { "homework-attachment-v1", reference.WorkspaceId,
+            reference.AssignmentId, reference.Id, reference.FileName, reference.ContentType,
+            reference.SizeBytes, reference.Sha256 })));
+
+    private static bool MatchesIntent(GetObjectResponse response, string intent)
+    {
+        var stored = response.Metadata[IntentHeader];
+        return stored is { Length:64 } && stored.All(char.IsAsciiHexDigit) &&
+            string.Equals(stored, intent, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<HomeworkAttachmentWrite> PutHomeworkVerifiedAsync(HomeworkAttachmentObject reference,
+        byte[] bytes, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!WritesTo(reference.WorkspaceId) || !IsBound(reference) ||
+            !HomeworkAttachmentBinary.Matches(reference, bytes) || !writes.Wait(0))
+            return HomeworkAttachmentWrite.Unavailable;
+
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            var intent = Intent(reference);
+            using var content = new MemoryStream(bytes, writable:false);
+            var request = new PutObjectRequest
+            {
+                BucketName=bucket, Key=reference.ObjectKey, InputStream=content, AutoCloseStream=false,
+                ContentType="application/octet-stream", IfNoneMatch="*"
+            };
+            request.Metadata[IntentHeader] = intent;
+            if (fixedLengthSignedPut)
+            {
+                request.UseChunkEncoding = false;
+                request.DisablePayloadSigning = false;
+            }
+            var created = true;
+            try
+            {
+                var result = await writer!.PutObjectAsync(request, attempt.Token);
+                if (result.HttpStatusCode != HttpStatusCode.OK) return HomeworkAttachmentWrite.Unavailable;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.PreconditionFailed &&
+                string.Equals(ex.ErrorCode, "PreconditionFailed", StringComparison.Ordinal))
+            {
+                created = false;
+            }
+
+            // An uncertain response is never permission to overwrite. Both a new
+            // create and a conditional conflict require independent read-only
+            // verification of the full intent + exact bytes before staging.
+            using var check = await reader.GetObjectAsync(new GetObjectRequest
+            {
+                BucketName=bucket, Key=reference.ObjectKey
+            }, attempt.Token);
+            if (check.HttpStatusCode != HttpStatusCode.OK || check.ResponseStream is null)
+                return HomeworkAttachmentWrite.Unavailable;
+            var storedIntent = check.Metadata[IntentHeader];
+            if (storedIntent is not { Length:64 } || !storedIntent.All(char.IsAsciiHexDigit))
+                return HomeworkAttachmentWrite.Unavailable;
+            if (!string.Equals(storedIntent, intent, StringComparison.OrdinalIgnoreCase))
+                return created ? HomeworkAttachmentWrite.Unavailable : HomeworkAttachmentWrite.Conflict;
+            var verified = await TeacherFileCopyVerifier.VerifyBytesAsync(reference.SizeBytes, reference.Sha256,
+                check.ResponseStream, capture:null, attempt.Token);
+            attempt.Token.ThrowIfCancellationRequested();
+            return verified == TeacherFileCopyVerification.Verified
+                ? HomeworkAttachmentWrite.Verified : HomeworkAttachmentWrite.Unavailable;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { return HomeworkAttachmentWrite.Unavailable; }
+        catch (Exception e) when (ProviderFailure(e) && !ct.IsCancellationRequested)
+        { return HomeworkAttachmentWrite.Unavailable; }
+        finally { writes.Release(); }
+    }
+
+    private async Task<byte[]?> ReadHomeworkVerifiedAsync(HomeworkAttachmentObject reference, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!IsBound(reference) || !reads.Wait(0)) return null;
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var response = await reader.GetObjectAsync(new GetObjectRequest
+            {
+                BucketName=bucket, Key=reference.ObjectKey
+            }, attempt.Token);
+            if (response.HttpStatusCode != HttpStatusCode.OK || response.ResponseStream is null ||
+                !MatchesIntent(response, Intent(reference))) return null;
+            // Exactly one bounded destination allocation; the verifier rejects
+            // even one surplus byte without draining a malicious remote object.
+            var bytes = new byte[reference.SizeBytes];
+            using var capture = new MemoryStream(bytes, writable:true);
+            var verified = await TeacherFileCopyVerifier.VerifyBytesAsync(reference.SizeBytes, reference.Sha256,
+                response.ResponseStream, capture, attempt.Token);
+            attempt.Token.ThrowIfCancellationRequested();
+            return verified == TeacherFileCopyVerification.Verified && HomeworkAttachmentBinary.Matches(reference, bytes)
+                ? bytes : null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
         catch (Exception e) when (ProviderFailure(e) && !ct.IsCancellationRequested) { return null; }

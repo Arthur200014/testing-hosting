@@ -37,10 +37,19 @@ internal static class TeacherFileCopyVerifier
         ct.ThrowIfCancellationRequested();
 
         if (asset.DeletedAt is not null) return TeacherFileCopyVerification.SourceDeleted;
-        var length = asset.SizeBytes;
-        var sourceDigest = asset.Sha256;
-        if (asset.WorkspaceId == Guid.Empty || asset.Id == Guid.Empty ||
-            length is < 1 or > TeacherFileService.MaxFileBytes || sourceDigest?.Length != DigestHexLength)
+        if (asset.WorkspaceId == Guid.Empty || asset.Id == Guid.Empty)
+            return TeacherFileCopyVerification.InvalidSourceMetadata;
+        return await VerifyBytesAsync(asset.SizeBytes, asset.Sha256, candidate, capture, ct);
+    }
+
+    // Shared byte-only verifier for server-authorized references in distinct storage
+    // namespaces. It does not interpret asset ownership or permit arbitrary keys.
+    internal static async Task<TeacherFileCopyVerification> VerifyBytesAsync(long length,
+        string? sourceDigest, Stream candidate, Stream? capture, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+        ct.ThrowIfCancellationRequested();
+        if (length is < 1 or > TeacherFileService.MaxFileBytes || sourceDigest?.Length != DigestHexLength)
             return TeacherFileCopyVerification.InvalidSourceMetadata;
 
         byte[] expected;

@@ -17,7 +17,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "student-studio-DvFGyPmd.mjs"
+      "studio": "student-studio-CoYxrvIl.mjs"
     }
   },
   "files": [
@@ -143,14 +143,14 @@
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 351818,
-      "sha256": "c59801810d38e795ed17ffdb9979bf8a38ca1585a0a91f58e417927751411fa6",
+      "bytes": 368523,
+      "sha256": "964d455d55d6ce81e2a6445fdcd8a2ec1c54c7fabac9afbffaae6ad52b76012c",
       "kind": "script"
     },
     {
-      "fileName": "student-studio-DvFGyPmd.mjs",
-      "bytes": 71821,
-      "sha256": "26a83b053eac972cab655489317bf8a5a669aed20a456252f13e5af6b6e9c5c9",
+      "fileName": "student-studio-CoYxrvIl.mjs",
+      "bytes": 71463,
+      "sha256": "d5353ab3c5058afc57a1f7ee257d60caa886c8637df8fd78408af1aabbe22a46",
       "kind": "studio-script"
     },
     {
@@ -161,8 +161,8 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 923196,
-      "sha256": "2ca50e90473c859a85977f26d103620c92aefa98aca6621e1135c170aa597415",
+      "bytes": 935108,
+      "sha256": "af50ce3c32aea7f9461dcb82aeb9042f6779cda6e2a3731499c15420001843b0",
       "kind": "script"
     },
     {
