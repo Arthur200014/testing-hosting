@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {dirname} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import os from 'node:os';
 import {makeIntegrationFixture,programId} from './react-integration-fixture.mjs';
@@ -114,7 +115,7 @@ try{
  const perViewport=Object.fromEntries(widths.map(width=>[width,summary(measures.filter(x=>x.width===width))]));
  const byViewportRoute=Object.fromEntries(widths.map(width=>[width,Object.fromEntries(routes.map(route=>[route,summary(measures.filter(x=>x.width===width&&x.route===route))]))]));
  const results={manifestSha256:sha256,chromium:browser.version(),machine:{platform:os.platform(),arch:os.arch(),cpuModel:os.cpus()[0]?.model,visibleCpuCount:os.availableParallelism(),memoryBytes:os.totalmem(),loadAverage:os.loadavg(),gpu:'headless Chromium SwiftShader (software GPU), shared runner'},workload:{pupils:pupils.length,individualClasses:individual.length,groupClasses:groups.length,lessons:lessons.length,lessonsPerDay:10,nativeAssignments:homework.length,templates:tasks.length,studioLessons:studio.length,widths,rounds,concurrentBrowsers:1,openPageAtATime:1},cold,perRoute,perViewport,byViewportRoute,witnesses,overflow,network:{overriddenRequests:Object.fromEntries(countByPath),overriddenBytes:Object.fromEntries(servedByPath),fixtureRequests:fixture.requests.length,fixtureFailures:fixture.failures,unexpectedOrigins,writes},errors,measures};
- const target=process.env.SA14_BROWSER_PROFILE_OUT||'/tmp/sa14-browser-profile/results.json';await writeFile(target,JSON.stringify(results,null,2)+'\n');
+ const target=process.env.SA14_BROWSER_PROFILE_OUT||'/tmp/sa14-browser-profile/results.json';await mkdir(dirname(target),{recursive:true});await writeFile(target,JSON.stringify(results,null,2)+'\n');
  console.log(JSON.stringify({manifestSha256:sha256,machine:results.machine,workload:results.workload,cold,perRoute,perViewport,overflow,errors,fixtureFailures:fixture.failures,writes,unexpectedOrigins},null,2));
  assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);assert.deepEqual(writes,[]);assert.deepEqual(unexpectedOrigins,[]);
  // Report overflow separately: never mask a real layout regression to preserve timing.

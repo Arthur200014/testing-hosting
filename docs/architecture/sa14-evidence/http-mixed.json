@@ -1,0 +1,152 @@
+{
+  "fixture": "disposable TestServer + real PostgreSQL, 2 tenants, 6 pupils/6 lessons/12 material references each",
+  "concurrentClients": 8,
+  "distinctTeacherIdentities": 2,
+  "iterationsPerClient": 5,
+  "apiFixturePoolMax": 100,
+  "workerFixturePoolMax": 2,
+  "monitorConnections": 1,
+  "baseline": {
+    "name": "api-only",
+    "httpReads": 160,
+    "errors": 0,
+    "elapsedMs": 474.6106,
+    "groups": [
+      {
+        "operation": "calendar-range",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 19.5349,
+          "p95Ms": 43.4056,
+          "p99Ms": 68.2042,
+          "maximumMs": 68.2042
+        },
+        "responseBytes": 171640
+      },
+      {
+        "operation": "dashboard-students",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 14.8639,
+          "p95Ms": 58.194,
+          "p99Ms": 68.8325,
+          "maximumMs": 68.8325
+        },
+        "responseBytes": 23520
+      },
+      {
+        "operation": "library-page",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 17.4459,
+          "p95Ms": 54.7347,
+          "p99Ms": 57.7325,
+          "maximumMs": 57.7325
+        },
+        "responseBytes": 74080
+      },
+      {
+        "operation": "media-control-capability",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 25.7504,
+          "p95Ms": 50.5554,
+          "p99Ms": 64.1395,
+          "maximumMs": 64.1395
+        },
+        "responseBytes": 4880
+      }
+    ],
+    "workers": {
+      "samples": 0,
+      "p50Ms": null,
+      "p95Ms": null,
+      "p99Ms": null,
+      "maximumMs": null
+    },
+    "postgres": {
+      "samples": 13,
+      "maxConnections": 9,
+      "maxActive": 7,
+      "maxLockWaits": 0
+    },
+    "process": {
+      "cpuMs": 775.747,
+      "maxWorkingSetBytes": 299577344
+    }
+  },
+  "concurrent": {
+    "name": "api-plus-local-queue",
+    "httpReads": 160,
+    "errors": 0,
+    "elapsedMs": 504.4449,
+    "groups": [
+      {
+        "operation": "calendar-range",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 15.8168,
+          "p95Ms": 53.0951,
+          "p99Ms": 57.9282,
+          "maximumMs": 57.9282
+        },
+        "responseBytes": 171640
+      },
+      {
+        "operation": "dashboard-students",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 13.3474,
+          "p95Ms": 34.6798,
+          "p99Ms": 52.5633,
+          "maximumMs": 52.5633
+        },
+        "responseBytes": 23520
+      },
+      {
+        "operation": "library-page",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 16.5129,
+          "p95Ms": 32.0159,
+          "p99Ms": 34.0299,
+          "maximumMs": 34.0299
+        },
+        "responseBytes": 74080
+      },
+      {
+        "operation": "media-control-capability",
+        "timing": {
+          "samples": 40,
+          "p50Ms": 23.5874,
+          "p95Ms": 56.1693,
+          "p99Ms": 68.3527,
+          "maximumMs": 68.3527
+        },
+        "responseBytes": 4880
+      }
+    ],
+    "workers": {
+      "samples": 6,
+      "p50Ms": 38.4427,
+      "p95Ms": 240.8311,
+      "p99Ms": 240.8311,
+      "maximumMs": 240.8311
+    },
+    "postgres": {
+      "samples": 13,
+      "maxConnections": 10,
+      "maxActive": 5,
+      "maxLockWaits": 0
+    },
+    "process": {
+      "cpuMs": 747.282,
+      "maxWorkingSetBytes": 303853568
+    }
+  },
+  "confirmedNumericReceipts": 4,
+  "confirmedStudioReceipts": 2,
+  "officialGradeWrites": 0,
+  "mediaRtpMeasured": false,
+  "note": "milliseconds in-process HTTP; local deterministic fixture provider excludes child startup; DB counts include monitor/idle pools; CPU/RSS testhost; no production inference, actual media or provider spend"
+}
