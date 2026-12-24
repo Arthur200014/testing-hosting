@@ -23,6 +23,7 @@ const swampId='ege07-swamp-guide-shrek-scroll-v3',swampPath='/testing-hosting/EG
 const derivativeId='ege-task12-derivatives-guide-v1',derivativePath='/testing-hosting/EGA/12/gaid.html';
 const vector2Id='ege-task02-vector-worksheets-v1',vector2Path='/testing-hosting/EGA/2/prototip.html';
 const finance16Id='ege-task16-finance-worksheets-v1',finance16Path='/testing-hosting/EGA/16/prot.html';
+const spongeId='ege9-spongebob-guide-current-v1',spongePath='/testing-hosting/EGA/9/gaid.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -79,7 +80,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,15);
+ assert.equal(catalog.length,16);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
@@ -94,6 +95,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(catalog.find(x=>x.id===derivativeId&&x.launchReady===true).path,'EGA/12/gaid.html');
  assert.equal(catalog.find(x=>x.id===vector2Id&&x.launchReady===true).path,'EGA/2/prototip.html');
  assert.equal(catalog.find(x=>x.id===finance16Id&&x.launchReady===true).path,'EGA/16/prot.html');
+ assert.equal(catalog.find(x=>x.id===spongeId&&x.launchReady===true).path,'EGA/9/gaid.html');
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -123,8 +125,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
-   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path,mcPath,equationsPath,swampPath,derivativePath,vector2Path,finance16Path].includes(decodeURIComponent(u.pathname)))
-    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===finance16Path?'../EGA/16/prot.html':decodeURIComponent(u.pathname)===vector2Path?'../EGA/2/prototip.html':decodeURIComponent(u.pathname)===derivativePath?'../EGA/12/gaid.html':decodeURIComponent(u.pathname)===swampPath?'../EGA/7/gaid.html':decodeURIComponent(u.pathname)===equationsPath?'../EGA/13/gaid.html':decodeURIComponent(u.pathname)===mcPath?'../EGA/10/gaid.html':decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
+   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path,mcPath,equationsPath,swampPath,derivativePath,vector2Path,finance16Path,spongePath].includes(decodeURIComponent(u.pathname)))
+    return route.fulfill({contentType:'text/html',...(decodeURIComponent(u.pathname)===spongePath?{headers:{'Content-Security-Policy':"media-src 'none'"}}:{}),body:await readFile(new URL(decodeURIComponent(u.pathname)===spongePath?'../EGA/9/gaid.html':decodeURIComponent(u.pathname)===finance16Path?'../EGA/16/prot.html':decodeURIComponent(u.pathname)===vector2Path?'../EGA/2/prototip.html':decodeURIComponent(u.pathname)===derivativePath?'../EGA/12/gaid.html':decodeURIComponent(u.pathname)===swampPath?'../EGA/7/gaid.html':decodeURIComponent(u.pathname)===equationsPath?'../EGA/13/gaid.html':decodeURIComponent(u.pathname)===mcPath?'../EGA/10/gaid.html':decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
    // The original diary imports public font CSS; keep static typography separate
    // from Firebase/GAS credentials/results. The CI itself never loads it.
    if(finiteGuide&&(u.hostname==='fonts.googleapis.com'||u.hostname==='cdn.jsdelivr.net'))return route.fulfill({contentType:u.pathname.endsWith('.js')?'text/javascript':'text/css',body:''});
@@ -144,7 +146,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId,derivativeId,vector2Id,finance16Id].includes(s.materialId));
+  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId,derivativeId,vector2Id,finance16Id,spongeId].includes(s.materialId));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -736,6 +738,18 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await finLearner.c.close();const finRestore=await open('student',students[0].accessToken,finance16,null,true);await finRestore.f.getByRole('button',{name:'Свой экран'}).click();await finSheet(finRestore,3).waitFor();
   for(const x of [finTeacher,finRestore]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 finance worksheet task ink, local solutions, personal navigation and no score writer');
+  // Board-only EGA9 guide: original local navigation never joins the journal.
+  const sponge=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:spongeId,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const spongeT=await open('teacher',north.token,sponge,null,true),spongeP=await open('student',students[0].accessToken,sponge,null,true);
+  assert.equal(await spongeT.f.locator('audio').count(),0);assert.equal(await spongeP.f.locator('audio').count(),0);
+  assert.equal(await spongeT.f.locator('[data-board-anchor]').count(),28);
+  await spongeT.f.locator('[data-board-tool="pencil"]').click();await spongeT.f.locator('#pad-korni').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));
+  await drawIn(spongeT,'#pad-korni','#globalBoard');await ready(spongeT);await spongeP.f.locator('[data-anchor-id="pad-korni"][d^="M"]').waitFor({state:'attached',timeout:15000});
+  await spongeP.f.getByRole('button',{name:'Свой экран'}).click();await spongeP.f.locator('[data-anchor-id="pad-korni"]').waitFor({state:'detached'});
+  await spongeP.f.locator('[data-board-tool="pencil"]').click();await spongeP.f.locator('#pad-log').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await drawIn(spongeP,'#pad-log','#globalBoard');await ready(spongeP);assert.equal(await spongeT.f.locator('[data-anchor-id="pad-log"]').count(),0);
+  await spongeP.c.close();const spongeRestore=await open('student',students[0].accessToken,sponge,null,true);await spongeRestore.f.getByRole('button',{name:'Свой экран'}).click();await spongeRestore.f.locator('[data-anchor-id="pad-log"][d^="M"]').waitFor({state:'attached',timeout:15000});
+  for(const x of [spongeT,spongeRestore]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 EGA9 guide bounded shared/private ink and restored personal work, no score or media writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});

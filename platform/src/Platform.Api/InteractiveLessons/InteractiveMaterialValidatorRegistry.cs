@@ -40,7 +40,8 @@ internal static class InteractiveMaterialValidatorRegistry
             [(Swamp7EventPolicy.MaterialId, 1)] = ValidateSwamp7,
             [(Derivative12EventPolicy.MaterialId, 1)] = ValidateDerivative12,
             [(Vector2EventPolicy.MaterialId, 1)] = ValidateVector2,
-            [(Finance16EventPolicy.MaterialId, 1)] = ValidateFinance16
+            [(Finance16EventPolicy.MaterialId, 1)] = ValidateFinance16,
+            [(SpongeGuideEventPolicy.MaterialId, 1)] = ValidateSpongeGuide
         };
 
     internal static Task<WritePolicy> ValidateAsync(
@@ -201,6 +202,16 @@ internal static class InteractiveMaterialValidatorRegistry
             if(roster.Length is <1 or >2 || seat is <1 or >2)throw new HubException("ACCESS_DENIED");
         }
         Finance16EventPolicy.Validate(context.Session,context.Role,context.Member,context.Stream,seat,context.Request);
+        return new WritePolicy(0,false);
+    }
+
+    private static async Task<WritePolicy> ValidateSpongeGuide(Context context)
+    {
+        // Establish the exact room roster even for teacher erasure targets.
+        var roster=await context.Journal.ParticipantRoster(context.Workspace,context.Session.Id,context.CancellationToken);
+        var seat=context.Role=="teacher"?0:Array.IndexOf(roster,context.Member)+1;
+        if(roster.Length is <1 or >8 || context.Role=="student"&&(seat<1||seat>roster.Length))throw new HubException("ACCESS_DENIED");
+        SpongeGuideEventPolicy.Validate(context.Session,context.Role,context.Member,context.Stream,seat,roster.Length,context.Request);
         return new WritePolicy(0,false);
     }
 
