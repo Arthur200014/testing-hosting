@@ -10,16 +10,40 @@ on:
       - 'platform/src/Platform.Api/IdentityAccess/BrowserSessions.cs'
       - 'platform/src/Platform.Api/StudentSessions/**'
       - 'platform/src/Platform.Api/IdentityAccess/TeacherAuthentication.cs'
+      - 'platform/frontend/src/cabinet/**'
+      - 'platform/frontend/react-cabinets-dist/**'
+      - 'platform/react-cabinet-bootstrap.mjs'
+      - 'platform/teacher.html'
+      - 'platform/student.html'
+      - 'platform/scripts/hosted-board-admission.py'
+      - 'platform/scripts/verify-release.py'
       - 'platform/scripts/hosted-board-browser.mjs'
       - '.github/workflows/hosted-board-live.yml'
   workflow_dispatch:
+    inputs:
+      run_synthetic_lifecycle:
+        description: 'Explicitly allow fresh synthetic workspaces/classes/pupil/invitation on MAIN; records persist'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: hosted-board-live
   cancel-in-progress: false
 jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify published release and board capability without writes
+        run: node platform/scripts/hosted-board-browser.mjs --admission-only
   live:
+    needs: admission
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_synthetic_lifecycle == true && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -31,5 +55,7 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
           npx playwright install --with-deps chromium
-      - name: Verify published boards using fresh synthetic workspaces
-        run: node platform/scripts/hosted-board-browser.mjs
+      - name: Explicitly permitted synthetic board lifecycle (legacy cabinet only; React not yet accepted)
+        env:
+          TAS_LIVE_SYNTHETIC_LIFECYCLE: '1'
+        run: node platform/scripts/hosted-board-browser.mjs --synthetic-lifecycle

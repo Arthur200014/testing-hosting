@@ -2,13 +2,25 @@ import {registerPupil,loginPupil} from '../test-fixtures/student-password.mjs';
 import {hasInvitationRelease} from './hosted-student-version.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync, execFileSync} from 'node:child_process';
-import {randomBytes, randomUUID} from 'node:crypto';
-import {chromium} from 'playwright';
+import {randomBytes, randomUUID, createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 
-// Public application acceptance. Creates only fresh synthetic workspaces.
+// Default public acceptance is read-only. The historical synthetic lifecycle requires an explicit manual event.
 const origin = 'https://arthur200014-testing-hosting-8c4e.twc1.net';
 const published = 'https://arthur200014.github.io/testing-hosting/platform/';
 const hosted = origin + '/board-pilot/cabinet/';
+const [mode='--admission-only',...extra]=process.argv.slice(2);
+assert.ok(!extra.length&&['--admission-only','--synthetic-lifecycle'].includes(mode),'Invalid hosted board mode');
+const lifecycle=mode==='--synthetic-lifecycle';
+if(lifecycle){
+  assert.equal(process.env.GITHUB_ACTIONS,'true','Manual hosted lifecycle requires GitHub Actions');
+  assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
+  assert.equal(process.env.GITHUB_REF,'refs/heads/main');
+  assert.equal(process.env.TAS_LIVE_SYNTHETIC_LIFECYCLE,'1');
+  const event=JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,'utf8'));
+  assert.ok(event.inputs?.run_synthetic_lifecycle===true||event.inputs?.run_synthetic_lifecycle==='true','Explicit manual synthetic lifecycle approval required');
+}
+
 const password = 'Synthetic-9!' + randomBytes(24).toString('hex');
 const run = randomUUID();
 const secretValues = [password];
@@ -64,6 +76,28 @@ assert.ok((await boardResponse.text()).includes('name="tas-board-transport" cont
 const oldResponse = await fetch(origin + '/board-pilot/socket.io/?EIO=4&transport=polling', {signal:AbortSignal.timeout(15000)});
 assert.equal(oldResponse.status,404,'Legacy Socket.IO endpoint must be gone');
 console.log('PASS: hosted SignalR marker and legacy endpoint absent');
+const studentEntry=await fetch(hosted+'student.html',{signal:AbortSignal.timeout(15000),cache:'no-store',redirect:'error'});
+assert.equal(studentEntry.status,200);assert.equal(studentEntry.headers.get('x-tas-source'),expectedSource);
+const studentHtml=await studentEntry.text();
+const teacherReact=teacherHtml.includes('<meta name="tas-react-teacher" content="1">');
+const studentReact=studentHtml.includes('<meta name="tas-react-student" content="1">');
+assert.ok(studentHtml.includes('name="tas-board-transport" content="signalr"'),'Student SignalR marker absent');
+if(!lifecycle){
+  assert.ok(teacherReact&&studentReact,'Expected both React cabinets on the primary site');
+  const manifest=JSON.parse(await readFile('platform/frontend/react-cabinets-dist/react-cabinets.manifest.json','utf8'));
+  for(const name of ['teacher-react.mjs','teacher-react.css','student-react.mjs','student-react.css']){
+    const row=manifest.files.find(x=>x.fileName===name);assert.ok(row,'Missing pinned '+name);
+    const response=await fetch(hosted+'react/'+name,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
+    assert.equal(response.status,200);assert.equal(response.headers.get('x-tas-source'),expectedSource);
+    const bytes=Buffer.from(await response.arrayBuffer());assert.equal(bytes.length,row.bytes);assert.equal(createHash('sha256').update(bytes).digest('hex'),row.sha256,'Hosted React bytes differ: '+name);
+  }
+  console.log('READ_ONLY_ADMITTED: hosted source/capability and pinned React entries matched; board lifecycle NOT_RUN');
+}else{
+// The historical lifecycle uses legacy entry, catalogue and login selectors. On a
+// React cabinet, refuse before creating ANY synthetic workspace until the new
+// lifecycle fixture is explicitly authorized and validated. No silent cleanup.
+assert.ok(!teacherReact&&!studentReact,'BLOCKED before signup: React hosted lifecycle requires the authorized React fixture; NOT_RUN');
+const {chromium}=await import('playwright');
 const browser = await chromium.launch({headless:true});
 try {
   async function signup(side) {
@@ -257,4 +291,5 @@ try {
   process.exitCode = 1;
 } finally {
   await browser.close();
+}
 }
