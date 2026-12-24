@@ -29,7 +29,8 @@ internal static class InteractiveProtocol
         new(Derivative12EventPolicy.MaterialId, 1, "ЕГЭ №12 · Производная", "EGA/12/gaid.html", true),
         new(Vector2EventPolicy.MaterialId, 1, "ЕГЭ №2 · Векторы, рабочие листы", "EGA/2/prototip.html", true),
         new(Finance16EventPolicy.MaterialId, 1, "ЕГЭ №16 · Финансовые задачи, рабочие листы", "EGA/16/prot.html", true),
-        new(SpongeGuideEventPolicy.MaterialId, 1, "ЕГЭ №9 · Полный гайд", "EGA/9/gaid.html", true)
+        new(SpongeGuideEventPolicy.MaterialId, 1, "ЕГЭ №9 · Полный гайд", "EGA/9/gaid.html", true),
+        new(Simpsons16EventPolicy.MaterialId, 1, "ЕГЭ №16 · Финансовый гайд", "EGA/16/gaid.html", true)
     ];
     internal sealed record Session(Guid Id, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, int ParticipantCount = 0, int ParticipantSlot = 0);
     internal sealed record CreateRequest(Guid RequestId, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, Guid[]? ParticipantIds = null);

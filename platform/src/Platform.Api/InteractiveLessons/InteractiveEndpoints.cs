@@ -91,7 +91,7 @@ internal static class InteractiveEndpoints
             var members=request.ParticipantIds??available;
             if(members.Length==0||members.Length>100||members.Except(available).Any()||
                 request.MaterialId==SpongeGuideEventPolicy.MaterialId&&members.Length>8||
-                (request.MaterialId is "ege-task17-planimetry-kitchen-v1" or "ege-task17-planimetry-tasks-v1" or TrigTheoryEventPolicy.MaterialId or MudTrigEventPolicy.MaterialId or LogTheoryEventPolicy.MaterialId or AlgebraGuideEventPolicy.MaterialId or Probability5EventPolicy.MaterialId or MinecraftGuideEventPolicy.MaterialId or EquationsGuideEventPolicy.MaterialId or Swamp7EventPolicy.MaterialId or Derivative12EventPolicy.MaterialId or Vector2EventPolicy.MaterialId or Finance16EventPolicy.MaterialId)&&members.Length>2)return Results.BadRequest();
+                (request.MaterialId is "ege-task17-planimetry-kitchen-v1" or "ege-task17-planimetry-tasks-v1" or TrigTheoryEventPolicy.MaterialId or MudTrigEventPolicy.MaterialId or LogTheoryEventPolicy.MaterialId or AlgebraGuideEventPolicy.MaterialId or Probability5EventPolicy.MaterialId or MinecraftGuideEventPolicy.MaterialId or EquationsGuideEventPolicy.MaterialId or Swamp7EventPolicy.MaterialId or Derivative12EventPolicy.MaterialId or Vector2EventPolicy.MaterialId or Finance16EventPolicy.MaterialId or Simpsons16EventPolicy.MaterialId)&&members.Length>2)return Results.BadRequest();
             try
             {
                 var writeScope=await db.IsRestrictedWorkspaceAsync(workspace,ct)
