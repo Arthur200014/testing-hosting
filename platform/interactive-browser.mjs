@@ -20,6 +20,7 @@ const prob5Id='ege05-probability-minion-guide-v3',prob5Path='/testing-hosting/EG
 const mcId='ege10-minecraft-guide-v15-stable-ui-systems',mcPath='/testing-hosting/EGA/10/gaid.html';
 const equationsId='ege13-guide-corporation-equations-v9',equationsPath='/testing-hosting/EGA/13/gaid.html';
 const swampId='ege07-swamp-guide-shrek-scroll-v3',swampPath='/testing-hosting/EGA/7/gaid.html';
+const derivativeId='ege-task12-derivatives-guide-v1',derivativePath='/testing-hosting/EGA/12/gaid.html';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -76,7 +77,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,12);
+ assert.equal(catalog.length,13);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
@@ -88,6 +89,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(catalog.find(x=>x.id===mcId&&x.launchReady===true).path,'EGA/10/gaid.html');
  assert.equal(catalog.find(x=>x.id===equationsId&&x.launchReady===true).path,'EGA/13/gaid.html');
  assert.equal(catalog.find(x=>x.id===swampId&&x.launchReady===true).path,'EGA/7/gaid.html');
+ assert.equal(catalog.find(x=>x.id===derivativeId&&x.launchReady===true).path,'EGA/12/gaid.html');
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -117,8 +119,8 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
-   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path,mcPath,equationsPath,swampPath].includes(decodeURIComponent(u.pathname)))
-    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===swampPath?'../EGA/7/gaid.html':decodeURIComponent(u.pathname)===equationsPath?'../EGA/13/gaid.html':decodeURIComponent(u.pathname)===mcPath?'../EGA/10/gaid.html':decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
+   if(realPage&&finiteGuide&&u.origin===childOrigin&&[trigPath,mudPath,logPath,algebraPath,prob5Path,mcPath,equationsPath,swampPath,derivativePath].includes(decodeURIComponent(u.pathname)))
+    return route.fulfill({contentType:'text/html',body:await readFile(new URL(decodeURIComponent(u.pathname)===derivativePath?'../EGA/12/gaid.html':decodeURIComponent(u.pathname)===swampPath?'../EGA/7/gaid.html':decodeURIComponent(u.pathname)===equationsPath?'../EGA/13/gaid.html':decodeURIComponent(u.pathname)===mcPath?'../EGA/10/gaid.html':decodeURIComponent(u.pathname)===prob5Path?'../EGA/5/gaid.html':decodeURIComponent(u.pathname)===algebraPath?'../EGA/9/алгебра.html':decodeURIComponent(u.pathname)===logPath?'../EGA/7/лог-теория.html':decodeURIComponent(u.pathname)===mudPath?'../EGA/7/привидение.html':'../EGA/6/триг-теория.html',import.meta.url),'utf8')});
    // The original diary imports public font CSS; keep static typography separate
    // from Firebase/GAS credentials/results. The CI itself never loads it.
    if(finiteGuide&&(u.hostname==='fonts.googleapis.com'||u.hostname==='cdn.jsdelivr.net'))return route.fulfill({contentType:u.pathname.endsWith('.js')?'text/javascript':'text/css',body:''});
@@ -138,7 +140,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId].includes(s.materialId));
+  const {c,p,forbidden}=await newFixture(realPage,[trigId,mudId,logId,algebraId,prob5Id,mcId,equationsId,swampId,derivativeId].includes(s.materialId));
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -689,6 +691,17 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await swLearner.c.close();const swRestore=await open('student',students[0].accessToken,swamp,null,true);await swRestore.f.getByRole('button',{name:'Свой экран'}).click();await swSame(swRestore,'logs-a',swPrivate);
   for(const x of [swTeacher,swRestore]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 bounded swamp guide real protected API, teacher solution, private recipe and no result writer');
+  const derivative=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:derivativeId,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const drTeacher=await open('teacher',north.token,derivative,null,true),drLearner=await open('student',students[0].accessToken,derivative,null,true);
+  await clickContent(drTeacher.f.locator('#proto7 .animate-proto'));await ready(drTeacher);await drLearner.f.locator('#proto7[data-step="1"]').waitFor();
+  await clickContent(drTeacher.f.locator('#deck .flip').nth(15));await ready(drTeacher);await drLearner.f.locator('[data-tas-flashcard="15"].open').waitFor();
+  await drLearner.f.locator('#notesBtn').click();await drLearner.f.locator('#notepad').fill('PRIVATE_NOTE_SYNTHETIC_12');assert.equal(await drTeacher.f.locator('#notepad').inputValue(),'');
+  await drLearner.f.locator('#nClose').click();await drLearner.f.getByRole('button',{name:'Свой экран'}).click();await ready(drLearner);await drLearner.f.locator('#proto7[data-step="0"]').waitFor();
+  await clickContent(drLearner.f.locator('#proto3 .animate-proto'));await ready(drLearner);assert.equal(await drTeacher.f.locator('#proto3').getAttribute('data-step'),'0');assert.equal(await drLearner.f.locator('#notepad').inputValue(),'PRIVATE_NOTE_SYNTHETIC_12');
+  await drLearner.c.close();const drRestore=await open('student',students[0].accessToken,derivative,null,true);await drRestore.f.getByRole('button',{name:'Свой экран'}).click();await drRestore.f.locator('#proto3[data-step="1"]').waitFor();
+  assert.equal(await drRestore.f.locator('#notepad').inputValue(),'');
+  for(const x of [drTeacher,drRestore]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 derivative guide public steps, private notebook isolation and personal replay, no result writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});
