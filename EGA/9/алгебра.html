@@ -284,9 +284,14 @@ button{cursor:pointer}
 <script type="module">
 (()=>{
 'use strict';
+const tasMode=new URLSearchParams(location.search).get('tas')==='1';
+let earlyTasEvent=null,tasAdapter=null,tasApi=null,tasScopeEpoch=0,lastTasUi=null,tasTransformChoice=null,tasBusy=false,practiceSeed=0,practiceCount=0;
+function captureTasEvent(event){if(earlyTasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;earlyTasEvent=event;}
+if(tasMode)window.addEventListener('message',captureTasEvent);
+let curriculumRandom=Math.random;
 const $=(s,c=document)=>c.querySelector(s), $$=(s,c=document)=>[...c.querySelectorAll(s)];
-const ri=(a,b)=>Math.floor(Math.random()*(b-a+1))+a;
-const pick=a=>a[Math.floor(Math.random()*a.length)];
+const ri=(a,b)=>Math.floor(curriculumRandom()*(b-a+1))+a;
+const pick=a=>a[Math.floor(curriculumRandom()*a.length)];
 const esc=s=>String(s).replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[m]));
 const frac=(n,d,cls='')=>`<span class="frac ${cls}"><span class="num">${n}</span><span class="den">${d}</span></span>`;
 const F=s=>`<div class="formula">${s}</div>`;
@@ -310,6 +315,7 @@ const firebaseConfig={
 const statePath='state', uiPath='state/ui', memberPath='members', cursorPath='messages/teacherCursor';
 let lessonPromise=null,data=null,realtime=null,transport=null,ink=null,presence=null,cursor=null;
 function prepareSharedLesson(){
+ if(tasMode)throw Error('Авторизация выполняется только в TAS');
  if(!lessonPromise){
   const base=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
   lessonPromise=import(base+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
@@ -337,7 +343,7 @@ const CLIENT_ID_KEY=`${APP_ID}:client`;
 let participantRole="",participantId="",participantName="",studentIdentity=null,sessionConnected=false,applyingRemote=false;
 let uiUnsub=null,membersUnsub=null,strokesUnsub=null,epochUnsub=null,connectionUnsub=null,waitingUnsub=null;
 let latestMembers={},latestStrokes={},lastUiVersion=-1;
-let browserClientId=sessionStorage.getItem(CLIENT_ID_KEY);
+let browserClientId=tasMode?'tas':sessionStorage.getItem(CLIENT_ID_KEY);
 if(!browserClientId){browserClientId=`tab-${crypto.randomUUID?.()||Date.now()+"-"+Math.random().toString(16).slice(2)}`;sessionStorage.setItem(CLIENT_ID_KEY,browserClientId)}
 
 function newGuideState(){
@@ -491,6 +497,7 @@ async function clearSharedBoardForSwitch(){
  }catch(e){console.warn('Не удалось очистить доску при переключении',e)}
 }
 function shareCurrentUi(extra={}){
+ if(tasMode){if(!tasAdapter?.canWrite()||applyingRemote||tasBusy)return;try{return sendTasUi(tasUiSnapshot(extra))}catch{tasError=true;updateTasStatus();toast('Действие не сохранено в TAS.');return}}
  const payload={...snapshotCurrentUi(),...extra};
  if(!applyingRemote&&shouldClearBoardForUiChange(extra))return clearSharedBoardForSwitch().then(()=>writeSharedUi(payload));
  return writeSharedUi(payload);
@@ -534,11 +541,12 @@ function applyRemoteChoice(choice){
 }
 
 /* ===== Вход ===== */
-$('#collabLaunch').onclick=()=>showOverlay("roleOverlay");
+$('#collabLaunch').onclick=()=>{if(!tasMode)showOverlay("roleOverlay")};
 $('#closeRole').onclick=hideOverlays;
-$('#roleTeacher').onclick=()=>showOverlay("teacherOverlay");
+$('#roleTeacher').onclick=()=>{if(!tasMode)showOverlay("teacherOverlay")};
 $('#teacherBack').onclick=()=>showOverlay("roleOverlay");
 $('#roleStudent').onclick=async()=>{
+ if(tasMode)return;
  showOverlay("studentOverlay");
  try{
   await prepareSharedLesson();
@@ -552,9 +560,10 @@ $('#roleStudent').onclick=async()=>{
 };
 $('#studentBack').onclick=()=>{cancelWaiting();showOverlay("roleOverlay")};
 $('#teacherChoiceClose').onclick=hideOverlays;
-$('#participantsBtn').onclick=()=>showOverlay("participantsOverlay");
+$('#participantsBtn').onclick=()=>{if(!tasMode)showOverlay("participantsOverlay")};
 $('#participantsClose').onclick=hideOverlays;
 $('#changeStudentBtn').onclick=async()=>{
+ if(tasMode)return;
  sessionConnected=false;cancelWaiting();detachSessionListeners();realtime.session.stop();
  await presence?.stop();
  participantRole="";participantId="";participantName="";studentIdentity=null;latestMembers={};latestStrokes={};
@@ -589,15 +598,16 @@ $('#studentForm').addEventListener("submit",async e=>{
 /* ===== Общая живая доска · документные координаты ===== */
 let boardTool="cursor",boardColor="#e53935",boardWidth=5,activeStroke=null,strokeDirty=false,lastStrokeSend=0,eraseLast=null;
 const boardSvg=$('#sharedBoardSvg'),teacherCursor=$('#teacherCursor');
-function setBoardTool(tool){boardTool=tool;$$('[data-board-tool]').forEach(b=>b.classList.toggle('active',b.dataset.boardTool===tool));boardSvg.classList.toggle('drawing',tool==='pencil');boardSvg.classList.toggle('erasing',tool==='eraser')}
+function setBoardTool(tool){if(tasMode&&tool!=='cursor'&&!tasAdapter?.canInk())return;boardTool=tool;$$('[data-board-tool]').forEach(b=>b.classList.toggle('active',b.dataset.boardTool===tool));boardSvg.classList.toggle('drawing',tool==='pencil');boardSvg.classList.toggle('erasing',tool==='eraser')}
 $$('[data-board-tool]').forEach(b=>b.onclick=()=>setBoardTool(b.dataset.boardTool));
 $('#boardColor').oninput=e=>boardColor=e.target.value;
 $('#boardWidth').oninput=e=>boardWidth=Number(e.target.value)||5;
 $('#boardCollapse').onclick=()=>{$('#boardToolbar').classList.toggle('collapsed');$('#boardCollapse').textContent=$('#boardToolbar').classList.contains('collapsed')?'+':'−'};
-function documentSize(){return[Math.max(document.documentElement.scrollWidth,document.body.scrollWidth,innerWidth),Math.max(document.documentElement.scrollHeight,document.body.scrollHeight,innerHeight)]}
-function boardPoint(e){return[e.pageX,e.pageY]}
+function documentSize(){if(tasMode){const shell=$('.shell');return[Math.max(innerWidth,shell.scrollWidth),Math.max(innerHeight,shell.getBoundingClientRect().bottom+scrollY)]}return[Math.max(document.documentElement.scrollWidth,document.body.scrollWidth,innerWidth),Math.max(document.documentElement.scrollHeight,document.body.scrollHeight,innerHeight)]}
+function boardPoint(e){if(!tasMode)return[e.pageX,e.pageY];const[w,h]=documentSize();return[Math.max(0,Math.min(1,e.pageX/w)),Math.max(0,Math.min(1,e.pageY/h))]}
+function displayPoint(p){if(!tasMode)return p;const[w,h]=documentSize();return[p[0]*w,p[1]*h]}
 function strokePath(points){
- if(!points?.length)return'';
+ if(!points?.length)return'';if(tasMode){const[w,h]=documentSize();points=points.map(p=>[p[0]*w,p[1]*h]);}
  if(points.length===1)return`M${points[0][0].toFixed(1)},${points[0][1].toFixed(1)} l0.01,0`;
  let d=`M${points[0][0].toFixed(1)},${points[0][1].toFixed(1)}`;
  for(let i=1;i<points.length-1;i++){
@@ -608,7 +618,7 @@ function strokePath(points){
 }
 function addSmoothPoint(st,p){
  const last=st.points.at(-1);if(!last){st.points.push(p);return true}
- const dist=Math.hypot(p[0]-last[0],p[1]-last[1]);if(dist<1.15)return false;
+ const pp=displayPoint(p),ll=displayPoint(last),dist=Math.hypot(pp[0]-ll[0],pp[1]-ll[1]);if(dist<1.15)return false;
  if(dist>7){const parts=Math.min(5,Math.ceil(dist/4));for(let i=1;i<parts;i++){const t=i/parts;st.points.push([last[0]+(p[0]-last[0])*t,last[1]+(p[1]-last[1])*t])}}
  st.points.push(p);return true;
 }
@@ -621,12 +631,13 @@ function renderBoard(){
 let currentBoardEpoch=0;
 async function sendStroke(st){if(!sessionConnected||!st)return;await ink.set(st.id,st)}
 boardSvg.addEventListener('pointerdown',e=>{
- if(!sessionConnected)return;
+ if(!sessionConnected||tasMode&&!tasAdapter?.canInk())return;
  if(boardTool==='pencil'){
-  e.preventDefault();boardSvg.setPointerCapture(e.pointerId);const p=boardPoint(e),created=Date.now();activeStroke={id:`stroke-${browserClientId}-${created}-${Math.random().toString(36).slice(2,6)}`,anchorId:'document',authorId:participantId||browserClientId,authorName:participantName,color:boardColor,width:boardWidth,points:[p],done:false,epoch:currentBoardEpoch,createdAt:created,rev:created};latestStrokes[activeStroke.id]=structuredClone(activeStroke);renderBoard();sendStroke(structuredClone(activeStroke)).catch(console.warn);lastStrokeSend=performance.now();
+  e.preventDefault();boardSvg.setPointerCapture(e.pointerId);const p=boardPoint(e),created=Date.now();activeStroke={id:tasMode?tasAdapter.newStrokeId():`stroke-${browserClientId}-${created}-${Math.random().toString(36).slice(2,6)}`,anchorId:'document',authorId:participantId||browserClientId,authorName:participantName,color:boardColor,width:boardWidth,points:[p],done:false,epoch:currentBoardEpoch,createdAt:created,rev:created};latestStrokes[activeStroke.id]=structuredClone(activeStroke);renderBoard();sendStroke(structuredClone(activeStroke)).catch(console.warn);lastStrokeSend=performance.now();
  }else if(boardTool==='eraser'){e.preventDefault();boardSvg.setPointerCapture(e.pointerId);eraseLast=boardPoint(e);eraseAt(eraseLast,eraseLast)}
 });
 boardSvg.addEventListener('pointermove',e=>{
+ if(tasMode&&!tasAdapter?.canInk())return;
  if(boardTool==='pencil'&&activeStroke){
   e.preventDefault();const events=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[e];let changed=false;
   for(const ev of events)changed=addSmoothPoint(activeStroke,boardPoint(ev))||changed;
@@ -641,26 +652,27 @@ async function finishStroke(e){
 boardSvg.addEventListener('pointerup',finishStroke);boardSvg.addEventListener('pointercancel',finishStroke);
 function segDist(px,py,x1,y1,x2,y2){const dx=x2-x1,dy=y2-y1,l2=dx*dx+dy*dy;if(!l2)return Math.hypot(px-x1,py-y1);let t=((px-x1)*dx+(py-y1)*dy)/l2;t=Math.max(0,Math.min(1,t));return Math.hypot(px-(x1+t*dx),py-(y1+t*dy))}
 async function eraseAt(a,b){
+ if(tasMode){a=displayPoint(a);b=displayPoint(b)}
  const steps=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/6)),removeIds=new Set();
- for(let k=0;k<=steps;k++){const t=k/steps,px=a[0]+(b[0]-a[0])*t,py=a[1]+(b[1]-a[1])*t;Object.values(latestStrokes||{}).forEach(st=>{if(!st||Number(st.epoch)!==currentBoardEpoch||removeIds.has(st.id))return;const pts=st.points||[];for(let i=0;i<pts.length-1;i++){if(segDist(px,py,pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1])<=10+(Number(st.width)||5)/2){removeIds.add(st.id);break}}})}
+ for(let k=0;k<=steps;k++){const t=k/steps,px=a[0]+(b[0]-a[0])*t,py=a[1]+(b[1]-a[1])*t;Object.values(latestStrokes||{}).forEach(st=>{if(!st||Number(st.epoch)!==currentBoardEpoch||removeIds.has(st.id)||tasMode&&!tasAdapter?.mayErase(st.id))return;const pts=tasMode?(st.points||[]).map(displayPoint):(st.points||[]);for(let i=0;i<pts.length-1;i++){if(segDist(px,py,pts[i][0],pts[i][1],pts[i+1][0],pts[i+1][1])<=10+(Number(st.width)||5)/2){removeIds.add(st.id);break}}})}
  if(!removeIds.size)return;const backup={},patch={};removeIds.forEach(id=>{backup[id]=latestStrokes[id];delete latestStrokes[id];patch[id]=null});renderBoard();try{await ink.updateMany(patch)}catch(e){Object.assign(latestStrokes,backup);renderBoard();console.warn(e)}
 }
 async function undoLastStroke(){
- if(activeStroke){delete latestStrokes[activeStroke.id];activeStroke=null;renderBoard();return}
+ if(activeStroke){const id=activeStroke.id;delete latestStrokes[id];activeStroke=null;renderBoard();if(tasMode&&sessionConnected)await ink.remove(id).catch(()=>{});return}
  const mine=Object.values(latestStrokes||{}).filter(st=>st&&Number(st.epoch)===currentBoardEpoch&&(st.authorId===(participantId||browserClientId)||st.authorId===participantId));
  if(!mine.length)return;mine.sort((a,b)=>Number(b.createdAt||b.rev||0)-Number(a.createdAt||a.rev||0));const st=mine[0];delete latestStrokes[st.id];renderBoard();if(sessionConnected)await ink.remove(st.id).catch(console.warn)
 }
 document.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||String(e.key).toLowerCase()!=='z')return;const tag=e.target?.tagName;if(tag==='INPUT'||tag==='TEXTAREA'||e.target?.isContentEditable)return;e.preventDefault();undoLastStroke()});
-$('#boardClear').onclick=async()=>{if(participantRole!=='teacher'||!sessionConnected)return;await clearSharedBoardForSwitch()};
+$('#boardClear').onclick=async()=>{if(tasMode){if(tasAdapter?.canInk()&&(tasAdapter.teacher||tasAdapter.stream()==='personal'))await tasAdapter.drawing.clear().catch(()=>{});return}if(participantRole!=='teacher'||!sessionConnected)return;await clearSharedBoardForSwitch()};
 function renderTeacherCursor(cur){if(!cur||participantRole==='teacher'||!sessionConnected){teacherCursor.classList.remove('show');return}teacherCursor.style.left=`${Number(cur.x)||0}px`;teacherCursor.style.top=`${Number(cur.y)||0}px`;teacherCursor.querySelector('span').textContent=cur.name||'Учитель';teacherCursor.classList.add('show')}
 window.addEventListener('resize',()=>requestAnimationFrame(renderBoard));
 new ResizeObserver(()=>requestAnimationFrame(renderBoard)).observe(document.body);
 function initToolbarDrag(){
  const bar=$('#boardToolbar'),head=$('#boardHead');let drag=null;
- try{const saved=JSON.parse(localStorage.getItem(TOOLBAR_POSITION_KEY)||"null");if(saved){bar.style.left=saved.left+"px";bar.style.top=saved.top+"px";bar.style.bottom="auto"} }catch{}
+ try{const saved=tasMode?null:JSON.parse(localStorage.getItem(TOOLBAR_POSITION_KEY)||"null");if(saved){bar.style.left=saved.left+"px";bar.style.top=saved.top+"px";bar.style.bottom="auto"} }catch{}
  head.addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;drag={id:e.pointerId,dx:e.clientX-bar.getBoundingClientRect().left,dy:e.clientY-bar.getBoundingClientRect().top};head.setPointerCapture(e.pointerId)});
  head.addEventListener("pointermove",e=>{if(!drag||drag.id!==e.pointerId)return;const r=bar.getBoundingClientRect(),left=Math.max(0,Math.min(innerWidth-r.width,e.clientX-drag.dx)),top=Math.max(0,Math.min(innerHeight-r.height,e.clientY-drag.dy));bar.style.left=left+"px";bar.style.top=top+"px";bar.style.bottom="auto"});
- head.addEventListener("pointerup",e=>{if(!drag)return;const r=bar.getBoundingClientRect();localStorage.setItem(TOOLBAR_POSITION_KEY,JSON.stringify({left:r.left,top:r.top}));drag=null});
+ head.addEventListener("pointerup",e=>{if(!drag)return;const r=bar.getBoundingClientRect();if(!tasMode)localStorage.setItem(TOOLBAR_POSITION_KEY,JSON.stringify({left:r.left,top:r.top}));drag=null});
 }
 initToolbarDrag();
 
@@ -1117,7 +1129,7 @@ $('#modebar').addEventListener('click',e=>{
 function showMap(sync=true){currentStation=null;$('#mapView').classList.remove('hidden');$('#stationView').classList.add('hidden');$('#randomBtn').classList.add('hidden');teacherCursor.classList.remove('show');if(sessionConnected)$('#boardToolbar').classList.remove('hidden');if(sync)shareCurrentUi({screen:'map',stationId:''});scrollTo({top:0,behavior:'smooth'})}
 function openStation(id,sync=true,mode='show'){currentStation=STATIONS.find(s=>s.id===id);if(!currentStation)return;demoStep=0;practiceIndex=0;practiceItems=[];xrayIndex=0;bossStep=0;firstMoveStep=0;transferSolved=false;$('#mapView').classList.add('hidden');$('#stationView').classList.remove('hidden');$('#randomBtn').classList.remove('hidden');$('#stationTitle').textContent=currentStation.title;$('#stationDesc').textContent=currentStation.desc;$('#stationMascot').textContent=currentStation.mascot;if(sessionConnected)$('#boardToolbar').classList.remove('hidden');if(sync)setMode(mode,true);else currentMode=mode;scrollTo({top:0,behavior:'smooth'});requestAnimationFrame(renderBoard)}
 function setMode(mode,sync=true){
- if(!currentStation)return;
+ if(!currentStation)return;if(tasMode){practiceSeed=0;practiceCount=0;tasTransformChoice=null;}
  if(!['show','guided','self'].includes(mode))mode='show';
  currentMode=mode;
  demoStep=0;practiceIndex=0;practiceItems=[];locked=false;bossStep=0;firstMoveStep=0;transferSolved=false;
@@ -1168,16 +1180,32 @@ function renderSelf(){
  renderPracticeCard(false);
 }
 function practiceShape(item){return String(item?.formula||'').replace(/\d+(?:[.,]\d+)?/g,'#').replace(/−#/g,'±#')+'|'+String(item?.prompt||'')}
-function preparePractice(n){
+function freshSeed(){let seed=crypto.getRandomValues(new Uint32Array(1))[0];return seed||1;}
+function withCurriculumSeed(seed,fn){
+ const priorRandom=curriculumRandom,savedDecks=Object.fromEntries(Object.entries(generatorDecks).map(([k,v])=>[k,v.slice()]));curriculumRandom=tasApi.algebraSeededRandom(seed);
+ try{return fn()}finally{curriculumRandom=priorRandom;for(const k of Object.keys(generatorDecks))delete generatorDecks[k];Object.assign(generatorDecks,savedDecks)}
+}
+function preparePractice(n,givenSeed=null){
+ if(tasMode){practiceSeed=givenSeed??freshSeed();practiceCount=n;return withCurriculumSeed(practiceSeed,()=>buildPractice(n));}
+ return buildPractice(n);
+}
+function uniquePracticeItem(item){
+ if(!item||!Array.isArray(item.options)||item.options.length!==4||new Set(item.options).size!==4||item.options.filter(x=>x===item.correct).length!==1)return false;
+ const expected=tasApi.algebraGuideChoiceSignature(item.correct),original=tasApi.algebraGuideChoiceSignature(item.formula);
+ if(expected!==null&&(original!==null&&original!==expected||item.options.some(x=>x!==item.correct&&tasApi.algebraGuideChoiceSignature(x)===expected)))return false;
+ return true;
+}
+function buildPractice(n){
  practiceIndex=0;
  if(currentStation?.id)generatorDecks[currentStation.id]=[];
  const items=[],shapeCounts=new Map();let tries=0,lastShape='';
  while(items.length<n&&tries<n*30){
-  tries++;const item=currentStation.generator();if(!item)continue;const shape=practiceShape(item),count=shapeCounts.get(shape)||0;
+  tries++;const item=currentStation.generator();if(!item||tasMode&&!uniquePracticeItem(item))continue;const shape=practiceShape(item),count=shapeCounts.get(shape)||0;
   if((shape===lastShape||count>=Math.ceil(n/4))&&tries<n*20)continue;
   items.push(item);shapeCounts.set(shape,count+1);lastShape=shape;
  }
- while(items.length<n)items.push(currentStation.generator());
+ if(tasMode){while(items.length<n&&tries<n*100){tries++;const item=currentStation.generator();if(uniquePracticeItem(item))items.push(item)}if(items.length!==n)throw Error('Не удалось создать однозначный учебный пример');}
+ else while(items.length<n)items.push(currentStation.generator());
  practiceItems=items;
 }
 function dotsHTML(){return `<div class="dots">${practiceItems.map((_,i)=>`<span class="dot ${i<practiceIndex?'done':i===practiceIndex?'current':''}"></span>`).join('')}</div>`}
@@ -1190,7 +1218,7 @@ function renderPracticeCard(guided){
  $('#nextPractice').onclick=()=>{
   if(guided){
     if(currentStation.special==='firstmove'){renderFirstMovePractice(true);return}
-    practiceItems=[currentStation.generator()];practiceIndex=0;
+    if(tasMode)preparePractice(1);else{practiceItems=[currentStation.generator()];practiceIndex=0;}
   }else practiceIndex++;
   if(practiceIndex>=practiceItems.length){finishPractice();shareCurrentUi({practiceIndex,practiceItems,choice:null});return}
   renderPracticeCard(guided);shareCurrentUi({practiceIndex,practiceItems,choice:null});
@@ -1198,15 +1226,17 @@ function renderPracticeCard(guided){
 }
 function checkOption(btn,item,guided){if(locked)return;const val=btn.dataset.value,ok=val===item.correct;const fb=$('#feedback');if(ok){locked=true;btn.classList.add('correct');fb.className='feedback good';fb.innerHTML=`✅ ${item.explain}${item.after?`<br><b>После шага:</b> ${item.after}`:''}`;$$('.option',$('#optionGrid')).forEach(b=>b.disabled=true);$('#nextPractice').classList.remove('hidden');shareCurrentUi({practiceIndex,practiceItems,choice:{scope:'practice',value:val,ok:true,message:fb.innerHTML}})}else{btn.classList.add('wrong');fb.className='feedback bad';fb.textContent='Пока нет. Подумай: что является самым внешним препятствием? Ошибка не заканчивает пример — пробуй ещё.';shareCurrentUi({practiceIndex,practiceItems,choice:{scope:'practice',value:val,ok:false,message:fb.innerHTML}});setTimeout(()=>btn.classList.remove('wrong'),450)}}
 function finishPractice(){
- $('#mainLesson').innerHTML=`${metaphorHTML()}<div class="formulaStage"><div style="text-align:center"><div style="font-size:64px">🍍</div><h2 style="margin:8px 0">Серия закончена</h2><p style="font-weight:800;color:#55758a">Можно повторить эту станцию, перейти в «Покажи» или выбрать другой навык на карте.</p></div></div><div class="lessonActions"><button class="actionBtn yellow" id="againBtn">Ещё 15</button><button class="actionBtn" id="mapBtn2">На карту</button></div>`;$('#sideLesson').innerHTML='<h3>Не оценка, а тренировка</h3><p class="legend">Здесь нет итогового балла: цель — довести преобразование до автоматизма.</p>';$('#againBtn').onclick=()=>renderSelf();$('#mapBtn2').onclick=showMap}
+ $('#mainLesson').innerHTML=`${metaphorHTML()}<div class="formulaStage"><div style="text-align:center"><div style="font-size:64px">🍍</div><h2 style="margin:8px 0">Серия закончена</h2><p style="font-weight:800;color:#55758a">Можно повторить эту станцию, перейти в «Покажи» или выбрать другой навык на карте.</p></div></div><div class="lessonActions"><button class="actionBtn yellow" id="againBtn">Ещё 15</button><button class="actionBtn" id="mapBtn2">На карту</button></div>`;$('#sideLesson').innerHTML='<h3>Не оценка, а тренировка</h3><p class="legend">Здесь нет итогового балла: цель — довести преобразование до автоматизма.</p>';$('#againBtn').onclick=()=>{renderSelf();if(tasMode)shareCurrentUi({practiceIndex,choice:null});};$('#mapBtn2').onclick=showMap}
 
 // Реальное перетаскивание для станции переноса.
 function renderTransferDrag(){
- const b=ri(3,12),a=ri(2,8),x=ri(2,8),c=a*x+b;
+ if(tasMode&&!practiceSeed)practiceSeed=freshSeed();
+ const draw=()=>{const b=ri(3,12),a=ri(2,8),x=ri(2,8);return {a,b,c:a*x+b}};
+ const {b,a,c}=tasMode?withCurriculumSeed(practiceSeed,draw):draw();
  $('#mainLesson').innerHTML=`${metaphorHTML()}<p class="prompt">Перетащи <b>+${b}</b> через знак «=» на правую сторону.</p><div class="formulaStage"><div class="dragArea"><div class="dropSide" id="leftDrop"><span class="term">${a}x</span><span class="term" id="dragTerm" draggable="true">+${b}</span></div><span class="eqMark">=</span><div class="dropSide" id="rightDrop"><span class="term">${c}</span></div></div></div><div class="feedback info" id="feedback">При переносе мы покажем настоящее действие: вычесть ${b} из обеих частей.</div>`;
  $('#sideLesson').innerHTML=`<h3>⛴️ Паром</h3><div class="whyBox"><b>Метафора:</b> +${b} переплывёт через «=» и станет −${b}.<br><br><b>Математика:</b> из обеих частей вычитается ${b}.</div><p class="legend">Можно тащить мышью. На сенсорном экране нажми на +${b}, затем на правую сторону.</p>`;
  const term=$('#dragTerm'),right=$('#rightDrop');let selected=false;
- function success(){if(selected==='done')return;selected='done';transferSolved=true;term.textContent=`−${b}`;right.appendChild(term);$('#feedback').className='feedback good';$('#feedback').innerHTML=`✅ Сначала: ${a}x+${b}−${b}=${c}−${b}. После сокращения: <b>${a}x=${c-b}</b>.`;toast('Перешёл через = → знак изменился, потому что мы выполнили обратное действие с обеими частями.');shareCurrentUi({transferSolved:true})}
+ function success(){if(selected==='done')return;selected='done';transferSolved=true;term.textContent=`−${b}`;right.appendChild(term);$('#feedback').className='feedback good';$('#feedback').innerHTML=`✅ Сначала: ${a}x+${b}−${b}=${c}−${b}. После сокращения: <b>${a}x=${c-b}</b>.`;if(!tasMode||!applyingRemote){toast('Перешёл через = → знак изменился, потому что мы выполнили обратное действие с обеими частями.');shareCurrentUi({transferSolved:true})}}
  term.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/plain','term')});
  right.addEventListener('dragover',e=>{e.preventDefault();right.classList.add('over')});right.addEventListener('dragleave',()=>right.classList.remove('over'));right.addEventListener('drop',e=>{e.preventDefault();right.classList.remove('over');success()});
  term.addEventListener('click',()=>{selected=true;term.style.outline='3px solid #e0b600'});right.addEventListener('click',()=>{if(selected===true)success()});if(transferSolved)success();
@@ -1248,15 +1278,21 @@ function renderTransformChallenge({chain,step,onStep,setStep,title,subtitle,scop
  const opts=transformOptions(expected,(title.length+step*7));
  $('#mainLesson').innerHTML=`${metaphorHTML()}${showSelect}<div class="practiceTop"><div class="counter">${title} · шаг ${step+1}/${chain.steps.length}</div></div><p class="prompt">${subtitle||`Цель — выразить ${chain.target||'нужную величину'}. Какое действие логично сделать СЕЙЧАС?`}</p><div class="formulaStage" id="transformFormula">${F(formula)}</div><div class="optionGrid" id="transformOptions">${opts.map(o=>`<button class="option" type="button" data-value="${esc(o)}">${o}</button>`).join('')}</div><div class="feedback info" id="transformFeedback">${guided?`Подсказка: ${caption}`:'Смотри только на текущую формулу. Не пытайся перепрыгнуть через несколько преобразований.'}</div>`;
  $('#sideLesson').innerHTML=`<h3>🧱 Цепочка преобразований</h3><div class="history">${chain.steps.map((st,i)=>`<div class="historyItem ${i<step?'done':i===step?'active':''}">${i+1}. ${i<step?st[0]:'?'}</div>`).join('')}</div><div class="whyBox"><b>Сейчас:</b><br>${step===0?'Определи самое внешнее препятствие.':`Формула уже изменилась. Следующий выбор делаем из нового вида.`}</div>`;
- $$('.option',$('#transformOptions')).forEach(btn=>btn.onclick=()=>{
+ function transformFeedback(btn,remote=false){
   const ok=btn.dataset.value===expected,fb=$('#transformFeedback');
-  if(!ok){btn.classList.add('wrong');fb.className='feedback bad';fb.textContent='Этот шаг сейчас не снимает ближайшее препятствие. Формула остаётся прежней — выбери другое действие.';shareCurrentUi({choice:{scope,value:btn.dataset.value,ok:false,message:fb.innerHTML}});setTimeout(()=>btn.classList.remove('wrong'),450);return}
+  if(!ok){btn.classList.add('wrong');fb.className='feedback bad';fb.textContent='Этот шаг сейчас не снимает ближайшее препятствие. Формула остаётся прежней — выбери другое действие.';if(!remote)shareCurrentUi({choice:{scope,value:btn.dataset.value,ok:false,message:fb.innerHTML}});setTimeout(()=>btn.classList.remove('wrong'),450);return}
   $$('.option',$('#transformOptions')).forEach(b=>b.disabled=true);btn.classList.add('correct');fb.className='feedback good';fb.innerHTML=`✅ <b>${expected}</b><br>${caption}<br><span style="opacity:.8">${why}</span>`;
   const stage=$('#transformFormula');stage.animate([{transform:'scale(1)'},{transform:'scale(1.035)'},{transform:'scale(1)'}],{duration:420});
-  setTimeout(()=>{stage.innerHTML=F(nextFormula);stage.animate([{opacity:.25,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:330})},180);
+  if(!remote)setTimeout(()=>{if(!tasMode||stage.isConnected){stage.innerHTML=F(nextFormula);stage.animate([{opacity:.25,transform:'translateY(5px)'},{opacity:1,transform:'translateY(0)'}],{duration:330})}},180);
+  if(remote){stage.innerHTML=F(nextFormula);if(tasAdapter?.canWrite()){
+    const next=document.createElement('button');next.type='button';next.className='actionBtn yellow';next.textContent='Следующий шаг';next.onclick=()=>{setStep(step+1);onStep();shareCurrentUi({choice:null})};fb.append(document.createElement('br'),next);
+   }return;}
   shareCurrentUi({choice:{scope,value:btn.dataset.value,ok:true,message:fb.innerHTML}});
-  setTimeout(()=>{setStep(step+1);onStep();shareCurrentUi({choice:null})},guided?1050:850);
- });
+  const actionScope=tasScopeEpoch,actionStation=currentStation?.id,actionMode=currentMode;
+  setTimeout(()=>{if(tasMode&&(tasScopeEpoch!==actionScope||currentStation?.id!==actionStation||currentMode!==actionMode||!tasAdapter?.canWrite()||!stage.isConnected))return;setStep(step+1);onStep();shareCurrentUi({choice:null})},guided?1050:850);
+ }
+ $$('.option',$('#transformOptions')).forEach(btn=>btn.onclick=()=>transformFeedback(btn));
+ if(tasMode)tasTransformChoice=index=>{const btn=$$('.option',$('#transformOptions'))[index];if(btn)transformFeedback(btn,true)};
 }
 
 function renderXrayChallenge(guided=false){
@@ -1303,7 +1339,63 @@ function renderBossPractice(guided=false){
  });
 }
 
+function tasUiSnapshot(extra={}){
+ if(!currentStation)return tasApi.createAlgebraGuideUi();
+ let choice=null;
+ if(extra.choice){const scope=extra.choice.scope,grid=scope==='practice'?$('#optionGrid'):$('#transformOptions');const options=grid?[...grid.querySelectorAll('button')]:[];const option=options.findIndex(b=>(b.dataset.value||b.dataset.v)===extra.choice.value);if(option<0)throw Error('Недоступная учебная опция');choice={scope,option};}
+ const ui={screen:'station',stationId:currentStation.id,mode:currentMode,demoStep,xrayIndex,bossIndex,bossStep,firstMoveIndex,firstMoveStep,practiceIndex,seed:practiceSeed,count:practiceCount,choice,transferSolved};
+ if(!tasApi.validAlgebraGuideUi(ui))throw Error('Некорректное состояние станции');return ui;
+}
+const pendingUi=[];let tasNotice=null,lastTasStatus='syncing',tasError=false;
+const tasStatusLabels={syncing:'TAS · Восстанавливаем урок…',ready:'TAS · Сохранено',pending:'TAS · Сохранение…',offline:'TAS · Нет связи',conflict:'TAS · Не сохранено',blocked:'TAS · Доступ закрыт',closed:'TAS · Урок закрыт'};
+function updateTasStatus(){if(!tasNotice)return;tasNotice.textContent=['blocked','closed','offline'].includes(lastTasStatus)?tasStatusLabels[lastTasStatus]:tasError?'TAS · Не сохранено':pendingUi.length&&lastTasStatus==='ready'?tasStatusLabels.pending:tasAdapter?.inspection&&lastTasStatus==='ready'?'TAS · Только просмотр':tasStatusLabels[lastTasStatus]||tasStatusLabels.syncing;}
+function reflectTas(){
+ if(!tasMode)return;const allow=!tasBusy&&!!tasAdapter?.canWrite(),canInk=!tasBusy&&!pendingUi.length&&!!tasAdapter?.canInk();$('#mapView').inert=!allow;$('#stationView').inert=!allow;$('#homeBtn').disabled=!allow;$('#randomBtn').disabled=!allow;
+ $('#boardToolbar').classList.toggle('hidden',!canInk);$('#boardClear').classList.toggle('hidden',!canInk||!tasAdapter.teacher&&tasAdapter.stream()==='shared');
+ if(!canInk){activeStroke=null;eraseLast=null;setBoardTool('cursor')}
+ document.querySelectorAll('[data-tas-scope]').forEach(b=>b.setAttribute('aria-pressed',String(tasAdapter?.stream()===b.dataset.tasScope)));
+}
+function sameTasUi(a,b){return !!a&&Object.keys(tasApi.createAlgebraGuideUi()).every(k=>k==='choice'?a.choice?.scope===b.choice?.scope&&a.choice?.option===b.choice?.option:a[k]===b[k]);}
+function renderTasUi(ui,force=false){
+ if(!force&&sameTasUi(lastTasUi,ui))return;
+ lastTasUi=structuredClone(ui);applyingRemote=true;tasTransformChoice=null;
+ try{
+  if(ui.screen==='map'){practiceSeed=practiceCount=0;showMap(false);return;}
+  const stationChanged=currentStation?.id!==ui.stationId;if(stationChanged)openStation(ui.stationId,false,ui.mode);else currentMode=ui.mode;
+  demoStep=ui.demoStep;xrayIndex=ui.xrayIndex;bossIndex=ui.bossIndex;bossStep=ui.bossStep;firstMoveIndex=ui.firstMoveIndex;firstMoveStep=ui.firstMoveStep;transferSolved=ui.transferSolved;
+  practiceSeed=ui.seed;practiceCount=ui.count;practiceItems=[];if(ui.count)preparePractice(ui.count,ui.seed);practiceIndex=ui.practiceIndex;
+  renderCurrentModeFromState();
+  if(ui.choice){if(ui.choice.scope==='practice'){
+    const btn=$$('.option',$('#optionGrid'))[ui.choice.option],item=practiceItems[practiceIndex];if(btn&&item)checkOption(btn,item,currentMode==='guided');
+   }else tasTransformChoice?.(ui.choice.option);}
+ }finally{applyingRemote=false;reflectTas();}
+}
+function acceptTasState(state){
+ if(currentBoardEpoch!==state.boardEpoch){currentBoardEpoch=state.boardEpoch;activeStroke=null;eraseLast=null;latestStrokes={};renderBoard();}
+ renderTasUi(pendingUi.at(-1)?.ui||state.ui);
+}
+function sendTasUi(ui){
+ if(!tasAdapter?.canWrite())return Promise.resolve();
+ tasError=false;lastTasUi=structuredClone(ui);const entry={ui,promise:null};pendingUi.push(entry);updateTasStatus();reflectTas();
+ entry.promise=tasAdapter.action({type:'ui',ui}).catch(()=>{tasError=true;toast('Действие не сохранено в TAS.');}).finally(()=>{const i=pendingUi.indexOf(entry);if(i>=0)pendingUi.splice(i,1);if(!pendingUi.length)renderTasUi(tasAdapter.read().ui,tasError);updateTasStatus();reflectTas();});return entry.promise;
+}
 showMap();
+if(tasMode){
+ hideOverlays();for(const id of ['collabLaunch','roleOverlay','teacherOverlay','teacherChoiceOverlay','studentOverlay','participantsOverlay','participantsBtn','changeStudentBtn']){const el=$('#'+id);el.hidden=true;el.inert=true;el.style.display='none'}
+ $('#collabPanel').classList.remove('hidden');$('#collabWho').textContent='TAS';tasNotice=document.createElement('span');tasNotice.dataset.tasStatus='';tasNotice.setAttribute('role','status');$('#collabPanel').append(tasNotice);updateTasStatus();
+ const choices=document.createElement('span');choices.hidden=true;choices.style.display='none';$('#collabPanel').append(choices);
+ for(const [which,label] of [['shared','Общий экран'],['personal','Свой экран']]){const button=document.createElement('button');button.type='button';button.className='collabMiniBtn';button.dataset.tasScope=which;button.textContent=label;button.onclick=async()=>{if(!tasAdapter||tasBusy||tasAdapter.stream()===which)return;tasBusy=true;tasScopeEpoch++;reflectTas();await Promise.all(pendingUi.map(x=>x.promise));activeStroke=null;eraseLast=null;lastTasUi=null;setBoardTool('cursor');tasAdapter.choose(which);tasBusy=false;reflectTas();};choices.append(button)}
+ reflectTas();void(async()=>{try{
+  const [{acceptTasLessonChannel},api]=await Promise.all([import('../../shared/interactive/v1/tas-lesson-channel.mjs'),import('../../shared/interactive/v1/algebra-guide-tas-adapter.mjs')]);tasApi=api;
+  window.removeEventListener('message',captureTasEvent);const channel=await acceptTasLessonChannel({initialEvent:earlyTasEvent});earlyTasEvent=null;
+  participantRole=channel.role;participantId=channel.role==='teacher'?'teacher':'student-'+channel.session.participantSlot;participantName=channel.role==='teacher'?'Учитель':'Ученик '+channel.session.participantSlot;$('#collabWho').textContent=participantName;
+  tasAdapter=api.createAlgebraGuideTasAdapter({channel,createState:()=>({boardEpoch:0,ui:api.createAlgebraGuideUi()}),onState:acceptTasState,onStatus(value){lastTasStatus=value.state;sessionConnected=['ready','pending','conflict'].includes(lastTasStatus);if(!sessionConnected)tasScopeEpoch++;updateTasStatus();reflectTas()},onError(){tasError=true;sessionConnected=!!tasAdapter?.canWrite();updateTasStatus();reflectTas()},onCursor(v){if(v){const[w,h]=documentSize();renderTeacherCursor({x:v.x*w,y:v.y*h});}else renderTeacherCursor(null)}});
+  ink={set:(id,value)=>tasAdapter.drawing.set(id,value),updateMany:v=>tasAdapter.drawing.updateMany(v),remove:id=>tasAdapter.drawing.updateMany({[id]:null})};tasAdapter.drawing.subscribeSnapshot(s=>{latestStrokes=s.val();currentBoardEpoch=tasAdapter.read().boardEpoch;renderBoard()});
+  if(!tasAdapter.teacher&&!tasAdapter.inspection&&channel.session.mode!=='personal'){choices.hidden=false;choices.style.display='inline-flex'}
+  if(tasAdapter.canWrite()&&tasAdapter.read().ui.choice)renderTasUi(tasAdapter.read().ui,true);
+  window.addEventListener('pointermove',e=>{if(boardTool==='cursor'){const[w,h]=documentSize();tasAdapter.cursor(e.pageX/w,e.pageY/h,Date.now(),'document')}},{passive:true});window.addEventListener('pagehide',()=>tasAdapter.close(),{once:true});reflectTas();updateTasStatus();
+ }catch{window.removeEventListener('message',captureTasEvent);try{earlyTasEvent?.ports?.[0]?.close()}catch{}sessionConnected=false;tasNotice.textContent='Не удалось подтвердить урок в TAS. Вернитесь в кабинет.';reflectTas()}})();
+}
 })();
 </script>
 </body>
