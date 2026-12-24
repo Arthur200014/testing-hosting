@@ -9,6 +9,10 @@ export type StudioRendererProps={
  onAnswerChange?:(blockId:string,rawText:string)=>void;
  readOnly?:boolean;
  readOnlyParameters?:boolean;
+ readOnlyAnswers?:boolean;
+ readOnlyNavigation?:boolean;
+ pageId?:string;
+ onPage?:(pageId:string)=>void;
  onParameter?:(blockId:string,value:number)=>void;
  parameterValues?:Readonly<Record<string,number>>;
 };
@@ -101,7 +105,7 @@ type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
  theory:({block})=><section data-studio-block="theory" aria-label="Теория" style={card}><p style={textStyle}>{block.config.text}</p></section>,
  graph:({block,parameterValues,onParameter,readOnly,readOnlyParameters})=><Graph key={JSON.stringify(block.config.parameter??null)} block={block} remembered={parameterValues&&Object.hasOwn(parameterValues,block.id)?parameterValues[block.id]:undefined} onParameter={onParameter} readOnly={readOnly||readOnlyParameters}/>,
- 'numeric-question':({block,mode,onAnswer,answerValues,onAnswerChange,readOnly})=><Question block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioNumericPrompt&{rubric:StudioRubric}).rubric:undefined} onAnswer={mode==='student'?onAnswer:undefined} answer={answerValues&&Object.hasOwn(answerValues,block.id)?answerValues[block.id]:undefined} onAnswerChange={onAnswerChange} readOnly={readOnly}/>,
+ 'numeric-question':({block,mode,onAnswer,answerValues,onAnswerChange,readOnly,readOnlyAnswers})=><Question block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioNumericPrompt&{rubric:StudioRubric}).rubric:undefined} onAnswer={mode==='student'?onAnswer:undefined} answer={answerValues&&Object.hasOwn(answerValues,block.id)?answerValues[block.id]:undefined} onAnswerChange={onAnswerChange} readOnly={readOnly||readOnlyAnswers}/>,
 };
 function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
@@ -111,18 +115,18 @@ function renderBlock({block,...props}:BlockProps):ReactNode{
  }
 }
 
-export function StudioRenderer({document,mode='teacher-preview',...interaction}:StudioRendererProps){
+export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,readOnlyNavigation,...interaction}:StudioRendererProps){
  const [active,setActive]=useState('');
  const invalid=mode==='student'?validateStudioPublishedView(document):validateStudioDocument(document);
  if(invalid.length)return <p role="alert" data-studio-renderer-error>Урок содержит недопустимые или неполные данные.</p>;
- const page=document.pages.find(entry=>entry.id===active)??document.pages[0];
+ const page=document.pages.find(entry=>entry.id===(pageId??active))??document.pages[0];
  return <article aria-label={document.title} data-studio-renderer={mode} style={stack}>
   <header style={stack}>
    <h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3>
    {mode==='teacher-preview'&&<small style={subtle}>Ответы в предпросмотре не сохраняются.</small>}
   </header>
   {document.pages.length>1&&<nav aria-label="Страницы урока" style={row}>
-   {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} onClick={()=>setActive(item.id)}>Страница {index+1}</button>)}
+   {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
   </nav>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
    {renderBlock({block,mode,...interaction})}

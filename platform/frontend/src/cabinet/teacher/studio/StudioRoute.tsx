@@ -10,6 +10,10 @@ import type {TeacherCabinetController} from '../mount-controller';
 import {createStudioApi,studioError,type StudioApi,type StudioDraft,type StudioLessonRow,type StudioVersion} from './studio-api';
 import {blockLabels,StudioBlockFields} from './StudioBlocks';
 import {StudioAssign} from './StudioAssign';
+import {StudioHistory} from './StudioHistory';
+import {StudioSharedTeacherLauncher} from './StudioSharedTeacherLauncher';
+import {TeacherStudioLiveRoute} from './TeacherStudioLiveRoute';
+import {studioSessionId} from '../../shared/studio/location';
 
 type ReadState<T>={status:'loading'}|{status:'ready';value:T}|{status:'error';message:string};
 type Draft={id:string;document:StudioDocument;draftRevision:number;latestVersion:number|null};
@@ -74,7 +78,7 @@ function OpenStudioDraft({api,lessonId,onBack,host}:{api:StudioApi;lessonId:stri
  </>;
 }
 
-type Modal='preview'|'publish'|'assign'|{version:number};
+type Modal='preview'|'publish'|'assign'|'shared'|'history'|{version:number};
 function PublishedPreview({api,lessonId,number}:{api:StudioApi;lessonId:string;number:number}){
  const [state,setState]=useState<ReadState<StudioVersion>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
@@ -114,11 +118,11 @@ function issueText(code:string){
 function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;host:TeacherCabinetController;onBack:()=>void}){
  const [doc,setDoc]=useState(initial.document),[saved,setSaved]=useState(initial),[pageId,setPageId]=useState(initial.document.pages[0]!.id);
  const [busy,setBusy]=useState<'save'|'publish'|'reload'|null>(null),[conflict,setConflict]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[issues,setIssues]=useState<readonly {code:string;path:string}[]>([]);
- const [modal,setModal]=useState<Modal|null>(null),[assignBusy,setAssignBusy]=useState(false),[newType,setNewType]=useState<StudioBlockType>('theory'),[versionGroup,setVersionGroup]=useState(0);
+ const [modal,setModal]=useState<Modal|null>(null),[assignBusy,setAssignBusy]=useState(false),[sharedBusy,setSharedBusy]=useState(false),[newType,setNewType]=useState<StudioBlockType>('theory'),[versionGroup,setVersionGroup]=useState(0);
  const inFlight=useRef(false),alive=useRef(false),heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{alive.current=true;heading.current?.focus({preventScroll:true});return ()=>{alive.current=false;};},[]);
  const dirty=saved.draftRevision===0||JSON.stringify(doc)!==JSON.stringify(saved.document);
- const mayLeave=()=>!inFlight.current&&!assignBusy&&(!dirty||window.confirm('Покинуть редактор без сохранения изменений?'));
+ const mayLeave=()=>!inFlight.current&&!assignBusy&&!sharedBusy&&(!dirty||window.confirm('Покинуть редактор без сохранения изменений?'));
  useLeaveGuard(host.registerLeaveGuard,mayLeave);
  const pageIndex=Math.max(0,doc.pages.findIndex(p=>p.id===pageId)),page=doc.pages[pageIndex]!;
  const count=doc.pages.reduce((total,p)=>total+p.blocks.length,0);
@@ -205,7 +209,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
    </fieldset>
   </section>
   <section data-tas-surface aria-label="Версии" className="tas-studio-panel">
-   <div className="tas-studio-actions"><h2>Версии</h2>{latest>0&&<Button disabled={!!busy} onClick={()=>setModal('assign')}>Назначить ученику</Button>}</div><p>{latest?'Опубликованные версии сохраняются без изменений.':'После сохранения черновик можно опубликовать. Это ещё не назначает урок ученику.'}</p>
+   <div className="tas-studio-actions"><h2>Версии</h2>{latest>0&&<div className="tas-studio-actions"><Button disabled={!!busy} onClick={()=>setModal('history')}>Назначения и результаты</Button><Button disabled={!!busy} onClick={()=>setModal('assign')}>Назначить ученику</Button><Button disabled={!!busy} onClick={()=>setModal('shared')}>Начать совместный урок</Button></div>}</div><p>{latest?'Опубликованные версии сохраняются без изменений.':'После сохранения черновик можно опубликовать. Это ещё не назначает урок ученику.'}</p>
    {latest>0&&<div className="tas-studio-actions">
     <div className="tas-studio-actions">{Array.from({length:Math.min(6,versionStart)},(_,i)=>versionStart-i).map(version=><Button key={version} disabled={!!busy} onClick={()=>setModal({version})}>Версия {version}</Button>)}</div>
     {latest>6&&<div className="tas-studio-actions">
@@ -223,8 +227,14 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
     <Button variant="primary" disabled={!!busy} onClick={()=>void write('publish')}>{busy==='publish'?'Публикуем…':'Опубликовать версию'}</Button>
    </footer>
   </StudioDialog>}
+  {modal==='history'&&latest>0&&<StudioDialog title="Назначения и результаты" onClose={()=>setModal(null)}>
+   <StudioHistory host={host} studioLessonId={saved.id}/>
+  </StudioDialog>}
   {modal==='assign'&&latest>0&&<StudioDialog title="Назначить урок ученику" busy={assignBusy} onClose={()=>setModal(null)}>
    <StudioAssign host={host} studioLessonId={saved.id} latestVersion={latest} onBusy={setAssignBusy} onAssigned={version=>{setAssignBusy(false);setModal(null);setNotice('Урок назначен. Версия '+version+'.');setError('');}}/>
+  </StudioDialog>}
+  {modal==='shared'&&latest>0&&<StudioDialog title="Совместный урок Studio" busy={sharedBusy} onClose={()=>setModal(null)}>
+   <StudioSharedTeacherLauncher host={host} studioLessonId={saved.id} latestVersion={latest} onBusy={setSharedBusy}/>
   </StudioDialog>}
   {modal&&typeof modal==='object'&&<StudioDialog title={'Опубликованная версия '+modal.version} onClose={()=>setModal(null)}>
    <PublishedPreview api={api} lessonId={saved.id} number={modal.version}/>
@@ -234,14 +244,20 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
 
 export function TeacherStudioRoute({host}:{host:TeacherCabinetController}){
  const api=useMemo(()=>createStudioApi(host.authorizedRequest),[host]);
- const [selected,setSelected]=useState<Selected|null>(null);
+ const [selected,setSelected]=useState<Selected|null>(null),[room,setRoom]=useState(()=>studioSessionId(location.hash));
+ useEffect(()=>{
+  const sync=()=>setRoom(studioSessionId(location.hash));
+  window.addEventListener('hashchange',sync);
+  return ()=>window.removeEventListener('hashchange',sync);
+ },[]);
+ const closeRoom=()=>{if(studioSessionId(location.hash))history.replaceState(history.state,'',location.pathname+location.search);setRoom(null);};
  const back=()=>setSelected(null);
  function start(template:boolean){
   const page=id(),block=id(),document=template?createParameterLesson(page,[block,id(),id()]):createStudioDocument(page,block);
   setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});
  }
  return <div data-tas-studio className="tas-studio">
-  {!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start}/>:selected.kind==='new'?
+  {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start}/>:selected.kind==='new'?
    <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back}/>:
    <OpenStudioDraft key={selected.id} api={api} lessonId={selected.id} host={host} onBack={back}/>}
  </div>;

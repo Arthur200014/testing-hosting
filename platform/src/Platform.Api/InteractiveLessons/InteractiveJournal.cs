@@ -4,6 +4,7 @@ using Npgsql;
 using NpgsqlTypes;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Studio;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.InteractiveLessons;
@@ -64,8 +65,12 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
     }
 
     internal async Task<Session> Create(Guid workspace, CreateRequest request, Guid[] members, CancellationToken ct,
-        RestrictedTeacherClassWrite.Scope? writeScope = null)
+        RestrictedTeacherClassWrite.Scope? writeScope = null, StudioLaunchBinding? studio = null)
     {
+        if(StudioLiveSessionStore.IsNamespace(request.MaterialId)!=(studio is not null) || studio is not null&&
+            (writeScope is null || writeScope.Workspace!=workspace || writeScope.Member!=studio.CreatorMembership ||
+             (writeScope.WorkspaceRole=="owner")!=studio.Owner || writeScope.ClassId!=request.ClassId || writeScope.ClassKind!=request.ClassKind))
+            throw new HubException("ACCESS_DENIED");
         await using var c=await Open(ct);
         await using var tx=await c.BeginTransactionAsync(ct);
         int inserted;
@@ -102,6 +107,12 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
         }
         else
         {
+            if(studio is not null)
+            {
+                var previous=await StudioLiveSessionStore.Read(c,tx,workspace,request.RequestId,ct);
+                if(previous is null || !studio.Owner && previous.CreatorMembership!=studio.CreatorMembership)
+                    throw new HubException("ACCESS_DENIED");
+            }
             await using(var q=new NpgsqlCommand("""
                 SELECT id,material_id,material_version,mode,individual_class_id,group_class_id
                 FROM platform."InteractiveSessions" WHERE workspace_id=@w AND id=@s FOR UPDATE
@@ -124,8 +135,24 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
                 if(!actual.Order().SequenceEqual(members.Order()))throw new HubException("OPERATION_CONFLICT");
             }
         }
+        if(studio is not null)
+            await StudioLiveSessionStore.Bind(c,tx,workspace,expected,members,studio,inserted==1,
+                (clock??TimeProvider.System).GetUtcNow(),ct);
         await tx.CommitAsync(ct);
         return expected;
+    }
+
+    internal async Task<StudioSessionBinding?> GetStudioBinding(Guid workspace, Guid session, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        return await StudioLiveSessionStore.Read(c,null,workspace,session,ct);
+    }
+
+    internal async Task<StudioSessionSummary[]> ListStudio(Guid workspace,string role,Guid member,bool owner,
+        Guid[] individual,Guid[] groups,CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        return await StudioLiveSessionStore.List(c,workspace,role,member,owner,individual,groups,ct);
     }
 
     internal async Task<Session[]> List(Guid workspace, Guid classId, string kind, Guid? member, CancellationToken ct)
@@ -134,7 +161,7 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
         await using var q=new NpgsqlCommand("""
             SELECT s.id,s.material_id,s.material_version,s.mode,s.individual_class_id,s.group_class_id
             FROM platform."InteractiveSessions" s
-            WHERE s.workspace_id=@w AND
+            WHERE s.workspace_id=@w AND s.material_id NOT LIKE 'studio:%' AND
                 ((@kind='individual' AND s.individual_class_id=@class) OR (@kind='group' AND s.group_class_id=@class))
                 AND (@member IS NULL OR EXISTS (SELECT 1 FROM platform."InteractiveParticipants" p
                     WHERE p.workspace_id=s.workspace_id AND p.session_id=s.id AND p.membership_id=@member))
@@ -251,8 +278,14 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
     }
 
     internal async Task<Ack> Append(Guid workspace, Guid session, string stream, Guid actor, Submission request, CancellationToken ct, int attemptSlot=0, bool formulaState=false,
-        RestrictedTeacherClassWrite.Scope? writeScope = null, RestrictedStudentClassWrite.Scope? studentScope = null)
+        RestrictedTeacherClassWrite.Scope? writeScope = null, RestrictedStudentClassWrite.Scope? studentScope = null,
+        StudioSessionWriteScope? studioScope = null)
     {
+        if(studioScope is not null && (studioScope.Teacher
+            ? writeScope is null || writeScope.Member!=actor || writeScope.Workspace!=workspace ||
+              (writeScope.WorkspaceRole=="owner")!=studioScope.Owner
+            : studentScope is null || studentScope.Identity.Member!=actor || studentScope.Identity.Workspace!=workspace ||
+              studentScope.SessionId!=session)) throw new HubException("ACCESS_DENIED");
         var size = Validate(request);
         await using var c = await Open(ct);
         await using var tx = await c.BeginTransactionAsync(ct);
@@ -274,6 +307,8 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
             await RestrictedTeacherClassWrite.RequireAsync(c,tx,writeScope,clock??TimeProvider.System,ct);
         if(studentScope is not null)
             await RestrictedStudentClassWrite.RequireAsync(c,tx,studentScope,clock??TimeProvider.System,ct);
+        if(studioScope is not null)
+            await StudioLiveSessionStore.RequireWriter(c,tx,workspace,session,actor,studioScope,ct);
         int? prior = null;
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
             SELECT revision,kind=@kind AND target=@target AND value=@value AND base_revision=@base

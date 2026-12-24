@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using TestingHosting.Platform.Studio;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.InteractiveLessons;
@@ -41,6 +42,8 @@ internal static class InteractiveMaterialValidatorRegistry
         InteractiveJournal journal,
         CancellationToken cancellationToken)
     {
+        if (StudioLiveSessionStore.IsNamespace(session.MaterialId))
+            return StudioInteractiveEventPolicy.ValidateAsync(session, role, member, stream, request, workspace, journal, cancellationToken);
         if (!Validators.TryGetValue((session.MaterialId, session.MaterialVersion), out var validator))
             throw new HubException("INVALID_EVENT");
 

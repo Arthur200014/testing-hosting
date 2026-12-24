@@ -23,7 +23,10 @@ public sealed partial class TeacherSessionTests
     {
         using var c=factory.CreateClient();
         Assert.Equal(HttpStatusCode.NotFound,(await c.GetAsync("/api/v1/teacher/interactive-lessons/catalog")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound,(await c.PostAsync("/hubs/interactives/negotiate?negotiateVersion=1",null)).StatusCode);
+        // The native Studio feature uses the same origin-checked transport;
+        // legacy material admission stays independently disabled. A bare/no-origin
+        // negotiation must remain forbidden (native scope is tested separately).
+        Assert.Equal(HttpStatusCode.Forbidden,(await c.PostAsync("/hubs/interactives/negotiate?negotiateVersion=1",null)).StatusCode);
     }
 
     [Fact]

@@ -123,15 +123,15 @@ internal static class StudioPersonalEndpoints
             Results.Conflict(new { code = "assignment_conflict" });
     }
 
-    private static async Task<IResult> TeacherList(string classKind, Guid classId, int? offset,
+    private static async Task<IResult> TeacherList(string classKind, Guid classId, int? offset, Guid? studioLessonId,
         ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
     {
         if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
-        if (classKind is not ("individual" or "group") || classId == Guid.Empty || !ValidOffset(offset))
+        if (classKind is not ("individual" or "group") || classId == Guid.Empty || studioLessonId == Guid.Empty || !ValidOffset(offset))
             return BadRequest();
         if (!await ClassBoardAccess.CanAccessAsync(p, "teacher", classKind, classId, db, ct))
             return Results.NotFound();
-        return Page(await StudioPersonalStore.ListTeacher(db, actor, classKind, classId, offset ?? 0, ct), offset ?? 0);
+        return Page(await StudioPersonalStore.ListTeacher(db, actor, classKind, classId, offset ?? 0, ct, studioLessonId), offset ?? 0);
     }
 
     private static async Task<IResult> TeacherDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)

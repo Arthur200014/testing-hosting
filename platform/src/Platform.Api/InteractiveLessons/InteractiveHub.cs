@@ -7,6 +7,7 @@ using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Studio;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.InteractiveLessons;
@@ -59,10 +60,15 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         if (b.Expiry<=clock.GetUtcNow().UtcDateTime ||
             !(await authorization.AuthorizeAsync(b.Principal,null,b.Role)).Succeeded)
             throw new HubException("ACCESS_DENIED");
-        if(!await canary.Allows(b.Workspace,db,Context.ConnectionAborted))
-            throw new HubException("ACCESS_DENIED");
         var session=await journal.Get(b.Workspace,b.SessionId,Context.ConnectionAborted);
-        if (session is null || !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted) ||
+        if(session is null)throw new HubException("ACCESS_DENIED");
+        if(StudioLiveSessionStore.IsNamespace(session.MaterialId))
+        {
+            if(await StudioSessionAccess.Read(b.Principal,b.Role,b.Workspace,b.Member,session,db,journal,Context.ConnectionAborted) is null)
+                throw new HubException("ACCESS_DENIED");
+        }
+        else if(!await canary.Allows(b.Workspace,db,Context.ConnectionAborted) ||
+            !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted) ||
             b.Role=="student" && !await journal.IsParticipant(b.Workspace,b.SessionId,b.Member,Context.ConnectionAborted))
             throw new HubException("ACCESS_DENIED");
         return session;
@@ -120,18 +126,30 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         var stream=ResolveStream(b.Role,b.Member,session.Mode,request.Stream,true,request.Kind);
         var policy = await InteractiveMaterialValidatorRegistry.ValidateAsync(
             session, b.Role, b.Member, stream, request, b.Workspace, journal, Context.ConnectionAborted);
-        var pilot=await db.IsRestrictedWorkspaceAsync(b.Workspace,Context.ConnectionAborted);
+        var studio=StudioLiveSessionStore.IsNamespace(session.MaterialId);
+        var pilot=studio||await db.IsRestrictedWorkspaceAsync(b.Workspace,Context.ConnectionAborted);
         var writeScope=pilot&&b.Role=="teacher"
             ? RestrictedTeacherClassWrite.FromClaims(b.Principal,b.Workspace,session.ClassId,session.ClassKind) : null;
         var studentScope=pilot&&b.Role=="student"
             ? new RestrictedStudentClassWrite.Scope(RealtimeWriteIdentity.FromClaims(b.Principal,b.Workspace),session.ClassId,session.ClassKind,b.SessionId) : null;
-        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,policy.AttemptSlot,policy.FormulaState,writeScope,studentScope);
+        StudioSessionWriteScope? nativeScope=null;
+        if(studio)
+        {
+            if(!Guid.TryParseExact(session.MaterialId.AsSpan(7),"N",out var lesson)||lesson==Guid.Empty)
+                throw new HubException("ACCESS_DENIED");
+            nativeScope=new(lesson,session.MaterialVersion,b.Role=="teacher",b.Principal.FindFirstValue("workspace_role")=="owner");
+            request=StudioInteractiveEventPolicy.Normalize(request);
+        }
+        var ack=await journal.Append(b.Workspace,b.SessionId,stream,b.Member,request,Context.ConnectionAborted,policy.AttemptSlot,policy.FormulaState,writeScope,studentScope,nativeScope);
         await Check(b);
         return ack;
     }
     private async Task<string> ReadStream(Binding b,Session session,string stream)
     {
         var resolved=ResolveStream(b.Role,b.Member,session.Mode,stream,false);
+        if(StudioLiveSessionStore.IsNamespace(session.MaterialId) &&
+            !(resolved=="shared" || b.Role=="student" && stream=="personal" && resolved=="student/"+b.Member.ToString("N")))
+            throw new HubException("ACCESS_DENIED");
         if (b.Role == "teacher" && resolved.StartsWith("student/", StringComparison.Ordinal) &&
             (!Guid.TryParseExact(resolved[8..],"N",out var student) ||
              !await journal.IsParticipant(b.Workspace,b.SessionId,student,Context.ConnectionAborted)))

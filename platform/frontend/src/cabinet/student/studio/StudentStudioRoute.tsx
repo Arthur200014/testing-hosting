@@ -6,6 +6,7 @@ import {StudioRenderer} from '../../shared/studio/renderer';
 import {parseStudioNumericAnswer,type StudioPublishedView} from '../../shared/studio/document';
 import {dateLabel,statusOf,type StudentSessionAdapter} from '../contracts';
 import {createStudentStudioApi,questionIds,type SaveStudioAttempt,type StudentStudioApi,type StudentStudioAssignment,type StudentStudioRow} from './student-studio-api';
+import {StudentStudioLiveList} from './StudentStudioLiveList';
 
 type RegisterExitGuard=(guard:()=>boolean)=>()=>void;
 /** Shared delivery can supply its synchronized view. This component remains the
@@ -30,10 +31,10 @@ function StudentList({api,open}:{api:StudentStudioApi;open:(id:string)=>void}){
   return ()=>controller.abort();
  },[api,offset,reload]);
  return <>
-  <header><h1>Уроки Studio</h1><p>Интерактивные уроки, которые вам назначил преподаватель.</p></header>
   {state.phase==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
   {state.phase==='error'&&<ErrorState>{state.message} <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>}
   {state.phase==='ready'&&<section data-tas-surface className="tas-studio-panel" aria-label="Назначенные уроки">
+   <h2>Назначенные уроки</h2>
    {state.value.items.length?<ul className="tas-studio-rows">{state.value.items.map(row=><li className="tas-studio-actions" key={row.id}>
     <div><strong>{row.title}</strong><p>Версия {row.version} · {statusLabel[row.status]}</p></div>
     <Button aria-label={'Открыть: '+row.title} onClick={()=>open(row.id)}>Открыть</Button>
@@ -147,40 +148,45 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson}:{
  </div>;
 }
 
-function OpenStudentStudio({api,id,back,registerExitGuard,renderLesson}:{api:StudentStudioApi;id:string;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson}){
+function OpenStudentStudio({api,id,back,registerExitGuard,renderLesson,expectedVersion}:{api:StudentStudioApi;id:string;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson;expectedVersion?:number}){
  const [state,setState]=useState<Read<StudentStudioAssignment>>({phase:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
   setState({phase:'loading'});
-  void api.assignment(id,controller.signal).then(value=>{if(!controller.signal.aborted)setState({phase:'ready',value});},caught=>{
+  void api.assignment(id,controller.signal).then(value=>{
+   if(controller.signal.aborted)return;
+   if(expectedVersion!==undefined&&value.version!==expectedVersion){setState({phase:'error',message:'Версия задания не совпадает с версией совместного урока.'});return;}
+   setState({phase:'ready',value});
+  },caught=>{
    if(!controller.signal.aborted)setState({phase:'error',message:statusOf(caught)===404?'В этом кабинете урок недоступен.':'Не удалось открыть урок.'});
   });
   return ()=>controller.abort();
- },[api,id,attempt]);
+ },[api,id,attempt,expectedVersion]);
  if(state.phase==='ready')return <StudioAttemptEditor api={api} initial={state.value} back={back} registerExitGuard={registerExitGuard} renderLesson={renderLesson}/>;
  return <>
   <Button onClick={back}>К списку уроков</Button>
   {state.phase==='loading'?<LoadingState>Открываем урок…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(n=>n+1)}>Повторить</Button></ErrorState>}
  </>;
 }
-export function StudentStudioAttemptRoute({session,assignmentId,back,registerExitGuard,renderLesson}:{session:StudentSessionAdapter;assignmentId:string;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson}){
+export function StudentStudioAttemptRoute({session,assignmentId,back,registerExitGuard,renderLesson,expectedVersion}:{session:StudentSessionAdapter;assignmentId:string;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson;expectedVersion?:number}){
  const snapshot=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
  const api=useMemo(()=>createStudentStudioApi(session),[session]);
  if(snapshot.phase!=='ready'||!snapshot.account)return null;
  return <section className="tas-studio" aria-label="Урок Studio" data-tas-studio-student>
-  <OpenStudentStudio api={api} key={snapshot.account.workspaceId+'/'+snapshot.account.id+'/'+snapshot.sessionVersion+'/'+assignmentId}
-   id={assignmentId} back={back} registerExitGuard={registerExitGuard} renderLesson={renderLesson}/>
+  <OpenStudentStudio api={api} key={snapshot.account.workspaceId+'/'+snapshot.account.id+'/'+snapshot.sessionVersion+'/'+assignmentId+'/'+(expectedVersion??'personal')}
+   id={assignmentId} back={back} registerExitGuard={registerExitGuard} renderLesson={renderLesson} expectedVersion={expectedVersion}/>
  </section>;
 }
-export function StudentStudioRoute({session,registerExitGuard,initialAssignment,onBackToList}:{session:StudentSessionAdapter;registerExitGuard:RegisterExitGuard;initialAssignment?:string;onBackToList:()=>void}){
+export function StudentStudioRoute({session,registerExitGuard,initialAssignment,onBackToList,openRoom}:{session:StudentSessionAdapter;registerExitGuard:RegisterExitGuard;initialAssignment?:string;onBackToList:()=>void;openRoom?:(id:string)=>void}){
  const snapshot=useSyncExternalStore(session.subscribe,session.getSnapshot,session.getSnapshot);
  if(snapshot.phase!=='ready'||!snapshot.account)return null;
- return <StudentStudio key={snapshot.account.workspaceId+'/'+snapshot.account.id+'/'+snapshot.sessionVersion+'/'+(initialAssignment??'list')} session={session} registerExitGuard={registerExitGuard} initialAssignment={initialAssignment} onBackToList={onBackToList}/>;
+ return <StudentStudio key={snapshot.account.workspaceId+'/'+snapshot.account.id+'/'+snapshot.sessionVersion+'/'+(initialAssignment??'list')} session={session} registerExitGuard={registerExitGuard} initialAssignment={initialAssignment} onBackToList={onBackToList} openRoom={openRoom}/>;
 }
-function StudentStudio({session,registerExitGuard,initialAssignment,onBackToList}:{session:StudentSessionAdapter;registerExitGuard:RegisterExitGuard;initialAssignment?:string;onBackToList:()=>void}){
+function StudentStudio({session,registerExitGuard,initialAssignment,onBackToList,openRoom}:{session:StudentSessionAdapter;registerExitGuard:RegisterExitGuard;initialAssignment?:string;onBackToList:()=>void;openRoom?:(id:string)=>void}){
  const api=useMemo(()=>createStudentStudioApi(session),[session]),[selected,setSelected]=useState(initialAssignment??'');
  return <section className="tas-studio" aria-label="Уроки Studio" data-tas-studio-student>{selected?
   <OpenStudentStudio api={api} key={selected} id={selected} back={()=>{setSelected('');onBackToList();}} registerExitGuard={registerExitGuard}/>:
-  <StudentList api={api} open={setSelected}/>}
+  <><header><h1>Уроки Studio</h1><p>Интерактивные уроки, которые вам назначил преподаватель.</p></header>
+   {openRoom&&<StudentStudioLiveList session={session} open={openRoom}/>}<StudentList api={api} open={setSelected}/></>}
  </section>;
 }

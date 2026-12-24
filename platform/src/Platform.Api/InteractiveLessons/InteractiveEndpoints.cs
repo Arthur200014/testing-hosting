@@ -6,6 +6,7 @@ using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Studio;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.InteractiveLessons;
@@ -50,6 +51,19 @@ internal static class InteractiveEndpoints
                     classes.Where(x=>x.Kind=="individual").Select(x=>x.Id).ToArray(),
                     classes.Where(x=>x.Kind=="group").Select(x=>x.Id).ToArray(),ct));
             }).RequireAuthorization("teacher");
+        // Native Studio shares the existing hub's transport but has an
+        // independent strict session/binding/assignment admission check.
+        StudioRealtimeEndpoints.Map(app);
+        var allowed = StartupConfiguration.GetAllowedOrigins(app.Configuration);
+        app.Use(async (http,next) =>
+        {
+            if (http.Request.Path.StartsWithSegments(Path) &&
+                (!http.Request.Headers.TryGetValue("Origin",out var origin) || origin.Count != 1 ||
+                 !allowed.Contains(origin.ToString(),StringComparer.Ordinal)))
+            { http.Response.StatusCode=403;return; }
+            await next(http);
+        });
+        app.MapHub<InteractiveHub>(Path,options=>options.Transports=HttpTransportType.WebSockets);
         if (!enabled) return;
         app.Use(async (http,next) =>
         {
@@ -63,16 +77,6 @@ internal static class InteractiveEndpoints
             {http.Response.StatusCode=404;return;}
             await next(http);
         });
-        var allowed = StartupConfiguration.GetAllowedOrigins(app.Configuration);
-        app.Use(async (http,next) =>
-        {
-            if (http.Request.Path.StartsWithSegments(Path) &&
-                (!http.Request.Headers.TryGetValue("Origin",out var origin) || origin.Count != 1 ||
-                 !allowed.Contains(origin.ToString(),StringComparer.Ordinal)))
-            { http.Response.StatusCode=403;return; }
-            await next(http);
-        });
-        app.MapHub<InteractiveHub>(Path,options=>options.Transports=HttpTransportType.WebSockets);
         var teachers=app.MapGroup("/api/v1/teacher/interactive-lessons").RequireAuthorization("teacher")
             .WithMetadata(RestrictedAccessPilot.Covered);
         teachers.MapGet("/catalog",()=>Results.Ok(Catalog));
@@ -100,7 +104,7 @@ internal static class InteractiveEndpoints
         {
             var workspace=Workspace(p);
             var session=await journal.Get(workspace,id,ct);
-            if(session is null || !await ClassBoardAccess.CanAccessAsync(p,"teacher",session.ClassKind,session.ClassId,db,ct))
+            if(session is null || StudioLiveSessionStore.IsNamespace(session.MaterialId) || !await ClassBoardAccess.CanAccessAsync(p,"teacher",session.ClassKind,session.ClassId,db,ct))
                 return Results.NotFound();
             var roster=await journal.ParticipantRoster(workspace,id,ct);
             var names=await db.WorkspaceStudentMemberships.AsNoTracking()
@@ -135,7 +139,7 @@ internal static class InteractiveEndpoints
                 async (Guid id,ClaimsPrincipal p,PlatformDbContext db,InteractiveJournal journal,CancellationToken ct) =>
                 {
                     var session=await journal.Get(Workspace(p),id,ct);
-                    if (session is null || !await ClassBoardAccess.CanAccessAsync(p,captured,session.ClassKind,session.ClassId,db,ct) ||
+                    if (session is null || StudioLiveSessionStore.IsNamespace(session.MaterialId) || !await ClassBoardAccess.CanAccessAsync(p,captured,session.ClassKind,session.ClassId,db,ct) ||
                         captured=="student" && !await journal.IsParticipant(Workspace(p),id,Member(p),ct))
                         return Results.NotFound();
                     return Results.Ok(session);

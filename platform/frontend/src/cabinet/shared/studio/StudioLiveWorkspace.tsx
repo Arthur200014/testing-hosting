@@ -1,0 +1,66 @@
+import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {Button} from '../Button';
+import {LoadingState,ErrorState} from '../ReadState';
+import {StudioRenderer,type StudioRendererProps} from './renderer';
+import {studioJoinMatches,type StudioSession} from './realtime-document';
+import {createStudioRealtime,type StudioLiveRole,type StudioRealtimeTransport,type StudioRuntimeSnapshot} from './realtime-state';
+// @ts-expect-error The established cabin-only SignalR transport is an untyped MJS entry.
+import {createInteractiveSessionClient} from '../../../../../interactive-session-client.mjs';
+
+export type StudioSessionTransport=Readonly<{
+ origin:string;fresh:()=>Promise<unknown>;getToken:()=>string|null;
+}>;
+export type StudioLivePresentation=Pick<StudioRendererProps,'pageId'|'onPage'|'readOnlyNavigation'|'readOnlyParameters'|'parameterValues'|'onParameter'>;
+const labels={connecting:'Подключаемся…',syncing:'Восстанавливаем общий экран…',ready:'На связи',pending:'Отправляем изменение…',
+ offline:'Связь прервалась. Ждём восстановления.',blocked:'Подключение закрыто',closed:'Урок закрыт'} as const;
+
+export function StudioLiveWorkspace({room,role,transport,render,onExit}:{
+ room:StudioSession;role:StudioLiveRole;transport:StudioSessionTransport;onExit?:()=>void;render?:(live:StudioLivePresentation)=>ReactNode;
+}){
+ const {origin,fresh,getToken}=transport;
+ const runtime=useRef<ReturnType<typeof createStudioRealtime>|null>(null);
+ const [snapshot,setSnapshot]=useState<StudioRuntimeSnapshot|null>(null),[retry,setRetry]=useState(0),[privateView,setPrivateView]=useState(false);
+ const hasParameter=room.document.pages.some(page=>page.blocks.some(block=>block.type==='graph'&&!!block.config.parameter));
+ useEffect(()=>{
+  let alive=true;
+  const controller=createStudioRealtime({
+   document:room.document,role,mode:room.mode,validateJoin:joined=>studioJoinMatches(room,joined),
+   transport:onStatus=>createInteractiveSessionClient({
+    origin,sessionId:room.id,
+    getAccessToken:async()=>{await fresh();return alive?getToken():null;},
+    onStatus,
+   }) as StudioRealtimeTransport,
+  });
+  runtime.current=controller;
+  const sync=()=>{if(alive)setSnapshot(controller.getSnapshot());};
+  const release=controller.subscribe(sync);sync();
+  void controller.start();
+  return ()=>{alive=false;release();controller.dispose();if(runtime.current===controller)runtime.current=null;};
+ },[room,role,origin,fresh,getToken,retry]);
+
+ if(!snapshot||snapshot.status==='connecting')return <>{onExit&&<Button onClick={onExit}>К урокам Studio</Button>}<LoadingState>Подключаем Studio к общему уроку…</LoadingState></>;
+ if(snapshot.status==='blocked'||snapshot.status==='closed')return <ErrorState>
+  {snapshot.notice||'Доступ к совместному уроку не подтверждён.'} <Button onClick={()=>setRetry(x=>x+1)}>Переподключиться</Button> {onExit&&<Button onClick={onExit}>К урокам Studio</Button>}
+ </ErrorState>;
+ const ready=snapshot.status==='ready'||snapshot.status==='pending'||snapshot.status==='offline';
+ const stream=role==='student'&&privateView?'personal':'shared';
+ const live:StudioLivePresentation={
+  pageId:snapshot.page,readOnlyNavigation:role==='student'||!ready,onPage:id=>runtime.current?.setPage(id),
+  readOnlyParameters:!ready||role==='student'&&room.mode==='teacher-led'&&stream==='shared',
+  parameterValues:stream==='personal'?snapshot.personalParameters:snapshot.sharedParameters,
+  onParameter:(id,value)=>{runtime.current?.setParameter(id,value,stream);},
+ };
+ return <div className="tas-studio-editor" data-tas-studio-live={role} data-tas-studio-mode={room.mode}>
+  <header className="tas-studio-actions">
+   <div><h2>{room.mode==='teacher-led'?'Урок ведёт преподаватель':'Совместный урок'}</h2><p>Версия {room.version}</p></div>
+   <p role="status" data-tas-read-state={snapshot.status==='syncing'?'loading':undefined}>{labels[snapshot.status]}</p>
+  </header>
+  {snapshot.notice&&<ErrorState>{snapshot.notice}</ErrorState>}
+  {role==='student'&&hasParameter&&<nav aria-label="Режим работы с графиком" className="tas-studio-actions">
+   <Button aria-pressed={!privateView} onClick={()=>setPrivateView(false)}>Общий график</Button>
+   <Button aria-pressed={privateView} onClick={()=>setPrivateView(true)}>Свой график</Button>
+   {privateView&&<p>Изменения своего графика не видны другим участникам.</p>}
+  </nav>}
+  {render?render(live):<StudioRenderer document={room.document} mode="student" readOnlyAnswers {...live}/>}
+ </div>;
+}

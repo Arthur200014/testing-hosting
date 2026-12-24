@@ -144,8 +144,15 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(StudentPath(a1))).StatusCode);
             Assert.Empty((await outsider.GetFromJsonAsync<JsonElement>(own)).GetProperty("items").EnumerateArray());
         }
-        Assert.Single((await teacher.GetFromJsonAsync<JsonElement>(assignments + "?classKind=group&classId=" + group))
+        var classHistory = assignments + "?classKind=group&classId=" + group;
+        var assignedHistory = Assert.Single((await teacher.GetFromJsonAsync<JsonElement>(classHistory)).GetProperty("items").EnumerateArray());
+        Assert.Equal("assigned", assignedHistory.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, assignedHistory.GetProperty("points").ValueKind);
+        Assert.Equal("Studio pinned v1", assignedHistory.GetProperty("title").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await foreignTeacher.GetAsync(classHistory)).StatusCode);
+        Assert.Empty((await teacher.GetFromJsonAsync<JsonElement>(classHistory + "&studioLessonId=" + Guid.NewGuid()))
             .GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await teacher.GetAsync(classHistory + "&studioLessonId=" + Guid.Empty)).StatusCode);
         Assert.Single((await student.GetFromJsonAsync<JsonElement>(own)).GetProperty("items").EnumerateArray());
         var firstRead = await student.GetFromJsonAsync<JsonElement>(StudentPath(a1));
         var publicDocument = firstRead.GetProperty("document").GetRawText();
@@ -209,6 +216,18 @@ public sealed partial class TeacherSessionTests
         Assert.NotEqual(graded.GetProperty("id").GetGuid(), secondScore.GetProperty("id").GetGuid());
         Assert.Equal(graded.GetRawText(), (await teacher.GetFromJsonAsync<JsonElement>(TeacherPath(a1)))
             .GetProperty("attempt").GetRawText());
+        var finalizedHistory = (await teacher.GetFromJsonAsync<JsonElement>(classHistory + "&studioLessonId=" + material))
+            .GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(2, finalizedHistory.Length);
+        var historyV1 = Assert.Single(finalizedHistory, r => r.GetProperty("id").GetGuid() == a1);
+        Assert.Equal(1, historyV1.GetProperty("version").GetInt32());
+        Assert.Equal("Studio pinned v1", historyV1.GetProperty("title").GetString());
+        Assert.Equal("submitted", historyV1.GetProperty("status").GetString());
+        Assert.Equal(1, historyV1.GetProperty("points").GetInt32());
+        Assert.Equal(1, historyV1.GetProperty("maxPoints").GetInt32());
+        Assert.Equal(0, Assert.Single(finalizedHistory, r => r.GetProperty("id").GetGuid() == a2).GetProperty("points").GetInt32());
+        Assert.DoesNotContain("answers", historyV1.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("rubric", historyV1.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
         await using (var scope = factory.Services.CreateAsyncScope())
         {

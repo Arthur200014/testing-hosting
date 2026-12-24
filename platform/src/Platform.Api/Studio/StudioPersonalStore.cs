@@ -6,6 +6,11 @@ namespace TestingHosting.Platform.Studio;
 
 internal sealed record StudioAssignment(Guid Id, Guid StudioLessonId, int Version,
     string ClassKind, Guid ClassId, Guid RecipientMembershipId, Guid? LessonId, DateTimeOffset CreatedAt);
+// Read-only additive projection. An assigned lesson is not a gradebook
+// result; null score means that no finalized attempt exists.
+internal sealed record StudioTeacherAssignment(Guid Id, Guid StudioLessonId, int Version,
+    string ClassKind, Guid ClassId, Guid RecipientMembershipId, Guid? LessonId, DateTimeOffset CreatedAt,
+    string Title, string Status, DateTimeOffset? SubmittedAt, int? Points, int? MaxPoints);
 internal sealed record StudioStudentAssignment(Guid Id, string Title, int Version, DateTimeOffset CreatedAt, string Status);
 internal sealed record StudioAttempt(Guid Id, int Revision, string Status,
     StudioAnswer[] Answers, DateTimeOffset? SubmittedAt, int? Points, int? MaxPoints);
@@ -83,19 +88,28 @@ internal static class StudioPersonalStore
               AND ({actor.Owner} OR l.creator_membership_id={actor.Membership})
             """).SingleOrDefaultAsync(ct);
 
-    internal static Task<List<StudioAssignment>> ListTeacher(PlatformDbContext db, StudioTeacher actor,
-        string classKind, Guid classId, int offset, CancellationToken ct)
+    internal static Task<List<StudioTeacherAssignment>> ListTeacher(PlatformDbContext db, StudioTeacher actor,
+        string classKind, Guid classId, int offset, CancellationToken ct, Guid? studioLessonId = null)
     {
         var individual = classKind == "individual";
-        return db.Database.SqlQuery<StudioAssignment>($"""
+        return db.Database.SqlQuery<StudioTeacherAssignment>($"""
             SELECT a.id AS "Id", a.studio_lesson_id AS "StudioLessonId", a.published_version AS "Version",
                    {classKind} AS "ClassKind", {classId} AS "ClassId", a.recipient_membership_id AS "RecipientMembershipId",
-                   a.lesson_id AS "LessonId", a.created_at AS "CreatedAt"
+                   a.lesson_id AS "LessonId", a.created_at AS "CreatedAt", v.document->>'title' AS "Title",
+                   CASE WHEN t.submitted_at IS NOT NULL THEN 'submitted'
+                        WHEN t.id IS NOT NULL THEN 'draft' ELSE 'assigned' END AS "Status",
+                   t.submitted_at AS "SubmittedAt", t.points AS "Points", t.max_points AS "MaxPoints"
             FROM platform."StudioAssignments" a JOIN platform."StudioLessons" l
                ON l.workspace_id=a.workspace_id AND l.id=a.studio_lesson_id
+            JOIN platform."StudioLessonVersions" v ON v.workspace_id=a.workspace_id
+                 AND v.lesson_id=a.studio_lesson_id AND v.version=a.published_version
+            LEFT JOIN platform."StudioAttempts" t ON t.workspace_id=a.workspace_id AND t.assignment_id=a.id
+                 AND t.recipient_membership_id=a.recipient_membership_id AND t.recipient_student_id=a.recipient_student_id
+                 AND t.studio_lesson_id=a.studio_lesson_id AND t.published_version=a.published_version
             WHERE a.workspace_id={actor.Workspace}
               AND (({individual} AND a.individual_class_id={classId}) OR (NOT {individual} AND a.group_class_id={classId}))
               AND ({actor.Owner} OR l.creator_membership_id={actor.Membership})
+              AND ({!studioLessonId.HasValue} OR a.studio_lesson_id={studioLessonId ?? Guid.Empty})
             ORDER BY a.created_at DESC, a.id OFFSET {offset} LIMIT {PageSize + 1}
             """).ToListAsync(ct);
     }

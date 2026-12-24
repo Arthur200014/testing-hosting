@@ -68,6 +68,7 @@ async function dispatch(route){
     writes.push({path,method,body});return reply(201,assignment);
    }
   }
+  if(method==='GET'&&path==='student/studio/sessions')return reply(200,[]);
   if(method==='GET'&&path===pupilRoot){
    const items=[...assignments.values()].map(row=>({id:row.id,title,version:row.version,createdAt:row.createdAt,status:attempt?.status??'assigned'}));
    return reply(200,{items,nextOffset:null});
