@@ -1,9 +1,10 @@
+import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import {useNativeDialog} from '../../shared/useNativeDialog';
-import {createParameterLesson,createStudioBlock,createStudioDocument,validateStudioDocument,type StudioBlock,type StudioBlockType,type StudioDocument} from '../../shared/studio/document';
+import {createParameterLesson,createStudioBlock,createStudioDocument,validateStudioDocument,studioMediaLimits,type StudioBlock,type StudioBlockType,type StudioDocument} from '../../shared/studio/document';
 import {StudioRenderer} from '../../shared/studio/renderer';
 import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
@@ -79,7 +80,14 @@ function OpenStudioDraft({api,lessonId,onBack,host}:{api:StudioApi;lessonId:stri
 }
 
 type Modal='preview'|'publish'|'assign'|'shared'|'history'|{version:number};
-function PublishedPreview({api,lessonId,number}:{api:StudioApi;lessonId:string;number:number}){
+function previewReader(host:TeacherCabinetController,document:StudioDocument):StudioMediaReader{
+ return (id,type,signal)=>{
+  const block=document.pages.flatMap(page=>page.blocks).find(b=>b.id===id);
+  if(block?.type!=='media'||block.config.contentType!==type)throw Error('Материал недоступен.');
+  return host.readStudioMedia({kind:'file',fileId:block.config.fileId,sha256:block.config.sha256},type,signal);
+ };
+}
+function PublishedPreview({api,host,lessonId,number}:{api:StudioApi;host:TeacherCabinetController;lessonId:string;number:number}){
  const [state,setState]=useState<ReadState<StudioVersion>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -94,7 +102,7 @@ function PublishedPreview({api,lessonId,number}:{api:StudioApi;lessonId:string;n
  if(state.status==='loading')return <LoadingState>Загружаем опубликованную версию…</LoadingState>;
  if(state.status==='error')return <ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>;
  return <><p>Опубликовано {moscowDate.format(new Date(state.value.publishedAt))}. Эта версия не меняется вместе с черновиком.</p>
-  <StudioRenderer document={state.value.document} mode="teacher-preview"/>
+  <StudioRenderer document={state.value.document} mode="teacher-preview" readMedia={previewReader(host,state.value.document)}/>
  </>;
 }
 
@@ -109,7 +117,7 @@ function issueText(code:string){
   invalid_text:'Введите непустой текст в пределах ограничения поля.',
   unordered_points:'Координаты X должны идти строго по возрастанию.',
   document_too_large:'Урок слишком большой для сохранения. Сократите текст или число блоков.',
-  required:'Заполните обязательные поля.',invalid_number:'Проверьте числовые поля.',
+  invalid_file_reference:'Выберите материал из библиотеки.',invalid_digest:'Выберите материал из библиотеки заново.',invalid_media_type:'Выберите PDF, PNG или JPEG.',required:'Заполните обязательные поля.',invalid_number:'Проверьте числовые поля.',
   invalid_parameter:'Проверьте границы, шаг и начальное значение ползунка.',
   unsafe_text:'Используйте обычный текст, без HTML.',invalid_points:'Проверьте точки и возрастание X.',
  };
@@ -119,14 +127,17 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
  const [doc,setDoc]=useState(initial.document),[saved,setSaved]=useState(initial),[pageId,setPageId]=useState(initial.document.pages[0]!.id);
  const [busy,setBusy]=useState<'save'|'publish'|'reload'|null>(null),[conflict,setConflict]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[issues,setIssues]=useState<readonly {code:string;path:string}[]>([]);
  const [modal,setModal]=useState<Modal|null>(null),[assignBusy,setAssignBusy]=useState(false),[sharedBusy,setSharedBusy]=useState(false),[newType,setNewType]=useState<StudioBlockType>('theory'),[versionGroup,setVersionGroup]=useState(0);
+ const [mediaBusy,setMediaBusy]=useState(false),mediaPending=useRef(new Set<string>());
+ const mediaState=(id:string,busy:boolean)=>{if(busy)mediaPending.current.add(id);else mediaPending.current.delete(id);setMediaBusy(mediaPending.current.size>0);};
  const inFlight=useRef(false),alive=useRef(false),heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{alive.current=true;heading.current?.focus({preventScroll:true});return ()=>{alive.current=false;};},[]);
  const dirty=saved.draftRevision===0||JSON.stringify(doc)!==JSON.stringify(saved.document);
- const mayLeave=()=>!inFlight.current&&!assignBusy&&!sharedBusy&&(!dirty||window.confirm('Покинуть редактор без сохранения изменений?'));
+ const mayLeave=()=>!inFlight.current&&!mediaPending.current.size&&!assignBusy&&!sharedBusy&&(!dirty||window.confirm('Покинуть редактор без сохранения изменений?'));
  useLeaveGuard(host.registerLeaveGuard,mayLeave);
  const pageIndex=Math.max(0,doc.pages.findIndex(p=>p.id===pageId)),page=doc.pages[pageIndex]!;
  const count=doc.pages.reduce((total,p)=>total+p.blocks.length,0);
  const mayAdd=page.blocks.length<24&&count<128;
+ const mayAddType=mayAdd&&(newType!=='media'||doc.pages.flatMap(p=>p.blocks).filter(b=>b.type==='media').length<studioMediaLimits.blocks);
  const latest=saved.latestVersion??0,versionStart=Math.max(0,latest-versionGroup*6);
  const update=(next:StudioDocument)=>{setDoc(next);setIssues([]);setNotice('');if(!conflict)setError('');};
  const setBlocks=(blocks:StudioBlock[])=>update({...doc,pages:doc.pages.map(p=>p.id===page.id?{...p,blocks}:p)});
@@ -140,7 +151,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
   blocks.splice(from,1);blocks.splice(to,0,block);setBlocks(blocks);
  }
  async function write(kind:'save'|'publish'|'reload'){
-  if(inFlight.current||kind==='reload'&&dirty&&!window.confirm('Заменить изменения сохранённым на сервере черновиком?'))return;
+  if(inFlight.current||mediaPending.current.size||kind==='reload'&&dirty&&!window.confirm('Заменить изменения сохранённым на сервере черновиком?'))return;
   if(kind==='save'&&(!valid()||conflict))return;
   if(kind==='publish'&&(dirty||conflict||saved.draftRevision===0))return;
   inFlight.current=true;setBusy(kind);setError('');setNotice('');
@@ -166,20 +177,20 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
 
  return <div data-tas-studio-document-id={saved.id} className="tas-studio-editor">
   <header className="tas-studio-actions">
-   <div><Button onClick={()=>{if(mayLeave())onBack();}} disabled={!!busy}>К списку уроков</Button>
+   <div><Button onClick={()=>{if(mayLeave())onBack();}} disabled={!!busy||mediaBusy}>К списку уроков</Button>
     <h1 ref={heading} tabIndex={-1}>Редактор урока</h1><p>{saved.draftRevision===0?'Новый черновик':dirty?'Есть несохранённые изменения':'Черновик сохранён'}{latest?' · Опубликована версия '+latest:''}</p>
    </div>
    <div className="tas-studio-actions">
-    <Button disabled={!!busy} onClick={()=>{if(valid())setModal('preview');}}>Предпросмотр</Button>
-    <Button variant="primary" disabled={!!busy||!dirty||conflict} onClick={()=>void write('save')}>{busy==='save'?'Сохраняем…':'Сохранить черновик'}</Button>
-    <Button disabled={!!busy||dirty||conflict||saved.draftRevision===0} onClick={()=>{setError('');setModal('publish');}}>Опубликовать</Button>
+    <Button disabled={!!busy||mediaBusy} onClick={()=>{if(valid())setModal('preview');}}>Предпросмотр</Button>
+    <Button variant="primary" disabled={!!busy||mediaBusy||!dirty||conflict} onClick={()=>void write('save')}>{busy==='save'?'Сохраняем…':'Сохранить черновик'}</Button>
+    <Button disabled={!!busy||mediaBusy||dirty||conflict||saved.draftRevision===0} onClick={()=>{setError('');setModal('publish');}}>Опубликовать</Button>
    </div>
   </header>
-  {error&&<ErrorState>{error} {conflict&&<Button disabled={!!busy} onClick={()=>void write('reload')}>Загрузить с сервера</Button>}</ErrorState>}
+  {error&&<ErrorState>{error} {conflict&&<Button disabled={!!busy||mediaBusy} onClick={()=>void write('reload')}>Загрузить с сервера</Button>}</ErrorState>}
   {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
   {issues.length>0&&<ErrorState><strong>Урок пока не готов.</strong><ul>{[...new Set(issues.map(x=>issueLabel(x.path)+': '+issueText(x.code)))].slice(0,8).map(x=><li key={x}>{x}</li>)}</ul></ErrorState>}
   <section data-tas-surface aria-label="Содержание урока" className="tas-studio-panel">
-   <fieldset disabled={!!busy}>
+   <fieldset disabled={!!busy||mediaBusy}>
     <label>Название урока<input required value={doc.title} maxLength={140} onChange={e=>update({...doc,title:e.target.value})}/></label>
     <div className="tas-studio-actions" aria-label="Страницы урока">
      <label>Страница урока<TasSelect value={page.id} onChange={e=>setPageId(e.target.value)}>{doc.pages.map((p,i)=><option key={p.id} value={p.id}>Страница {i+1}</option>)}</TasSelect></label>
@@ -200,18 +211,21 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
       <IconButton icon="right" label={'Переместить блок '+(i+1)+' позже'} disabled={i===page.blocks.length-1} onClick={()=>moveBlock(i,i+1)}/>
       <IconButton icon="trash" tone="danger" label={'Удалить блок '+(i+1)} disabled={page.blocks.length<=1} onClick={()=>setBlocks(page.blocks.filter(b=>b.id!==block.id))}/>
      </div></div>
-     <StudioBlockFields block={block} onChange={value=>setBlocks(page.blocks.map(b=>b.id===value.id?value:b))}/>
+     <StudioBlockFields block={block} host={host} onBusy={value=>mediaState(block.id,value)} onChange={value=>{
+      setDoc(current=>({...current,pages:current.pages.map(p=>({...p,blocks:p.blocks.map(b=>b.id===value.id?value:b)}))}));
+      setIssues([]);setNotice('');if(!conflict)setError('');
+     }}/>
     </section>)}
     <div className="tas-studio-actions">
      <label>Тип нового блока<TasSelect value={newType} disabled={!mayAdd} onChange={e=>setNewType(e.target.value as StudioBlockType)}>{Object.entries(blockLabels).map(([type,label])=><option key={type} value={type}>{label}</option>)}</TasSelect></label>
-     <Button disabled={!mayAdd} onClick={()=>setBlocks([...page.blocks,createStudioBlock(newType,id())])}>Добавить блок</Button>
+     <Button disabled={!mayAddType} onClick={()=>setBlocks([...page.blocks,createStudioBlock(newType,id())])}>Добавить блок</Button>
     </div>
    </fieldset>
   </section>
   <section data-tas-surface aria-label="Версии" className="tas-studio-panel">
-   <div className="tas-studio-actions"><h2>Версии</h2>{latest>0&&<div className="tas-studio-actions"><Button disabled={!!busy} onClick={()=>setModal('history')}>Назначения и результаты</Button><Button disabled={!!busy} onClick={()=>setModal('assign')}>Назначить ученику</Button><Button disabled={!!busy} onClick={()=>setModal('shared')}>Начать совместный урок</Button></div>}</div><p>{latest?'Опубликованные версии сохраняются без изменений.':'После сохранения черновик можно опубликовать. Это ещё не назначает урок ученику.'}</p>
+   <div className="tas-studio-actions"><h2>Версии</h2>{latest>0&&<div className="tas-studio-actions"><Button disabled={!!busy||mediaBusy} onClick={()=>setModal('history')}>Назначения и результаты</Button><Button disabled={!!busy||mediaBusy} onClick={()=>setModal('assign')}>Назначить ученику</Button><Button disabled={!!busy||mediaBusy} onClick={()=>setModal('shared')}>Начать совместный урок</Button></div>}</div><p>{latest?'Опубликованные версии сохраняются без изменений.':'После сохранения черновик можно опубликовать. Это ещё не назначает урок ученику.'}</p>
    {latest>0&&<div className="tas-studio-actions">
-    <div className="tas-studio-actions">{Array.from({length:Math.min(6,versionStart)},(_,i)=>versionStart-i).map(version=><Button key={version} disabled={!!busy} onClick={()=>setModal({version})}>Версия {version}</Button>)}</div>
+    <div className="tas-studio-actions">{Array.from({length:Math.min(6,versionStart)},(_,i)=>versionStart-i).map(version=><Button key={version} disabled={!!busy||mediaBusy} onClick={()=>setModal({version})}>Версия {version}</Button>)}</div>
     {latest>6&&<div className="tas-studio-actions">
      <Button disabled={versionGroup===0} onClick={()=>setVersionGroup(g=>g-1)}>Новые версии</Button>
      <Button disabled={versionStart<=6} onClick={()=>setVersionGroup(g=>g+1)}>Ранние версии</Button>
@@ -219,12 +233,12 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
    </div>}
   </section>
   {modal==='preview'&&<StudioDialog title="Предпросмотр урока" onClose={()=>setModal(null)}>
-   <p>Так выглядит урок для ученика. Ответы в предпросмотре не сохраняются.</p><StudioRenderer document={doc} mode="teacher-preview"/>
+   <p>Так выглядит урок для ученика. Ответы в предпросмотре не сохраняются.</p><StudioRenderer document={doc} mode="teacher-preview" readMedia={previewReader(host,doc)}/>
   </StudioDialog>}
   {modal==='publish'&&<StudioDialog title="Публикация урока" busy={busy==='publish'} onClose={()=>setModal(null)}>
    <p>Будет сохранена неизменяемая версия. Публикация не отправляет урок ученикам.</p>
-   <footer><Button disabled={!!busy} onClick={()=>setModal(null)}>Отмена</Button>
-    <Button variant="primary" disabled={!!busy} onClick={()=>void write('publish')}>{busy==='publish'?'Публикуем…':'Опубликовать версию'}</Button>
+   <footer><Button disabled={!!busy||mediaBusy} onClick={()=>setModal(null)}>Отмена</Button>
+    <Button variant="primary" disabled={!!busy||mediaBusy} onClick={()=>void write('publish')}>{busy==='publish'?'Публикуем…':'Опубликовать версию'}</Button>
    </footer>
   </StudioDialog>}
   {modal==='history'&&latest>0&&<StudioDialog title="Назначения и результаты" onClose={()=>setModal(null)}>
@@ -237,7 +251,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
    <StudioSharedTeacherLauncher host={host} studioLessonId={saved.id} latestVersion={latest} onBusy={setSharedBusy}/>
   </StudioDialog>}
   {modal&&typeof modal==='object'&&<StudioDialog title={'Опубликованная версия '+modal.version} onClose={()=>setModal(null)}>
-   <PublishedPreview api={api} lessonId={saved.id} number={modal.version}/>
+   <PublishedPreview api={api} host={host} lessonId={saved.id} number={modal.version}/>
   </StudioDialog>}
  </div>;
 }

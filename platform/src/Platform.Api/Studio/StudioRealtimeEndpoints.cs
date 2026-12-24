@@ -61,6 +61,7 @@ internal static class StudioRealtimeEndpoints
         teacher.MapGet("/{id:guid}", TeacherDetail);
         teacher.MapPut("/{id:guid}", Create).WithMetadata(new RequestSizeLimitAttribute(BodyLimit))
             .RequireRateLimiting("sa10-studio-writes");
+        teacher.MapPut("/{id:guid}/end", End).RequireRateLimiting("sa10-studio-writes");
         var pupil = app.MapGroup("/api/v1/student/studio/sessions").RequireAuthorization("student")
             .RequireCors("studio-browser").AddEndpointFilter(NoStore);
         pupil.MapGet("", StudentList);
@@ -104,7 +105,27 @@ internal static class StudioRealtimeEndpoints
             return await Describe(p, "teacher", actor.Workspace, actor.Membership, session, db, journal, ct);
         }
         catch (HubException e) when (e.Message == "ACCESS_DENIED") { return Results.NotFound(); }
+        catch (HubException e) when (e.Message == "ATTACH_CLASS_MATERIALS_FIRST")
+        { return Results.Conflict(new { code = "attach_class_materials_first" }); }
         catch (HubException) { return Results.Conflict(new { code = "session_conflict" }); }
+    }
+
+    private static async Task<IResult> End(Guid id, ClaimsPrincipal p, PlatformDbContext db,
+        InteractiveJournal journal, CancellationToken ct)
+    {
+        if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
+        if (id == Guid.Empty) return Invalid();
+        var session = await journal.Get(actor.Workspace, id, ct);
+        if (session is null || !StudioLiveSessionStore.IsNamespace(session.MaterialId) ||
+            !await ClassResourceAccess.CanAccessAssignedAsync(p, "teacher", session.ClassKind, session.ClassId, db, ct))
+            return Results.NotFound();
+        try
+        {
+            var scope = RestrictedTeacherClassWrite.FromClaims(p, actor.Workspace, session.ClassId, session.ClassKind);
+            var endedAt = await journal.EndStudio(id, scope, ct);
+            return Results.Ok(new { id, status = "ended", endedAt });
+        }
+        catch (HubException e) when (e.Message == "ACCESS_DENIED") { return Results.NotFound(); }
     }
 
     private static Task<IResult> TeacherDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db,
@@ -134,12 +155,12 @@ internal static class StudioRealtimeEndpoints
         // document (including rubric) in the pupil response, even on a retry.
         if (role == "teacher")
             return Results.Ok(new { session.Id, binding.StudioLessonId, binding.Version, session.Mode, session.ClassKind,
-                session.ClassId, lessonId = binding.ScheduledLessonId, document = publicDocument,
+                session.ClassId, lessonId = binding.ScheduledLessonId, document = publicDocument, binding.Status, binding.EndedAt,
                 assignmentId = (Guid?)null, participantCount = binding.Recipients.Length, participantSlot = 0,
                 participantAssignments = binding.Recipients });
         var own = binding.Recipients.Single(x => x.MembershipId == member);
         return Results.Ok(new { session.Id, binding.StudioLessonId, binding.Version, session.Mode, session.ClassKind,
-            session.ClassId, lessonId = binding.ScheduledLessonId, document = publicDocument,
+            session.ClassId, lessonId = binding.ScheduledLessonId, document = publicDocument, binding.Status, binding.EndedAt,
             own.AssignmentId, participantCount = binding.Recipients.Length, participantSlot = own.Slot });
     }
 

@@ -35,7 +35,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes'
+          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -47,6 +47,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - run: npm ci --prefix platform/frontend
       - run: npm --prefix platform/frontend run typecheck
       - name: Rebuild and compare committed React assets
@@ -100,3 +103,22 @@ jobs:
           node platform/frontend/studio-geometry-3d-browser.mjs
           node platform/frontend/studio-practice-browser.mjs
           node platform/frontend/studio-expanded-browser.mjs
+      - name: Studio drawing SDK and session termination
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node --test platform/frontend/studio-drawing-sdk.test.mjs platform/frontend/studio-session-lifecycle.test.mjs
+          node platform/frontend/studio-drawing-browser.mjs
+      - name: Studio role chunk exact admission and lazy route
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          cd platform
+          dotnet run --project frontend/studio-assets-admission/StudioAssetsAdmission.csproj -- frontend/react-cabinets-dist .
+          node frontend/studio-lazy-browser.mjs
+      - name: Studio media reference and protected binary preview
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node --test platform/frontend/studio-media-contract.test.mjs platform/frontend/studio-media-binary.test.mjs
+          node platform/frontend/studio-media-browser.mjs

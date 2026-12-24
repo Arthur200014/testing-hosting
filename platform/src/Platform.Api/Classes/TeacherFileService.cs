@@ -305,6 +305,16 @@ public sealed class TeacherFileService(PlatformDbContext db, TimeProvider clock,
                 x.FileAsset.SizeBytes, x.FileAsset.ContentType)).ToListAsync(ct);
     }
 
+    // Metadata-only recheck for an already authorized file read. This deliberately
+    // uses the identical current library ACL, not a Studio-specific entitlement.
+    internal async Task<bool> StudentCanDownloadAsync(ClaimsPrincipal principal, Guid id, CancellationToken ct)
+    {
+        var identity = await StudentAsync(principal, ct);
+        if (identity is null) return false;
+        return await Accessible(identity.Value.Workspace, identity.Value.Member).AnyAsync(m =>
+            m.FileAssetId == id && m.FileAsset!.DeletedAt == null, ct);
+    }
+
     public async Task<FileDownload?> StudentDownloadAsync(ClaimsPrincipal principal,Guid id,CancellationToken ct,
         IAuthorizationService? authorization = null)
     {

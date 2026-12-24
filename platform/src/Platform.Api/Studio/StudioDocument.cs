@@ -31,6 +31,8 @@ internal static partial class StudioDocument
             [("geometry-3d", 1)] = ValidateGeometry3D,
             [("proof-practice", 1)] = ValidateProofPractice,
             [("matching", 1)] = ValidateMatching,
+            [("drawing", 1)] = ValidateDrawing,
+            [("media", 1)] = ValidateMedia,
         };
 
     // Stable diagnostics contain only fixed field names and array offsets, never supplied text/keys.
@@ -51,6 +53,8 @@ internal static partial class StudioDocument
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var pageIndex = 0;
         var total = 0;
+        var drawings = 0;
+        var materials = 0;
         foreach (var page in pages.EnumerateArray())
         {
             var path = $"$.pages[{pageIndex++}]";
@@ -73,7 +77,11 @@ internal static partial class StudioDocument
                     typeValue.ValueEquals("geometry") ? "geometry" :
                     typeValue.ValueEquals("geometry-3d") ? "geometry-3d" :
                     typeValue.ValueEquals("proof-practice") ? "proof-practice" :
-                    typeValue.ValueEquals("matching") ? "matching" : string.Empty;
+                    typeValue.ValueEquals("matching") ? "matching" :
+                    typeValue.ValueEquals("drawing") ? "drawing" :
+                    typeValue.ValueEquals("media") ? "media" : string.Empty;
+                if (type == "drawing" && ++drawings > 4) return Issue("limit", blockPath);
+                if (type == "media" && ++materials > StudioMediaContract.MaximumBlocks) return Issue("limit", blockPath);
                 if (!Registry.TryGetValue((type, 1), out var validator)) return Issue("unknown_type", blockPath + ".type");
                 var required = type == "numeric-question" ? new[] { "id", "type", "version", "config", "rubric" } :
                     ["id", "type", "version", "config"];
@@ -84,6 +92,27 @@ internal static partial class StudioDocument
             }
         }
         return EncodeCanonical(document).WrittenCount > MaximumUtf8Bytes ? Issue("limit", "$") : null;
+    }
+
+    private static StudioDocumentIssue? ValidateMedia(JsonElement block, string path)
+    {
+        var config = block.GetProperty("config");
+        path += ".config";
+        if ((Shape(config,path,["label","contentType","fileId","sha256"]) ??
+            Text(config.GetProperty("label"),path+".label",140)) is { } invalid) return invalid;
+        if (!StudioMediaContract.AllowedType(ReadText(config.GetProperty("contentType")))) return Issue("invalid_media_type",path+".contentType");
+        if (!StudioMediaContract.FileId(ReadText(config.GetProperty("fileId")),out _)) return Issue("invalid_file_reference",path+".fileId");
+        return StudioMediaContract.Digest(ReadText(config.GetProperty("sha256"))) ? null : Issue("invalid_digest",path+".sha256");
+    }
+
+    private static StudioDocumentIssue? ValidateDrawing(JsonElement block, string path)
+    {
+        var config = block.GetProperty("config");
+        path += ".config";
+        return Shape(config,path,["label","prompt","grid"]) ??
+            Text(config.GetProperty("label"),path+".label",140) ??
+            Text(config.GetProperty("prompt"),path+".prompt",1000) ??
+            (config.GetProperty("grid").ValueKind is JsonValueKind.True or JsonValueKind.False ? null : Issue("shape",path+".grid"));
     }
 
     private static StudioDocumentIssue? ValidateTheory(JsonElement block, string path)
@@ -265,6 +294,10 @@ internal static partial class StudioDocument
             case JsonValueKind.Number:
                 var number = value.GetDouble();
                 writer.WriteNumberValue(number == 0 ? 0 : number);
+                break;
+            case JsonValueKind.True:
+            case JsonValueKind.False:
+                writer.WriteBooleanValue(value.GetBoolean());
                 break;
             default:
                 throw new InvalidOperationException("Unsupported Studio document scalar.");

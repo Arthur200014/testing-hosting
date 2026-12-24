@@ -3,8 +3,10 @@ import {atlasPresenters, AtlasTeacherTools} from './teacher/integration-atlas';
 import {dimensionFeatures, renderDimensionAppearance, wrapDimensionAppearance} from './teacher/integration-dimension';
 import {workshopPresenters, openWorkshopHomework, hasWorkshopHomework, type WorkshopOptions} from './teacher/integration-workshop';
 import {createTeacherEngineBridge, TeacherCallSlot, TeacherInteractiveHost, type TeacherEngineBridge} from './teacher/engine-bridge';
-import {TeacherStudioRoute} from './teacher/studio/StudioRoute';
+import {StudioModuleGate} from './shared/StudioModuleGate';
 import './teacher-role-entry.css';
+
+const loadStudio=()=>import('./teacher/studio/StudioRoute');
 
 // The admitted host invokes this once, after retiring its native controller.
 // Leaf routes receive the one authenticated controller, never a stored bearer.
@@ -27,7 +29,7 @@ export function mountTeacherCabinet(root:HTMLElement,options:TeacherEntryOptions
   return mountRole(root,{...options,formula17,
     mountShell:atlas.mountShell,authEntry:atlas.authEntry,
     features:{...atlas.features,...dimension,...workshop,
-      studio:(snapshot,host)=><TeacherStudioRoute key={snapshot.account?.accountId} host={host}/>,
+      studio:(snapshot,host)=><StudioModuleGate key={snapshot.account?.accountId} load={loadStudio} render={({TeacherStudioRoute})=><TeacherStudioRoute host={host}/>}/>,
       formula17:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактив недоступен.</p>,
       libraryInteractives:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактивы недоступны.</p>,
     },

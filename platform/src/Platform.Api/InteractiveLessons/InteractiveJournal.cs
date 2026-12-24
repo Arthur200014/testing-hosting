@@ -148,6 +148,15 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
         return await StudioLiveSessionStore.Read(c,null,workspace,session,ct);
     }
 
+    internal async Task<DateTimeOffset> EndStudio(Guid session, RestrictedTeacherClassWrite.Scope scope, CancellationToken ct)
+    {
+        await using var c=await Open(ct);
+        await using var tx=await c.BeginTransactionAsync(ct);
+        var endedAt=await StudioLiveSessionStore.End(c,tx,session,scope,clock??TimeProvider.System,ct);
+        await tx.CommitAsync(ct);
+        return endedAt;
+    }
+
     internal async Task<StudioSessionSummary[]> ListStudio(Guid workspace,string role,Guid member,bool owner,
         Guid[] individual,Guid[] groups,CancellationToken ct)
     {

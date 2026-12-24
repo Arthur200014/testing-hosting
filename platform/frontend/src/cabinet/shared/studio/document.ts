@@ -1,3 +1,4 @@
+import {studioDrawingLimits,type StudioDrawingConfig} from './drawing-model';
 import {createStudioGeometryPreset,studioGeometryLimits as studioGeometry3DLimits,type StudioGeometryConfig as StudioGeometry3DConfig} from './geometry-model';
 /** Declarative SA-10 v1. Keep parity with studio-document-v1.schema.json and StudioDocument.cs. */
 export type StudioPoint={x:number;y:number};
@@ -15,11 +16,18 @@ export type StudioMatchingConfig={prompt:string;pairs:{id:string;left:string;rig
 export type StudioProofPractice=StudioBlockBase<'proof-practice',StudioProofPracticeConfig>;
 export type StudioMatching=StudioBlockBase<'matching',StudioMatchingConfig>;
 export const studioPracticeLimits={proofText:1600,steps:16,stepLabel:300,hint:500,gamePrompt:1000,pairs:12,pairText:200} as const;
+export type StudioDrawing=StudioBlockBase<'drawing',StudioDrawingConfig>;
+export type StudioMediaType='application/pdf'|'image/png'|'image/jpeg';
+export type StudioVisibleMediaConfig={label:string;contentType:StudioMediaType};
+export type StudioMediaConfig=StudioVisibleMediaConfig&{fileId:string;sha256:string};
+export type StudioMedia=StudioBlockBase<'media',StudioMediaConfig>;
+export type StudioVisibleMedia=StudioBlockBase<'media',StudioVisibleMediaConfig>;
+export const studioMediaLimits={blocks:8,label:140} as const;
 export type StudioNumericPrompt=StudioBlockBase<'numeric-question',{prompt:string}>;
 export type StudioRubric={correctAnswer:number;tolerance:number};
 export type StudioQuestion=StudioNumericPrompt&{rubric:StudioRubric};
-export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioQuestion;
-export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioNumericPrompt;
+export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioMedia|StudioQuestion;
+export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioVisibleMedia|StudioNumericPrompt;
 export type StudioBlockType=StudioBlock['type'];
 export type StudioPage={id:string;blocks:StudioBlock[]};
 export type StudioDocument={schemaVersion:1;title:string;pages:StudioPage[]};
@@ -220,6 +228,28 @@ function matching(config:unknown,path:string):StudioDocumentIssue|undefined{
   lefts.add(l);rights.add(r);
  }
 }
+function drawing(config:unknown,path:string):StudioDocumentIssue|undefined{
+ const malformed=shape(config,path,['label','prompt','grid']);
+ if(malformed)return malformed;
+ const value=config as Record<string,unknown>;
+ return text(value.label,path+'.label',140)??text(value.prompt,path+'.prompt',1000)??(typeof value.grid!=='boolean'?issue('shape',path+'.grid'):undefined);
+}
+export function isStudioMediaType(value:unknown):value is StudioMediaType{
+ return value==='application/pdf'||value==='image/png'||value==='image/jpeg';
+}
+function mediaConfig(config:unknown,path:string,student=false):StudioDocumentIssue|undefined{
+ const malformed=shape(config,path,student?['label','contentType']:['label','contentType','fileId','sha256']);
+ if(malformed)return malformed;
+ const value=config as Record<string,unknown>;
+ const labelIssue=text(value.label,path+'.label',studioMediaLimits.label);
+ if(labelIssue)return labelIssue;
+ if(!isStudioMediaType(value.contentType))return issue('invalid_media_type',path+'.contentType');
+ if(student)return;
+ const {fileId,sha256}=value;
+ if(typeof fileId!=='string'||fileId.length!==36||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(fileId)||fileId==='00000000-0000-0000-0000-000000000000')
+  return issue('invalid_file_reference',path+'.fileId');
+ if(typeof sha256!=='string'||sha256.length!==64||!/^[a-f0-9]{64}$/.test(sha256))return issue('invalid_digest',path+'.sha256');
+}
 function templatePoints():StudioPoint[]{
  return Array.from({length:49},(_,index)=>{const x=(index-24)/8;return {x,y:x*x};});
 }
@@ -240,6 +270,8 @@ export const studioRegistry={
  }})},
  matching:{version:1,label:'Сопоставление',validate:matching,create:(id:string):StudioMatching=>({id,type:'matching',version:1,config:{prompt:'Соотнесите термин и определение.',
   pairs:[{id:'median',left:'Медиана',right:'Соединяет вершину с серединой противоположной стороны'},{id:'altitude',left:'Высота',right:'Перпендикуляр из вершины к прямой противоположной стороны'},{id:'bisector',left:'Биссектриса',right:'Делит угол при вершине на два равных угла'}]}})},
+ drawing:{version:1,label:'Поле для рисования',validate:drawing,create:(id:string):StudioDrawing=>({id,type:'drawing',version:1,config:{label:'Чертёж',prompt:'Выполните построение на поле.',grid:true}})},
+ media:{version:1,label:'Материал из библиотеки',validate:mediaConfig,create:(id:string):StudioMedia=>({id,type:'media',version:1,config:{label:'Материал',contentType:'application/pdf',fileId:'',sha256:''}})},
  graph:{version:1,label:'График',validate:graph,create:(id:string):StudioGraph=>({id,type:'graph',version:1,config:{label:'График y = x²',points:templatePoints(),parameter:{label:'a',min:-2,max:8,step:.25,initial:2}}})},
 } as const;
 export function createStudioBlock(type:StudioBlockType,id:string):StudioBlock{return studioRegistry[type].create(id);}
@@ -262,7 +294,7 @@ function validate(value:unknown,student:boolean):StudioDocumentIssue|undefined{
  if(title)return title;
  if(!count(doc.pages,1,studioLimits.pages))return issue('limit','$.pages');
  const ids=new Set<string>();
- let total=0;
+ let total=0,drawings=0,materials=0;
  for(const [pageIndex,entry] of doc.pages.entries()){
   const path='$.pages['+pageIndex+']';
   const pageIssue=shape(entry,path,['id','blocks']);
@@ -276,13 +308,15 @@ function validate(value:unknown,student:boolean):StudioDocumentIssue|undefined{
    if(!object(entry))return issue('shape',blockPath);
    if(typeof entry.type!=='string'||!Object.hasOwn(studioRegistry,entry.type))return issue('unknown_type',blockPath+'.type');
    const type=entry.type as StudioBlockType;
+   if(type==='drawing'&&++drawings>studioDrawingLimits.blocks)return issue('limit',blockPath);
+   if(type==='media'&&++materials>studioMediaLimits.blocks)return issue('limit',blockPath);
    const hasRubric=type==='numeric-question'&&!student;
    const blockShape=shape(entry,blockPath,hasRubric?['id','type','version','config','rubric']:['id','type','version','config']);
    if(blockShape)return blockShape;
    if(entry.version!==studioRegistry[type].version)return issue('unsupported_version',blockPath+'.version');
    const blockId=validId(entry.id,blockPath+'.id',ids);
    if(blockId)return blockId;
-   const badConfig=studioRegistry[type].validate(entry.config,blockPath+'.config');
+   const badConfig=type==='media'?mediaConfig(entry.config,blockPath+'.config',student):studioRegistry[type].validate(entry.config,blockPath+'.config');
    if(badConfig)return badConfig;
    if(hasRubric){
     const rubricPath=blockPath+'.rubric';

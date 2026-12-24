@@ -5,7 +5,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const streamPattern=/^(shared|teacher|personal|student\/[0-9a-f]{32})$/;
 const targetPattern=/^[A-Za-z0-9_:.\-]{1,128}$/;
 const kinds=new Set(['page','reveal','camera','object','ink','answer','hint','progress']);
-const known=['ACCESS_DENIED','OPERATION_CONFLICT','REVISION_CONFLICT','INVALID_EVENT','INVALID_CURSOR','STREAM_QUOTA','RATE_LIMIT'];
+const known=['ROOM_ENDED','ACCESS_DENIED','OPERATION_CONFLICT','REVISION_CONFLICT','INVALID_EVENT','INVALID_CURSOR','STREAM_QUOTA','RATE_LIMIT'];
 const error=(code,message=code)=>Object.assign(new Error(message),{code});
 const size=text=>new TextEncoder().encode(text).length;
 
@@ -193,7 +193,7 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
       retry=500;status(queue.length?'pending':caught.size!==subscribers.size?'syncing':'ready');
     }catch(e){
       if(closed)return;
-      if(['ACCESS_DENIED','IDENTITY_CHANGED','INVALID_JOIN','INVALID_REPLAY','INVALID_CURSOR','SUBSCRIBER_FAILED'].includes(e.code))fail(e);
+      if(['ROOM_ENDED','ACCESS_DENIED','IDENTITY_CHANGED','INVALID_JOIN','INVALID_REPLAY','INVALID_CURSOR','SUBSCRIBER_FAILED'].includes(e.code))fail(e);
       else {
         connection?.close();connection=null;
         delay=retry;retry=Math.min(5000,retry*2);
@@ -230,5 +230,6 @@ export function createInteractiveSessionClient({origin,sessionId,getAccessToken,
     for(const item of [...queue])remove(item,error('CLOSED'));subscribers.clear();status('closed');
   }
   return {connect,subscribe,send,flush,leave,dispose:leave,get pending(){return queue.length;},
-    get connected(){return Boolean(connection?.connected&&joined&&!terminal&&!closed);}};
+    get connected(){return Boolean(connection?.connected&&joined&&!terminal&&!closed);},
+    get memberId(){return joined&&!terminal&&!closed?joined.member:null;}};
 }

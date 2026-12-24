@@ -68,7 +68,7 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
    if(!alive.current)return;
    const status=(caught as {status?:number})?.status??0;
    if(status===0||status>=500){setLocked(true);setError('Сервер не подтвердил назначение. Повторите с теми же данными, чтобы не создать дубликат.');}
-   else{pending.current=null;setLocked(false);setError(status===404?'Урок, класс или ученик больше недоступны.':status===409?'Назначение не сохранено: изменились данные класса или урока.':'Не удалось назначить урок. Проверьте доступ и попробуйте снова.');}
+   else{pending.current=null;setLocked(false);setError((caught as {code?:string})?.code==='attach_class_materials_first'?'Сначала прикрепите материалы урока к выбранному классу в библиотеке.':status===404?'Урок, класс или ученик больше недоступны.':status===409?'Назначение не сохранено: изменились данные класса или урока.':'Не удалось назначить урок. Проверьте доступ и попробуйте снова.');}
   }finally{running.current=false;if(alive.current){setBusy(false);onBusy(false);}}
  }
  if(loadError)return <ErrorState>Не удалось загрузить классы. <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>;

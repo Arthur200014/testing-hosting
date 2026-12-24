@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Button} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {StudioLiveWorkspace,type StudioSessionTransport} from '../../shared/studio/StudioLiveWorkspace';
@@ -13,8 +13,10 @@ type Props={
 };
 export function StudentStudioLiveRoute({session,transport,sessionId,onBack,registerExitGuard}:Props){
  const [state,setState]=useState<{forId?:string;room?:StudioSession;error?:string}>({}),[retry,setRetry]=useState(0);
+ const [endedId,setEndedId]=useState('');
+ const current=useRef<AbortController|null>(null);
  useEffect(()=>{
-  const controller=new AbortController();
+  const controller=new AbortController();current.current=controller;
   setState({});
   if(!validStudioSessionId(sessionId)){setState({forId:sessionId,error:'Ссылка на урок недействительна.'});return;}
   void session.request('student/studio/sessions/'+sessionId,undefined,{signal:controller.signal}).then(value=>{
@@ -23,22 +25,39 @@ export function StudentStudioLiveRoute({session,transport,sessionId,onBack,regis
   }).catch(error=>{
    if(!controller.signal.aborted)setState({forId:sessionId,error:statusOf(error)===404?'В этом кабинете совместный урок недоступен.':'Не удалось открыть совместный урок.'});
   });
-  return ()=>controller.abort();
+  return ()=>{controller.abort();if(current.current===controller)current.current=null;};
  },[session,sessionId,retry]);
  const room=state.forId===sessionId?state.room:undefined;
  if(!room)return <section className="tas-studio" aria-label="Совместный урок Studio">
   <Button onClick={onBack}>К урокам Studio</Button>
   {state.forId===sessionId&&state.error?<ErrorState>{state.error} <Button onClick={()=>setRetry(n=>n+1)}>Повторить</Button></ErrorState>:<LoadingState>Открываем совместный урок…</LoadingState>}
  </section>;
- // Reuse the same personal entitlement and attempt writer; neither the
- // shared renderer nor the realtime transport receives any rubric.
+ const ended=room.status==='ended'||endedId===room.id;
+ function observedEnd(){
+  // ROOM_ENDED is an authenticated terminal response. Stop displaying the
+  // shared screen immediately, even if the follow-up metadata read fails.
+  const controller=current.current;
+  if(!controller||controller.signal.aborted||ended)return;
+  setEndedId(room!.id);
+  void session.request('student/studio/sessions/'+room!.id,undefined,{signal:controller.signal}).then(value=>{
+   const confirmed=parseStudioSession(value,'student',room!.id);
+   if(!controller.signal.aborted&&confirmed.status==='ended'&&confirmed.assignmentId===room!.assignmentId&&confirmed.version===room!.version)
+    setState({forId:room!.id,room:confirmed});
+  }).catch(()=>{});
+ }
+ // The private attempt owns the editor for the entire visit. Only the
+ // presentation inside it changes at closure; unsaved answers, in-flight
+ // receipts and its exit guard stay mounted. Personal work has its own ACL.
  return <section data-tas-studio-student className="tas-studio" aria-label="Совместный урок Studio">
-  <StudioLiveWorkspace key={room.id} room={room} role="student" transport={transport} onExit={onBack}
-   render={live=><StudentStudioAttemptRoute session={session} assignmentId={room.assignmentId!} expectedVersion={room.version} back={onBack} registerExitGuard={registerExitGuard}
-    renderLesson={answer=>answer.version===room.version
-     ?<StudioRenderer document={answer.document} mode="student" answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange}
-       readOnlyAnswers={answer.readOnly} {...live}/>
-     :<ErrorState>Версия попытки не совпала с открытым уроком.</ErrorState>}/>
-   }/>
+  {ended&&<section data-tas-surface className="tas-studio-panel" aria-label="Совместный урок завершён">
+   <h2>Совместный урок завершён</h2><p role="status">Общий экран закрыт. Продолжайте личную работу и сохраните или сдайте ответы.</p>
+  </section>}
+  <StudentStudioAttemptRoute session={session} assignmentId={room.assignmentId!} expectedVersion={room.version} back={onBack} registerExitGuard={registerExitGuard}
+   renderLesson={answer=>answer.version!==room.version?<ErrorState>Версия попытки не совпала с открытым уроком.</ErrorState>:
+    ended?<StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange} readOnlyAnswers={answer.readOnly}/>:
+    <StudioLiveWorkspace key={room.id} room={room} role="student" transport={transport} onEnded={observedEnd}
+     render={live=><StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange}
+      readOnlyAnswers={answer.readOnly} {...live}/>}/>}
+  />
  </section>;
 }

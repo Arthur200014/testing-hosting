@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {makeIntegrationFixture,dimensions} from './react-integration-fixture.mjs';
 import {chooseSelect} from './select-browser-helpers.mjs';
 
@@ -7,7 +9,14 @@ import {chooseSelect} from './select-browser-helpers.mjs';
 // This synthetic HTTP fixture proves browser/contract wiring and private-state
 // boundaries, not independent PostgreSQL immutability or grading correctness.
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
-const f=await makeIntegrationFixture(), date='2026-12-24T00:00:00Z';
+// A narrow benign PDF fixture: no embedded script, links or external source.
+const mediaTitle='QA материал Studio',fileId='00008100-0000-4000-8000-000000008100';
+const stream='0 0 0 RG 2 w 70 500 m 170 400 l 260 500 l S\n';
+const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Count 1 /Kids [3 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>','<< /Length '+Buffer.byteLength(stream)+' >>\nstream\n'+stream+'endstream'];
+let pdf='%PDF-1.7\n',offsets=[0];for(const [i,obj] of objs.entries()){offsets.push(Buffer.byteLength(pdf));pdf+=(i+1)+' 0 obj\n'+obj+'\nendobj\n';}
+const xref=Buffer.byteLength(pdf);pdf+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
+const bytes=Buffer.from(pdf),sha256=createHash('sha256').update(bytes).digest('hex');
+const f=await makeIntegrationFixture({pdfSamples:[{title:mediaTitle,bytes}]}), date='2026-12-24T00:00:00Z';
 const oldTitle='QA Studio: первая версия', newTitle='QA Studio: геометрия и практика';
 const privateNote='Синтетическое личное обоснование, не отправлять';
 const geometryTitle='QA плоский чертёж', spatialTitle='QA пирамида', proofGiven='AB = AC в треугольнике ABC', proofGoal='Докажите равенство углов B и C.';
@@ -16,21 +25,30 @@ const lessonRoot='teacher/studio/lessons', deliveryRoot='teacher/studio/assignme
 const clone=x=>structuredClone(x), relative=url=>url.pathname.replace(/^(?:\/board-pilot)?\/api\/v1\//,'');
 const uuid=value=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
 const attempts=new Map(),assignments=new Map(),versions=new Map(),writes=[],reads=[],bad=[],errors=[];
-let draft=null, lessonId=null, browser;
+let draft=null, lessonId=null, browser, mediaAllowed=true, mediaClassAttached=false;
+const rejectedAssignments=[];
+const mediaReads=[];
 const metadata=()=>({id:lessonId,title:draft.document.title,draftRevision:draft.revision,latestVersion:versions.size||null,updatedAt:date});
 // Matching pairs intentionally provide a public self-check, not an official
 // hidden rubric. Only numeric questions have a teacher-only grading payload.
-function learnerDocument(doc){return {schemaVersion:doc.schemaVersion,title:doc.title,pages:doc.pages.map(page=>({id:page.id,blocks:page.blocks.map(({id,type,version,config})=>({id,type,version,config:clone(config)}))}))};}
-const assertPupilSafe=json=>assert.doesNotMatch(JSON.stringify(json),/"(?:rubric|correctAnswer|tolerance)"/);
+function learnerDocument(doc){return {schemaVersion:doc.schemaVersion,title:doc.title,pages:doc.pages.map(page=>({id:page.id,blocks:page.blocks.map(({id,type,version,config})=>({id,type,version,config:type==='media'?{label:config.label,contentType:config.contentType}:clone(config)}))}))};}
+const assertPupilSafe=json=>assert.doesNotMatch(JSON.stringify(json),/"(?:rubric|correctAnswer|tolerance|fileId|sha256)"/);
 async function dispatch(route){
  const q=route.request(),u=new URL(q.url()),path=relative(u),method=q.method();
  if(u.origin!==f.origin){if(!['fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))bad.push('Unexpected request origin '+u.hostname);return route.abort('blockedbyclient');}
+ if(path==='teacher/materials'&&method==='GET'&&u.searchParams.get('pageSize')==='30'){
+  assert.equal(q.headers().authorization,'Bearer synthetic-qa-north');
+  return route.fulfill({status:200,json:{items:[{id:'00008000-0000-4000-8000-000000008000',fileId,title:mediaTitle,fileName:mediaTitle+'.pdf',sizeBytes:bytes.length,contentType:'application/pdf',url:'',createdAt:date,revision:1,folderId:null,canManage:true,canReuse:true}],nextCursor:null}});
+ }
  if(!path.includes('/studio/'))return route.continue();
  try{
   const auth=q.headers().authorization,teacher=auth==='Bearer synthetic-qa-north',learner=auth==='Bearer synthetic-qa-pupil';
   const reply=(status,json)=>{if(learner)assertPupilSafe(json);return route.fulfill({status,json,headers:{'cache-control':'no-store'}});};
   if(path.startsWith('teacher/')&&!teacher||path.startsWith('student/')&&!learner)return reply(403,{code:'forbidden'});
   if(method==='GET')reads.push({path,side:learner?'student':'teacher'});
+  if(path==='teacher/studio/media/'+fileId+'/reference'&&method==='GET'){
+   mediaReads.push({side:'teacher',path});return reply(200,{fileId,sha256,contentType:'application/pdf',label:mediaTitle,sizeBytes:bytes.length});
+  }
   if(path===lessonRoot&&method==='GET')return reply(200,draft?[metadata()]:[]);
   if(path.startsWith(lessonRoot+'/')){
    const [id,resource,part,...spare]=path.slice(lessonRoot.length+1).split('/');assert.ok(uuid(id));assert.deepEqual(spare,[]);
@@ -56,14 +74,24 @@ async function dispatch(route){
    assert.deepEqual(Object.keys(body).filter(k=>k!=='lessonId').sort(),['classId','classKind','recipientMembershipId','studioLessonId','version']);
    assert.deepEqual({studioLessonId:body.studioLessonId,classId:body.classId,classKind:body.classKind,recipientMembershipId:body.recipientMembershipId},{studioLessonId:lessonId,classId:dimensions.classId,classKind:'individual',recipientMembershipId:dimensions.memberId});
    assert.equal(body.lessonId??null,null);assert.ok(versions.has(body.version));assert.ok(!assignments.has(id));
+   if(body.version===2&&!mediaClassAttached){rejectedAssignments.push({id,body});return reply(409,{code:'attach_class_materials_first'});}
    const a={id,...body,lessonId:null,createdAt:date};assignments.set(id,a);writes.push({method,path,body});return reply(201,a);
   }
   if(path==='student/studio/sessions'&&method==='GET')return reply(200,[]);
   if(path===pupilRoot&&method==='GET')return reply(200,{items:[...assignments.values()].map(row=>({id:row.id,title:versions.get(row.version).document.title,version:row.version,createdAt:row.createdAt,status:attempts.get(row.id)?.status??'assigned'})),nextOffset:null});
   if(path.startsWith(pupilRoot+'/')){
-   const [id,operation,...rest]=path.slice(pupilRoot.length+1).split('/');assert.deepEqual(rest,[]);
+   const [id,operation,...rest]=path.slice(pupilRoot.length+1).split('/');
    const row=assignments.get(id);if(!row)return reply(404,{code:'not_found'});
    const doc=versions.get(row.version).document,attempt=attempts.get(id)??null;
+   if(method==='GET'&&operation==='blocks'){
+    const [blockId,resource,...spare]=rest;assert.deepEqual(spare,[]);assert.equal(resource,'content');
+    const media=doc.pages.flatMap(p=>p.blocks).find(b=>b.id===blockId&&b.type==='media');
+    assert.ok(media&&row.version===2);assert.equal(media.config.fileId,fileId);assert.equal(media.config.sha256,sha256);
+    assert.equal(u.search,'');assert(!path.includes(fileId));assert(!path.includes(sha256));
+    mediaReads.push({side:'student',path});if(!mediaAllowed)return reply(404,{code:'not_found'});
+    return route.fulfill({status:200,body:bytes,headers:{'content-type':'application/pdf','cache-control':'no-store','x-content-type-options':'nosniff'}});
+   }
+   assert.deepEqual(rest,[]);
    if(method==='GET'&&!operation)return reply(200,{id,title:doc.title,version:row.version,document:learnerDocument(doc),attempt:clone(attempt)});
    if(method==='POST'&&operation==='attempt'){
     const body=q.postDataJSON();assert.deepEqual(Object.keys(body).sort(),['answers','expectedRevision','operationId','submit']);assert.ok(uuid(body.operationId));
@@ -113,6 +141,15 @@ try{
   await chooseSelect(role(form,'combobox','Опубликованная версия'),String(version));
   await chooseSelect(role(form,'combobox','Класс'),'individual:'+dimensions.classId);
   await chooseSelect(role(form,'combobox','Ученик'),dimensions.memberId);
+  if(version===2){
+   const [reject]=await Promise.all([t.waitForResponse(r=>r.request().method()==='PUT'&&relative(new URL(r.url())).startsWith(deliveryRoot+'/')),button(form,'Назначить урок').click()]);
+   assert.equal(reject.status(),409);assert.equal((await reject.json()).code,'attach_class_materials_first');
+   await form.getByRole('alert').filter({hasText:'Сначала прикрепите материалы урока к выбранному классу в библиотеке.'}).waitFor();
+   assert.equal(assignments.size,1,'assignment must not grant materials implicitly');
+   // Fixture models the teacher subsequently granting access in the existing
+   // library workflow. Actual grant/role checks are exercised by .NET tests.
+   mediaClassAttached=true;
+  }
   const a=await write(t,'PUT',x=>x.startsWith(deliveryRoot+'/'),()=>button(form,'Назначить урок').click());
   assert.equal(a.version,version);await studio.getByText('Урок назначен. Версия '+version+'.',{exact:true}).waitFor();return a;
  };
@@ -132,6 +169,11 @@ try{
  const pEditor=await add('proof-practice','Практика доказательства',4);await box(pEditor,'Дано').fill(proofGiven);await box(pEditor,'Доказать').fill(proofGoal);
  const mEditor=await add('matching','Сопоставление',5);await box(mEditor,'Инструкция').fill(pairPrompt);
  await mEditor.getByText('Пары · 3',{exact:true}).click();await box(mEditor,'Левая часть 1').fill(firstTerm);
+ const mediaEditor=await add('media','Материал из библиотеки',6);
+ await button(mediaEditor,'Выбрать материал').click();
+ await chooseSelect(role(mediaEditor,'combobox','Файл из библиотеки'),fileId);await button(mediaEditor,'Подключить').click();
+ await box(mediaEditor,'Подпись материала').waitFor();assert.equal(await box(mediaEditor,'Подпись материала').inputValue(),mediaTitle);
+ assert.deepEqual(mediaReads.map(r=>r.side),['teacher'],'only explicit metadata pin, no binary load');
  await button(studio,'Предпросмотр').click();const preview=role(t,'dialog','Предпросмотр урока');
  await button(preview,'Страница 2').click();
  async function verifyFigures(root){
@@ -143,20 +185,22 @@ try{
   assert.notEqual(await svg.getAttribute('data-studio-geometry-azimuth'),before);
   await block(root,'proof-practice').getByText(proofGoal,{exact:false}).waitFor();await block(root,'matching').getByText(pairPrompt,{exact:true}).waitFor();
  }
- await verifyFigures(preview);equalNoWrites(3,'expansion preview must be local');await button(preview,'Закрыть').click();
+ await verifyFigures(preview);await block(preview,'media').getByText(mediaTitle,{exact:true}).waitFor();
+ assert.equal(f.requests.filter(r=>r.path.includes('/files/')&&r.path.endsWith('/content')).length,0,'teacher preview does not automatically fetch material');
+ equalNoWrites(3,'expansion preview must be local');await button(preview,'Закрыть').click();
  const saved=await save();assert.equal(saved.draftRevision,2);assert.deepEqual(saved.document.pages[0],v1.document.pages[0]);
- const expandedPage=saved.document.pages[1];assert.deepEqual(expandedPage.blocks.map(b=>b.type),['theory','geometry','geometry-3d','proof-practice','matching']);
- assert.equal(expandedPage.blocks[2].config.vertices.length,5);assert.equal(expandedPage.blocks[2].config.edges.length,8);assert.equal(expandedPage.blocks[4].config.pairs[0].left,firstTerm);
+ const expandedPage=saved.document.pages[1];assert.deepEqual(expandedPage.blocks.map(b=>b.type),['theory','geometry','geometry-3d','proof-practice','matching','media']);
+ assert.equal(expandedPage.blocks[2].config.vertices.length,5);assert.equal(expandedPage.blocks[2].config.edges.length,8);assert.equal(expandedPage.blocks[4].config.pairs[0].left,firstTerm);assert.deepEqual(expandedPage.blocks[5].config,{fileId,sha256,contentType:'application/pdf',label:mediaTitle});
  // Reopen only through canonical routes; verify the saved fields (not the old
  // in-memory editor), then publish the second immutable version.
  await button(studio,'К списку уроков').click();await t.reload();await studio.waitFor();await button(studio,'Открыть: '+newTitle).click();
  await chooseSelect(role(studio,'combobox','Страница урока'),{label:'Страница 2'});
- assert.equal(await box(studio,'Подпись чертежа').inputValue(),geometryTitle);assert.equal(await box(studio,'Подпись пространственной фигуры').inputValue(),spatialTitle);assert.equal(await box(studio,'Доказать').inputValue(),proofGoal);
+ assert.equal(await box(studio,'Подпись чертежа').inputValue(),geometryTitle);assert.equal(await box(studio,'Подпись пространственной фигуры').inputValue(),spatialTitle);assert.equal(await box(studio,'Доказать').inputValue(),proofGoal);assert.equal(await box(studio,'Подпись материала').inputValue(),mediaTitle);
  const v2=await publish(2);assert.deepEqual(v2.document,saved.document);
  await button(studio,'Версия 1').click();const old=role(t,'dialog','Опубликованная версия 1');
- await old.getByRole('heading',{name:oldTitle,exact:true}).waitFor();assert.equal(await old.locator('[data-studio-block=geometry],[data-studio-block=geometry-3d],[data-studio-block=proof-practice],[data-studio-block=matching]').count(),0);
+ await old.getByRole('heading',{name:oldTitle,exact:true}).waitFor();assert.equal(await old.locator('[data-studio-block=geometry],[data-studio-block=geometry-3d],[data-studio-block=proof-practice],[data-studio-block=matching],[data-studio-block=media]').count(),0);
  assert.equal(await button(old,'Страница 2').count(),0);assert.deepEqual(versions.get(1),v1);await button(old,'Закрыть').click();
- const a2=await assign(2);equalNoWrites(6,'two versions: two saves, two publications, two explicit assignments');await teacher.close();
+ const a2=await assign(2);assert.equal(rejectedAssignments.length,1);equalNoWrites(6,'two versions: two saves, two publications, two explicit assignments');await teacher.close();
 
  const pupil=await context(false,{width:390,height:844}),p=await cabinet(pupil,'student');
  if(!await nav(p).isVisible())await button(p,'Открыть меню').click();await nav(p).click();
@@ -171,6 +215,16 @@ try{
  equalNoWrites(6,'3D rotation, proof notes and matching never call an attempt API');
  assert.equal(await detail.getByText(/правильный ответ|допуск|проверить ответ/i).count(),0,'no official rubric UI');
  assert.equal(await detail.locator('iframe').count(),0,'new mechanics are declarative renderer blocks, not embeddings');
+ const media=block(detail,'media');await media.getByText(mediaTitle,{exact:true}).waitFor();
+ assert.deepEqual(mediaReads.map(r=>r.side),['teacher'],'student opening a lesson does not auto-fetch binary material');
+ assert(!((await media.innerHTML()).includes(fileId)||(await media.innerHTML()).includes(sha256)),'student must not carry teacher file ID or digest in markup');
+ const downloads=[];p.on('download',d=>downloads.push(d));
+ const [download]=await Promise.all([p.waitForEvent('download'),button(media,'Скачать PDF').click()]);
+ assert.equal(download.suggestedFilename(),mediaTitle+'.pdf');assert.deepEqual(await readFile(await download.path()),bytes,'download returns exact authorized fixture bytes');
+ assert.deepEqual(mediaReads.map(r=>r.side),['teacher','student']);
+ mediaAllowed=false;await button(media,'Скачать PDF').click();await media.getByRole('alert').filter({hasText:'Материал недоступен. Проверьте доступ и повторите попытку.'}).waitFor();
+ assert.equal(downloads.length,1,'revocation must not mint another download');assert.deepEqual(mediaReads.map(r=>r.side),['teacher','student','student']);
+ assert.equal(await media.locator('iframe,object,embed').count(),0,'PDF is explicitly downloaded, not embedded');
  const viewport=await detail.evaluate(el=>({page:document.documentElement.clientWidth,body:document.body.scrollWidth,detail:el.scrollWidth}));assert(viewport.body<=viewport.page+1,JSON.stringify(viewport));
  // Only the original numeric question may affect the authoritative result.
  await button(detail,'Страница 1').click();const numeric=box(detail,/Сколько решений уравнения/);await numeric.fill('1');
@@ -192,5 +246,5 @@ try{
  assert(!reads.some(x=>x.side==='student'&&x.path.startsWith('teacher/')),'student never requests teacher-only stored lesson/rubric');
  assert.deepEqual(f.requests.filter(r=>!['GET','HEAD'].includes(r.method)&&!r.path.includes('sessions')),[],'no legacy/gradebook mutations');
  assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);
- console.log('PASS Studio expanded canonical flow: geometry/3D/proof/matching editor, common preview, saved reopen, immutable pre-expansion V1 and expanded V2 assignments, private student practice, numeric-only official attempt, mobile 390px. Synthetic HTTP fixture.');
+ console.log('PASS Studio expanded canonical flow: geometry/3D/proof/matching/media editor, explicit metadata pin and protected PDF (byte compare/revocation/class attach), common preview, saved reopen, immutable pre-expansion V1 and expanded V2 assignments, private student practice, numeric-only official attempt, mobile 390px. Synthetic HTTP fixture.');
 }finally{await browser?.close();await f.close();}

@@ -65,6 +65,7 @@ export type StudioApi=ReturnType<typeof createStudioApi>;
 export function studioError(caught:unknown,fallback:string){
  const e=caught as {status?:number;code?:string}|undefined;
  switch(e?.code){
+  case 'material_unavailable':return 'Материал больше недоступен. Выберите его заново из библиотеки.';
   case 'revision_conflict':return 'Черновик уже изменился на сервере. Локальные правки не потеряны. Загрузите сохранённую версию, только если хотите заменить ими свои изменения.';
   case 'lesson_limit':return 'В рабочем пространстве уже 100 уроков. Новый черновик не создан.';
   case 'version_limit':return 'Этот урок достиг предела в 40 опубликованных версий. Новая версия не создана.';

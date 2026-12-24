@@ -1,3 +1,5 @@
+import {StudioMediaFields} from './StudioMediaFields';
+import type {TeacherCabinetController} from '../mount-controller';
 import {useEffect,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
@@ -106,11 +108,17 @@ function GeometryForm({block,onChange}:{block:StudioGeometry;onChange:(block:Stu
  </>;
 }
 
-export function StudioBlockFields({block,onChange}:{block:StudioBlock;onChange:(value:StudioBlock)=>void}){
+export function StudioBlockFields({block,onChange,host,onBusy}:{block:StudioBlock;onChange:(value:StudioBlock)=>void;host?:TeacherCabinetController;onBusy?:(busy:boolean)=>void}){
  switch(block.type){
+  case 'media':return <StudioMediaFields block={block} onChange={onChange} host={host} onBusy={onBusy}/>;
   case 'theory':return <label>Текст объяснения<textarea required maxLength={8000} rows={4} value={block.config.text} onChange={e=>onChange({...block,config:{text:e.target.value}})}/></label>;
   case 'graph':return <GraphForm block={block} onChange={onChange}/>;
   case 'geometry':return <GeometryForm block={block} onChange={onChange}/>;
+  case 'drawing':return <>
+   <label>Подпись поля<input required maxLength={140} value={block.config.label} onChange={e=>onChange({...block,config:{...block.config,label:e.target.value}})}/></label>
+   <label>Инструкция<textarea required maxLength={1000} rows={3} value={block.config.prompt} onChange={e=>onChange({...block,config:{...block.config,prompt:e.target.value}})}/></label>
+   <label className="tas-studio-check"><input type="checkbox" checked={block.config.grid} onChange={e=>onChange({...block,config:{...block.config,grid:e.target.checked}})}/> Сетка</label>
+  </>;
   case 'geometry-3d':return <StudioGeometryFields config={block.config} NumberField={NumberField} onChange={config=>onChange({...block,config})}/>;
   case 'proof-practice':return <StudioProofPracticeFields block={block} onChange={onChange}/>;
   case 'matching':return <StudioMatchingFields block={block} onChange={onChange}/>;

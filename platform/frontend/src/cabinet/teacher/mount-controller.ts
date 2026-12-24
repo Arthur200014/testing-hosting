@@ -1,3 +1,5 @@
+import {readStudioMediaResponse,validStudioMediaId,validStudioMediaBlock} from '../shared/studio/media-binary';
+import type {StudioMediaType} from '../shared/studio/document';
 import {createRouteHistory,views,classTabs,type Address} from './route-location';
 import {createTeacherHomeReader} from './home-data';
 import type {TeacherHomeAction,TeacherHomeReader} from './home-data';
@@ -183,7 +185,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    let code:string|undefined;
    if(path.startsWith('teacher/studio/')&&[400,409,413].includes(response.status)){
     const value=await response.json().catch(()=>null);
-    if(['revision_conflict','lesson_limit','version_limit','invalid_document','request_too_large'].includes(value?.code))code=value.code;
+    if(['revision_conflict','lesson_limit','version_limit','invalid_document','request_too_large','material_unavailable','attach_class_materials_first'].includes(value?.code))code=value.code;
    }
    const error=Object.assign(new Error(!auth&&path==='teacher-sessions'&&response.status===401?'Неверная почта или пароль. Проверьте данные и попробуйте снова.':safeError(response.status)),{status:response.status,...(code?{code}:{})});throw error;
   }
@@ -455,6 +457,18 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   const blob:Blob=await fetchProtectedFile(apiOrigin,token,id,false,(input:RequestInfo|URL,init?:RequestInit)=>requestFetch(input,{...init,credentials:'omit',redirect:'error',signal:requestSignal}));
   ensureScope(expected);requestSignal.throwIfAborted();return blob;
  }
+ async function readStudioMedia(target:{kind:'file';fileId:string;sha256:string}|{kind:'session';sessionId:string;blockId:string},type:StudioMediaType,signal:AbortSignal){
+  const path=target.kind==='file'&&validStudioMediaId(target.fileId)&&/^[a-f0-9]{64}$/.test(target.sha256)?'teacher/files/'+target.fileId+'/content':
+   target.kind==='session'&&validStudioMediaId(target.sessionId)&&validStudioMediaBlock(target.blockId)?'teacher/studio/sessions/'+target.sessionId+'/blocks/'+target.blockId+'/content':null;
+  if(!path)throw Error('Материал недоступен.');
+  const expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(20000)]);
+  ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
+  const response=await requestFetch(apiOrigin+boardApiPath(path),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers:{Authorization:'Bearer '+token}});
+  ensureScope(expected);
+  if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
+  const blob=await readStudioMediaResponse(response,type,requestSignal,target.kind==='file'?target.sha256:undefined);
+  ensureScope(expected);requestSignal.throwIfAborted();return blob;
+ }
  async function download(id:string,name:string){const blob=await readProtectedBlob(id);const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=name||'файл';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  async function openRecordings(context:RecordingContext){const target=classTarget(context.classId,context.classKind);const lesson=findLesson(context.lessonId);if(!target||!lesson||!belongs(lesson,target))throw Error('Исходное занятие недоступно.');library=beginLessonRecordings(cache.data,library,{id:context.classId,kind:context.classKind},context.lessonId);pendingRecordingReturn={...target,lessonId:lesson.id};return navigate('library',true);}
  const subscribe=(fn:()=>void)=>{listeners.add(fn);return ()=>listeners.delete(fn);};
@@ -465,6 +479,6 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(intent.kind==='open'&&!intent.key)throw Error('Работа недоступна.');
   return showFeature({kind:'homework',action:intent.kind==='open'?'detail':'create',key:intent.key,memberId:intent.memberId,recipientKind:intent.recipientKind,recipientId:intent.recipientId,templateId:intent.templateId},'homework');
  }
- return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,write,savePlan,refresh,upload,download,readProtectedBlob,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
+ return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,write,savePlan,refresh,upload,download,readProtectedBlob,readStudioMedia,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
 }
 export type TeacherCabinetController=ReturnType<typeof createTeacherCabinetController>;

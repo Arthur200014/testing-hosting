@@ -10,14 +10,29 @@ export function StudentStudioLiveList({session,open}:{session:StudentSessionAdap
  useEffect(()=>{
   const controller=new AbortController();
   setState({phase:'loading'});
-  void session.request('student/studio/sessions',undefined,{signal:controller.signal}).then(response=>{
-   const rooms=parseStudioRoomSummaries(response);
-   if(!controller.signal.aborted)setState({phase:'ready',rooms});
-  }).catch(()=>{if(!controller.signal.aborted)setState({phase:'error'});});
-  return()=>controller.abort();
+  let running=false;
+  const refresh=async()=>{
+   if(running||controller.signal.aborted||document.visibilityState==='hidden')return;
+   running=true;
+   try{
+    const response=await session.request('student/studio/sessions',undefined,{signal:controller.signal});
+    const rooms=parseStudioRoomSummaries(response).filter(room=>room.status==='active');
+    if(!controller.signal.aborted)setState({phase:'ready',rooms});
+   }catch{if(!controller.signal.aborted)setState({phase:'error'});}
+   finally{running=false;}
+  };
+  void refresh();
+  // Only while the learner has this list open and visible. Do not clear the
+  // previous list or restart loading animation on background refresh.
+  const timer=setInterval(()=>void refresh(),15000);
+  const resumed=()=>{if(document.visibilityState==='visible')void refresh();};
+  document.addEventListener('visibilitychange',resumed);
+  return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',resumed);controller.abort();};
  },[session,reload]);
  return <section className="tas-studio-panel" data-tas-surface aria-label="Совместные уроки">
-  <h2>Совместные уроки</h2>
+  <div className="tas-studio-actions"><h2>Совместные уроки</h2>
+   {state.phase==='ready'&&<Button onClick={()=>setReload(n=>n+1)}>Обновить список комнат</Button>}
+  </div>
   {state.phase==='loading'?<LoadingState>Загружаем совместные уроки…</LoadingState>:
    state.phase==='error'?<ErrorState>Не удалось загрузить совместные уроки. <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>:
     state.rooms.length===0?<p>Нет доступных совместных уроков.</p>:

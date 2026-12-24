@@ -27,10 +27,16 @@ internal static class StudioEndpoints
             limiter.PermitLimit = 8;
             limiter.QueueLimit = 0;
         }));
+        builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter("sa10-studio-media-reads", limiter =>
+        {
+            limiter.PermitLimit = 4;
+            limiter.QueueLimit = 0;
+        }));
     }
 
     internal static void Map(WebApplication app)
     {
+        StudioMediaEndpoints.Map(app);
         var studio = app.MapGroup("/api/v1/teacher/studio/lessons")
             .RequireAuthorization("teacher").RequireCors(CorsPolicy)
             .WithMetadata(RestrictedAccessPilot.Covered)
@@ -95,6 +101,8 @@ internal static class StudioEndpoints
             // A UUID already used by another teacher in this workspace is not disclosed.
             if (await StudioLessonStore.Insert(db, actor, id, title, json, now, ct) != 1)
                 return Results.NotFound();
+            if (!await StudioMediaPolicy.TeacherAllowed(p, db, actor.Workspace, document, ct))
+                return Results.Conflict(new { code = "material_unavailable" });
             await tx.CommitAsync(ct);
             return Results.Created($"/api/v1/teacher/studio/lessons/{id:D}",
                 new StudioLessonDetail(id, title, 1, null, now, document.Clone()));
@@ -107,6 +115,8 @@ internal static class StudioEndpoints
         }
         if (stored.DraftRevision != expected || stored.DraftRevision == int.MaxValue)
             return Conflict(stored.DraftRevision);
+        if (!await StudioMediaPolicy.TeacherAllowed(p, db, actor.Workspace, document, ct))
+            return Results.Conflict(new { code = "material_unavailable" });
         if (await StudioLessonStore.Update(db, actor, id, expected, title, json, now, ct) != 1)
             return Conflict(stored.DraftRevision);
         await tx.CommitAsync(ct);
@@ -134,6 +144,8 @@ internal static class StudioEndpoints
         using var draftDocument = JsonDocument.Parse(draft.Json);
         var invalid = Validate(draftDocument.RootElement);
         if (invalid is not null) return invalid;
+        if (!await StudioMediaPolicy.TeacherAllowed(p, db, actor.Workspace, draftDocument.RootElement, ct))
+            return Results.Conflict(new { code = "material_unavailable" });
         var version = await StudioLessonStore.Publish(db, actor, draft, clock.GetUtcNow(), ct);
         await tx.CommitAsync(ct);
         return Results.Ok(version.ToVersion());

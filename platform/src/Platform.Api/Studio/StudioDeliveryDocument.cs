@@ -108,6 +108,9 @@ internal static class StudioDeliveryDocument
         "geometry-3d" => Geometry3DConfig(config),
         "proof-practice" => ProofPracticeConfig(config),
         "matching" => MatchingConfig(config),
+        // Public descriptor never includes storage lookup metadata: pupil uses the exact pinned assignment/block route.
+        "media" => JsonSerializer.SerializeToElement(new { label = config.GetProperty("label").GetString(), contentType = config.GetProperty("contentType").GetString() }, Wire),
+        "drawing" => JsonSerializer.SerializeToElement(new { label = config.GetProperty("label").GetString(), prompt = config.GetProperty("prompt").GetString(), grid = config.GetProperty("grid").GetBoolean() }, Wire),
         _ => throw new InvalidOperationException("Unsupported Studio delivery block.")
     };
 

@@ -1,0 +1,70 @@
+import {useEffect,useRef,useState,type PointerEvent,type KeyboardEvent} from 'react';
+import {Button} from '../Button';
+
+import {studioDrawingLimits,studioInkPoint,appendStudioInkPoint,validStudioInkSnapshot,type StudioDrawingConfig,type StudioInkPoint,type StudioInkStroke,type StudioInkSnapshot} from './drawing-model';
+export {studioInkPoint,appendStudioInkPoint,validStudioInkStroke} from './drawing-model';
+const {width,height,totalPoints,strokes:strokeLimit}=studioDrawingLimits;
+const initial:StudioInkPoint=[width/2,height/2];
+const pointText=(stroke:StudioInkStroke)=>stroke.map(([x,y])=>x+','+y).join(' ');
+function Ink({stroke}:{stroke:StudioInkStroke}){
+ return stroke.length===1?<circle cx={stroke[0]![0]} cy={stroke[0]![1]} r="2" fill="var(--tas-ink)"/>:
+  <polyline points={pointText(stroke)} stroke="var(--tas-ink)" fill="none" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>;
+}
+export type StudioDrawingControl={own:StudioInkSnapshot;peers:ReadonlyArray<StudioInkSnapshot>;commit:(strokes:StudioInkSnapshot)=>void};
+export function StudioDrawingPractice({config,disabled=false,control}:{config:StudioDrawingConfig;disabled?:boolean;control?:StudioDrawingControl}){
+ const [saved,setSaved]=useState<StudioInkStroke[]>([]),[draft,setDraft]=useState<StudioInkStroke>([]),[cursor,setCursor]=useState(initial);
+ const pending=useRef<StudioInkStroke>([]),pointer=useRef<number|null>(null),keyboard=useRef(false);
+ const current=control?.own??saved;
+ const pointsUsed=current.reduce((n,s)=>n+s.length,0);
+ const blocked=disabled||current.length>=strokeLimit||pointsUsed>=totalPoints;
+ function commit(next:StudioInkSnapshot){if(disabled||!validStudioInkSnapshot(next))return;if(control)control.commit(next);else setSaved([...next]);}
+ function add(p:StudioInkPoint|null){
+  if(!p||blocked||pointsUsed+pending.current.length>=totalPoints)return;
+  pending.current=appendStudioInkPoint(pending.current,p);setDraft(pending.current);
+ }
+ function finish(){
+  const ink=pending.current;pending.current=[];setDraft([]);
+  if(ink.length&&!disabled)commit([...current,ink]);
+ }
+ function cancel(){pending.current=[];pointer.current=null;keyboard.current=false;setDraft([]);}
+ useEffect(()=>{if(disabled){pending.current=[];pointer.current=null;keyboard.current=false;setDraft([]);}},[disabled]);
+ function position(e:PointerEvent<SVGSVGElement>){
+  const matrix=e.currentTarget.getScreenCTM();if(!matrix)return null;
+  try {const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());return studioInkPoint(p.x,p.y);}catch{return null;}
+ }
+ function down(e:PointerEvent<SVGSVGElement>){
+  if(blocked||pointer.current!==null||keyboard.current||e.button!==0)return;
+  const p=position(e);if(!p)return;
+  e.preventDefault();e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId);pointer.current=e.pointerId;add(p);
+ }
+ function up(e:PointerEvent<SVGSVGElement>){
+  if(pointer.current!==e.pointerId)return;add(position(e));pointer.current=null;finish();
+ }
+ function key(e:KeyboardEvent<SVGSVGElement>){
+  if(blocked||pointer.current!==null)return;
+  const move:Record<string,StudioInkPoint>={ArrowLeft:[-10,0],ArrowRight:[10,0],ArrowUp:[0,-10],ArrowDown:[0,10]};
+  if(e.key==='Escape'){e.preventDefault();cancel();return;}
+  if(e.key===' '){e.preventDefault();if(e.repeat)return;if(keyboard.current){keyboard.current=false;finish();}else{keyboard.current=true;add(cursor);}return;}
+  if(!Object.hasOwn(move,e.key))return;e.preventDefault();
+  const [dx,dy]=move[e.key]!,p=studioInkPoint(cursor[0]+dx,cursor[1]+dy)!;setCursor(p);if(keyboard.current)add(p);
+ }
+ return <section data-studio-block="drawing" aria-label={config.label} style={{display:'grid',gap:12,minWidth:0,padding:16,border:'1px solid var(--tas-line)',borderRadius:16,background:'var(--tas-surface)',color:'var(--tas-ink)'}}>
+  <strong>{config.label}</strong><p style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{config.prompt}</p>
+  <svg aria-label="Поле рисования: стрелки перемещают курсор, пробел начинает или завершает линию" tabIndex={disabled?-1:0}
+   viewBox={`0 0 ${width} ${height}`} style={{display:'block',width:'100%',background:'var(--tas-field)',border:'1px solid var(--tas-line)',borderRadius:12,touchAction:'none',cursor:blocked?'default':'crosshair'}}
+   onPointerDown={down} onPointerMove={e=>{if(pointer.current===e.pointerId)add(position(e));}} onPointerUp={up}
+   onPointerCancel={cancel} onLostPointerCapture={e=>{if(pointer.current===e.pointerId)cancel();}} onKeyDown={key} onBlur={()=>{if(keyboard.current)cancel();}}>
+   {config.grid&&<g stroke="var(--tas-line)" strokeWidth="1" pointerEvents="none">
+    {Array.from({length:19},(_,i)=><line key={'x'+i} x1={(i+1)*50} x2={(i+1)*50} y1={0} y2={height}/>)}
+    {Array.from({length:11},(_,i)=><line key={'y'+i} y1={(i+1)*50} y2={(i+1)*50} x1={0} x2={width}/>)}
+   </g>}
+   <g pointerEvents="none">{control?.peers.map((peer,i)=><g data-studio-peer-ink={i} key={i} opacity=".7">{peer.map((stroke,j)=><Ink key={j} stroke={stroke}/>)}</g>)}{current.map((stroke,i)=><g data-studio-ink={i} key={i}><Ink stroke={stroke}/></g>)}{draft.length>0&&<Ink stroke={draft}/>}</g>
+   {!disabled&&<circle cx={cursor[0]} cy={cursor[1]} r="6" fill="none" stroke="var(--tas-accent)" pointerEvents="none"/>}
+  </svg>
+  <div style={{display:'flex',flexWrap:'wrap',gap:8}}>
+   <Button disabled={disabled||!current.length} onClick={()=>{cancel();commit(current.slice(0,-1));}}>Отменить линию</Button>
+   <Button disabled={disabled||!current.length} onClick={()=>{cancel();commit([]);}}>Очистить</Button>
+  </div>
+  <small role="status">{control?'Ваши линии и линии участников этого экрана. Без оценки.':'Локальный черновик. Не отправляется и не оценивается.'}{current.length>=strokeLimit||pointsUsed>=totalPoints?' Достигнут предел линий.':''}</small>
+ </section>;
+}

@@ -10,6 +10,7 @@ namespace TestingHosting.Platform.Studio;
 internal static class StudioInteractiveEventPolicy
 {
     private const string ParameterPrefix = "studio:parameter:";
+    private const string InkPrefix = "studio:ink:";
     internal static async Task<InteractiveMaterialValidatorRegistry.WritePolicy> ValidateAsync(Session session,
         string role, Guid member, string stream, Submission request, Guid workspace, InteractiveJournal journal, CancellationToken ct)
     {
@@ -29,6 +30,11 @@ internal static class StudioInteractiveEventPolicy
             if (role != "teacher" || stream != "shared" || request.Value.ValueKind != JsonValueKind.String ||
                 !pages.EnumerateArray().Any(page => page.GetProperty("id").ValueEquals(request.Value.GetString()!)))
                 throw new HubException("INVALID_EVENT");
+            return;
+        }
+        if (request.Kind == "ink")
+        {
+            ValidateInk(pages, mode, role, member, stream, request);
             return;
         }
         if (request.Kind != "object" || !request.Target.StartsWith(ParameterPrefix, StringComparison.Ordinal) ||
@@ -53,10 +59,52 @@ internal static class StudioInteractiveEventPolicy
         throw new HubException("INVALID_EVENT");
     }
 
-    // Prevent arbitrarily long decimal exponents accepted as floating-point
-    // underflow from entering PostgreSQL numeric storage. The registry already
-    // validates this shape and finite value against the selected graph grid.
-    internal static Submission Normalize(Submission request) => request.Kind == "object"
-        ? request with { Value = JsonSerializer.SerializeToElement(new { value = request.Value.GetProperty("value").GetDouble() }) }
-        : request;
+    // One bounded snapshot per authenticated actor and drawing block. Empty
+    // strokes removes only the author's own lines. The existing journal locks
+    // revision/room/recipient scope, counts bytes and persists receipts.
+    private static void ValidateInk(JsonElement pages, string mode, string role, Guid member, string stream, Submission request)
+    {
+        if (member == Guid.Empty || !request.Target.StartsWith(InkPrefix, StringComparison.Ordinal) ||
+            !(role == "teacher" && stream == "shared" || role == "student" &&
+              (stream == "shared" && mode == "shared" || stream == "student/" + member.ToString("N"))))
+            throw new HubException("INVALID_EVENT");
+        var target = request.Target[InkPrefix.Length..];
+        var separator = target.IndexOf(':');
+        if (separator <= 0 || target[(separator+1)..] != member.ToString("N") ||
+            !pages.EnumerateArray().SelectMany(p => p.GetProperty("blocks").EnumerateArray())
+                .Any(b => b.GetProperty("id").ValueEquals(target[..separator]) && b.GetProperty("type").ValueEquals("drawing")))
+            throw new HubException("INVALID_EVENT");
+        var value = request.Value;
+        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != 1 ||
+            !value.TryGetProperty("strokes", out var strokes) || strokes.ValueKind != JsonValueKind.Array ||
+            strokes.GetArrayLength() > 32) throw new HubException("INVALID_EVENT");
+        var total = 0;
+        foreach (var stroke in strokes.EnumerateArray())
+        {
+            if (stroke.ValueKind != JsonValueKind.Array || stroke.GetArrayLength() is < 1 or > 128 ||
+                (total += stroke.GetArrayLength()) > 1024) throw new HubException("INVALID_EVENT");
+            foreach (var point in stroke.EnumerateArray())
+            {
+                if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() != 2 ||
+                    !InkCoordinate(point[0],1000) || !InkCoordinate(point[1],600))
+                    throw new HubException("INVALID_EVENT");
+            }
+        }
+    }
+
+    private static bool InkCoordinate(JsonElement value, int max) =>
+        StudioDocument.TryNumericAnswer(value,out var n) && n >= 0 && n <= max && n == Math.Truncate(n);
+
+    // Normalize accepted numeric values before JSONB storage. Input may use
+    // legal exponential notation, but the canonical ink snapshot uses integers.
+    internal static Submission Normalize(Submission request) => request.Kind switch
+    {
+        "object" => request with { Value = JsonSerializer.SerializeToElement(new { value = request.Value.GetProperty("value").GetDouble() }) },
+        "ink" => request with { Value = JsonSerializer.SerializeToElement(new
+        {
+            strokes = request.Value.GetProperty("strokes").EnumerateArray().Select(stroke => stroke.EnumerateArray()
+                .Select(p => new[] { (int)p[0].GetDouble(), (int)p[1].GetDouble() }).ToArray()).ToArray()
+        }) },
+        _ => request
+    };
 }

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 using NpgsqlTypes;
+using TestingHosting.Platform.IdentityAccess;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.Studio;
@@ -9,10 +10,16 @@ internal sealed record StudioLaunchBinding(Guid StudioLessonId, int Version, Gui
     Guid? ScheduledLessonId);
 internal sealed record StudioSessionRecipient(Guid MembershipId, Guid AssignmentId, int Slot);
 internal sealed record StudioSessionBinding(Guid StudioLessonId, int Version, Guid CreatorMembership,
-    Guid? ScheduledLessonId, string Document, StudioSessionRecipient[] Recipients);
+    Guid? ScheduledLessonId, string Document, StudioSessionRecipient[] Recipients, DateTimeOffset? EndedAt)
+{
+    public string Status => EndedAt.HasValue ? "ended" : "active";
+}
 internal sealed record StudioSessionWriteScope(Guid StudioLessonId, int Version, bool Teacher, bool Owner);
 internal sealed record StudioSessionSummary(Guid Id, Guid StudioLessonId, int Version, string Mode,
-    string ClassKind, Guid ClassId, Guid? LessonId, string Title, int ParticipantCount);
+    string ClassKind, Guid ClassId, Guid? LessonId, string Title, int ParticipantCount, DateTimeOffset? EndedAt)
+{
+    public string Status => EndedAt.HasValue ? "ended" : "active";
+}
 
 internal static class StudioLiveSessionStore
 {
@@ -41,6 +48,7 @@ internal static class StudioLiveSessionStore
             launch.Version != session.MaterialVersion || session.Mode is not ("shared" or "teacher-led") ||
             members.Length is < 1 or > MaximumParticipants || members.Distinct().Count() != members.Length)
             throw new HubException("INVALID_EVENT");
+        System.Text.Json.JsonElement validated;
         await using (var check = Command(c, tx, workspace, session.Id, """
             SELECT v.document::text FROM platform."StudioLessonVersions" v JOIN platform."StudioLessons" d
               ON d.workspace_id=v.workspace_id AND d.id=v.lesson_id
@@ -52,8 +60,9 @@ internal static class StudioLiveSessionStore
             check.Parameters.AddWithValue("version", launch.Version);
             check.Parameters.AddWithValue("owner", launch.Owner);
             check.Parameters.AddWithValue("author", launch.CreatorMembership);
-            if (await check.ExecuteScalarAsync(ct) is not string document || StudioDeliveryDocument.Read(document) is null)
+            if (await check.ExecuteScalarAsync(ct) is not string document || StudioDeliveryDocument.Read(document) is not { } result)
                 throw new HubException("ACCESS_DENIED");
+            validated = result;
         }
         if (launch.ScheduledLessonId.HasValue)
         {
@@ -84,6 +93,9 @@ internal static class StudioLiveSessionStore
                 throw new HubException("OPERATION_CONFLICT");
             return;
         }
+
+        if (!await StudioMediaPolicy.AttachedToClass(c, tx, workspace, session.ClassKind, session.ClassId, validated, ct))
+            throw new HubException("ATTACH_CLASS_MATERIALS_FIRST");
 
         await using (var q = Command(c, tx, workspace, session.Id, """
             INSERT INTO platform."StudioInteractiveSessionBindings" (workspace_id,session_id,studio_lesson_id,
@@ -137,9 +149,11 @@ internal static class StudioLiveSessionStore
         Guid? scheduled;
         string document;
         int count;
+        DateTimeOffset? endedAt;
         await using (var q = Command(c, tx, workspace, session, """
             SELECT b.studio_lesson_id,b.published_version,b.creator_membership_id,b.scheduled_lesson_id,v.document::text,
-              (SELECT count(*)::int FROM platform."InteractiveParticipants" p WHERE p.workspace_id=@w AND p.session_id=@s)
+              (SELECT count(*)::int FROM platform."InteractiveParticipants" p WHERE p.workspace_id=@w AND p.session_id=@s),
+              b.ended_at
             FROM platform."StudioInteractiveSessionBindings" b JOIN platform."StudioLessonVersions" v
               ON v.workspace_id=b.workspace_id AND v.lesson_id=b.studio_lesson_id AND v.version=b.published_version
             WHERE b.workspace_id=@w AND b.session_id=@s
@@ -149,6 +163,7 @@ internal static class StudioLiveSessionStore
             if (!await r.ReadAsync(ct)) return null;
             lesson = r.GetGuid(0); version = r.GetInt32(1); creator = r.GetGuid(2);
             scheduled = r.IsDBNull(3) ? null : r.GetGuid(3); document = r.GetString(4); count = r.GetInt32(5);
+            endedAt = r.IsDBNull(6) ? null : r.GetFieldValue<DateTimeOffset>(6);
         }
         await using var roster = Command(c, tx, workspace, session, """
             SELECT a.membership_id,a.assignment_id FROM platform."StudioInteractiveSessionRecipients" a
@@ -160,7 +175,49 @@ internal static class StudioLiveSessionStore
         await using var rr = await roster.ExecuteReaderAsync(ct);
         while (await rr.ReadAsync(ct)) recipients.Add(new(rr.GetGuid(0), rr.GetGuid(1), recipients.Count + 1));
         return count == recipients.Count && count is >= 1 and <= MaximumParticipants
-            ? new(lesson, version, creator, scheduled, document, recipients.ToArray()) : null;
+            ? new(lesson, version, creator, scheduled, document, recipients.ToArray(), endedAt) : null;
+    }
+
+    // A close serializes with RequireWriter's shared binding lock. The
+    // transaction takes the current teacher/class locks first; it never
+    // acquires stream locks. Already committed events and assignments survive.
+    internal static async Task<DateTimeOffset> End(NpgsqlConnection c, NpgsqlTransaction tx, Guid session,
+        RestrictedTeacherClassWrite.Scope scope, TimeProvider clock, CancellationToken ct)
+    {
+        await RestrictedTeacherClassWrite.RequireAsync(c, tx, scope, clock, ct);
+        DateTimeOffset? previous;
+        await using (var q = Command(c, tx, scope.Workspace, session, """
+            SELECT b.ended_at FROM platform."StudioInteractiveSessionBindings" b
+            JOIN platform."InteractiveSessions" i ON i.workspace_id=b.workspace_id AND i.id=b.session_id
+            WHERE b.workspace_id=@w AND b.session_id=@s
+              AND i.material_id='studio:'||replace(b.studio_lesson_id::text,'-','') AND i.material_version=b.published_version
+              AND i.mode IN ('shared','teacher-led')
+              AND ((@kind='individual' AND i.individual_class_id=@class) OR (@kind='group' AND i.group_class_id=@class))
+              AND (@owner OR b.creator_membership_id=@actor)
+            FOR NO KEY UPDATE OF b
+            """))
+        {
+            q.Parameters.AddWithValue("kind", scope.ClassKind);
+            q.Parameters.AddWithValue("class", scope.ClassId);
+            q.Parameters.AddWithValue("owner", scope.WorkspaceRole == "owner");
+            q.Parameters.AddWithValue("actor", scope.Member);
+            await using var r = await q.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) throw new HubException("ACCESS_DENIED");
+            previous = r.IsDBNull(0) ? null : r.GetFieldValue<DateTimeOffset>(0);
+        }
+        // Repeat uses exactly the first committed timestamp, without touching
+        // the closed row even when another authorized owner repeats it.
+        if (previous.HasValue) return previous.Value;
+        await using var end = Command(c, tx, scope.Workspace, session, """
+            UPDATE platform."StudioInteractiveSessionBindings"
+            SET ended_at=@now,ended_by_membership_id=@actor
+            WHERE workspace_id=@w AND session_id=@s AND ended_at IS NULL RETURNING ended_at
+            """);
+        end.Parameters.AddWithValue("now", clock.GetUtcNow());
+        end.Parameters.AddWithValue("actor", scope.Member);
+        await using var reader = await end.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("Studio end receipt missing.");
+        return reader.GetFieldValue<DateTimeOffset>(0);
     }
 
     // Recheck the exact immutable binding and authorized entitlement inside the
@@ -169,7 +226,7 @@ internal static class StudioLiveSessionStore
         Guid actor, StudioSessionWriteScope scope, CancellationToken ct)
     {
         await using var q = Command(c, tx, workspace, session, """
-            SELECT 1 FROM platform."StudioInteractiveSessionBindings" b JOIN platform."InteractiveSessions" i
+            SELECT b.ended_at FROM platform."StudioInteractiveSessionBindings" b JOIN platform."InteractiveSessions" i
               ON i.workspace_id=b.workspace_id AND i.id=b.session_id
             WHERE b.workspace_id=@w AND b.session_id=@s AND b.studio_lesson_id=@lesson AND b.published_version=@version
               AND i.material_id=@material AND i.material_version=b.published_version
@@ -184,7 +241,9 @@ internal static class StudioLiveSessionStore
         q.Parameters.AddWithValue("teacher", scope.Teacher);
         q.Parameters.AddWithValue("owner", scope.Owner);
         q.Parameters.AddWithValue("actor", actor);
-        if (await q.ExecuteScalarAsync(ct) is null) throw new HubException("ACCESS_DENIED");
+        await using var reader = await q.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) throw new HubException("ACCESS_DENIED");
+        if (!reader.IsDBNull(0)) throw new HubException("ROOM_ENDED");
     }
 
     internal static async Task<StudioSessionSummary[]> List(NpgsqlConnection c, Guid w, string role, Guid member,
@@ -193,17 +252,19 @@ internal static class StudioLiveSessionStore
         await using var q = new NpgsqlCommand("""
             SELECT i.id,b.studio_lesson_id,b.published_version,i.mode,i.individual_class_id,i.group_class_id,
                b.scheduled_lesson_id,v.document->>'title',
-               (SELECT count(*)::int FROM platform."StudioInteractiveSessionRecipients" p WHERE p.workspace_id=b.workspace_id AND p.session_id=b.session_id)
+               (SELECT count(*)::int FROM platform."StudioInteractiveSessionRecipients" p WHERE p.workspace_id=b.workspace_id AND p.session_id=b.session_id),
+               b.ended_at
             FROM platform."StudioInteractiveSessionBindings" b JOIN platform."InteractiveSessions" i
               ON i.workspace_id=b.workspace_id AND i.id=b.session_id
             JOIN platform."StudioLessonVersions" v
               ON v.workspace_id=b.workspace_id AND v.lesson_id=b.studio_lesson_id AND v.version=b.published_version
             WHERE b.workspace_id=@w AND (i.individual_class_id=ANY(@individual) OR i.group_class_id=ANY(@groups))
+              AND (@teacher OR b.ended_at IS NULL)
               AND i.material_id='studio:'||replace(b.studio_lesson_id::text,'-','') AND i.material_version=b.published_version
               AND ((@teacher AND (@owner OR b.creator_membership_id=@member)) OR (NOT @teacher AND EXISTS
                  (SELECT 1 FROM platform."StudioInteractiveSessionRecipients" p WHERE p.workspace_id=b.workspace_id
                     AND p.session_id=b.session_id AND p.membership_id=@member)))
-            ORDER BY i.created_at DESC,i.id DESC LIMIT 100
+            ORDER BY (b.ended_at IS NOT NULL),i.created_at DESC,i.id DESC LIMIT 100
             """, c);
         q.Parameters.AddWithValue("w", w);
         q.Parameters.AddWithValue("member", member);
@@ -215,7 +276,7 @@ internal static class StudioLiveSessionStore
         await using var r = await q.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct)) result.Add(new(r.GetGuid(0), r.GetGuid(1), r.GetInt32(2), r.GetString(3),
             r.IsDBNull(4) ? "group" : "individual", r.GetGuid(r.IsDBNull(4) ? 5 : 4), r.IsDBNull(6) ? null : r.GetGuid(6),
-            r.GetString(7), r.GetInt32(8)));
+            r.GetString(7), r.GetInt32(8), r.IsDBNull(9) ? null : r.GetFieldValue<DateTimeOffset>(9)));
         return result.ToArray();
     }
 }

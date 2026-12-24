@@ -12,6 +12,8 @@ internal sealed class ReactCabinetAssets
     internal const string Route = "/board-pilot/cabinet/react/{name}";
     private const string Manifest = "react-cabinets.manifest.json";
     private const string Notice = "FONT_NOTICES.txt";
+    private const int StudioCap = 240_000;
+    private static readonly Regex StudioSuffix = new(@"\A[A-Za-z0-9_-]{8}\.mjs\z", RegexOptions.CultureInvariant);
     // Fixed official PDF.js 5.6.205 artifacts. No general extra module permission.
     private sealed record PinnedPdf(string Name, string Kind, string ContentType, int Bytes, string Sha256);
     private static readonly PinnedPdf[] PdfAssets =
@@ -46,7 +48,7 @@ internal sealed class ReactCabinetAssets
     };
     private sealed record FileRow(string FileName, int Bytes, string Sha256, string Kind);
     private sealed record SiblingRow(string FileName, int Bytes, string Sha256);
-    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports);
+    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports, string? Studio = null);
     private sealed record Roles(RoleRow Teacher, RoleRow Student);
     private sealed record AssetManifest(int Schema, Roles Roles, FileRow[] Files, SiblingRow[] Dependencies);
     private sealed record Asset(byte[] Bytes, string ContentType, bool Immutable);
@@ -61,9 +63,9 @@ internal sealed class ReactCabinetAssets
             var raw = ReadFile(directory.FullName, Manifest, 20_000);
             if (raw is null) return null;
             var manifest = JsonSerializer.Deserialize<AssetManifest>(raw, ManifestOptions);
-            if (manifest is null || manifest.Schema is not (1 or 2) || manifest.Roles is null ||
-                !ValidRole(manifest.Roles.Teacher, "teacher", false) || !ValidRole(manifest.Roles.Student, "student", true) ||
-                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema == 2 ? PdfAssets.Length : 0) ||
+            if (manifest is null || manifest.Schema is not (1 or 2 or 3) || manifest.Roles is null ||
+                !ValidRole(manifest.Roles.Teacher, "teacher", false, manifest.Schema) || !ValidRole(manifest.Roles.Student, "student", true, manifest.Schema) ||
+                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema == 3 ? 2 : 0) ||
                 manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count)
                 return null;
 
@@ -85,13 +87,19 @@ internal sealed class ReactCabinetAssets
                 string type;
                 int cap;
                 bool immutable = false;
-                var pinned = manifest.Schema == 2 ? PdfAssets.SingleOrDefault(asset => asset.Name == file.FileName) : null;
+                var pinned = manifest.Schema >= 2 ? PdfAssets.SingleOrDefault(asset => asset.Name == file.FileName) : null;
                 if (pinned is not null)
                 {
                     if (file.Kind != pinned.Kind || file.Bytes != pinned.Bytes || file.Sha256 != pinned.Sha256)
                         return null;
                     type = pinned.ContentType;
                     cap = pinned.Bytes;
+                }
+                else if (manifest.Schema == 3 && (file.FileName == manifest.Roles.Teacher.Studio || file.FileName == manifest.Roles.Student.Studio))
+                {
+                    if (file.Kind != "studio-script") return null;
+                    type = "text/javascript";
+                    cap = StudioCap;
                 }
                 else switch ((file.FileName, file.Kind))
                 {
@@ -112,7 +120,8 @@ internal sealed class ReactCabinetAssets
             }
             string[] fixedAssets = ["teacher-react.mjs", "teacher-react.css", "student-react.mjs", "student-react.css", Notice];
             if (fixedAssets.Any(name => !allowed.ContainsKey(name)) || fonts.Count != FontStems.Length ||
-                manifest.Schema == 2 && PdfAssets.Any(asset => !allowed.ContainsKey(asset.Name))) return null;
+                manifest.Schema >= 2 && PdfAssets.Any(asset => !allowed.ContainsKey(asset.Name)) ||
+                manifest.Schema == 3 && (!allowed.ContainsKey(manifest.Roles.Teacher.Studio!) || !allowed.ContainsKey(manifest.Roles.Student.Studio!))) return null;
             var actual = directory.EnumerateFileSystemInfos().Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
             return actual.SetEquals(allowed.Keys.Append(Manifest)) ? new(allowed) : null;
         }
@@ -122,10 +131,17 @@ internal sealed class ReactCabinetAssets
         }
     }
 
-    private static bool ValidRole(RoleRow? role, string name, bool student)
+    private static bool ValidRole(RoleRow? role, string name, bool student, int schema)
     {
         if (role is null || role.Script != name + "-react.mjs" || role.Stylesheet != name + "-react.css" ||
             role.Imports is null || role.Imports.Length > ExternalImports.Count) return false;
+        var prefix = name + "-studio-";
+        if (schema == 3)
+        {
+            if (role.Studio is null || !role.Studio.StartsWith(prefix, StringComparison.Ordinal) ||
+                !StudioSuffix.IsMatch(role.Studio[prefix.Length..])) return false;
+        }
+        else if (role.Studio is not null) return false;
         var imports = role.Imports.ToHashSet(StringComparer.Ordinal);
         return imports.Count == role.Imports.Length && imports.IsSubsetOf(ExternalImports) &&
             (!student || imports.SetEquals(ExternalImports));

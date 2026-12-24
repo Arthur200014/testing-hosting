@@ -1,4 +1,4 @@
-import {validateStudioPublishedView,type StudioPublishedView} from '../../shared/studio/document';
+import {validateStudioPublishedView,type StudioPublishedView,type StudioMediaType} from '../../shared/studio/document';
 import {validStudentId} from '../session-controller';
 import type {StudentSessionAdapter} from '../contracts';
 
@@ -41,6 +41,10 @@ function readAttempt(payload:unknown,questions:readonly string[]):StudentStudioA
 const path=(id:string)=>{if(!validStudentId(id))throw malformed();return base+'/'+id;};
 export function createStudentStudioApi(session:StudentSessionAdapter){
  return {
+  async readMedia(id:string,blockId:string,type:StudioMediaType,signal:AbortSignal){
+   if(!session.readStudioMedia)throw Error('Материал недоступен.');
+   return session.readStudioMedia(id,blockId,type,signal);
+  },
   async list(offset:number,signal?:AbortSignal){
    if(!integer(offset,0,10_000))throw malformed();
    const {items,nextOffset}=object(await session.request(base+(offset?'?offset='+offset:''),undefined,{signal}));

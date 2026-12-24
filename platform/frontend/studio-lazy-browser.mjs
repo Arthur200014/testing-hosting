@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {makeIntegrationFixture} from './react-integration-fixture.mjs';
+
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
+const fixture=await makeIntegrationFixture(),manifest=fixture.manifest;
+assert.equal(manifest.schema,3);
+assert.equal(manifest.files.length,25);
+for(const role of ['teacher','student']){
+ const row=manifest.files.find(row=>row.fileName===manifest.roles[role].studio);
+ assert.match(row.fileName,new RegExp('^'+role+'-studio-[A-Za-z0-9_-]{8}\\.mjs$'));
+ assert.equal(row.kind,'studio-script');assert.ok(row.bytes>0&&row.bytes<=240000);
+ assert.ok(manifest.files.find(row=>row.fileName===manifest.roles[role].script).bytes<=1000000);
+}
+const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+const errors=[];
+async function run(role,fail=false){
+ const ctx=await browser.newContext({locale:'ru-RU',viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
+ const requested=[];let release;
+ const held=new Promise(resolve=>{release=resolve;});
+ const urlForRole=manifest.roles[role].studio;
+ await ctx.addCookies([{name:role==='teacher'?'qa_teacher':'qa_student',value:role==='teacher'?'north':'1',url:fixture.origin,httpOnly:true}]);
+ await ctx.route('**/*',async r=>{
+  const u=new URL(r.request().url());
+  if(u.origin!==fixture.origin)return r.abort('blockedbyclient');
+  requested.push(u.pathname);
+  if(u.pathname.endsWith('/'+urlForRole)){
+   await held;
+   return fail?r.fulfill({status:404,body:''}):r.continue();
+  }
+  if(u.pathname.endsWith('/api/v1/teacher/studio/lessons'))return r.fulfill({json:[]});
+  if(u.pathname.endsWith('/api/v1/student/studio/assignments'))return r.fulfill({json:{items:[],nextOffset:null}});
+  if(u.pathname.endsWith('/api/v1/student/studio/sessions'))return r.fulfill({json:[]});
+  return r.continue();
+ });
+ const p=await ctx.newPage();p.setDefaultTimeout(7500);
+ p.on('pageerror',error=>errors.push(String(error)));
+ try{
+  await p.goto(fixture.url+role+'.html');
+  const shell=p.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]');
+  const retry=p.getByRole('button',{name:'Повторить',exact:true});await shell.or(retry).first().waitFor();
+  if(await retry.isVisible())await retry.click();await shell.waitFor();
+  const nav=p.locator('[data-cabinet-nav=studio]');
+  assert.equal(requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path)).length,0,'Studio must not be fetched in initial cabinet');
+  await nav.click();await p.getByText('Открываем Studio…',{exact:true}).waitFor();release();
+  if(fail){
+   await p.getByText('Не удалось открыть Studio.',{exact:false}).waitFor();
+   await p.getByRole('button',{name:'Обновить страницу',exact:true}).waitFor();
+   await p.locator('[data-cabinet-nav=overview]').click();
+   await p.locator('[data-tas-react-shell][data-cabinet-route=overview]').waitFor();
+   assert.equal(await p.getByText('Не удалось открыть Studio.',{exact:false}).count(),0);
+  }else{
+   await p.locator(role==='teacher'?'[data-tas-studio]':'[data-tas-studio-student]').waitFor();
+   const home=p.locator('[data-cabinet-nav='+(role==='teacher'?'overview':'works')+']');
+   await home.click();await nav.click();
+   await p.locator(role==='teacher'?'[data-tas-studio]':'[data-tas-studio-student]').waitFor();
+  }
+  assert.equal(await p.locator('#tas-react-cabinet-root').count(),1);
+  assert.equal(await shell.count(),1);
+  const chunks=requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path));
+  assert.equal(chunks.length,1,'Role Studio module loaded once, no extra chunk');
+  assert.ok(chunks[0].endsWith('/'+urlForRole));
+ }finally{release();await ctx.close();}
+}
+try{
+ await run('teacher');await run('student');await run('teacher',true);
+ assert.deepEqual(errors,[]);
+ console.log('STUDIO_LAZY_BROWSER_PASS: initial teacher/student cabinet, delayed own Studio, single React owner, cached return, failure stays in cabinet.');
+}finally{await browser.close();await fixture.close();}

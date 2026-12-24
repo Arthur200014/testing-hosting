@@ -1,8 +1,10 @@
-import {useEffect,useMemo,useState} from 'react';
-import {Button} from '../../shared/Button';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
+import {Button,IconButton} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {StudioLiveWorkspace} from '../../shared/studio/StudioLiveWorkspace';
-import {parseStudioSession,validStudioSessionId,type StudioSession} from '../../shared/studio/realtime-document';
+import {parseStudioEndReceipt,parseStudioSession,validStudioSessionId,type StudioSession} from '../../shared/studio/realtime-document';
+import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
 
 export function StudioStudentLink({roomId}:{roomId:string}){
@@ -20,15 +22,79 @@ export function StudioStudentLink({roomId}:{roomId:string}){
   {status&&<p role="status">{status}</p>}
  </section>;
 }
-export function TeacherStudioRoom({host,room,onBack}:{host:TeacherCabinetController;room:StudioSession;onBack:()=>void}){
+const dateLabel=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+function EndStudioDialog({busy,error,onCancel,onConfirm}:{busy:boolean;error:string;onCancel:()=>void;onConfirm:()=>void}){
+ const ref=useRef<HTMLDialogElement>(null),title=useId();useNativeDialog(ref);
+ return <dialog ref={ref} aria-labelledby={title} className="tas-lib-dialog tas-studio-dialog tas-scroll-region"
+  onCancel={event=>{event.preventDefault();if(!busy)onCancel();}}>
+  <header><h2 id={title}>Завершить совместный урок?</h2><IconButton icon="close" label="Закрыть подтверждение" disabled={busy} onClick={onCancel}/></header>
+  <p>Общий экран будет закрыт для всех участников. Ученики смогут продолжить личную работу и сдать свои ответы. Повторно открыть эту комнату нельзя.</p>
+  {error&&<ErrorState>{error}</ErrorState>}
+  <footer className="tas-studio-actions">
+   <Button disabled={busy} onClick={onCancel}>Отмена</Button>
+   <Button variant="danger" disabled={busy} onClick={onConfirm}>{busy?'Завершаем…':'Завершить для всех'}</Button>
+  </footer>
+ </dialog>;
+}
+export function TeacherStudioRoom({host,room,onBack,onBusy}:{host:TeacherCabinetController;room:StudioSession;onBack:()=>void;onBusy?:(busy:boolean)=>void}){
  const transport=useMemo(()=>host.enginePort(),[host]);
+ const [ended,setEnded]=useState(room.status==='ended'),[endedAt,setEndedAt]=useState(room.endedAt);
+ const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const alive=useRef(false),running=useRef(false),observed=useRef(false);
+ useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
+ // The launch dialog already guards its parent; only a deep-opened route needs
+ // its own guard registration during the idempotent ending command.
+ useLeaveGuard(onBusy?undefined:host.registerLeaveGuard,()=>!running.current);
+ function markEnded(at:string|null){
+  observed.current=true;setEnded(true);if(at)setEndedAt(at);setConfirm(false);setError('');
+ }
+ function remoteEnded(){
+  if(observed.current||!alive.current)return;
+  markEnded(null);
+  void host.authorizedRequest<unknown>('studio/sessions/'+room.id,{signal:AbortSignal.timeout(10000)}).then(value=>{
+   const current=parseStudioSession(value,'teacher',room.id);
+   if(alive.current&&current.status==='ended')setEndedAt(current.endedAt);
+  }).catch(()=>{});
+ }
+ async function end(){
+  if(running.current||observed.current||ended)return;
+  running.current=true;setBusy(true);onBusy?.(true);setError('');
+  try{
+   const value=await host.authorizedRequest<unknown>('studio/sessions/'+room.id+'/end',{method:'PUT',signal:AbortSignal.timeout(20000)});
+   const receipt=parseStudioEndReceipt(value,room.id);
+   if(alive.current)markEnded(receipt.endedAt);
+  }catch(caught){
+   if(alive.current&&!observed.current){
+    // A lost response must not be interpreted as either a failed or successful
+    // ending. Read the authoritative room; a repeated PUT is idempotent.
+    try{
+     const current=parseStudioSession(await host.authorizedRequest<unknown>('studio/sessions/'+room.id,{signal:AbortSignal.timeout(10000)}),'teacher',room.id);
+     if(alive.current&&current.status==='ended'){markEnded(current.endedAt);return;}
+    }catch{}
+    if(alive.current&&!observed.current){
+     const code=(caught as {status?:number})?.status??0;
+     setError(code===404?'Урок больше недоступен.':'Сервер не подтвердил завершение. Повторите попытку.');
+    }
+   }
+  }finally{running.current=false;if(alive.current){setBusy(false);onBusy?.(false);}}
+ }
+ if(ended)return <section className="tas-studio-panel" aria-label="Совместный урок завершён" data-tas-surface>
+  <h2>Совместный урок завершён</h2><p>{room.document.title} · Версия {room.version}</p>
+  {endedAt&&<p>Завершён {dateLabel.format(new Date(endedAt))}</p>}
+  <p role="status">Общий экран закрыт. Сохранённые ответы учеников не удалены; личная работа остаётся доступной.</p>
+  <Button disabled={busy} onClick={onBack}>К урокам Studio</Button>
+ </section>;
  return <section className="tas-studio-panel" aria-label="Совместный урок Studio">
-  <Button onClick={onBack}>Выйти из урока</Button>
-  <StudioStudentLink key={room.id} roomId={room.id}/>
-  <StudioLiveWorkspace key={room.id} room={room} role="teacher" transport={transport}/>
+  <div className="tas-studio-actions">
+   <Button disabled={busy} onClick={onBack}>Выйти из урока</Button>
+   <Button variant="danger" disabled={busy} onClick={()=>{setConfirm(true);setError('');}}>Завершить урок</Button>
+  </div>
+  <StudioStudentLink key={'link:'+room.id} roomId={room.id}/>
+  <StudioLiveWorkspace key={'workspace:'+room.id} room={room} role="teacher" transport={transport} onEnded={remoteEnded} readMedia={(blockId,type,signal)=>host.readStudioMedia({kind:'session',sessionId:room.id,blockId},type,signal)}/>
+  {confirm&&<EndStudioDialog busy={busy} error={error} onCancel={()=>setConfirm(false)} onConfirm={()=>void end()}/>}
  </section>;
 }
-export function TeacherStudioLiveRoute({host,sessionId,onBack}:{host:TeacherCabinetController;sessionId:string;onBack:()=>void}){
+export function TeacherStudioLiveRoute({host,sessionId,onBack,onBusy}:{host:TeacherCabinetController;sessionId:string;onBack:()=>void;onBusy?:(busy:boolean)=>void}){
  const [state,setState]=useState<{forId?:string;room?:StudioSession;error?:string}>({}),[retry,setRetry]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -42,7 +108,7 @@ export function TeacherStudioLiveRoute({host,sessionId,onBack}:{host:TeacherCabi
   });
   return ()=>controller.abort();
  },[host,sessionId,retry]);
- if(state.forId===sessionId&&state.room)return <TeacherStudioRoom host={host} room={state.room} onBack={onBack}/>;
+ if(state.forId===sessionId&&state.room)return <TeacherStudioRoom key={state.room.id} host={host} room={state.room} onBack={onBack} onBusy={onBusy}/>;
  return <><Button onClick={onBack}>К урокам Studio</Button>
   {state.forId===sessionId&&state.error?<ErrorState>{state.error} <Button onClick={()=>setRetry(n=>n+1)}>Повторить</Button></ErrorState>:<LoadingState>Открываем совместный урок…</LoadingState>}
  </>;

@@ -1,5 +1,9 @@
-import {useId,useState,type CSSProperties,type ReactNode} from 'react';
+import {StudioMediaBlock,type StudioMediaReader} from './StudioMediaBlock';
+import {useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {StudioGeometryFigure} from './geometry';
+import {StudioDrawingPractice} from './drawing';
+import type {StudioInkSnapshot} from './drawing-model';
+import type {StudioVisibleInk} from './realtime-state';
 import {GeometryBlock} from './GeometryBlock';
 import {StudioMatchingBlock,StudioProofPracticeBlock,type StudioPrivateValues} from './practice-blocks';
 import {matchesStudioPreviewRubric,parseStudioNumericAnswer,validateStudioDocument,validateStudioPublishedView,type StudioDocument,type StudioGraph,type StudioNumericPrompt,type StudioParameter,type StudioPublishedView,type StudioRubric,type StudioVisibleBlock} from './document';
@@ -7,6 +11,7 @@ import {matchesStudioPreviewRubric,parseStudioNumericAnswer,validateStudioDocume
 export type StudioRendererProps={
  document:StudioDocument|StudioPublishedView;
  mode?:'teacher-preview'|'student';
+ readMedia?:StudioMediaReader;
  onAnswer?:(blockId:string,answer:number)=>void|Promise<void>;
  answerValues?:Readonly<Record<string,string>>;
  onAnswerChange?:(blockId:string,rawText:string)=>void;
@@ -18,6 +23,10 @@ export type StudioRendererProps={
  onPage?:(pageId:string)=>void;
  onParameter?:(blockId:string,value:number)=>void;
  parameterValues?:Readonly<Record<string,number>>;
+ drawingScope?:'shared'|'personal';
+ drawingValues?:Readonly<Record<string,StudioVisibleInk>>;
+ readOnlyDrawing?:boolean;
+ onDrawing?:(blockId:string,strokes:StudioInkSnapshot)=>void;
 };
 const card:CSSProperties={minWidth:0,padding:'clamp(12px, 3vw, 22px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel, 16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',overflowWrap:'anywhere'};
 const stack:CSSProperties={display:'grid',gap:12,minWidth:0};
@@ -106,7 +115,14 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
 
 type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
+ media:({block,readMedia})=><StudioMediaBlock block={block} read={readMedia} style={card}/>,
  geometry:({block})=><StudioGeometryFigure config={block.config}/>,
+ drawing:({block,drawingScope,drawingValues,onDrawing,readOnlyDrawing,readOnly})=>{
+  const value=drawingScope&&drawingValues&&Object.hasOwn(drawingValues,block.id)?drawingValues[block.id]:undefined;
+  const control=drawingScope?{own:value?.own??[],peers:value?.peers??[],commit:(strokes:StudioInkSnapshot)=>onDrawing?.(block.id,strokes)}:undefined;
+  return <StudioDrawingPractice key={drawingScope??'local'} config={block.config} control={control} disabled={readOnly||!!drawingScope&&(readOnlyDrawing||!value||!onDrawing)}/>;
+ },
+
  'geometry-3d':({block})=><GeometryBlock config={block.config}/>,
  'proof-practice':({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioProofPracticeBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
  matching:({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioMatchingBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
@@ -116,9 +132,11 @@ const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'bloc
 };
 function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
+  case 'media':return components.media({...props,block});
   case 'theory':return components.theory({...props,block});
   case 'graph':return components.graph({...props,block});
   case 'geometry':return components.geometry({...props,block});
+  case 'drawing':return components.drawing({...props,block});
   case 'geometry-3d':return components['geometry-3d']({...props,block});
   case 'proof-practice':return components['proof-practice']({...props,block});
   case 'matching':return components.matching({...props,block});
@@ -129,6 +147,12 @@ function renderBlock({block,...props}:BlockProps):ReactNode{
 const emptyPrivateValues:StudioPrivateValues=new Map();
 export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,readOnlyNavigation,...interaction}:StudioRendererProps){
  const [active,setActive]=useState('');
+ const pendingMedia=useRef(false);
+ const reader=interaction.readMedia;
+ const readMedia:StudioMediaReader|undefined=reader?async(blockId,type,signal)=>{
+  if(pendingMedia.current)throw Error('Загружается другой материал.');
+  pendingMedia.current=true;try{return await reader(blockId,type,signal);}finally{pendingMedia.current=false;}
+ }:undefined;
  // Proof notes and matching choices are private, in-memory presentation state.
  // They never use attempt scoring, shared realtime callbacks or browser storage.
  const [practice,setPractice]=useState<{document:StudioDocument|StudioPublishedView;blocks:ReadonlyMap<string,StudioPrivateValues>}|null>(null);
@@ -149,7 +173,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
    {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
   </nav>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
-   {renderBlock({block,mode,...interaction,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values)})}
+   {renderBlock({block,mode,...interaction,readMedia,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values)})}
   </div>)}</div>
  </article>;
 }

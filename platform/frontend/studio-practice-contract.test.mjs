@@ -19,8 +19,14 @@ test('registry and JSON schema agree; all default authoring blocks validated; ol
  const types=schema.$defs.page.properties.blocks.items.oneOf.map(({$ref})=>schema.$defs[$ref.split('/').at(-1)].properties.type.const);
  assert.deepEqual(types.sort(),Object.keys(studioRegistry).sort());
  for(const type of types){
-  const d=lesson(type);assert.deepEqual(validateStudioDocument(d),[]);
+  const d=lesson(type);
+  if(type==='media'){
+   assert.equal(validateStudioDocument(d)[0]?.code,'invalid_file_reference');
+   Object.assign(config(d),{fileId:'aabbccdd-1111-2222-3333-444455556666',sha256:'abcdef0123456789'.repeat(4)});
+  }
+  assert.deepEqual(validateStudioDocument(d),[]);
   if(type==='numeric-question')delete d.pages[0].blocks[0].rubric;
+  if(type==='media'){delete config(d).fileId;delete config(d).sha256;}
   assert.deepEqual(validateStudioPublishedView(d),[]);
  }
  for(const preset of studioGeometryPresets){

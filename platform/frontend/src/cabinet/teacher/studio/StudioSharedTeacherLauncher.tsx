@@ -93,12 +93,12 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
     setUncertain(true);setError('Сервер не подтвердил запуск. Повторите с теми же данными, чтобы не создать дубликат.');
    }else{
     pending.current=null;setUncertain(false);
-    setError(code===404?'Урок, класс или выбранный ученик больше недоступны.':code===409?'Параметры изменились. Проверьте класс, урок и выбранных учеников.':'Не удалось запустить совместный урок.');
+    setError((caught as {code?:string})?.code==='attach_class_materials_first'?'Сначала прикрепите материалы урока к выбранному классу в библиотеке.':code===404?'Урок, класс или выбранный ученик больше недоступны.':code===409?'Параметры изменились. Проверьте класс, урок и выбранных учеников.':'Не удалось запустить совместный урок.');
    }
   }finally{running.current=false;if(alive.current){setBusy(false);onBusy(false);}}
  }
- if(room)return <TeacherStudioRoom host={host} room={room} onBack={back}/>;
- if(opening)return <TeacherStudioLiveRoute host={host} sessionId={opening} onBack={back}/>;
+ if(room)return <TeacherStudioRoom host={host} room={room} onBack={back} onBusy={onBusy}/>;
+ if(opening)return <TeacherStudioLiveRoute host={host} sessionId={opening} onBack={back} onBusy={onBusy}/>;
  if(classes.phase==='loading')return <LoadingState>Загружаем классы и учеников…</LoadingState>;
  if(classes.phase==='error')return <ErrorState>Не удалось загрузить классы. <Button onClick={()=>setReloadClasses(x=>x+1)}>Повторить</Button></ErrorState>;
  if(!classes.value.length)return <p>Нет доступных классов с учениками.</p>;
@@ -142,8 +142,8 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
    {rooms.phase==='loading'&&<LoadingState>Загружаем комнаты…</LoadingState>}
    {rooms.phase==='error'&&<ErrorState>Не удалось загрузить комнаты. <Button onClick={()=>setReloadRooms(x=>x+1)}>Повторить</Button></ErrorState>}
    {rooms.phase==='ready'&&(rooms.value.length?<ul className="tas-studio-rows">{rooms.value.map((row,index)=><li className="tas-studio-actions" key={row.id}>
-    <div><strong>{row.title}</strong><p>Комната {index+1} · Версия {row.version} · {row.mode==='teacher-led'?'Учитель ведёт':'Работаем вместе'}</p></div>
-    <Button disabled={busy||uncertain} onClick={()=>setOpening(row.id)} aria-label={'Открыть комнату '+(index+1)}>Открыть снова</Button>
+    <div><strong>{row.title}</strong><p>Комната {index+1} · Версия {row.version} · {row.mode==='teacher-led'?'Учитель ведёт':'Работаем вместе'} · {row.status==='ended'?'Завершён':'Доступен'}</p></div>
+    <Button disabled={busy||uncertain} onClick={()=>setOpening(row.id)} aria-label={(row.status==='ended'?'Просмотреть завершённую комнату ':'Открыть комнату ')+(index+1)}>{row.status==='ended'?'Просмотреть':'Открыть снова'}</Button>
    </li>)}</ul>:<p>Для этого урока и класса ещё нет сохранённых комнат.</p>)}
   </section>}
  </div>;

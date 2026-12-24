@@ -1,3 +1,4 @@
+import type {StudioMediaType} from '../shared/studio/document';
 // Student role boundary. The cabinet controller owns bearer/session renewal;
 // routes never read or persist a token, infer access, or create a second session.
 export type StudentAccount=Readonly<{id:string;workspaceId:string;displayName:string}>;
@@ -9,6 +10,7 @@ export type StudentSessionAdapter=Readonly<{
  getSnapshot:()=>StudentSnapshot;
  subscribe:(listener:()=>void)=>()=>void;
  request:(path:string,body?:unknown,options?:{signal?:AbortSignal})=>Promise<unknown>;
+ readStudioMedia?:(assignmentId:string,blockId:string,type:StudioMediaType,signal:AbortSignal)=>Promise<Blob>;
 }>;
 export type LegacyIntent=Readonly<{kind:'invite'|'representative'|'board'|'live'|'interactive'|'unported-route';routeId?:string;hash?:string}>;
 export type StudentActions=Readonly<{

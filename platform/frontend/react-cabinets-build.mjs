@@ -8,8 +8,8 @@ const self=fileURLToPath(import.meta.url), root=dirname(self), platform=resolve(
 const output=join(root,'react-cabinets-dist');
 const manifestName='react-cabinets.manifest.json', noticeName='FONT_NOTICES.txt';
 const roleConfig={
-  teacher:{source:'src/cabinet/entry-teacher.tsx',symbol:'mountTeacherCabinet',script:'teacher-react.mjs',stylesheet:'teacher-react.css'},
-  student:{source:'src/cabinet/entry-student.tsx',symbol:'mountStudentCabinet',script:'student-react.mjs',stylesheet:'student-react.css'},
+  teacher:{source:'src/cabinet/entry-teacher.tsx',symbol:'mountTeacherCabinet',studioSource:'src/cabinet/teacher/studio/StudioRoute.tsx',script:'teacher-react.mjs',stylesheet:'teacher-react.css',studioExports:['TeacherStudioRoute']},
+  student:{source:'src/cabinet/entry-student.tsx',symbol:'mountStudentCabinet',studioSource:'src/cabinet/student/studio/entry.ts',script:'student-react.mjs',stylesheet:'student-react.css',studioExports:['StudentStudioRoute','StudentStudioLiveRoute']},
 };
 const fontRoot=join(root,'src/assets/fonts');
 const approvedFonts=[
@@ -34,7 +34,10 @@ const legacySiblings=[
   'lesson-board-ui.mjs','lesson-video-call.css','lesson-video-call.mjs',
   'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',
 ];
-const limits={script:1_000_000,css:180_000,font:200_000,notice:100_000};
+const limits={script:1_000_000,'studio-script':240_000,css:180_000,font:200_000,notice:100_000};
+// Exactly one generated lazy Studio module per role. No arbitrary chunks or
+// alternative entry paths; the root entry owns the sole React runtime.
+const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/useNativeDialog.ts']);
 // Independently pinned, lazy teacher-only PDF parser, worker and license. Never
 // bundle them into the cabinet or relax the generic script/extra-chunk limits.
 const pdfAssets=[
@@ -55,8 +58,9 @@ async function buildRole(role,config) {
     root,configFile:false,mode:'production',base:'./',publicDir:false,logLevel:'warn',resolve:{preserveSymlinks:true},
     define:{'process.env.NODE_ENV':JSON.stringify('production')},
     build:{write:false,target:'es2022',assetsInlineLimit:0,cssCodeSplit:false,sourcemap:false,minify:'esbuild',
-      modulePreload:false,rollupOptions:{input:join(root,config.source),preserveEntrySignatures:'strict',
-        output:{format:'es',inlineDynamicImports:true,entryFileNames:config.script,assetFileNames:info=>
+      modulePreload:false,rollupOptions:{input:join(root,config.source),// The lazy route imports shared React/controls from this same entry.
+        preserveEntrySignatures:'allow-extension',
+        output:{format:'es',entryFileNames:config.script,chunkFileNames:role+'-studio-[hash].mjs',assetFileNames:info=>
           info.names.some(name=>name.endsWith('.css'))?config.stylesheet:'[name]-[hash][extname]'},
       }},
     plugins:[{name:'tas-cabinet-files',enforce:'pre',resolveId(specifier,importer){
@@ -80,8 +84,20 @@ async function buildRole(role,config) {
   const emitted=Array.isArray(result)?result.flatMap(bundle=>bundle.output):result.output;
   ensure(Array.isArray(emitted),'No Rollup output: '+role);
   const js=emitted.find(file=>file.fileName===config.script), css=emitted.find(file=>file.fileName===config.stylesheet);
-  ensure(js?.type==='chunk'&&js.isEntry&&js.dynamicImports.length===0&&js.exports.includes(config.symbol),'Invalid cabinet mount export: '+role);
+  const studio=emitted.find(file=>file.type==='chunk'&&file.fileName!==config.script);
+  ensure(js?.type==='chunk'&&js.isEntry&&js.exports.includes(config.symbol),'Invalid cabinet mount export: '+role);
   ensure(js.imports.every(name=>externals.has(name)),'Unapproved external import: '+role);
+  ensure(studio?.type==='chunk'&&studio.isDynamicEntry&&
+    new RegExp('^'+role+'-studio-[A-Za-z0-9_-]{8}\\.mjs$').test(studio.fileName)&&
+    js.dynamicImports.length===1&&js.dynamicImports[0]===studio.fileName&&
+    studio.dynamicImports.length===0&&studio.imports.every(name=>name===config.script||externals.has(name))&&
+    studio.imports.includes(config.script)&&exactly(new Set(config.studioExports),new Set(studio.exports))&&
+    studio.facadeModuleId===join(root,config.studioSource)&&
+    Object.keys(studio.modules).every(moduleId=>{
+      const source=relative(root,moduleId.split('?')[0]);
+      return source.startsWith('src/cabinet/shared/studio/')||source.startsWith('src/cabinet/'+role+'/studio/')||studioShared.has(source);
+    }),
+    'Unexpected Studio module graph: '+role);
   ensure(css?.type==='asset','Missing cabinet CSS: '+role);
   const names=new Set(), fonts=new Set(), files=[];
   for(const emittedFile of emitted){
@@ -92,6 +108,7 @@ async function buildRole(role,config) {
     let kind;
     if(fileName===config.stylesheet)kind='css';
     else if(fileName===config.script)kind='script';
+    else if(fileName===studio.fileName){ensure(emittedFile.type==='chunk','Invalid Studio module');kind='studio-script';}
     else{
       const stem=approvedFonts.find(value=>fileName.startsWith(value+'-')&&/^[A-Za-z0-9_-]{8}\.woff2$/.test(fileName.slice(value.length+1)));
       ensure(emittedFile.type==='asset'&&stem&&!fonts.has(stem)&&bytes.subarray(0,4).toString('ascii')==='wOF2','Unexpected font or extra chunk: '+role);
@@ -106,7 +123,7 @@ async function buildRole(role,config) {
   const cssFiles=[...sourceCss.matchAll(/url\(\s*['"]?([^\s'")]+)['"]?\s*\)/g)].map(match=>match[1].replace(/^\.\//,''));
   ensure(!/@import\s/i.test(sourceCss)&&exactly(new Set(cssFiles),new Set(files.filter(f=>f.kind==='font').map(f=>f.fileName))),
     'CSS contains unapproved or missing asset URLs: '+role);
-  return {files,sources:sorted(sources),descriptor:{script:config.script,stylesheet:config.stylesheet,imports:sorted(new Set(js.imports))}};
+  return {files,sources:sorted(sources),descriptor:{script:config.script,stylesheet:config.stylesheet,imports:sorted(new Set(js.imports)),studio:studio.fileName}};
 }
 
 export async function buildReactCabinets(){
@@ -138,7 +155,7 @@ export async function buildReactCabinets(){
     ensure(original.length>0&&original.length<2_000_000,'Invalid unchanged native sibling: '+name);
     dependencies.push(row(name,original));
   }
-  const manifest={schema:2,roles:{teacher:teacher.descriptor,student:student.descriptor},
+  const manifest={schema:3,roles:{teacher:teacher.descriptor,student:student.descriptor},
     files:files.map(({fileName,kind,content})=>({...row(fileName,content),kind})),dependencies};
   return {files,manifest,sources:{teacher:teacher.sources,student:student.sources}};
 }

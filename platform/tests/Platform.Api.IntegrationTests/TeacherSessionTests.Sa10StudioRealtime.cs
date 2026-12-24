@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
@@ -21,12 +20,7 @@ public sealed partial class TeacherSessionTests
     [Fact]
     public async Task Sa10StudioRealtimeUsesOnePinnedJournalAndPrivateAssignmentsWithLegacyOff()
     {
-        var cs = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING")
-            ?? throw new InvalidOperationException("Disposable Studio test database is required."));
-        if (cs.Host is not ("localhost" or "127.0.0.1" or "::1") &&
-            !(cs.Host == "test-db" && cs.Database == "platform_tests") ||
-            cs.Database?.Contains("test", StringComparison.OrdinalIgnoreCase) != true)
-            throw new InvalidOperationException("Studio realtime test database must be isolated.");
+        RequireHttpWriteTestDatabase();
         using var lifetime = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var ct = lifetime.Token;
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -86,7 +80,10 @@ public sealed partial class TeacherSessionTests
         var own = await Require(pupil.GetAsync(learnerPath, ct), HttpStatusCode.OK);
         var theirs = await Require(peer.GetAsync(learnerPath, ct), HttpStatusCode.OK);
         var ownAssignment = own.GetProperty("assignmentId").GetGuid();
-        Assert.NotEqual(ownAssignment, theirs.GetProperty("assignmentId").GetGuid());
+        var peerAssignment = theirs.GetProperty("assignmentId").GetGuid();
+        Assert.NotEqual(ownAssignment, peerAssignment);
+        Assert.Equal("active", own.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, own.GetProperty("endedAt").ValueKind);
         Assert.Equal(1, own.GetProperty("version").GetInt32());
         Assert.Equal("Версия один", own.GetProperty("document").GetProperty("title").GetString());
         Assert.DoesNotContain("rubric", own.GetRawText(), StringComparison.Ordinal);
@@ -169,9 +166,72 @@ public sealed partial class TeacherSessionTests
             var legacyId=Guid.NewGuid();
             await Require(old.PostAsJsonAsync("/api/v1/teacher/interactive-lessons/sessions",new
                 { requestId=legacyId,materialId="ege-task17-geometry-freehand-v2",materialVersion=1,mode="shared",classKind="group",classId=group },ct),HttpStatusCode.OK);
+            Assert.Equal(HttpStatusCode.NotFound,(await old.PutAsync($"{teacherSessions}/{legacyId:D}/end",null,ct)).StatusCode);
             using var legacyDisabled=await InteractiveConnect(factory);
             await Error(legacyDisabled,"Join",t,legacyId);
         }
+        // Save a private draft before the teacher closes the shared room.
+        // Closing the room may not submit, erase or retarget that attempt.
+        var peerPath = $"/api/v1/student/studio/assignments/{peerAssignment:D}";
+        var draftAttempt = await Require(peer.PostAsJsonAsync(peerPath + "/attempt",new
+            { operationId=Guid.NewGuid(), expectedRevision=0, submit=false,
+              answers=new[] { new { blockId="question-a", value=3 } } },ct),HttpStatusCode.OK);
+        Assert.Equal("draft",draftAttempt.GetProperty("status").GetString());
+        var endPath=roomPath+"/end";
+        Assert.Equal(HttpStatusCode.NotFound,(await foreign.PutAsync(endPath,null,ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await peer.PutAsync(endPath,null,ct)).StatusCode);
+        // Parallel retries close the binding once, with precisely the same
+        // persisted receipt. Another live room is unaffected.
+        var ends=await Task.WhenAll(Require(teacher.PutAsync(endPath,null,ct),HttpStatusCode.OK),
+            Require(teacher.PutAsync(endPath,null,ct),HttpStatusCode.OK));
+        Assert.Equal("ended",ends[0].GetProperty("status").GetString());
+        Assert.Equal(room,ends[0].GetProperty("id").GetGuid());
+        var endedAt=ends[0].GetProperty("endedAt").GetDateTimeOffset();
+        Assert.Equal(endedAt,ends[1].GetProperty("endedAt").GetDateTimeOffset());
+        var ended=await Require(teacher.GetAsync(roomPath,ct),HttpStatusCode.OK);
+        Assert.Equal("ended",ended.GetProperty("status").GetString());
+        Assert.Equal(endedAt,ended.GetProperty("endedAt").GetDateTimeOffset());
+        var studentEnded=await Require(peer.GetAsync(learnerPath,ct),HttpStatusCode.OK);
+        Assert.Equal("ended",studentEnded.GetProperty("status").GetString());
+        Assert.Equal(peerAssignment,studentEnded.GetProperty("assignmentId").GetGuid());
+        Assert.Equal(1,studentEnded.GetProperty("version").GetInt32());
+        Assert.DoesNotContain("rubric",studentEnded.GetRawText(),StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.NotFound,(await outsider.GetAsync(learnerPath,ct)).StatusCode);
+        var active=Assert.Single((await Require(peer.GetAsync(studentSessions,ct),HttpStatusCode.OK)).EnumerateArray());
+        Assert.Equal(room2,active.GetProperty("id").GetGuid());
+        Assert.Equal("active",active.GetProperty("status").GetString());
+        var teacherRows=(await Require(teacher.GetAsync($"{teacherSessions}?classKind=group&classId={group:D}",ct),HttpStatusCode.OK)).EnumerateArray().ToArray();
+        Assert.Equal(2,teacherRows.Length);
+        Assert.Equal(room2,teacherRows[0].GetProperty("id").GetGuid());
+        Assert.Equal("ended",teacherRows[1].GetProperty("status").GetString());
+        Assert.Equal(endedAt,teacherRows[1].GetProperty("endedAt").GetDateTimeOffset());
+        // Retrying the launch command must never reopen a closed room.
+        var stillEnded=await Require(teacher.PutAsJsonAsync(roomPath,launch,ct),HttpStatusCode.OK);
+        Assert.Equal("ended",stillEnded.GetProperty("status").GetString());
+        Assert.Equal(ended.GetProperty("participantAssignments").GetRawText(),stillEnded.GetProperty("participantAssignments").GetRawText());
+        async Task EndedError(WebSocket s,string method,params object[] args) =>
+            Assert.Contains("ROOM_ENDED",(await RtCall(s,method,args)).GetProperty("error").GetString());
+        await EndedError(pb,"Replay","shared",0);
+        await EndedError(reconnect,"GetCheckpoint","shared");
+        await EndedError(leader,"Submit",Event(16,"shared","page","studio:navigation","old-page"));
+        using (var endedReconnect=await InteractiveConnect(factory))
+        {
+            await EndedError(endedReconnect,"Join",b,room);
+            Assert.Contains("ACCESS_DENIED",(await RtCall(endedReconnect,"Join",outside,room)).GetProperty("error").GetString());
+        }
+        var retained=await Require(peer.GetAsync(peerPath,ct),HttpStatusCode.OK);
+        Assert.Equal(draftAttempt.GetProperty("id").GetGuid(),retained.GetProperty("attempt").GetProperty("id").GetGuid());
+        Assert.Equal(1,retained.GetProperty("attempt").GetProperty("revision").GetInt32());
+        var final=await Require(peer.PostAsJsonAsync(peerPath+"/attempt",new
+            { operationId=Guid.NewGuid(),expectedRevision=1,submit=true,answers=new[] { new { blockId="question-a",value=4 } } },ct),HttpStatusCode.OK);
+        Assert.Equal(1,final.GetProperty("points").GetInt32());
+        Assert.Equal(draftAttempt.GetProperty("id").GetGuid(),final.GetProperty("id").GetGuid());
+        var firstStillSubmitted=await Require(pupil.GetAsync($"/api/v1/student/studio/assignments/{ownAssignment:D}",ct),HttpStatusCode.OK);
+        Assert.Equal(scored.GetProperty("id").GetGuid(),firstStillSubmitted.GetProperty("attempt").GetProperty("id").GetGuid());
+        Assert.Equal("submitted",firstStillSubmitted.GetProperty("attempt").GetProperty("status").GetString());
+        using var activePeer=await InteractiveConnect(factory); await Join(activePeer,b,room2,2);
+        Assert.Equal(1,(await RtCall(activePeer,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
+
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
@@ -179,12 +239,16 @@ public sealed partial class TeacherSessionTests
                 SELECT count(*)::int AS "Value" FROM platform."StudioInteractiveSessionRecipients"
                 WHERE workspace_id={owner.WorkspaceId} AND session_id={room}
                 """).SingleAsync(ct));
+            Assert.Equal(16,await db.Database.SqlQuery<int>($"""
+                SELECT revision AS "Value" FROM platform."InteractiveStreams"
+                WHERE workspace_id={owner.WorkspaceId} AND session_id={room} AND stream='shared'
+                """).SingleAsync(ct));
             await db.TeacherGroupEnrollments.Where(x => x.WorkspaceId == owner.WorkspaceId && x.GroupClassId == group && x.MembershipId == first)
                 .ExecuteUpdateAsync(x => x.SetProperty(e => e.IsApproved, false), ct);
         }
-        await Error(reconnect,"Replay","shared",0);
+        await Error(shared,"Replay","shared",0);
         Assert.Equal(HttpStatusCode.NotFound,(await pupil.GetAsync(learnerPath,ct)).StatusCode);
-        Assert.Equal(16,(await RtCall(pb,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
+        Assert.Equal(1,(await RtCall(activePeer,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
 
         async Task<string> TeacherToken(HttpClient client,string slug)
         {

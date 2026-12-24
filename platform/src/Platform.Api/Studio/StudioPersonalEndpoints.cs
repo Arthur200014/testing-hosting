@@ -78,9 +78,10 @@ internal static class StudioPersonalEndpoints
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
         var pg = (NpgsqlTransaction)tx.GetDbTransaction();
+        var strictClassChecked = !actor.Owner && await db.IsRestrictedWorkspaceAsync(actor.Workspace, ct);
         try
         {
-            if (!actor.Owner && await db.IsRestrictedWorkspaceAsync(actor.Workspace, ct))
+            if (strictClassChecked)
             {
                 var scope = RestrictedTeacherClassWrite.FromClaims(p, actor.Workspace, input.ClassId, input.ClassKind);
                 await RestrictedTeacherClassWrite.RequireAsync(connection, pg, scope, clock, ct);
@@ -104,7 +105,22 @@ internal static class StudioPersonalEndpoints
 
         var version = await StudioLessonStore.ReadVersion(db, actor, input.StudioLessonId, input.Version, ct);
         if (version is null) return Results.NotFound();
-        if (StudioDeliveryDocument.Read(version.Json) is null) return Unavailable();
+        if (StudioDeliveryDocument.Read(version.Json) is not { } validated) return Unavailable();
+        if (!StudioMediaPolicy.TryPins(validated, out var mediaPins)) return Unavailable();
+        if (mediaPins.Length > 0 && !actor.Owner && !strictClassChecked)
+        {
+            // Media references deliberately use strict class scope in every
+            // workspace. Hold the grant row through issuance, not merely an EF
+            // existence check that could race a concurrent owner revocation.
+            try
+            {
+                var mediaScope = RestrictedTeacherClassWrite.FromClaims(p, actor.Workspace, input.ClassId, input.ClassKind);
+                await RestrictedTeacherClassWrite.RequireAsync(connection, pg, mediaScope, clock, ct);
+            }
+            catch (HubException e) when (e.Message == "ACCESS_DENIED") { return Results.NotFound(); }
+        }
+        if (!await StudioMediaPolicy.AttachedToClass(connection, pg, actor.Workspace, input.ClassKind, input.ClassId, validated, ct))
+            return Results.Conflict(new { code = "attach_class_materials_first" });
         var now = Timestamp(clock);
         if (await StudioPersonalStore.InsertAssignment(db, actor, id, input, student, now, ct) == 1)
         {

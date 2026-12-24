@@ -64,8 +64,9 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
         if(session is null)throw new HubException("ACCESS_DENIED");
         if(StudioLiveSessionStore.IsNamespace(session.MaterialId))
         {
-            if(await StudioSessionAccess.Read(b.Principal,b.Role,b.Workspace,b.Member,session,db,journal,Context.ConnectionAborted) is null)
-                throw new HubException("ACCESS_DENIED");
+            var binding=await StudioSessionAccess.Read(b.Principal,b.Role,b.Workspace,b.Member,session,db,journal,Context.ConnectionAborted);
+            if(binding is null)throw new HubException("ACCESS_DENIED");
+            if(binding.EndedAt.HasValue)throw new HubException("ROOM_ENDED");
         }
         else if(!await canary.Allows(b.Workspace,db,Context.ConnectionAborted) ||
             !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted) ||
