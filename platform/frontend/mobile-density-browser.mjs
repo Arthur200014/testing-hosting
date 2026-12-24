@@ -9,9 +9,9 @@ async function open(page,role){
  await page.goto(fixture.url+role+'.html');
  const retry=page.getByRole('button',{name:'Повторить',exact:true});
  if(role==='teacher'){
-   await Promise.race([retry.waitFor(),page.getByRole('heading',{name:'День учителя'}).waitFor()]);
+   await Promise.race([retry.waitFor(),page.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor()]);
    if(await retry.isVisible())await retry.click();
-   await page.getByRole('heading',{name:'День учителя'}).waitFor();
+   await page.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor();
  }else {const today=page.locator('[data-cabinet-role=student]').getByRole('heading',{name:'Сегодня',exact:true});try{await today.waitFor();}catch(e){console.error('STUDENT STATE',await page.locator('body').innerText(),await page.locator('[data-cabinet-role]').count());throw e;}}
 }
 async function nav(page,name){

@@ -46,7 +46,7 @@ try{
  await p.getByRole('button',{name:'Войти',exact:true}).click();
  await chooseSelect(p.getByRole('combobox',{name:'Выберите кабинет'}), 'north');
  await p.getByRole('button',{name:'Войти',exact:true}).click();
- await p.getByRole('heading',{name:'День учителя'}).waitFor();
+ await p.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor();
  await p.waitForFunction(()=>['webgl','fallback'].includes(document.querySelector('[data-tas-liquid]')?.dataset.engine));
  assert.equal(await canvas.getAttribute('data-running'),'false');
  assert.equal(await aside.getAttribute('data-tas-structural'),'rail');
@@ -88,7 +88,7 @@ try{
   console.log('mobile '+width,JSON.stringify({sidebar:g.sidebar,main:g.main,navHeight:g.navClient,navScroll:g.navScroll,rows:g.rows.length,stickyTop:top}));
  }
  await p.setViewportSize({width:1440,height:900});
- for(const [route,title] of [['homework','Домашние задания'],['library','Библиотека'],['results','Результаты'],['home','День учителя']]){
+ for(const [route,title] of [['homework','Домашние задания'],['library','Библиотека'],['results','Результаты'],['home',/^Добрый день/]]){
    await nav.locator('[data-cabinet-nav='+route+']').click();
    await p.getByRole('heading',{name:title,exact:true}).waitFor();
    assert.equal(await nav.locator('[data-cabinet-nav='+route+']').getAttribute('aria-current'),'page');
@@ -125,7 +125,8 @@ try{
  await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForSelector('[data-motion-effective="on"]');
  if(await canvas.getAttribute('data-engine')==='webgl')await p.waitForSelector('[data-tas-liquid][data-running="true"]');
  else console.log('WebGL unavailable in this browser: only CSS fallback and effective motion state verified');
- await p.mouse.click(1000,190);await grab('animated-copper');
+ // B6 now places real quick actions at the old coordinate; click the noninteractive greeting instead.
+   await p.locator('.tas-home-hero').click();await grab('animated-copper');
  // The new content and focus are immediate. Only a pointer route selection reveals its safe content together.
  const entries=()=>p.evaluate(()=>window.shellEntrances);
  assert.equal((await entries()).length,0,'reduced-motion initial login unexpectedly animated');
@@ -133,7 +134,7 @@ try{
  await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
  assert.equal((await entries()).length,0,'keyboard route must not animate');
  assert.equal(await p.locator('.tas-cab-main').evaluate(e=>e===document.activeElement),true,'keyboard route focus not immediate');
- await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
+ await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor();
  const homeEntries=await entries();assert(homeEntries.length>=2,'whole content and breadcrumb must enter together');assert.equal(await p.locator('.tas-cab-main').getAttribute('aria-label'),'Главная','retain the named landmark');
  assert(homeEntries.some(x=>String(x.cls).includes('tas-home-route')||String(x.cls).includes('tas-home-agenda-grid')));
  for(const entrance of homeEntries){assert.notEqual(entrance.target,'main');assert.equal(entrance.options.duration,240);assert.deepEqual(entrance.frames,[{opacity:.42},{opacity:1}]);}
@@ -143,7 +144,7 @@ try{
  await p.getByRole('button',{name:'Обновить данные',exact:true}).click();
  await p.waitForTimeout(300);assert.equal((await entries()).length,total,'data refresh replayed entrance');
  await p.emulateMedia({reducedMotion:'reduce'});
- await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:'День учителя'}).waitFor();
+ await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor();
  assert.equal((await entries()).length,total,'reduced-motion route animated');
  await p.emulateMedia({reducedMotion:'no-preference'});
  await control.click();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();

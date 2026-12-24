@@ -139,14 +139,14 @@ async function teacherPass(page){
  await opened(page).getByRole('button',{name:'Закрыть',exact:true}).click();
  await goto(page,'home');
  await home(page).getByRole('button',{name:'Следующий день',exact:true}).click();
- const focus=home(page).getByRole('region',{name:'Выбранное занятие'});
- await focus.getByText('12:00–13:00',{exact:true}).waitFor();
+ const focus=home(page).getByRole('region',{name:'Расписание'}).locator('[data-home-select="'+teacherRows.north.nextLessonId+'"]');
+ await focus.waitFor();await page.waitForFunction(id=>{const e=document.querySelector('[data-home-select="'+id+'"]');return /12:00[\s–-]*13:00/.test(e?.innerText??'');},teacherRows.north.nextLessonId);
  fixture.installNextData();
  const from=fixture.requests.length;
  const update=page.getByRole('button',{name:'Обновить данные',exact:true});
  await update.click();
- await focus.getByText('14:30–15:30',{exact:true}).waitFor();
- await home(page).getByText(refreshedTitle,{exact:true}).waitFor();
+ await page.waitForFunction(id=>{const e=document.querySelector('[data-home-select="'+id+'"]');return /14:30[\s–-]*15:30/.test(e?.innerText??'');},teacherRows.north.nextLessonId);
+ await home(page).getByRole('region',{name:'Работы на проверку'}).getByText(refreshedTitle,{exact:true}).waitFor();
  await update.waitFor();
  const reads=fixture.requests.slice(from).filter(r=>r.method==='GET');
  assert.equal(reads.filter(r=>r.path==='teacher/homework/native/assignments').length,1);
@@ -167,7 +167,7 @@ async function teacherPass(page){
  await planner.waitFor({state:'hidden'});
  assert.equal(posts('teacher/lessons'),beforeCancel);
  await goto(page,'home');
- const saved=home(page).getByRole('region',{name:'Выбранное занятие'}).locator('[data-home-action=lesson]');
+ const saved=home(page).getByRole('region',{name:'Расписание'}).locator('[data-home-action=lesson][data-home-lesson="'+teacherRows.north.nextLessonId+'"]');
  await saved.waitFor();assert.equal(await saved.getAttribute('data-home-lesson'),teacherRows.north.nextLessonId);
  await saved.click();
  await page.locator('[data-tas-react-lesson-journal]').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();

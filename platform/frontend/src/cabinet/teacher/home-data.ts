@@ -13,15 +13,15 @@ import {nativeHomeworkDeadlineStatus} from '../../../../homework-deadline.mjs';
 export type TeacherHomeAction =
  | {kind:'calendar'|'add-lesson'; day:string}
  | {kind:'lesson'; id:string; day:string}
- | {kind:'homework'|'add-homework'|'students'|'invoices'|'overdue'}
+ | {kind:'homework'|'add-homework'|'add-material'|'students'|'invoices'|'overdue'}
  | {kind:'review'; key:string; assignmentId:string};
 
 type ReadStatus='loading'|'ready'|'error';
 export type HomeSection<T>={status:ReadStatus; value:T|null};
 export type HomeLesson={id:string; day:string; name:string; time:string; completed:boolean; participantCount:number; startsAt:number; durationMinutes:number};
-export type HomeAssignment={key:string; id:string; title:string; name:string; deadline:string|null; submitted:string|null; overdue:boolean};
+export type HomeAssignment={key:string; id:string; title:string; name:string; deadline:string|null; submitted:string|null; scorePercent:number|null; overdue:boolean};
 export type TeacherHomeSnapshot={
- day:string; today:string; now:number; onboarding:HomeSection<boolean>; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
+ day:string; today:string; now:number; onboarding:HomeSection<boolean>; lessons:HomeSection<HomeLesson[]>; homework:HomeSection<{review:HomeAssignment[]; pending:HomeAssignment[]; all:HomeAssignment[]}>; debts:HomeSection<DashboardDebts>|null;
 };
 export type TeacherHomeReader={
  getSnapshot:()=>TeacherHomeSnapshot; subscribe:(fn:()=>void)=>()=>void;
@@ -63,15 +63,16 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
   });
   const homework=section(['nativeAssignments','homeStudents'],()=>{
    const cards=homeworkCards({nativeAssignments:cache.data.nativeAssignments},now().getTime()) as AssignmentCard[];
-   const review:HomeAssignment[]=[],pending:HomeAssignment[]=[];
+   const review:HomeAssignment[]=[],pending:HomeAssignment[]=[],submitted:HomeAssignment[]=[];
    for(const c of cards)for(const r of c.rows){
-    const value={key:c.key,id:r.id,title:r.title,name:name(r.membershipId),deadline:r.deadlineAt??null,submitted:r.submittedAt??null,overdue:nativeHomeworkDeadlineStatus(r,now().getTime()).key==='overdue'};
-    if(r.submittedAt&&r.scorePercent==null)review.push(value);
-    else if(!r.submittedAt)pending.push(value);
+    const value={key:c.key,id:r.id,title:r.title,name:name(r.membershipId),deadline:r.deadlineAt??null,submitted:r.submittedAt??null,scorePercent:r.scorePercent??null,overdue:nativeHomeworkDeadlineStatus(r,now().getTime()).key==='overdue'};
+    if(r.submittedAt){submitted.push(value);if(r.scorePercent==null)review.push(value);}
+    else pending.push(value);
    }
    review.sort((a,b)=>Date.parse(a.submitted!) - Date.parse(b.submitted!));
    pending.sort((a,b)=>Number(b.overdue)-Number(a.overdue)||(Date.parse(a.deadline??'')||Infinity)-(Date.parse(b.deadline??'')||Infinity));
-   return {review,pending};
+   submitted.sort((a,b)=>Date.parse(b.submitted!)-Date.parse(a.submitted!));
+   return {review,pending,all:[...pending,...submitted]};
   });
   return {day,today:calendarDay(now()),now:now().getTime(),onboarding:section(['homeStudents'],()=>!options.restricted&&students.length===0),lessons,homework,debts:finance?section([homeDebtKey(day)],()=>cache.data[homeDebtKey(day)] as DashboardDebts):null};
  };

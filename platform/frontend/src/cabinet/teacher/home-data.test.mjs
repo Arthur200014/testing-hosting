@@ -28,6 +28,7 @@ assert.equal(reader.getSnapshot().day,'2030-06-02');
 assert.deepEqual(reader.getSnapshot().lessons.value.map(l=>[l.id,l.name]),[['current','Анна']]);
 assert.equal(reader.getSnapshot().homework.value.review[0].key,'native:g:batch');
 assert.equal(reader.getSnapshot().homework.value.review.length,1);
+assert.deepEqual(reader.getSnapshot().homework.value.all.map(a=>[a.id,a.submitted!==null,a.scorePercent]),[['late',false,null],['review',true,null],['zero',true,0]]);
 assert.equal(reader.getSnapshot().homework.value.pending[0].overdue,true);
 assert.equal(reader.getSnapshot().debts,null);
 assert.equal(requests.length,3);

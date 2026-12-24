@@ -53,7 +53,7 @@ try {
    await btn(tabs,name).click();await fit('Profile '+name+'@'+width);
   }
   await open('workspaceAccess','Доступ команды');await btn(page,'Создать приглашение').waitFor();await fit('Team access@'+width);
-  await open('home','День учителя');await page.locator('[data-home-action=lesson]').first().click();await page.locator('[data-tas-react-lesson-journal]').waitFor();await fit('Journal@'+width);
+  await open('home',/^Добрый день/);await page.locator('[data-home-action=lesson]').first().click();await page.locator('[data-tas-react-lesson-journal]').waitFor();await fit('Journal@'+width);
   await page.getByRole('heading',{name:'История занятия',exact:true}).waitFor();
   verified.push(width);
  }
