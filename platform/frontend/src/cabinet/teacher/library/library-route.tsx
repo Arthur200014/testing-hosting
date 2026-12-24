@@ -20,7 +20,7 @@ import {PdfPreview} from './pdf-preview';
 import '../route-base.css';
 import './library-route.css';
 
-type Props={data:LibraryData;filters:Filters;page:number;section:LibrarySection;interactives?:ReactNode;status:'ready'|'loading'|'error';interactiveEnabled:boolean;recordingContext?:RecordingContext|null;canCreateTemplate?:boolean;canCreateLink?:boolean;
+type Props={data:LibraryData;filters:Filters;page:number;section:LibrarySection;interactives?:ReactNode;uploadRequested?:boolean;onUploadRequestConsumed?:()=>void;status:'ready'|'loading'|'error';interactiveEnabled:boolean;recordingContext?:RecordingContext|null;canCreateTemplate?:boolean;canCreateLink?:boolean;
  onAction:(action:LibraryAction)=>void|Promise<void>;
  // These callbacks remain in authenticated controller. No tokens/URLs with credentials in this route.
  write:(command:Write)=>Promise<unknown>; upload:(draft:UploadDraft)=>Promise<unknown>;
@@ -63,6 +63,14 @@ export function TeacherLibraryRoute(p:Props){
  const detailRef=useRef<HTMLElement>(null),sectionRef=useRef<HTMLDivElement>(null),selectionOpener=useRef<HTMLButtonElement|null>(null),previewIntent=useRef('');
  useSectionMotion(section,sectionRef,{kind:'panel'});useSectionMotion(filters.selected,detailRef,{kind:'panel'});
  const [modal,setModal]=useState<Modal|null>(null),[linkPicker,setLinkPicker]=useState(false);
+ const uploadTrigger=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{
+  if(!p.uploadRequested||status!=='ready'||section!=='materials')return;
+  if(modal||linkPicker){p.onUploadRequestConsumed?.();return;}
+  // Capture a real in-route opener so Escape restores a useful focus target.
+  uploadTrigger.current?.focus({preventScroll:true});
+  setModal({kind:'upload'});p.onUploadRequestConsumed?.();
+ },[p.uploadRequested,p.onUploadRequestConsumed,status,section,modal,linkPicker]);
  const [notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
  const [recordQuery,setRecordQuery]=useState(''),[recordClass,setRecordClass]=useState('');
  const [source,setSource]=useState<{id:string;url:string}|null>(null);
@@ -87,7 +95,7 @@ export function TeacherLibraryRoute(p:Props){
  const folderOperations=<><IconButton icon="folderAdd" label="Создать папку" onClick={()=>setModal({kind:'folder',folder:null})}/>{folder&&<IconButton icon="edit" label={'Переименовать папку: '+folder.title} onClick={()=>setModal({kind:'folder',folder})}/>}</>;
  const openSource=(id:string)=>void run(async()=>{setSource(null);const url=validateRecordingSource(await p.recordingSource(id));if(!url)throw Error('Недопустимый источник');setSource({id,url});});
  return <div data-tas-react-library className="tas-lib-route">
-  <header className="tas-lib-header"><div><h1 ref={routeHeading} tabIndex={-1}>Библиотека</h1><p>Учебные материалы и записи занятий.</p></div>{section!=='interactives'&&<div className="tas-lib-controls tas-lib-header-actions">{section==='materials'&&(p.canCreateLink||p.canCreateTemplate)&&<button ref={addTrigger} type="button" className="tas-lib-add-toggle" aria-expanded={addExpanded} aria-controls={addId} onClick={()=>setAddExpanded(v=>!v)} disabled={busy||status!=='ready'}>Добавить <span aria-hidden="true">⌄</span></button>}<div id={addId} className="tas-lib-add-actions" data-expanded={addExpanded} onKeyDown={e=>{if(e.key==='Escape'&&addExpanded){e.preventDefault();closeAdd();}}}>{section==='materials'&&p.canCreateLink&&<Button type="button" disabled={busy||status!=='ready'} onClick={()=>{closeAdd();setLinkPicker(true);}}>Добавить ссылку</Button>}{section==='materials'&&p.canCreateTemplate&&<button type="button" disabled={busy||status!=='ready'} onClick={()=>{closeAdd();dispatch({kind:'create-template'});}}>Создать шаблон</button>}</div><Button variant="primary" type="button" className="tas-lib-primary" disabled={status!=='ready'||section==='recordings'&&!!p.recordingContext&&!context?.canWrite} onClick={()=>setModal(section==='materials'?{kind:'upload'}:{kind:'recording',row:null})}>{section==='materials'?'Загрузить файл':'Добавить ссылку на запись'}</Button></div>}</header>
+  <header className="tas-lib-header"><div><h1 ref={routeHeading} tabIndex={-1}>Библиотека</h1><p>Учебные материалы и записи занятий.</p></div>{section!=='interactives'&&<div className="tas-lib-controls tas-lib-header-actions">{section==='materials'&&(p.canCreateLink||p.canCreateTemplate)&&<button ref={addTrigger} type="button" className="tas-lib-add-toggle" aria-expanded={addExpanded} aria-controls={addId} onClick={()=>setAddExpanded(v=>!v)} disabled={busy||status!=='ready'}>Добавить <span aria-hidden="true">⌄</span></button>}<div id={addId} className="tas-lib-add-actions" data-expanded={addExpanded} onKeyDown={e=>{if(e.key==='Escape'&&addExpanded){e.preventDefault();closeAdd();}}}>{section==='materials'&&p.canCreateLink&&<Button type="button" disabled={busy||status!=='ready'} onClick={()=>{closeAdd();setLinkPicker(true);}}>Добавить ссылку</Button>}{section==='materials'&&p.canCreateTemplate&&<button type="button" disabled={busy||status!=='ready'} onClick={()=>{closeAdd();dispatch({kind:'create-template'});}}>Создать шаблон</button>}</div><Button ref={uploadTrigger} variant="primary" type="button" className="tas-lib-primary" disabled={status!=='ready'||section==='recordings'&&!!p.recordingContext&&!context?.canWrite} onClick={()=>setModal(section==='materials'?{kind:'upload'}:{kind:'recording',row:null})}>{section==='materials'?'Загрузить файл':'Добавить ссылку на запись'}</Button></div>}</header>
   <RouteTabs prefix={tabPrefix} tabs={availableTabs} active={section} select={changeSection} label="Раздел библиотеки" className="tas-lib-controls tas-lib-tabs"/>
   {notice&&<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
   {availableTabs.map(t=><RouteTabPanel key={t.id} prefix={tabPrefix} tab={t.id} active={t.id===section} className="tas-lib-tabpanel">

@@ -34,7 +34,7 @@ const checkLoading=async p=>{const loc=p.locator('[data-tas-read-state=loading]:
  return loc;};
 try{
  const t=await role('teacher');const p=t.p;
- await p.getByRole('heading',{name:'День учителя'}).waitFor();
+ await p.getByRole('heading',{name:/^Добрый день/,level:1}).waitFor();
  // Home is ready before the full student list, then a delayed route exercises real loading→ready.
  await nav(p,'students').click();await checkLoading(p);await p.evaluate(()=>window.motion=[]);t.releaseRead();await p.getByRole('button',{name:'Добавить ученика',exact:true}).waitFor();let m=await log(p);assert.ok(m.some(x=>x.frames?.[0]?.opacity===.42));console.log('teacher delayed reveal PASS',m);
  await nav(p,'overview').click();await p.getByRole('button',{name:'Открыть: Fixture Class',exact:true}).waitFor();await p.getByRole('button',{name:'Открыть: Fixture Class',exact:true}).click();await p.evaluate(()=>window.motion=[]);await p.getByRole('button',{name:/Все разделы класса/}).click();await p.getByRole('heading',{name:'Fixture Class'}).waitFor();m=await log(p);assert.ok(m.some(x=>x.frames?.[0]?.opacity===.42));console.log('nested class transition PASS');
