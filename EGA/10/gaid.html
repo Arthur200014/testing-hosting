@@ -2,6 +2,12 @@
 
 <html lang="ru">
 <head>
+<script>
+window.__minecraftTasMode=new URLSearchParams(location.search).get('tas')==='1';
+window.__minecraftEarlyTas=null;
+window.__minecraftCaptureTas=e=>{if(!window.__minecraftEarlyTas&&e.source===parent&&['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(e.origin)&&e.data?.type==='tas:interactive-channel'&&e.data.protocolVersion===1&&e.ports?.length===1)window.__minecraftEarlyTas=e};
+if(window.__minecraftTasMode)addEventListener('message',window.__minecraftCaptureTas);
+</script>
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport"/>
 <meta content="#183b24" name="theme-color"/>
@@ -1768,6 +1774,7 @@ body{position:relative}
     const sels=$$('select[data-answer]',lab),eqBox=$('.equation-step',lab),tableMsg=$('.table-msg',lab),eqMsg=$('.eq-msg',lab),score=$('.practice-score',lab);let eqOK=false;
     function norm(v){return (v||'').replace(/−/g,'-').replace(/\s/g,'')}
     function refresh(){let all=true,wrong=false;sels.forEach(s=>{if(!s.value){all=false;s.classList.remove('good','bad');return}const ok=norm(s.value)===norm(s.dataset.answer);s.classList.toggle('good',ok);s.classList.toggle('bad',!ok);if(!ok){all=false;wrong=true}});if(!all&&eqOK){eqOK=false;$$('.eq-choice',lab).forEach(x=>x.classList.remove('selected','correct','wrong'));$('.practice-finish',lab)?.classList.remove('show');eqMsg.className='practice-msg eq-msg';eqMsg.textContent='Сначала снова сделай всю таблицу зелёной.'}tableMsg.className='practice-msg table-msg '+(all?'ok':wrong?'no':'');tableMsg.textContent=all?'Вся таблица верна — теперь составь уравнение.':wrong?'Красные клетки неверны. Можно сразу выбрать другой вариант.':'Заполни оставшиеся клетки.';eqBox.classList.toggle('unlocked',all);score.textContent=`${(all?1:0)+(eqOK?1:0)} / 2`;return all}
+    if(window.__minecraftTasMode)lab.__tasClearEquation=()=>{eqOK=false;$$('.eq-choice',lab).forEach(x=>x.classList.remove('selected','correct','wrong'));$('.practice-finish',lab)?.classList.remove('show');eqMsg.className='practice-msg eq-msg';eqMsg.textContent='Сначала сделай всю таблицу зелёной.';refresh()};
     sels.forEach(s=>s.addEventListener('change',()=>{const ok=norm(s.value)===norm(s.dataset.answer);sound(ok?'ok':'bad');refresh();}));
     $$('.eq-choice',lab).forEach(b=>b.addEventListener('click',()=>{if(!eqBox.classList.contains('unlocked'))return;$$('.eq-choice',lab).forEach(x=>x.classList.remove('selected','correct','wrong'));b.classList.add('selected');eqOK=norm(b.dataset.value)===norm(d.eq);b.classList.add(eqOK?'correct':'wrong');eqMsg.className='practice-msg eq-msg '+(eqOK?'ok':'no');eqMsg.textContent=eqOK?'Верно. Уравнение составлено. Теперь можно открыть полный разбор ниже.':'Не то. Найди фразу-связку в условии.';$('.practice-finish',lab).classList.toggle('show',eqOK);sound(eqOK?'done':'bad');refresh();}));
     const solBox=$('.practice-solution',lab),solBtn=$('.practice-solution-next',lab),counter=$('.solution-counter',lab),solSteps=$$('.practice-solution-step',lab),solAnswer=$('.practice-solution-answer',lab),solState=$('[data-sync-state^="practiceSolution:"]',lab);
@@ -2014,6 +2021,7 @@ body{position:relative}
 })();
 </script>
 <script type="module">
+const tasMode=window.__minecraftTasMode;let tasAdapter=null;
 const CORE_BASE=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
 
 const APP_ID="ege10-minecraft-guide-v15-stable-ui-systems";
@@ -2025,6 +2033,7 @@ const firebaseConfig={apiKey:"AIzaSyBkY5utRlEfGIT_wEW6Dq7TSLr3RqBWJxo",authDomai
 const STATE='state',MEMBERS='members',CURSOR='messages/teacherCursor',PULL='messages/teacherPull',INTERACTIONS='interactions',STROKES='state/strokes';
 let loadingLesson,platformData,realtime,transport,drawingTransport;
 function prepareLesson(){
+  if(tasMode)throw Error('Авторизация выполняется только в TAS');
   if(!loadingLesson)loadingLesson=import(CORE_BASE+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
     const lesson=createInteractiveLessonRuntime({ui:false,results:false,data:{identity:{
       key:STUDENT_SAVE_KEY,
@@ -2052,7 +2061,7 @@ let interactionsUnsub=null,serverTimeUnsub=null,pullUnsub=null,serverTimeOffsetM
 let applyingRemote=false,hydrated=false,lastAppliedSeq=0,currentSessionId="",sessionMismatchHandling=false;
 let interactionSnapshot={},interactionFingerprints=new Map(),localInteractionKeys=new Set();
 window.__guideSharedNow=()=>Date.now()+serverTimeOffsetMs;
-const browserClientId=getBrowserClientId();
+const browserClientId=tasMode?'tas':getBrowserClientId();
 
 function getBrowserClientId(){let v=sessionStorage.getItem(CLIENT_ID_KEY);if(!v){v=`c_${uuid()}`;sessionStorage.setItem(CLIENT_ID_KEY,v)}return v}
 function playerKey(studentId){let h=2166136261;for(const ch of String(studentId)){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return`p_${(h>>>0).toString(36)}`}
@@ -2212,7 +2221,7 @@ function teacherViewPoint(){
   const probeX=Math.max(1,Math.min(innerWidth-1,Math.round(innerWidth*.5)));
   const hit=document.elementFromPoint(probeX,probeY);
   const anchor=hit?.closest?.('section[id],.hero[id],.universal[id],[data-board-anchor][id]');
-  const anchorId=anchor?.id||'main',r=boardAnchorRect(anchorId),pageY=scrollY+probeY;
+  const raw=anchor?.id||'main',anchorId=tasMode?(raw.startsWith('chapter-workpad-')?'pad-'+raw.slice(16):tasSectionIds.includes(raw)?raw:'start'):raw,r=boardAnchorRect(anchorId),pageY=scrollY+probeY;
   return{anchorId,y:Math.max(0,Math.min(1,(pageY-r.top)/Math.max(1,r.height))),viewportY:probeY/Math.max(1,innerHeight)};
 }
 async function pullStudentsToTeacher(){
@@ -2251,8 +2260,7 @@ function installSemanticSync(){
   assignSyncKeys(document);syncObserver.observe(document.body,{childList:true,subtree:true});
 }
 
-legacyAssignOnce();
-assignSyncKeys(document);
+if(!tasMode){legacyAssignOnce();assignSyncKeys(document)}
 
 /* --- V17 board geometry: every point is tied to the element under the pen. --- */
 function docSize(){return{w:Math.max(document.documentElement.scrollWidth,document.body.scrollWidth,innerWidth),h:Math.max(document.documentElement.scrollHeight,document.body.scrollHeight,innerHeight)}}
@@ -2271,11 +2279,15 @@ function inkAnchorPath(el){
   while(node&&node!==base&&parts.length<10){const parent=node.parentElement;if(!parent)break;const tag=node.tagName.toLowerCase();const same=[...parent.children].filter(x=>x.tagName===node.tagName&&x.id!=='sharedBoardLayer'&&!x.closest?.('#collabRoot'));const pos=Math.max(0,same.indexOf(node));const cls=[...node.classList].filter(c=>!DYNAMIC_INK_CLASSES.has(c)).slice(0,2).join('.');parts.unshift(tag+(cls?'.'+cls:'')+'@'+pos);node=parent}
   return`${baseKey}:path:${parts.join('>')}`
 }
+const tasSectionIds=['start','algorithm','equation-lab','p1','p2','p4','p5','p6','p7','finish'];
+const tasPadIds=['p1','p2','p4','p5','p6','p7'];
 function refreshInkAnchors(root=inkRoot()){
+  if(tasMode){for(const id of tasSectionIds){const el=$(id);if(el)el.dataset.inkAnchor=id}for(const id of tasPadIds){const el=$('chapter-workpad-'+id);if(el)el.dataset.inkAnchor='pad-'+id}return}
   if(!root)return;root.dataset.inkAnchor='main:root';
   root.querySelectorAll(INK_ANCHOR_SELECTOR).forEach(el=>{if(el.closest('#collabRoot,.hud,.toc'))return;el.dataset.inkAnchor=inkAnchorPath(el)})
 }
 function inkAnchorElement(anchorId){
+  if(tasMode){if(tasSectionIds.includes(anchorId))return $(anchorId);if(tasPadIds.some(id=>anchorId==='pad-'+id))return $('chapter-workpad-'+anchorId.slice(4));return $('start')}
   if(!anchorId||anchorId==='main'||anchorId==='main:root')return inkRoot();
   try{const byData=document.querySelector(`[data-ink-anchor="${CSS.escape(anchorId)}"]`);if(byData)return byData}catch{}
   if(anchorId.startsWith('id:'))return document.getElementById(anchorId.slice(3))||inkRoot();
@@ -2285,6 +2297,7 @@ function boardAnchorElement(anchorId){return inkAnchorElement(anchorId)}
 function boardAnchorRect(anchorId){const el=boardAnchorElement(anchorId)||inkRoot();const r=el.getBoundingClientRect();return{left:r.left+scrollX,top:r.top+scrollY,width:Math.max(1,r.width),height:Math.max(1,r.height)}}
 function underlyingInkAnchor(clientX,clientY){
   const root=inkRoot(),under=document.elementFromPoint(clientX,clientY);let a=under?.closest?.(INK_ANCHOR_SELECTOR);
+  if(tasMode){const pad=under?.closest?.('[id^="chapter-workpad-"]:not(details)'),section=under?.closest?.('section[id]');const exact=pad&&tasPadIds.some(id=>pad.id==='chapter-workpad-'+id)?pad:section&&tasSectionIds.includes(section.id)?section:$('start');return exact}
   if(!a||!root.contains(a)||a.closest('#collabRoot,.hud,.toc'))a=root;
   if(!a.dataset.inkAnchor)refreshInkAnchors(root);
   return a
@@ -2311,6 +2324,7 @@ function scheduleInkRefresh(){if(inkRefreshRAF)return;inkRefreshRAF=requestAnima
 let boardTool='cursor',drawing=null,drawTimer=0,boardRenderRAF=0,guideBoardPointerId=null,guideErasing=false,guideLastErasePage=null,guideErasingStrokeIds=new Set(),guideCaptureTarget=null;
 function scheduleBoardRender(){if(boardRenderRAF)return;boardRenderRAF=requestAnimationFrame(()=>{boardRenderRAF=0;renderBoard(serverState)})}
 function setBoardTool(tool){
+  if(tasMode&&tool!=='cursor'&&!tasAdapter?.canInk())return;
   boardTool=tool;document.querySelectorAll('[data-board-tool]').forEach(b=>b.classList.toggle('active',b.dataset.boardTool===tool));
   document.body.classList.toggle('guide-pencil',tool==='pencil');document.body.classList.toggle('guide-eraser',tool==='eraser');renderBoard(serverState)
 }
@@ -2328,10 +2342,10 @@ async function saveStroke(stroke){
   }finally{activeStrokeWrites.delete(stroke.id)}
 }
 async function undoLastOwnStroke(){
-  if(!connected||!serverState)return;
+  if(!connected||!serverState||tasMode&&!tasAdapter?.canInk())return;
   const epoch=Number(serverState.boardEpoch)||0;
   const own=Object.values(serverState.strokes||{}).filter(st=>st&&Number(st.epoch)===epoch&&String(st.authorId||'')===String(participantId||''));
-  own.sort((a,b)=>(Number(b.rev)||0)-(Number(a.rev)||0));
+  own.sort((a,b)=>tasMode?(Number(b.updatedAt)||0)-(Number(a.updatedAt)||0):(Number(b.rev)||0)-(Number(a.rev)||0));
   const last=own[0];if(!last)return;
   cancelledStrokeIds.add(last.id);pendingStrokeWrites.delete(last.id);
   const backup=serverState.strokes[last.id];delete serverState.strokes[last.id];scheduleBoardRender();
@@ -2342,12 +2356,13 @@ function guideStrokeTouchesPagePoint(st,p,radius){const points=strokePointsPx(st
 function eraseGuideAlongPage(from,to){
   if(!serverState)return;const radius=Math.max(14,(Number($('boardWidth').value)||6)*2.5),distance=Math.hypot(to[0]-from[0],to[1]-from[1]),steps=Math.max(1,Math.ceil(distance/Math.max(5,radius*.45))),samples=[];
   for(let i=0;i<=steps;i++){const t=i/steps;samples.push([from[0]+(to[0]-from[0])*t,from[1]+(to[1]-from[1])*t])}
-  const epoch=Number(serverState.boardEpoch)||0,ids=[];for(const [id,st] of Object.entries(serverState.strokes||{})){if(!st||Number(st.epoch)!==epoch||guideErasingStrokeIds.has(id))continue;if(samples.some(p=>guideStrokeTouchesPagePoint(st,p,radius)))ids.push(id)}
+  const epoch=Number(serverState.boardEpoch)||0,ids=[];for(const [id,st] of Object.entries(serverState.strokes||{})){if(!st||Number(st.epoch)!==epoch||guideErasingStrokeIds.has(id)||tasMode&&!tasAdapter?.mayErase(id))continue;if(samples.some(p=>guideStrokeTouchesPagePoint(st,p,radius)))ids.push(id)}
   if(!ids.length)return;const removals={};for(const id of ids){guideErasingStrokeIds.add(id);removals[id]=null}renderBoard(serverState);
   drawingTransport.updateMany(removals).catch(()=>{for(const id of ids)guideErasingStrokeIds.delete(id);renderBoard(serverState)});
 }
 function boardUiTarget(target){return target instanceof Element&&!!target.closest('button,input,select,textarea,a,summary,[contenteditable="true"],#collabRoot,.board-toolbar,.toc')}
 async function clearSharedBoard(teacherOnly=false){
+  if(tasMode){if(tasAdapter?.canInk()&&(tasAdapter.teacher||tasAdapter.stream()==='personal')){drawing=null;pendingStrokeWrites.clear();guideErasingStrokeIds.clear();try{await tasAdapter.drawing.clear()}catch{}}return}
   if(!connected||!serverState||(teacherOnly&&role!=='teacher'))return;
   if(drawing?.id)cancelledStrokeIds.add(drawing.id);
   for(const id of pendingStrokeWrites.keys())cancelledStrokeIds.add(id);
@@ -2363,17 +2378,17 @@ function installBoard(){
   $('boardWidth').addEventListener('input',()=>{$('boardSizeText').textContent=$('boardWidth').value+' px'});
   document.addEventListener('keydown',e=>{const tag=e.target?.tagName;if((tag==='INPUT'||tag==='TEXTAREA'||e.target?.isContentEditable))return;if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&String(e.key).toLowerCase()==='z'){e.preventDefault();undoLastOwnStroke()}});
   const down=e=>{
-    if(!connected||boardTool==='cursor'||guideBoardPointerId!==null||e.button!==0||boardUiTarget(e.target))return;
+    if(!connected||tasMode&&!tasAdapter?.canInk()||boardTool==='cursor'||guideBoardPointerId!==null||e.button!==0||boardUiTarget(e.target)||tasMode&&!inkRoot().contains(e.target))return;
     e.preventDefault();const info=boardPointFromEvent(e);guideBoardPointerId=e.pointerId;guideCaptureTarget=e.target instanceof Element?e.target:null;try{guideCaptureTarget?.setPointerCapture?.(e.pointerId)}catch{}
     if(boardTool==='eraser'){drawing=null;guideErasing=true;guideLastErasePage=info.page;eraseGuideAlongPage(info.page,info.page);return}
-    guideErasing=false;drawing={id:`stroke-${browserClientId}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,anchorId:info.anchorId,coordVersion:2,authorId:participantId,authorName:participantName,color:$('boardColor').value,width:Number($('boardWidth').value)||6,points:[info.point],done:false,epoch:Number(serverState?.boardEpoch)||0,rev:Date.now(),tool:'pencil'};drawTimer=performance.now();renderBoard(serverState);saveStroke(drawing)
+    guideErasing=false;drawing={id:tasMode?tasAdapter.newStrokeId():`stroke-${browserClientId}-${Date.now()}-${Math.random().toString(36).slice(2,6)}`,anchorId:info.anchorId,coordVersion:2,authorId:participantId,authorName:participantName,color:$('boardColor').value,width:Number($('boardWidth').value)||6,points:[info.point],done:false,epoch:Number(serverState?.boardEpoch)||0,rev:Date.now(),tool:'pencil'};drawTimer=performance.now();renderBoard(serverState);saveStroke(drawing)
   };
   const move=e=>{
     if(guideBoardPointerId!==e.pointerId)return;
     const events=(typeof e.getCoalescedEvents==='function'&&e.getCoalescedEvents().length)?e.getCoalescedEvents():[e];
     if(guideErasing){e.preventDefault();for(const ev of events){const info=boardPointFromEvent(ev,drawing?.anchorId||'');eraseGuideAlongPage(guideLastErasePage||info.page,info.page);guideLastErasePage=info.page}return}
     if(!drawing||boardTool!=='pencil')return;e.preventDefault();let added=false;
-    for(const ev of events){const info=boardPointFromEvent(ev),last=drawing.points[drawing.points.length-1],lp=resolveBoardPoint(last,drawing.anchorId),dx=info.page[0]-(lp?.[0]||info.page[0]),dy=info.page[1]-(lp?.[1]||info.page[1]);if(Math.hypot(dx,dy)<.65)continue;drawing.points.push(info.point);added=true}
+    for(const ev of events){const info=boardPointFromEvent(ev,tasMode?drawing.anchorId:'');if(tasMode){info.point.x=Math.max(0,Math.min(1,info.point.x));info.point.y=Math.max(0,Math.min(1,info.point.y))}const last=drawing.points[drawing.points.length-1],lp=resolveBoardPoint(last,drawing.anchorId),dx=info.page[0]-(lp?.[0]||info.page[0]),dy=info.page[1]-(lp?.[1]||info.page[1]);if(Math.hypot(dx,dy)<.65)continue;drawing.points.push(info.point);added=true}
     if(!added)return;drawing.rev=Date.now();scheduleBoardRender();const now=performance.now();if(now-drawTimer>=24){drawTimer=now;saveStroke(drawing)}
   };
   const end=e=>{
@@ -2387,10 +2402,10 @@ function installBoard(){
   refreshInkAnchors();
   const mainRoot=inkRoot();
   const inkObserver=new MutationObserver(()=>scheduleInkRefresh());inkObserver.observe(mainRoot,{childList:true,subtree:true,attributes:false});
-  restoreToolbarPosition();installToolbarDrag();new ResizeObserver(()=>scheduleInkRefresh()).observe(mainRoot);new ResizeObserver(()=>renderBoard(serverState)).observe(document.body);addEventListener('resize',scheduleInkRefresh);addEventListener('scroll',()=>renderBoard(serverState),{passive:true});document.addEventListener('scroll',()=>renderBoard(serverState),true);
+  if(!tasMode)restoreToolbarPosition();installToolbarDrag();new ResizeObserver(()=>scheduleInkRefresh()).observe(mainRoot);new ResizeObserver(()=>renderBoard(serverState)).observe(document.body);addEventListener('resize',scheduleInkRefresh);addEventListener('scroll',()=>renderBoard(serverState),{passive:true});document.addEventListener('scroll',()=>renderBoard(serverState),true);
 }
 function restoreToolbarPosition(){try{const p=JSON.parse(localStorage.getItem(TOOLBAR_POSITION_KEY)||'null');if(p&&Number.isFinite(p.x)&&Number.isFinite(p.y)){const t=$('boardToolbar');t.style.left=Math.max(0,Math.min(innerWidth-100,p.x))+'px';t.style.top=Math.max(0,Math.min(innerHeight-45,p.y))+'px';t.style.bottom='auto'}}catch{}}
-function installToolbarDrag(){const t=$('boardToolbar'),h=$('boardDragHandle');let drag=null;h.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=t.getBoundingClientRect();drag={dx:e.clientX-r.left,dy:e.clientY-r.top,id:e.pointerId};h.setPointerCapture(e.pointerId)});h.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const x=Math.max(0,Math.min(innerWidth-t.offsetWidth,e.clientX-drag.dx)),y=Math.max(0,Math.min(innerHeight-t.offsetHeight,e.clientY-drag.dy));t.style.left=x+'px';t.style.top=y+'px';t.style.bottom='auto'});const end=e=>{if(!drag)return;try{const r=t.getBoundingClientRect();localStorage.setItem(TOOLBAR_POSITION_KEY,JSON.stringify({x:r.left,y:r.top}))}catch{}drag=null};h.addEventListener('pointerup',end);h.addEventListener('pointercancel',end)}
+function installToolbarDrag(){const t=$('boardToolbar'),h=$('boardDragHandle');let drag=null;h.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;const r=t.getBoundingClientRect();drag={dx:e.clientX-r.left,dy:e.clientY-r.top,id:e.pointerId};h.setPointerCapture(e.pointerId)});h.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const x=Math.max(0,Math.min(innerWidth-t.offsetWidth,e.clientX-drag.dx)),y=Math.max(0,Math.min(innerHeight-t.offsetHeight,e.clientY-drag.dy));t.style.left=x+'px';t.style.top=y+'px';t.style.bottom='auto'});const end=e=>{if(!drag)return;try{if(!tasMode){const r=t.getBoundingClientRect();localStorage.setItem(TOOLBAR_POSITION_KEY,JSON.stringify({x:r.left,y:r.top}))}}catch{}drag=null};h.addEventListener('pointerup',end);h.addEventListener('pointercancel',end)}
 
 let cursorTimer=0;
 function cursorPagePosition(c){if(c?.point){const p=resolveBoardPoint(c.point,c.anchorId||'main:root');if(p)return p}if(c?.anchorId){const r=boardAnchorRect(c.anchorId);return[r.left+(Number(c.x)||0)*r.width,r.top+(Number(c.y)||0)*r.height]}const size=docSize();return[(Number(c?.x)||0)*size.w,(Number(c?.y)||0)*size.h]}
@@ -2414,7 +2429,148 @@ function wireUI(){
   $('collabLauncher').addEventListener('click',openModal);$('collabClose').addEventListener('click',closeModal);$('chooseTeacher').addEventListener('click',()=>{showModalScreen('teacherLoginScreen');$('teacherCodeInput').focus()});$('chooseStudent').addEventListener('click',async()=>{showModalScreen('studentLoginScreen');try{await prepareLesson();if(!$('studentLoginScreen').hidden)prepareStudentScreen()}catch{setMsg('studentMsg','Не удалось загрузить совместный урок.','bad')}});document.querySelectorAll('.backRole').forEach(b=>b.addEventListener('click',()=>showModalScreen('collabRoleScreen')));$('teacherLoginBtn').addEventListener('click',teacherLogin);$('teacherCodeInput').addEventListener('keydown',e=>{if(e.key==='Enter')teacherLogin()});$('teacherContinueBtn').addEventListener('click',continueTeacherSession);$('teacherNewBtn').addEventListener('click',createNewTeacherSession);$('studentJoinBtn').addEventListener('click',async()=>{const code=$('studentPersonalCode').value.trim();if(!code)return setMsg('studentMsg','Введите личный код.','bad');$('studentJoinBtn').disabled=true;try{await prepareLesson();rememberEnteredCode(code);await joinStudent({studentId:code,name:'Ученик',code,verified:false},{verify:true})}catch(e){setMsg('studentMsg',e.message||'Не удалось подключиться.','bad')}finally{$('studentJoinBtn').disabled=false}});$('studentPersonalCode').addEventListener('keydown',e=>{if(e.key==='Enter')$('studentJoinBtn').click()});$('useCachedStudent').addEventListener('click',()=>{const st=storedStudent();if(st)joinStudent(st)});$('changeCachedStudent').addEventListener('click',()=>{clearStudent();prepareStudentScreen(true)});$('pullStudentsBtn').addEventListener('click',pullStudentsToTeacher);$('changeStudentLiveBtn').addEventListener('click',changeLiveStudent);$('leaveCollabBtn').addEventListener('click',leaveCollab);addEventListener('offline',()=>{if(connected)setConnectionStatus('Нет сети · состояние не сбрасывается',true)});addEventListener('online',()=>{if(connected)setConnectionStatus('Связь восстановлена',false)})}
 function prepareStudentScreen(forceNew=false){const s=forceNew?null:storedStudent();$('cachedStudentBox').hidden=!s;$('newStudentBox').hidden=!!s;if(s)$('cachedStudentName').textContent=s.name||'Ученик';setMsg('studentMsg','')}
 
-installSemanticSync();installBoard();wireUI();
+// Protected mode uses only the broker's authorized journal. The historical
+// direct/file guide continues through its own lazily loaded runtime.
+async function initializeMinecraftTas(){
+ const main=inkRoot(),notice=$('collabStatus');main.inert=true;
+ for(const id of ['collabLauncher','collabModal','changeStudentLiveBtn','leaveCollabBtn','interactivesBtn','interactivesMenu']){
+  const el=$(id);if(el){el.hidden=true;el.inert=true;el.style.display='none'}
+ }
+ $('collabPanel').hidden=false;notice.dataset.tasStatus='';notice.setAttribute('role','status');notice.textContent='TAS · Восстанавливаем урок…';
+ $('collabName').textContent='TAS';$('collabRole').textContent='Подключение…';$('collabMembers').textContent='';
+ const choices=document.createElement('span');choices.className='collab-actions';choices.hidden=true;choices.style.display='none';$('collabPanel').append(choices);
+ let fields,buttons,pulses,reduce,valid,lastView=null,lastEffect=null,skipEffect=false,force=true,busy=false,failed=false,phase='syncing',timer=null,sendTask=null,inflight=null,cursorHide=null;
+ const queued=[];const labels={syncing:'TAS · Восстанавливаем урок…',ready:'TAS · Сохранено',pending:'TAS · Сохранение…',offline:'TAS · Нет связи',conflict:'TAS · Не сохранено',blocked:'TAS · Доступ закрыт',closed:'TAS · Урок закрыт'};
+ const originalBuilderText=new Map([...document.querySelectorAll('.expression-builder .instant-feedback')].map(e=>[e,e.textContent]));
+ function reflect(){
+  const writable=!!tasAdapter?.canWrite(),canInk=!!tasAdapter?.canInk();main.inert=!writable||busy;
+  $('toggleBoardBtn').disabled=!canInk||busy;$('pullStudentsBtn').hidden=!(tasAdapter?.teacher&&writable);
+  $('boardClearAll').hidden=!(canInk&&(tasAdapter?.teacher||tasAdapter?.stream()==='personal'));
+  if(!canInk){$('boardToolbar').hidden=true;drawing=null;setBoardTool('cursor')}
+  for(const b of choices.querySelectorAll('button')){b.disabled=busy||!connected;b.setAttribute('aria-pressed',String(tasAdapter?.stream()===b.dataset.scope))}
+  const state=['closed','blocked','offline'].includes(phase)?phase:failed?'conflict':queued.length||inflight||timer!==null?'pending':phase;
+  notice.textContent=state==='ready'&&tasAdapter?.inspection?'TAS · Только просмотр':labels[state]||labels.syncing;
+ }
+ // Local-only lookup. A peer can never supply a key/selector/event name;
+ // it can choose only an ID from the checked-in finite curriculum table.
+ function localElements(){return new Map([...main.querySelectorAll('input,select,button,details,.flow-step')].map(el=>[semanticSyncKey(el),el]))}
+ function currentValue(c,el){
+  if(c.kind==='detail')return el.open?1:0;
+  if(c.kind==='select')return c.values.indexOf(el.value);
+  if(c.kind==='color')return /^#[0-9a-f]{6}$/i.test(el.value)?parseInt(el.value.slice(1),16):-2;
+  if(c.kind==='range'||c.kind==='hidden')return Math.round((Number(el.value)-c.min)/c.step);
+  return -2;
+ }
+ function applyField(c,v,el,reset=false){
+  if(!el)return;
+  if(!reset&&currentValue(c,el)===v)return;
+  if(c.kind==='detail'){el.open=v===1;return;}
+  if(c.kind==='select'&&el.tagName==='SELECT'&&el.options.length===c.values.length&&c.values.every(a=>[...el.options].some(o=>o.value===a)))el.value=c.values[v];
+  else if(c.kind==='color'&&el.type==='color')el.value='#'+v.toString(16).padStart(6,'0');
+  else if(c.kind==='range'&&el.type==='range'||c.kind==='hidden'&&el.type==='hidden')el.value=String(c.min+v*c.step);
+  else return;
+  el.dispatchEvent(new Event(c.kind==='select'?'change':'input',{bubbles:true}));
+ }
+ function applyGroup(c,v,elements,need){
+  if(c.key.startsWith('eqChoice:')){
+   const target=c.keys.map(k=>elements.get(k)).find(Boolean);if(!target)return;
+   const lab=target.closest('[data-practice]');
+   if(v<0){if(lab.querySelector('.eq-choice.selected'))lab.__tasClearEquation?.();return}
+   const el=elements.get(c.keys[v]);if(el&&!el.classList.contains('selected')&&lab.querySelector('.equation-step.unlocked'))withNoScroll(()=>el.click());return;
+  }
+  if(c.key==='percentMini'){
+   if(!need)return;
+   if(v<0){const msg=$('percentPracticeMsg');msg.className='instant-feedback';msg.textContent='Выбери множитель.';return}
+   const el=elements.get(c.keys[v]);if(el)withNoScroll(()=>el.click());return;
+  }
+  const el=elements.get(c.keys[v]);if(el&&!el.classList.contains('active'))withNoScroll(()=>el.click());
+ }
+ function render(scene){
+  let view=scene;if(inflight)view=reduce(view,inflight);for(const action of queued)view=reduce(view,action);
+  let elements=localElements(),rebuild=force;force=false;applyingRemote=true;
+  try{
+   // Mode changes and carousel switches are actual existing UI actions.
+   // Rebuild the six current practice cards on a stream switch before
+   // applying their exact selections and unlocked solution steps.
+   for(const c of fields)if(c.kind==='group'&&!c.key.startsWith('eqChoice:')&&c.key!=='percentMini')applyGroup(c,view.values[c.id],elements,rebuild||!lastView||lastView[c.id]!==view.values[c.id]);
+   for(const c of fields)if(c.key.startsWith('syncState:practiceIndex:'))applyField(c,view.values[c.id],elements.get(c.key),rebuild);
+   elements=localElements();
+   // River boat must be set before the current because its local renderer
+   // clamps current against the boat value. Every value is still validated.
+   for(const c of fields)if(c.kind!=='group'&&!c.key.startsWith('syncState:practiceIndex:'))applyField(c,view.values[c.id],elements.get(c.key));
+   for(const c of fields)if(c.kind==='group'&&(c.key==='percentMini'||c.key.startsWith('eqChoice:')))applyGroup(c,view.values[c.id],elements,rebuild||!lastView||lastView[c.id]!==view.values[c.id]);
+   for(const [msg,text] of originalBuilderText){const box=msg.closest('.expression-builder');if([...box.querySelectorAll('select')].every(e=>!e.value)){msg.className='instant-feedback';msg.textContent=text}}
+   lastView=view.values.slice();
+   // The bounded adapter discards historical transient effects on replay.
+   // Do not execute a network-provided click: the only two pulse IDs name
+   // fixed existing demonstrations (pour / forge), and pull uses anchors.
+   const effect=scene.effect;if(effect&&effect.id!==lastEffect){lastEffect=effect.id;if(!skipEffect&&effect.type==='pulse'){const el=elements.get(pulses[effect.control]);if(el)withNoScroll(()=>el.click())}
+    else if(!skipEffect&&effect.type==='pull'&&!tasAdapter?.teacher&&tasAdapter?.stream()==='shared'){const r=boardAnchorRect(effect.anchor);window.scrollTo({top:r.top+r.height*effect.y/1000-innerHeight*effect.viewportY/1000,behavior:'instant'})}}
+   serverState={boardEpoch:scene.boardEpoch,strokes:serverState?.boardEpoch===scene.boardEpoch?serverState.strokes||{}:{}};refreshInkAnchors();renderBoard(serverState);
+  }finally{applyingRemote=false;reflect()}
+ }
+ async function flush(){
+  if(timer!==null){clearTimeout(timer);timer=null}if(sendTask||inflight)return sendTask;if(!tasAdapter?.canWrite()||!queued.length)return;
+  // Publish only after the send guard is set: adapter status callbacks may be
+  // synchronous. Re-entrant flushes would reorder otherwise idempotent values.
+  inflight=queued.shift();reflect();sendTask=Promise.resolve().then(async()=>{try{await tasAdapter.action(inflight)}catch{failed=true;queued.length=0;force=true}finally{inflight=null;sendTask=null;if(tasAdapter?.canWrite())render(tasAdapter.read());reflect()}});
+  await sendTask;if(queued.length&&tasAdapter?.canWrite())return flush();
+ }
+ function enqueue(action){
+  if(applyingRemote||busy||!tasAdapter?.canWrite()||!valid(action))return;
+  failed=false;
+  // Coalesce only adjacent changes to one numeric slider. Never reorder
+  // a mode selection, variant selection, table cell, or solution reveal.
+  const old=queued.at(-1),c=action.type==='set'?fields[action.id]:null;
+  if(c?.kind==='range'&&old?.type==='set'&&old.id===action.id)queued[queued.length-1]=action;
+  else if(queued.length<128)queued.push(action);else{failed=true;reflect();return}
+  if(timer===null)timer=setTimeout(()=>{timer=null;void flush()},60);reflect();
+ }
+ function listenFields(e){
+  const el=e.target;if(!(el instanceof Element)||!main.contains(el)||applyingRemote)return;
+  const c=buttons.get(semanticSyncKey(el));if(!c||c.kind==='group'||c.kind==='detail'||c.kind==='select'&&e.type!=='change'||c.kind!=='select'&&e.type!=='input')return;
+  enqueue({type:'set',id:c.id,value:currentValue(c,el)});
+ }
+ function listenClicks(e){
+  if(applyingRemote)return;const el=e.target.closest?.('button,.flow-step');if(!el||!main.contains(el))return;
+  const key=semanticSyncKey(el),choice=buttons.get(key);
+  if(choice?.kind==='group'){
+   if(choice.key.startsWith('eqChoice:')&&!el.closest('[data-practice]')?.querySelector('.equation-step.unlocked'))return;
+   enqueue({type:'set',id:choice.id,value:choice.keys.indexOf(key)});return;
+  }
+
+ }
+ for(const [which,label] of [['shared','Общий экран'],['personal','Свой экран']]){
+  const b=document.createElement('button');b.type='button';b.dataset.scope=which;b.className='collab-btn';b.textContent=label;b.onclick=async()=>{
+   if(busy||!tasAdapter||tasAdapter.stream()===which)return;busy=true;reflect();await flush();if(queued.length||inflight){busy=false;reflect();return}
+   drawing=null;guideBoardPointerId=null;guideErasing=false;guideErasingStrokeIds.clear();pendingStrokeWrites.clear();lastView=null;lastEffect=null;force=true;serverState=null;setBoardTool('cursor');skipEffect=true;try{tasAdapter.choose(which)}finally{skipEffect=false}busy=false;reflect();};choices.append(b);
+ }
+ try{
+  const [{acceptTasLessonChannel},mod]=await Promise.all([import('../../shared/interactive/v1/tas-lesson-channel.mjs'),import('../../shared/interactive/v1/minecraft-guide-tas-adapter.mjs')]);
+  fields=mod.minecraftControls;pulses=mod.minecraftPulses;reduce=mod.minecraftReduce;valid=mod.validMinecraftAction;buttons=new Map();for(const c of fields){if(c.kind==='group')for(const key of c.keys)buttons.set(key,c);else buttons.set(c.key,c)}
+  window.removeEventListener('message',window.__minecraftCaptureTas);const channel=await acceptTasLessonChannel({initialEvent:window.__minecraftEarlyTas});window.__minecraftEarlyTas=null;
+  role=channel.role;participantId=role==='teacher'?'teacher':'student-'+channel.session.participantSlot;participantName=role==='teacher'?'Учитель':'Ученик '+channel.session.participantSlot;
+  $('collabName').textContent=participantName;$('collabRole').textContent='TAS · '+(channel.session.mode==='personal'?'Личный режим':'Совместный урок');
+  tasAdapter=mod.createMinecraftTasAdapter({channel,onState:render,onStatus(s){phase=s.state;connected=['ready','pending','conflict'].includes(phase);if(!connected){drawing=null;setBoardTool('cursor')}reflect();if(connected&&queued.length&&timer===null&&!inflight)queueMicrotask(()=>void flush())},onError(){failed=true;reflect()},onCursor(c){clearTimeout(cursorHide);$('teacherCursor').hidden=!c;if(c){const r=boardAnchorRect(c.anchorId);$('teacherCursor').style.left=(r.left+r.width*c.x)+'px';$('teacherCursor').style.top=(r.top+r.height*c.y)+'px';cursorHide=setTimeout(()=>$('teacherCursor').hidden=true,1600)}}});
+  drawingTransport={set:(id,value)=>tasAdapter.drawing.set(id,value),updateMany:value=>tasAdapter.drawing.updateMany(value),remove:id=>tasAdapter.drawing.updateMany({[id]:null})};
+  tasAdapter.drawing.subscribeSnapshot(snap=>{serverState={boardEpoch:tasAdapter.read().boardEpoch,strokes:snap.val()};renderBoard(serverState)});
+  // No legacy auto-clear: changing a practice card never removes the shared
+  // board; a teacher or private-screen pupil can explicitly clear it.
+  window.__guideAutoClearBoard=()=>{};
+  document.addEventListener('input',listenFields);document.addEventListener('change',listenFields);document.addEventListener('click',listenClicks);
+  // Play a finite transient demo once, after its confirmed event, including
+  // locally. Do not start it once on native click and again on journal echo.
+  document.addEventListener('click',e=>{if(applyingRemote)return;const el=e.target.closest?.('button');const i=el&&main.contains(el)?pulses.indexOf(semanticSyncKey(el)):-1;if(i<0)return;e.preventDefault();e.stopImmediatePropagation();enqueue({type:'pulse',id:i})},true);
+  document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target?.classList?.contains('flow-step'))listenClicks(e)});
+  document.addEventListener('toggle',e=>{if(applyingRemote||!(e.target instanceof Element)||!main.contains(e.target))return;const c=buttons.get(semanticSyncKey(e.target));if(c?.kind!=='detail')return;let view=tasAdapter.read();if(inflight)view=reduce(view,inflight);for(const a of queued)view=reduce(view,a);const v=e.target.open?1:0;if(view.values[c.id]!==v)enqueue({type:'set',id:c.id,value:v})},true);
+  $('pullStudentsBtn').onclick=()=>{if(!tasAdapter.teacher||!tasAdapter.canWrite())return;const pos=teacherViewPoint();const anchor=mod.minecraftAnchors.includes(pos.anchorId)?pos.anchorId:'start';enqueue({type:'pull',anchor,y:Math.round(pos.y*1000),viewportY:Math.round(pos.viewportY*1000)})};
+  document.addEventListener('pointermove',e=>{if(!tasAdapter.teacher||boardTool!=='cursor'||e.target.closest?.('#collabRoot,.hud,.toc'))return;const info=boardPointFromEvent(e);tasAdapter.cursor(info.point.x,info.point.y,Date.now(),info.anchorId)},{passive:true});
+  if(!tasAdapter.teacher&&!tasAdapter.inspection&&channel.session.mode!=='personal'){choices.hidden=false;choices.style.display='flex'}
+  addEventListener('pagehide',()=>tasAdapter.close(),{once:true});reflect();
+ }catch{window.removeEventListener('message',window.__minecraftCaptureTas);try{window.__minecraftEarlyTas?.ports?.[0]?.close()}catch{}connected=false;phase='blocked';reflect()}
+}
+
+if(tasMode){installBoard();void initializeMinecraftTas()}else{installSemanticSync();installBoard();wireUI()}
 
 </script>
 

@@ -1,0 +1,235 @@
+// Fixed finite teaching controls from EGA/10/gaid.html (source curriculum v15).
+// Every wire event is a bounded numeric control ID + integer value. The local
+// descriptors below map those IDs to exact pre-existing curriculum controls;
+// no selector, text, formula, pupil identity or executable action is transmitted.
+import {anchoredGuidePolicy,createAnchoredGuideTasAdapter} from './anchored-guide-tas-adapter.mjs';
+export const minecraftMaterial='ege10-minecraft-guide-v15-stable-ui-systems';
+export const minecraftAnchors=Object.freeze(["start","algorithm","equation-lab","p1","p2","p4","p5","p6","p7","finish","pad-p1","pad-p2","pad-p4","pad-p5","pad-p6","pad-p7"]);
+export const minecraftControls=Object.freeze([
+ Object.freeze({"key":"builder:p1:0:select:0","kind":"select","values":["","20","20+x","x"],"def":0,"min":0,"max":3,"step":1,"id":0,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:0:select:1","kind":"select","values":["","0,03","0,30","30"],"def":0,"min":0,"max":3,"step":1,"id":1,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:0:select:2","kind":"select","values":["","20","20+x","x"],"def":0,"min":0,"max":3,"step":1,"id":2,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:0:select:3","kind":"select","values":["","0,05","0,50","50"],"def":0,"min":0,"max":3,"step":1,"id":3,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:0:select:4","kind":"select","values":["","20+x","20x","x"],"def":0,"min":0,"max":3,"step":1,"id":4,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:0:select:5","kind":"select","values":["","0,04","0,40","40"],"def":0,"min":0,"max":3,"step":1,"id":5,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:1:select:0","kind":"select","values":["","12","12+x","x"],"def":0,"min":0,"max":3,"step":1,"id":6,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:1:select:1","kind":"select","values":["","0,25","0,52","25"],"def":0,"min":0,"max":3,"step":1,"id":7,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:1:select:2","kind":"select","values":["","12","12+x","x"],"def":0,"min":0,"max":3,"step":1,"id":8,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:1:select:3","kind":"select","values":["","0,45","0,54","45"],"def":0,"min":0,"max":3,"step":1,"id":9,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:1:select:4","kind":"select","values":["","12+x","12x","x"],"def":0,"min":0,"max":3,"step":1,"id":10,"wireMin":0}),
+ Object.freeze({"key":"builder:p1:1:select:5","kind":"select","values":["","0,35","0,53","35"],"def":0,"min":0,"max":3,"step":1,"id":11,"wireMin":0}),
+ Object.freeze({"key":"details:algorithm:0","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":12,"wireMin":0}),
+ Object.freeze({"key":"details:algorithm:1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":13,"wireMin":0}),
+ Object.freeze({"key":"details:p1:0","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":14,"wireMin":0}),
+ Object.freeze({"key":"details:p1:1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":15,"wireMin":0}),
+ Object.freeze({"key":"details:p2:0","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":16,"wireMin":0}),
+ Object.freeze({"key":"details:p2:1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":17,"wireMin":0}),
+ Object.freeze({"key":"details:p2:2","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":18,"wireMin":0}),
+ Object.freeze({"key":"details:p4:0","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":19,"wireMin":0}),
+ Object.freeze({"key":"details:p4:1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":20,"wireMin":0}),
+ Object.freeze({"key":"details:p4:2","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":21,"wireMin":0}),
+ Object.freeze({"key":"details:p5:0","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":22,"wireMin":0}),
+ Object.freeze({"key":"details:p5:1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":23,"wireMin":0}),
+ Object.freeze({"key":"details:p5:2","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":24,"wireMin":0}),
+ Object.freeze({"key":"details:p6:0","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":25,"wireMin":0}),
+ Object.freeze({"key":"details:p6:1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":26,"wireMin":0}),
+ Object.freeze({"key":"details:p6:2","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":27,"wireMin":0}),
+ Object.freeze({"key":"details:p7:0","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":28,"wireMin":0}),
+ Object.freeze({"key":"details:p7:1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":29,"wireMin":0}),
+ Object.freeze({"key":"details:p7:2","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":30,"wireMin":0}),
+ Object.freeze({"key":"id:chapter-workpad-details-p1","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":31,"wireMin":0}),
+ Object.freeze({"key":"id:chapter-workpad-details-p2","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":32,"wireMin":0}),
+ Object.freeze({"key":"id:chapter-workpad-details-p4","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":33,"wireMin":0}),
+ Object.freeze({"key":"id:chapter-workpad-details-p5","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":34,"wireMin":0}),
+ Object.freeze({"key":"id:chapter-workpad-details-p6","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":35,"wireMin":0}),
+ Object.freeze({"key":"id:chapter-workpad-details-p7","kind":"detail","min":0,"max":1,"step":1,"def":0,"id":36,"wireMin":0}),
+ Object.freeze({"key":"id:factoryAmount","kind":"range","min":120,"max":12,"step":30,"def":5,"id":37,"wireMin":0}),
+ Object.freeze({"key":"id:factoryP1","kind":"range","min":5,"max":30,"step":1,"def":13,"id":38,"wireMin":0}),
+ Object.freeze({"key":"id:factoryP2","kind":"range","min":5,"max":30,"step":1,"def":10,"id":39,"wireMin":0}),
+ Object.freeze({"key":"id:mixC1","kind":"range","min":1,"max":89,"step":1,"def":19,"id":40,"wireMin":0}),
+ Object.freeze({"key":"id:mixC2","kind":"range","min":1,"max":89,"step":1,"def":59,"id":41,"wireMin":0}),
+ Object.freeze({"key":"id:mixColor1","kind":"color","min":0,"max":16777215,"step":1,"def":3844584,"id":42,"wireMin":0}),
+ Object.freeze({"key":"id:mixColor2","kind":"color","min":0,"max":16777215,"step":1,"def":16743001,"id":43,"wireMin":0}),
+ Object.freeze({"key":"id:mixM1","kind":"range","min":5,"max":75,"step":1,"def":15,"id":44,"wireMin":0}),
+ Object.freeze({"key":"id:mixM2","kind":"range","min":5,"max":75,"step":1,"def":25,"id":45,"wireMin":0}),
+ Object.freeze({"key":"id:oreC1","kind":"range","min":5,"max":80,"step":1,"def":20,"id":46,"wireMin":0}),
+ Object.freeze({"key":"id:oreC2","kind":"range","min":5,"max":80,"step":1,"def":50,"id":47,"wireMin":0}),
+ Object.freeze({"key":"id:oreM1","kind":"range","min":5,"max":55,"step":1,"def":10,"id":48,"wireMin":0}),
+ Object.freeze({"key":"id:oreM2","kind":"range","min":5,"max":55,"step":1,"def":20,"id":49,"wireMin":0}),
+ Object.freeze({"key":"id:oreType1","kind":"select","values":["#9ca6b0","#b96d44","#c6d3df","#d6c75e"],"def":1,"min":0,"max":3,"step":1,"id":50,"wireMin":0}),
+ Object.freeze({"key":"id:oreType2","kind":"select","values":["#9ca6b0","#b96d44","#c6d3df","#d6c75e"],"def":0,"min":0,"max":3,"step":1,"id":51,"wireMin":0}),
+ Object.freeze({"key":"id:priceBase","kind":"range","min":2000,"max":36,"step":500,"def":8,"id":52,"wireMin":0}),
+ Object.freeze({"key":"id:pricePct","kind":"range","min":1,"max":69,"step":1,"def":19,"id":53,"wireMin":0}),
+ Object.freeze({"key":"id:riverBoat","kind":"range","min":4,"max":31,"step":1,"def":12,"id":54,"wireMin":0}),
+ Object.freeze({"key":"id:riverCurrent","kind":"range","min":1,"max":11,"step":1,"def":3,"id":55,"wireMin":0}),
+ Object.freeze({"key":"id:riverDistance","kind":"range","min":40,"max":20,"step":10,"def":8,"id":56,"wireMin":0}),
+ Object.freeze({"key":"id:straightDistance","kind":"range","min":120,"max":18,"step":20,"def":6,"id":57,"wireMin":0}),
+ Object.freeze({"key":"id:straightV1","kind":"range","min":30,"max":18,"step":5,"def":6,"id":58,"wireMin":0}),
+ Object.freeze({"key":"id:straightV2","kind":"range","min":35,"max":19,"step":5,"def":9,"id":59,"wireMin":0}),
+ Object.freeze({"key":"id:trainL1","kind":"range","min":150,"max":11,"step":50,"def":5,"id":60,"wireMin":0}),
+ Object.freeze({"key":"id:trainL2","kind":"range","min":200,"max":16,"step":50,"def":12,"id":61,"wireMin":0}),
+ Object.freeze({"key":"id:trainV1","kind":"range","min":40,"max":18,"step":5,"def":10,"id":62,"wireMin":0}),
+ Object.freeze({"key":"id:trainV2","kind":"range","min":30,"max":18,"step":5,"def":8,"id":63,"wireMin":0}),
+ Object.freeze({"key":"id:workAmount","kind":"range","min":24,"max":16,"step":6,"def":6,"id":64,"wireMin":0}),
+ Object.freeze({"key":"id:workT1","kind":"range","min":4,"max":20,"step":1,"def":6,"id":65,"wireMin":0}),
+ Object.freeze({"key":"id:workT2","kind":"range","min":4,"max":20,"step":1,"def":11,"id":66,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-1:0","kind":"select","values":["","20/0,30","20·0,30","20·30"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":67,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-1:1","kind":"select","values":["","0,50x","50x","x/0,50"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":68,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-1:2","kind":"select","values":["","20+x","20x","x"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":69,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-1:3","kind":"select","values":["","0,40(20+x)","0,40x","40(20+x)"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":70,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-2:0","kind":"select","values":["","12/0,25","12·0,25","12·25"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":71,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-2:1","kind":"select","values":["","0,45x","45x","x/0,45"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":72,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-2:2","kind":"select","values":["","12+x","12x","x"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":73,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-2:3","kind":"select","values":["","0,35(12+x)","0,35x","35(12+x)"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":74,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-3:0","kind":"select","values":["","100 кг","30 кг","35 кг"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":75,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p1-3:1","kind":"select","values":["","12 кг","20 кг","30 кг"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":76,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-1:0","kind":"select","values":["","120/x","120x","x/120"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":77,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-1:1","kind":"select","values":["","20x","x+20","x−20"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":78,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-1:2","kind":"select","values":["","(x+20)/120","120/(x+20)","120/x+20"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":79,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-2:0","kind":"select","values":["","120/x","120x","x/120"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":80,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-2:1","kind":"select","values":["","10x","x+10","x−10"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":81,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-2:2","kind":"select","values":["","(x+10)/120","120/(x+10)","120/x+10"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":82,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-3:0","kind":"select","values":["","120/x","120x","x/120"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":83,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-3:1","kind":"select","values":["","10x","x+10","x−10"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":84,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p2-3:2","kind":"select","values":["","120/(x+10)+2","120/(x+10)−2","120/x+2"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":85,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p4-1:0","kind":"select","values":["","300","x+300","x−300"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":86,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p4-1:1","kind":"select","values":["","20","25","72"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":87,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p4-2:0","kind":"select","values":["","250","x+250","x−250"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":88,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p4-2:1","kind":"select","values":["","15","30","54"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":89,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p4-3:0","kind":"select","values":["","108 м/с","20 м/с","30 м/с"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":90,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p4-3:1","kind":"select","values":["","400","x+400","x−400"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":91,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-1:0","kind":"select","values":["","2−x","x+2","x−2"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":92,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-1:1","kind":"select","values":["","(x−2)/48","48/(x+2)","48/(x−2)"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":93,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-1:2","kind":"select","values":["","2x","x+2","x−2"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":94,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-1:3","kind":"select","values":["","(x+2)/48","48/(x+2)","48/(x−2)"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":95,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-2:0","kind":"select","values":["","3−x","x+3","x−3"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":96,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-2:1","kind":"select","values":["","(x−3)/45","45/(x+3)","45/(x−3)"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":97,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-2:2","kind":"select","values":["","3x","x+3","x−3"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":98,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-2:3","kind":"select","values":["","(x+3)/45","45/(x+3)","45/(x−3)"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":99,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-3:0","kind":"select","values":["","2−x","x+2","x−2"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":100,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-3:1","kind":"select","values":["","(x−2)/96","96/(x+2)","96/(x−2)"],"def":0,"min":0,"max":3,"step":1,"correct":3,"id":101,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-3:2","kind":"select","values":["","2x","x+2","x−2"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":102,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p5-3:3","kind":"select","values":["","(x+2)/96","96/(x+2)","96/(x−2)"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":103,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-1:0","kind":"select","values":["","120/x","120x","x/120"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":104,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-1:1","kind":"select","values":["","5x","x+5","x−5"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":105,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-1:2","kind":"select","values":["","(x+5)/120","120/(x+5)","120/x+5"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":106,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-2:0","kind":"select","values":["","144/x","144x","x/144"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":107,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-2:1","kind":"select","values":["","6x","x+6","x−6"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":108,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-2:2","kind":"select","values":["","(x+6)/144","144/(x+6)","144/x+6"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":109,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-3:0","kind":"select","values":["","180/x","180x","x/180"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":110,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-3:1","kind":"select","values":["","10x","x+10","x−10"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":111,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p6-3:2","kind":"select","values":["","(x+10)/180","180/(x+10)","180/x+10"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":112,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-1:0","kind":"select","values":["","1/10","1/6","10"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":113,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-1:1","kind":"select","values":["","1/(x+10)","1/x","x"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":114,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-1:2","kind":"select","values":["","1/16","1/6","6"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":115,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-2:0","kind":"select","values":["","1/12","1/8","12"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":116,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-2:1","kind":"select","values":["","1/(x+12)","1/x","x"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":117,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-2:2","kind":"select","values":["","1/20","1/8","8"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":118,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-3:0","kind":"select","values":["","1/10","1/15","15"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":119,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-3:1","kind":"select","values":["","1/(x+15)","1/x","x"],"def":0,"min":0,"max":3,"step":1,"correct":2,"id":120,"wireMin":0}),
+ Object.freeze({"key":"practiceSelect:p7-3:2","kind":"select","values":["","1/10","1/25","10"],"def":0,"min":0,"max":3,"step":1,"correct":1,"id":121,"wireMin":0}),
+ Object.freeze({"key":"syncState:equationLabOpen","kind":"hidden","min":1,"max":7,"step":1,"def":0,"id":122,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p1-1","kind":"hidden","min":1,"max":4,"step":1,"def":0,"id":123,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p1-2","kind":"hidden","min":1,"max":5,"step":1,"def":0,"id":124,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p2-1","kind":"hidden","min":1,"max":4,"step":1,"def":0,"id":125,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p2-2","kind":"hidden","min":1,"max":5,"step":1,"def":0,"id":126,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p4-1","kind":"hidden","min":1,"max":3,"step":1,"def":0,"id":127,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p4-2","kind":"hidden","min":1,"max":4,"step":1,"def":0,"id":128,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p5-1","kind":"hidden","min":1,"max":4,"step":1,"def":0,"id":129,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p5-2","kind":"hidden","min":1,"max":5,"step":1,"def":0,"id":130,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p6-1","kind":"hidden","min":1,"max":4,"step":1,"def":0,"id":131,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p6-2","kind":"hidden","min":1,"max":4,"step":1,"def":0,"id":132,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p7-1","kind":"hidden","min":1,"max":4,"step":1,"def":0,"id":133,"wireMin":0}),
+ Object.freeze({"key":"syncState:guideOpen:p7-2","kind":"hidden","min":1,"max":5,"step":1,"def":0,"id":134,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceIndex:p1","kind":"hidden","min":0,"max":2,"step":1,"def":0,"id":135,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceIndex:p2","kind":"hidden","min":0,"max":2,"step":1,"def":0,"id":136,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceIndex:p4","kind":"hidden","min":0,"max":2,"step":1,"def":0,"id":137,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceIndex:p5","kind":"hidden","min":0,"max":2,"step":1,"def":0,"id":138,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceIndex:p6","kind":"hidden","min":0,"max":2,"step":1,"def":0,"id":139,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceIndex:p7","kind":"hidden","min":0,"max":2,"step":1,"def":0,"id":140,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p1-1","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":141,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p1-2","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":142,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p1-3","kind":"hidden","min":0,"max":7,"step":1,"def":0,"id":143,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p2-1","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":144,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p2-2","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":145,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p2-3","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":146,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p4-1","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":147,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p4-2","kind":"hidden","min":0,"max":4,"step":1,"def":0,"id":148,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p4-3","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":149,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p5-1","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":150,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p5-2","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":151,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p5-3","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":152,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p6-1","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":153,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p6-2","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":154,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p6-3","kind":"hidden","min":0,"max":5,"step":1,"def":0,"id":155,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p7-1","kind":"hidden","min":0,"max":4,"step":1,"def":0,"id":156,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p7-2","kind":"hidden","min":0,"max":4,"step":1,"def":0,"id":157,"wireMin":0}),
+ Object.freeze({"key":"syncState:practiceSolution:p7-3","kind":"hidden","min":0,"max":4,"step":1,"def":0,"id":158,"wireMin":0}),
+ Object.freeze({"key":"core-route","keys":["core:0","core:1","core:2"],"def":0,"kind":"group","min":0,"max":2,"step":1,"id":159,"wireMin":0}),
+ Object.freeze({"key":"eqChoice:p1-1","keys":["eqChoice:p1-1:c4iot31dvq1c","eqChoice:p1-1:r6bpnjess60g","eqChoice:p1-1:wyuft6p05p0c"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":160,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p1-2","keys":["eqChoice:p1-2:17gxm1bwh7h2","eqChoice:p1-2:1oyupvijnjzg7","eqChoice:p1-2:3n2cmea9nu0gp"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":161,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p1-3","keys":["eqChoice:p1-3:11xsesipgzpex","eqChoice:p1-3:2w44yzpndhi61","eqChoice:p1-3:2zfifnfonuxv7"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":162,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p2-1","keys":["eqChoice:p2-1:1bc5oekbt9lpf","eqChoice:p2-1:2kyfis0smcu7f","eqChoice:p2-1:oi2397xkw89i"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":163,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p2-2","keys":["eqChoice:p2-2:2gfii1bxn3l6z","eqChoice:p2-2:44qq7klmblfa","eqChoice:p2-2:ytv0fps6o68e"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":164,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p2-3","keys":["eqChoice:p2-3:18njf3c34va54","eqChoice:p2-3:1irxisx2u6fo7","eqChoice:p2-3:1ujndc8jr1tiy"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":165,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p4-1","keys":["eqChoice:p4-1:2777ks6eq814a","eqChoice:p4-1:310j2e3ph1rz5","eqChoice:p4-1:3ob8bdbagl630"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":166,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p4-2","keys":["eqChoice:p4-2:1gn306wy0xzli","eqChoice:p4-2:2bdg90a1ya65d","eqChoice:p4-2:e3g5r7b7o2co"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":167,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p4-3","keys":["eqChoice:p4-3:144r4kdx7xvom","eqChoice:p4-3:1ekw404joqv2n","eqChoice:p4-3:23xr5agaay5u5"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":168,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p5-1","keys":["eqChoice:p5-1:1mi38w7tvc6a4","eqChoice:p5-1:2a3mc93ujantj","eqChoice:p5-1:3lctoalhsepj5"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":169,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p5-2","keys":["eqChoice:p5-2:1kor6nljwb5yk","eqChoice:p5-2:2p3s2zqobj1y7","eqChoice:p5-2:3iuh15yndnqal"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":170,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p5-3","keys":["eqChoice:p5-3:1dl1g5jshc3xj","eqChoice:p5-3:opspu5eh0ny9","eqChoice:p5-3:xroxq3vmoaza"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":171,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p6-1","keys":["eqChoice:p6-1:1810r6vht88bl","eqChoice:p6-1:29nnahxqek5dm","eqChoice:p6-1:87k3kdn9t1yl"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":172,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p6-2","keys":["eqChoice:p6-2:22c2y78tu50dq","eqChoice:p6-2:3c22mznj31i59","eqChoice:p6-2:3lu7362zq4xvq"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":173,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p6-3","keys":["eqChoice:p6-3:1rkalpa74t6q9","eqChoice:p6-3:2pl07nqpi7j04","eqChoice:p6-3:3466e1q3rikh0"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":174,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p7-1","keys":["eqChoice:p7-1:1adokviss4ocb","eqChoice:p7-1:2h4a92wfzcqh9","eqChoice:p7-1:3m55fxm15na22"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":175,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p7-2","keys":["eqChoice:p7-2:1glgfdgmrsxnb","eqChoice:p7-2:2eccyed8ov51q","eqChoice:p7-2:kkbdlh3jyfg1"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":176,"wireMin":-1}),
+ Object.freeze({"key":"eqChoice:p7-3","keys":["eqChoice:p7-3:2edjor9fc9gqt","eqChoice:p7-3:6c2u6qy0r2a4","eqChoice:p7-3:ilu34pby15p1"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":177,"wireMin":-1}),
+ Object.freeze({"key":"eqmode","keys":["eqmode:fraction","eqmode:linear","eqmode:system","eqmode:work"],"def":1,"kind":"group","min":0,"max":3,"step":1,"id":178,"wireMin":0}),
+ Object.freeze({"key":"flow:p1:0","keys":["flow:p1:0:0","flow:p1:0:1","flow:p1:0:2","flow:p1:0:3"],"def":0,"kind":"group","min":0,"max":3,"step":1,"id":179,"wireMin":0}),
+ Object.freeze({"key":"flow:p2:0","keys":["flow:p2:0:0","flow:p2:0:1","flow:p2:0:2","flow:p2:0:3","flow:p2:0:4"],"def":0,"kind":"group","min":0,"max":4,"step":1,"id":180,"wireMin":0}),
+ Object.freeze({"key":"flow:p4:0","keys":["flow:p4:0:0","flow:p4:0:1","flow:p4:0:2","flow:p4:0:3","flow:p4:0:4"],"def":0,"kind":"group","min":0,"max":4,"step":1,"id":181,"wireMin":0}),
+ Object.freeze({"key":"flow:p5:0","keys":["flow:p5:0:0","flow:p5:0:1","flow:p5:0:2","flow:p5:0:3","flow:p5:0:4"],"def":0,"kind":"group","min":0,"max":4,"step":1,"id":182,"wireMin":0}),
+ Object.freeze({"key":"flow:p6:0","keys":["flow:p6:0:0","flow:p6:0:1","flow:p6:0:2","flow:p6:0:3","flow:p6:0:4"],"def":0,"kind":"group","min":0,"max":4,"step":1,"id":183,"wireMin":0}),
+ Object.freeze({"key":"flow:p7:0","keys":["flow:p7:0:0","flow:p7:0:1","flow:p7:0:2","flow:p7:0:3","flow:p7:0:4"],"def":0,"kind":"group","min":0,"max":4,"step":1,"id":184,"wireMin":0}),
+ Object.freeze({"key":"percentMini","keys":["percentAnswer:bad:0,85","percentAnswer:bad:15","percentAnswer:good:1,15"],"def":-1,"kind":"group","min":0,"max":2,"step":1,"id":185,"wireMin":-1}),
+ Object.freeze({"key":"pmode","keys":["pmode:down","pmode:up"],"def":0,"kind":"group","min":0,"max":1,"step":1,"id":186,"wireMin":0}),
+ Object.freeze({"key":"workMode","keys":["workMode:a","workMode:b","workMode:both"],"def":0,"kind":"group","min":0,"max":2,"step":1,"id":187,"wireMin":0}),
+ ]);
+export const minecraftPulses=Object.freeze(["id:mixPour","id:oreForge"]);
+const int=(x,min,max)=>Number.isSafeInteger(x)&&x>=min&&x<=max;
+const exact=(v,ks)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
+const ink=anchoredGuidePolicy(minecraftAnchors);
+export const validMinecraftInk=ink.validInk,validMinecraftCursor=ink.validCursor;
+const byKey=new Map(minecraftControls.map(c=>[c.key,c]));
+const id=k=>byKey.get(k).id;
+const eqMode=id('eqmode'),eqOpen=id('syncState:equationLabOpen'),boat=id('id:riverBoat'),current=id('id:riverCurrent');
+const eqMaximum=Object.freeze([4,4,7,4]);
+const practiceGroups=new Map(minecraftControls.filter(c=>c.key.startsWith('eqChoice:')).map(c=>[c.id,minecraftControls.filter(x=>x.key.startsWith('practiceSelect:'+c.key.slice(9)+':'))]));
+export function validMinecraftAction(v){
+ if(exact(v,['type'])&&v.type==='clearBoard')return true;
+ if(exact(v,['type','id','value'])&&v.type==='set'&&int(v.id,0,minecraftControls.length-1)){
+  const c=minecraftControls[v.id];return int(v.value,c.wireMin,c.max);
+ }
+ if(exact(v,['type','id'])&&v.type==='pulse')return int(v.id,0,minecraftPulses.length-1);
+ return exact(v,['type','anchor','y','viewportY'])&&v.type==='pull'&&minecraftAnchors.includes(v.anchor)&&
+  int(v.y,0,1000)&&int(v.viewportY,0,1000);
+}
+export function minecraftState(){return {values:minecraftControls.map(c=>c.def),boardEpoch:0,effect:null};}
+export function minecraftReduce(state,action){
+ if(action.type==='clearBoard')return {...state,boardEpoch:state.boardEpoch+1};
+ if(action.type==='pulse')return {...state,effect:{id:'next',type:'pulse',control:action.id}};
+ if(action.type==='pull')return {...state,effect:{id:'next',type:'pull',anchor:action.anchor,y:action.y,viewportY:action.viewportY}};
+ const values=[...state.values];values[action.id]=action.value;
+ // A new equation example starts at its first step. Clamp the independent
+ // physical slider relation exactly like the existing river illustration.
+ if(action.id===eqMode&&state.values[eqMode]!==action.value)values[eqOpen]=0;
+ values[eqOpen]=Math.min(values[eqOpen],eqMaximum[values[eqMode]]);
+ values[current]=Math.min(values[current],minecraftControls[boat].min+values[boat]-1-minecraftControls[current].min);
+ // The existing exercises permit equation selection only after their finite
+ // table choices are correct. Restoring a changed table cannot retain a stale
+ // displayed success. This is presentation state, never an official score.
+ for(const [group,fields] of practiceGroups)if(!fields.every(c=>values[c.id]===c.correct))values[group]=-1;
+ return {...state,values};
+}
+export function createMinecraftTasAdapter(options){return createAnchoredGuideTasAdapter({...options,createState:minecraftState,reduce:minecraftReduce,
+ policy:{...ink,materialId:minecraftMaterial,prefix:'minecraft-guide',validAction:validMinecraftAction}});}
