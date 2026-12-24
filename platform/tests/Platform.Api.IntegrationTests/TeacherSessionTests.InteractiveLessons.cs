@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(9,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(10,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -272,6 +272,41 @@ public sealed partial class TeacherSessionTests
             await Join(pt,teacher,probGuided);await Join(pa,a,probGuided);await Error(pa,"Submit",Act("shared",0,chapter));
             Assert.Equal(1,(await RtCall(pa,"Submit",Act("personal",0,chapter))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync());
+        }
+        const string minecraftId="ege10-minecraft-guide-v15-stable-ui-systems";
+        Assert.Equal("EGA/10/gaid.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==minecraftId).GetProperty("path").GetString());
+        var minecraftShared=Guid.NewGuid();var minecraftLed=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(minecraftShared,"shared"),(minecraftLed,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=minecraftId,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var minecraftScope=host.Services.CreateAsyncScope())
+        {
+            var minecraftDb=minecraftScope.ServiceProvider.GetRequiredService<PlatformDbContext>();var minecraftBefore=await minecraftDb.TestAttempts.CountAsync();
+            using var mcTeacherSocket=await InteractiveConnect(host);using var mcLearnerA=await InteractiveConnect(host);using var mcLearnerB=await InteractiveConnect(host);using var mcDenied=await InteractiveConnect(host);
+            await Join(mcTeacherSocket,teacher,minecraftShared);var minecraftSeat=(await Join(mcLearnerA,a,minecraftShared)).GetProperty("participantSlot").GetInt32();await Join(mcLearnerB,b,minecraftShared);
+            await Error(mcDenied,"Join",foreign,minecraftShared);await Error(mcDenied,"Join",non,minecraftShared);
+            object MinecraftAction(string stream,int revision,object value)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="minecraft-guide:action",value};
+            var minecraftPrice=new{type="set",id=52,value=12};var minecraftPercent=new{type="set",id=53,value=24};
+            Assert.Equal(1,(await RtCall(mcTeacherSocket,"Submit",MinecraftAction("shared",0,minecraftPrice))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(2,(await RtCall(mcLearnerA,"Submit",MinecraftAction("shared",1,minecraftPercent))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(mcLearnerA,"Submit",MinecraftAction("shared",2,new{type="set",id=52,value=37}));
+            await Error(mcLearnerA,"Submit",MinecraftAction("shared",2,new{type="set",id=52,value=12,selector="#private"}));
+            await Error(mcLearnerA,"Submit",MinecraftAction("shared",2,new{type="clearBoard"}));
+            var minecraftPull=new{type="pull",anchor="p4",y=500,viewportY=220};
+            await Error(mcLearnerA,"Submit",MinecraftAction("shared",2,minecraftPull));
+            Assert.Equal(3,(await RtCall(mcTeacherSocket,"Submit",MinecraftAction("shared",2,minecraftPull))).GetProperty("result").GetProperty("revision").GetInt32());
+            var minecraftStroke=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=3,stream="shared",kind="ink",target=$"minecraft-guide:stroke:{minecraftSeat}:{Guid.NewGuid():D}",value=new{epoch=0,rev=1,anchor="pad-p1",color="#b0392b",width=6,done=true,points=new[]{new[]{10,20},new[]{30,40}}}};
+            await Error(mcLearnerB,"Submit",minecraftStroke);Assert.Equal(4,(await RtCall(mcLearnerA,"Submit",minecraftStroke)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(mcLearnerB,"Submit",MinecraftAction("personal",0,minecraftPrice with {value=10}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(mcLearnerA,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            await Error(mcLearnerA,"Replay","student/"+second.ToString("N"),0);
+            using var mcRestoredSocket=await InteractiveConnect(host);await Join(mcRestoredSocket,b,minecraftShared);
+            var minecraftReplay=(await RtCall(mcRestoredSocket,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(4,minecraftReplay.GetArrayLength());
+            Assert.Equal(52,minecraftReplay[0].GetProperty("value").GetProperty("id").GetInt32());Assert.Equal(12,minecraftReplay[0].GetProperty("value").GetProperty("value").GetInt32());
+            Assert.Equal("p4",minecraftReplay[2].GetProperty("value").GetProperty("anchor").GetString());Assert.Equal(minecraftStroke.target,minecraftReplay[3].GetProperty("target").GetString());
+            var minecraftPersonal=(await RtCall(mcRestoredSocket,"Replay","personal",0)).GetProperty("result").GetProperty("events");Assert.Single(minecraftPersonal.EnumerateArray());Assert.Equal(10,minecraftPersonal[0].GetProperty("value").GetProperty("value").GetInt32());
+            await Join(mcTeacherSocket,teacher,minecraftLed);await Join(mcLearnerA,a,minecraftLed);await Error(mcLearnerA,"Submit",MinecraftAction("shared",0,minecraftPrice));Assert.Equal(1,(await RtCall(mcLearnerA,"Submit",MinecraftAction("personal",0,minecraftPrice))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(minecraftBefore,await minecraftDb.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         var teacherJoin=await Join(t,teacher,shared);

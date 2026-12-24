@@ -22,7 +22,8 @@ internal static class InteractiveProtocol
         new(MudTrigEventPolicy.MaterialId, 1, "Тригонометрия любых углов · теория", "EGA/7/привидение.html", true),
         new(LogTheoryEventPolicy.MaterialId, 1, "Болотная Академия · логарифмы", "EGA/7/лог-теория.html", true),
         new(AlgebraGuideEventPolicy.MaterialId, 1, "Алгебра Бикини Боттом · преобразования", "EGA/9/алгебра.html", true),
-        new(Probability5EventPolicy.MaterialId, 1, "Вероятность ЕГЭ №5 · Миньоны", "EGA/5/gaid.html", true)
+        new(Probability5EventPolicy.MaterialId, 1, "Вероятность ЕГЭ №5 · Миньоны", "EGA/5/gaid.html", true),
+        new(MinecraftGuideEventPolicy.MaterialId, 1, "ЕГЭ №10 · текстовые задачи", "EGA/10/gaid.html", true)
     ];
     internal sealed record Session(Guid Id, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, int ParticipantCount = 0, int ParticipantSlot = 0);
     internal sealed record CreateRequest(Guid RequestId, string MaterialId, int MaterialVersion, string Mode, string ClassKind, Guid ClassId, Guid[]? ParticipantIds = null);
