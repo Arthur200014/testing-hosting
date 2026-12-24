@@ -49,7 +49,7 @@ function Sandbox(){
 }
 createRoot(document.getElementById('root')).render(<Sandbox/>);
 void sdk.start();
- `},bundle:true,format:'iife',jsx:'automatic',write:false,logLevel:'silent'});
+ `},bundle:true,format:'iife',jsx:'automatic',write:false,logLevel:'silent',loader:{'.css':'empty'}});
  const js=bundled.outputFiles[0].text;
  const html='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:12px;--tas-line:#ddd;--tas-ink:#111;--tas-muted:#444;--tas-accent:#285493;--tas-surface:#fff;--tas-dialog:#eee}*{box-sizing:border-box}</style><div id="root"></div><script src="/fixture.js"></script>';
  const server=createServer((req,res)=>{
