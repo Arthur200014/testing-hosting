@@ -61,7 +61,7 @@ public sealed partial class TeacherSessionTests
         var a=await Student("INTERACTIVE-FIRST-2026");var b=await Student("INTERACTIVE-SECOND-2026");var non=await Student("INTERACTIVE-OUTSIDER-2026");
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
         const string api="/api/v1/teacher/interactive-lessons";
-        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(5,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
+        var catalog=await client.GetFromJsonAsync<JsonElement[]>(api+"/catalog");Assert.Equal(6,catalog!.Length);Assert.All(catalog,x=>Assert.True(x.GetProperty("launchReady").GetBoolean()));
         async Task<Guid> Create(string mode)
         {
             var id=Guid.NewGuid();
@@ -168,6 +168,32 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(1,(await RtCall(tt,"Submit",Act("shared",0,new{type="startLevel",level=1}))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(1,(await RtCall(ta,"Submit",Act("personal",0,new{type="startLevel",level=3}))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync()); // ungraded: never writes general results
+        }
+        const string mudId="ege07-mud-academy-trig-any-angle-guide";
+        Assert.Equal("EGA/7/привидение.html",Assert.Single(catalog,x=>x.GetProperty("id").GetString()==mudId).GetProperty("path").GetString());
+        var mud=Guid.NewGuid();var mudLed=Guid.NewGuid();
+        client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",teacher);
+        foreach(var (id,mode) in new[]{(mud,"shared"),(mudLed,"teacher-led")})
+            Assert.Equal(HttpStatusCode.OK,(await client.PostAsJsonAsync(api+"/sessions",new{requestId=id,materialId=mudId,materialVersion=1,mode,classKind="group",classId=group,participantIds=new[]{first,second}})).StatusCode);
+        await using(var scope=host.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var before=await db.TestAttempts.CountAsync();
+            using var mt=await InteractiveConnect(host);using var ma=await InteractiveConnect(host);using var mb=await InteractiveConnect(host);
+            await Join(mt,teacher,mud);var aSlot=(await Join(ma,a,mud)).GetProperty("participantSlot").GetInt32();await Join(mb,b,mud);
+            object Patch(string stream,int revision,object patch)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="object",target="mud-trig:action",value=new{type="patch",patch}};
+            Assert.Equal(1,(await RtCall(mt,"Submit",Patch("shared",0,new{journeyStarted=true}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(2,(await RtCall(ma,"Submit",Patch("shared",1,new{s1=new{angle=-315}}))).GetProperty("result").GetProperty("revision").GetInt32());
+            await Error(ma,"Submit",Patch("shared",2,new{s1=new{angle=721}}));await Error(ma,"Submit",Patch("shared",2,new{score=100}));
+            var id=$"mud-trig:stroke:{aSlot}:{Guid.NewGuid():D}";
+            var ink=new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=2,stream="shared",kind="ink",target=id,value=new{epoch=0,rev=1,anchor="station3",color="#b0392b",width=6,done=false,points=new[]{new[]{10,20},new[]{30,40}}}};
+            await Error(mb,"Submit",ink);Assert.Equal(3,(await RtCall(ma,"Submit",ink)).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(1,(await RtCall(mb,"Submit",Patch("personal",0,new{s4=new{gate="odd",touched=true}}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Empty((await RtCall(ma,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
+            var sharedReplay=(await RtCall(mb,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(3,sharedReplay.GetArrayLength());Assert.Equal("station3",sharedReplay[2].GetProperty("value").GetProperty("anchor").GetString());
+            await Join(mt,teacher,mudLed);await Join(ma,a,mudLed);
+            await Error(ma,"Submit",Patch("shared",0,new{s1=new{angle=150}}));
+            Assert.Equal(1,(await RtCall(ma,"Submit",Patch("personal",0,new{s2=new{step=3}}))).GetProperty("result").GetProperty("revision").GetInt32());
+            Assert.Equal(before,await db.TestAttempts.CountAsync());
         }
         client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",a);
         var teacherJoin=await Join(t,teacher,shared);

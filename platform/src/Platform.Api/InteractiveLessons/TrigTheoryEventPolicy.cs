@@ -22,7 +22,7 @@ internal static class TrigTheoryEventPolicy
     internal static void Validate(Session session,string role,Guid member,string stream,int seat,Submission request)
     {
         if (member==Guid.Empty || session.MaterialId != MaterialId || session.MaterialVersion != 1 || role is not ("teacher" or "student") ||
-            role == "teacher" && (seat != 0 || stream != "shared") ||
+            role == "teacher" && (seat != 0 || stream != "shared" || session.Mode == "personal") ||
             role == "student" && (seat is < 1 or > 2 || stream == "shared" && session.Mode != "shared" ||
                 stream != "shared" && stream!="student/"+member.ToString("N")))
             throw Invalid();
