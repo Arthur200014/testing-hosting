@@ -309,6 +309,9 @@ button{font:inherit}.app{width:min(1500px,calc(100% - 30px));margin:auto;padding
     </section></div>
     </section>
 </main><script>
+window.__vector2TasMode=new URLSearchParams(location.search).get('tas')==='1';window.__vector2TasEvent=null;
+function captureVector2TasEvent(event){if(window.__vector2TasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;window.__vector2TasEvent=event;}
+if(window.__vector2TasMode)window.addEventListener('message',captureVector2TasEvent);
 const views=[...document.querySelectorAll('[data-prototype-view]')];
 const protoButtons=[...document.querySelectorAll('[data-open-prototype]')];
 function openPrototype(index){
@@ -317,6 +320,7 @@ function openPrototype(index){
   const view=views[index];
   view.querySelectorAll('.worksheet').forEach((s,i)=>s.classList.toggle('active',i===0));
   view.querySelectorAll('.sheet-tab').forEach((b,i)=>b.classList.toggle('active',i===0));
+  if(window.__vector2TasMode){window.dispatchEvent(new CustomEvent('tas:vector2-view',{detail:{prototype:index,sheet:0}}));return;}
   window.scrollTo({top:document.querySelector('.toolbar').offsetTop-8,behavior:'smooth'});
 }
 protoButtons.forEach((button)=>button.addEventListener('click',()=>openPrototype(Number(button.dataset.openPrototype))));
@@ -327,12 +331,21 @@ views.forEach((view)=>{
     const target=Number(tab.dataset.sheetTarget);
     tabs.forEach((b,i)=>b.classList.toggle('active',i===target));
     sheets.forEach((s,i)=>s.classList.toggle('active',i===target));
+    if(window.__vector2TasMode)window.dispatchEvent(new CustomEvent('tas:vector2-view',{detail:{prototype:Number(view.dataset.prototypeView),sheet:target}}));
   }));
   view.querySelector('[data-fullscreen]').addEventListener('click',async()=>{
+    if(window.__vector2TasMode)return;
+
     const sheet=view.querySelector('.worksheet.active');
     if(document.fullscreenElement){await document.exitFullscreen();return;}
     if(sheet.requestFullscreen) await sheet.requestFullscreen();
     else sheet.scrollIntoView({behavior:'smooth',block:'start'});
   });
 });
+if(window.__vector2TasMode){
+ for(const el of document.querySelectorAll('[data-open-prototype],[data-sheet-target],.print-btn,[data-fullscreen]'))el.disabled=true;
+ for(const el of document.querySelectorAll('.print-btn,[data-fullscreen]'))el.title='Печать и полноэкранный снимок доступны в самостоятельном листе';
+ window.Vector2Tas={select(prototype,sheet){views.forEach((v,i)=>{v.classList.toggle('active',i===prototype);if(i!==prototype)return;v.querySelectorAll('.worksheet').forEach((el,n)=>el.classList.toggle('active',n===sheet));v.querySelectorAll('[data-sheet-target]').forEach((el,n)=>el.classList.toggle('active',n===sheet));});protoButtons.forEach((b,i)=>b.classList.toggle('active',i===prototype));}};
+ import('../../shared/interactive/v1/vector2-tas-page.mjs').then(m=>m.startVector2TasPage()).catch(()=>{const status=document.createElement('p');status.setAttribute('role','status');status.textContent='TAS · Подключение недоступно';document.querySelector('.toolbar').append(status);});
+}
 </script></body></html>
