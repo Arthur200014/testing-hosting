@@ -122,7 +122,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
         </div>
       </div>
     </aside>
-    <main id={mainId} className="tas-cab-main" ref={content} tabIndex={-1}>
+    <main id={mainId} className="tas-cab-main" ref={content} tabIndex={-1} aria-label={title}>
       <div className="tas-cab-crumb"><span>{brandName}</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
       {children}
     </main>

@@ -66,7 +66,7 @@ try{
  await upload.getByLabel('Файл').setInputFiles({name:'one.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.0')});
  await upload.getByRole('button',{name:'Сохранить'}).click();await upload.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).upload,'one.pdf');
- await page.getByRole('button',{name:'Записи занятий'}).click();
+ await page.getByRole('tab',{name:'Записи занятий'}).click();
  await page.getByText('Записей занятий пока нет.').waitFor();
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.deepEqual(errors,[]);

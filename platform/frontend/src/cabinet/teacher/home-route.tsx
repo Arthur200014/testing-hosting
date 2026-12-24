@@ -5,7 +5,7 @@ import {LoadingState,ErrorState} from '../shared/ReadState';
 import {Button,IconButton} from '../shared/Button';
 import {Icon} from '../shared/Icon';
 import {ActionIcon,type ActionIconName} from "../action-icon";
-import {useEffect,useState,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import type {TeacherHomeAction,TeacherHomeReader,HomeSection,HomeAssignment} from './home-data';
 import {lessonPhaseAt,lessonPhaseNames} from './lessons/lesson-journal-data';
@@ -29,11 +29,14 @@ export function TeacherHomeRoute({reader,onAction,reminders,onReminderSettings}:
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{reader.start();},[reader]);
  useEffect(()=>{setSelection(null);setError('');},[reader]);
+ const reviewTitle=useRef<HTMLHeadingElement>(null);
  const rows=lessons.value??[];
- const next=rows.find(l=>!l.completed&&l.startsAt>=now)??rows.find(l=>!l.completed);
- const selected=(selection?.day===day?rows.find(l=>l.id===selection.id):undefined)??next??rows[0];
- const complete=rows.filter(l=>l.completed).length;
  const phase=(row:typeof rows[number])=>lessonPhaseAt(row.completed,row.startsAt,row.durationMinutes,now);
+ const current=rows.find(l=>phase(l)==='scheduledTime');
+ const next=rows.find(l=>!l.completed&&l.startsAt>=now)??rows.find(l=>!l.completed);
+ const selected=(selection?.day===day?rows.find(l=>l.id===selection.id):undefined)??current??next??rows[0];
+ const complete=rows.filter(l=>l.completed).length;
+
  const status=(row:typeof rows[number])=>lessonPhaseNames[phase(row)];
  const lessonButton=(row:typeof rows[number])=>row.completed?'История занятия':phase(row)==='awaiting'?'Открыть журнал':'Открыть занятие';
  const invoke=async(action:TeacherHomeAction)=>{
@@ -42,7 +45,7 @@ export function TeacherHomeRoute({reader,onAction,reminders,onReminderSettings}:
   try{await onAction(action);}catch{setError('Не удалось открыть раздел. Попробуйте ещё раз.');}finally{setBusy(false);}
  };
  const button=(label:string,action:TeacherHomeAction,primary=false,icon?:ActionIconName)=>{
-  const props={disabled:busy,className:primary?'tas-home-primary':'tas-home-secondary','data-home-action':action.kind,...(action.kind==='lesson'?{'data-home-lesson':action.id}:{}),onClick:()=>void invoke(action)};
+  const props={disabled:busy,className:primary?'tas-home-primary':'tas-home-secondary','data-home-action':action.kind,...(action.kind==='lesson'?{'data-home-lesson':action.id}:{}),onClick:(event:React.MouseEvent<HTMLButtonElement>)=>{if(action.kind==='add-lesson')event.currentTarget.focus({preventScroll:true});void invoke(action);}};
   return icon?<IconButton {...props} icon={icon} label={label} variant={primary?'primary':'secondary'}/>:<Button {...props} variant={primary?'primary':'secondary'}>{label}</Button>;
  };
  const retry=()=>void reader.refresh();
@@ -54,7 +57,7 @@ export function TeacherHomeRoute({reader,onAction,reminders,onReminderSettings}:
  return <div data-tas-react-teacher-home className="tas-home-route">
   <header className="tas-home-hero">
    <div><p className="tas-home-kicker">{formatDay(today)}</p><h1>День учителя</h1><p className="tas-home-hero-note">Занятия, сроки сдачи и работы на проверку.</p></div>
-   <div className="tas-home-actions">{button('Назначить ДЗ',{kind:'add-homework'})}{button('Запланировать урок',{kind:'add-lesson',day},!selected)}</div>
+   <div className="tas-home-actions">{button('Назначить ДЗ',{kind:'add-homework'})}{button('Запланировать урок',{kind:'add-lesson',day},!selected)}{review.length>0&&<Button className="tas-home-review-jump" onClick={()=>{reviewTitle.current?.focus({preventScroll:true});reviewTitle.current?.scrollIntoView({block:'start'});}}>На проверку: {review.length}</Button>}</div>
   </header>
   {error&&<p role="alert" className="tas-home-error">{error}</p>}
   {onboarding?.status==='ready'&&onboarding.value&&<section data-tas-surface className="tas-home-panel" aria-label="Начало работы"><h2>Начните с первого ученика</h2><p>Добавьте ученика, настройте индивидуальный или групповой класс, запланируйте урок и получите ссылку для входа ученика. Приглашение не отправляется автоматически.</p>{button('К добавлению ученика',{kind:'students'},true)}</section>}
@@ -71,12 +74,12 @@ export function TeacherHomeRoute({reader,onAction,reminders,onReminderSettings}:
     <div className="tas-home-focus-identity"><div className="tas-home-focus-time">{selected.time}</div><h2>{selected.name}</h2></div><div className="tas-home-focus-meta"><span className="tas-home-focus-status" data-completed={selected.completed}>{status(selected)}</span><p className="tas-home-focus-caption">{selected.participantCount} участн.</p></div><div className="tas-home-focus-action">{button(lessonButton(selected),{kind:'lesson',id:selected.id,day},true)}</div>
    </section>}
   </div>
-  {reminders&&onReminderSettings&&<TeacherReminders api={reminders} settings={onReminderSettings} open={async row=>{await onAction(row.kind==='lesson'?{kind:'lesson',id:row.sourceId,day:new Intl.DateTimeFormat('sv-SE',{timeZone:moscow,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(row.scheduledAt))}:{kind:'overdue'});}}/>}
   <div className="tas-home-work-heading"><h2>Домашние задания</h2>{button('Все ДЗ',{kind:'homework'})}</div>
   <div className="tas-home-work-grid">
-   <section data-tas-surface data-tas-tone="review" className="tas-home-panel tas-home-review" aria-label="Работы на проверку"><header className="tas-home-panel-head"><h2>Ответы на проверку</h2>{homework.status==='ready'&&count(review.length,'Ответов на проверку',review.length?'review':'neutral')}</header><ReadState section={homework} retry={retry}>{()=>review.length?assignmentRows(review,'review'):<p className="tas-home-message">Нет работ на проверку среди последних назначений.</p>}</ReadState><footer><span className="tas-home-caption">{review.length>3?'Показаны 3 из '+review.length+' ответов. ':''}По последним 300 назначениям ДЗ на платформе.</span></footer></section>
+   <section data-tas-surface data-tas-tone="review" className="tas-home-panel tas-home-review" aria-label="Работы на проверку"><header className="tas-home-panel-head"><h2 tabIndex={-1} ref={reviewTitle}>Ответы на проверку</h2>{homework.status==='ready'&&count(review.length,'Ответов на проверку',review.length?'review':'neutral')}</header><ReadState section={homework} retry={retry}>{()=>review.length?assignmentRows(review,'review'):<p className="tas-home-message">Нет работ на проверку среди последних назначений.</p>}</ReadState><footer><span className="tas-home-caption">{review.length>3?'Показаны 3 из '+review.length+' ответов. ':''}По последним 300 назначениям ДЗ на платформе.</span></footer></section>
    <section data-tas-surface data-tas-tone="wait" className="tas-home-panel tas-home-pending" aria-label="Сроки сдачи"><header className="tas-home-panel-head"><h2>Ожидают сдачи</h2>{homework.status==='ready'&&count(pending.length,'Несданных работ учеников',overdue.length?'late':'neutral')}</header><ReadState section={homework} retry={retry}>{()=>pending.length?<>{overdue.length>0&&<div className="tas-home-due-group"><h3 className="tas-home-due-title tas-home-overdue">Просрочено <span>{overdue.length}</span></h3>{assignmentRows(overdue,'pending')}{overdue.length>3&&<span className="tas-home-caption">Первые 3 из {overdue.length}</span>}</div>}{awaiting.length>0&&<div className="tas-home-due-group"><h3 className="tas-home-due-title">Ожидается <span>{awaiting.length}</span></h3>{assignmentRows(awaiting,'pending')}{awaiting.length>3&&<span className="tas-home-caption">Первые 3 из {awaiting.length}</span>}</div>}</>:<p className="tas-home-message">Нет ожидающих сдачи работ среди последних назначений.</p>}</ReadState><footer><span className="tas-home-caption">По последним 300 назначениям ДЗ на платформе. Внешние ДЗ — в разделе ДЗ.</span></footer></section>
   </div>
+  {reminders&&onReminderSettings&&<TeacherReminders api={reminders} settings={onReminderSettings} open={async row=>{await onAction(row.kind==='lesson'?{kind:'lesson',id:row.sourceId,day:new Intl.DateTimeFormat('sv-SE',{timeZone:moscow,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(row.scheduledAt))}:{kind:'overdue'});}}/>}
   <div className="tas-home-more">{button('Ученики',{kind:'students'})}{debts&&<ReadState section={debts} retry={retry}>{value=><><span>Просроченные оплаты: {value.total}</span>{value.items.map(d=><span key={d.membershipId}>{d.name}: {money(d.amount)}</span>)}{button('Оплаты',{kind:'invoices'})}{value.total>0&&button('Просроченные',{kind:'overdue'})}</>}</ReadState>}</div>
  </div>;
 }

@@ -15,6 +15,7 @@ const student={membershipId:'a',studentName:'Анна',programId:'p1',programNam
 const lesson=(id,date,durationMinutes=60)=>({id,lessonAt:date,title:'Не показывать',participants:[{membershipId:'a',durationMinutes}],individualClassId:'one'});
 const baseline={status:'ready',restricted:false,students:[student],classes:[{id:'one',kind:'individual',studentMembershipId:'a',title:'Класс Анны',isArchived:false,durationMinutes:60}],lessons:[lesson('saved','2030-06-02T06:00:00Z'),lesson('same','2030-06-02T06:15:00Z'),lesson('third','2030-06-02T07:15:00Z'),lesson('short','2030-05-29T06:00:00Z',30)],rules:[],nativeTasks:[]};
 function App(){const [day,setDay]=useState('2030-06-02'),[mode,setMode]=useState('week'),[miniDay,setMiniDay]=useState('2030-06-02');
+window.fixtureSetDay=setDay;
 const onAction=a=>{window.actions.push(a);if(a.kind==='day')setDay(a.day);if(a.kind==='mode'){setMode(a.mode);setDay(a.day);}if(a.kind==='mini-date')setMiniDay(a.day);};
 const common={model:{...baseline,day},onAction,save:async c=>window.sends.push(c),refresh:async()=>{}};
 return mode==='day'?<TeacherCalendarDay {...common}/>:<TeacherCalendarPeriod {...common} mode={mode} today="2030-06-02" miniDay={miniDay} miniStatus="ready"/>;}
@@ -107,9 +108,25 @@ try{
   await phone.getByRole('button',{name:'среда, 29 мая',exact:true}).tap();
   assert.ok(await visibleDay('2030-05-29'),'Changing selected day within same week must reposition: '+width);
   assert.ok(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Week cannot overflow page');
+  await phone.getByRole('button',{name:'Месяц',exact:true}).tap();
+  const month=phone.locator('.tas-period-month-scroll');
+  const visibleMonthDay=day=>month.evaluate((el,day)=>{
+   const bounds=el.getBoundingClientRect(),cell=el.querySelector('[data-month-day="'+day+'"]').getBoundingClientRect(),head=el.querySelector('.tas-period-weekday').getBoundingClientRect();
+   return cell.left>=bounds.left-1&&cell.right<=bounds.left+el.clientWidth+1&&cell.top>=head.bottom-1&&cell.bottom<=bounds.top+el.clientHeight+1;
+  },day);
+  assert.ok(await visibleMonthDay('2030-05-29'),'Month opens to selected weekday on narrow screens: '+width);
+  await phone.evaluate(()=>window.fixtureSetDay('2030-06-28'));
+  await month.locator('[data-month-day="2030-06-28"].is-selected').waitFor();
+  assert.ok(await visibleMonthDay('2030-06-28'),'Month scrolls to the selected late-month row: '+width);
+  await phone.getByRole('button',{name:'Сегодня',exact:true}).tap();
+  assert.ok(await visibleMonthDay('2030-06-02'),'Today reveals its own day in month, without opening Day mode: '+width);
+  assert.equal(await month.locator('[data-month-day="2030-06-02"] button[aria-current=date]').getAttribute('aria-pressed'),'true');
+  await month.evaluate(el=>{el.scrollLeft=0;el.scrollTop=0;});
+  await phone.getByRole('button',{name:'Сегодня',exact:true}).tap();
+  assert.ok(await visibleMonthDay('2030-06-02'),'Today restores a manually scrolled selected date: '+width);
   await phone.close();
  }
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  assert.deepEqual(errors,[]);
- console.log('PASS: Week overlap lanes, actual lesson delegate, keyboard 30-min planner prefill and cancel zero writes, independent mini month, Month 42 days & more opens exact Day, period shift, 1363/1440 full-week fit after Day 01:15 focus/cancel, 320/390/768px mobile initial current day, shortcut, both ends, 30-min text geometry and page containment.');
+ console.log('PASS: Week overlap lanes, lesson delegate, keyboard 30-min planner prefill and cancel zero writes, independent mini month, Month 42 days & more opens exact Day, period shift, 1363/1440 full-week fit, 320/390/768px mobile Week and Month track selected/today, month-end rows and Today after manual scroll, 30-min text geometry and page containment.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

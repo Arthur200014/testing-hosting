@@ -61,6 +61,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
   const cards=useMemo(()=>buildClasses(merged,now,policy.includeLegacy),[merged,now,policy.includeLegacy]);
   const row=modal&&'key' in modal?cards.find(x=>x.key===modal.key)??null:null;
   const filtered=filterClasses(cards,filters.archived?{...filters,sort:'name'}:filters,now);
+  const unlinked=filtered.filter(x=>!x.target).length, savedCount=filtered.length-unlinked;
   const programs=[...new Set(cards.filter(x=>x.archived===filters.archived).flatMap(x=>x.programs))].sort((a,b)=>a.localeCompare(b,'ru-RU'));
   const close=()=>setModal(null);
   const canCreate=policy.create&&!!commands;
@@ -135,7 +136,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       <label>Порядок<TasSelect value={filters.archived&&filters.sort==='nearest'?'name':filters.sort} onChange={e=>setFilter('sort',e.currentTarget.value as ClassesFilters['sort'])}>{!filters.archived?<option value="nearest">Ближайшие</option>:null}<option value="name">По названию</option></TasSelect></label>
       </div>
     </div>
-    <div className="tas-classes-filter-status"><p role="status">{plural(filtered.length,'класс','класса','классов')}{filterActive?' по фильтрам':''}</p>{filterActive&&<button type="button" onClick={resetFilters}>Сбросить фильтры</button>}</div>
+    <div className="tas-classes-filter-status"><p role="status">{plural(savedCount,'класс','класса','классов')}{unlinked>0?' · '+plural(unlinked,'ученик','ученика','учеников')+' без класса':''}{filterActive?' по фильтрам':''}</p>{filterActive&&<button type="button" onClick={resetFilters}>Сбросить фильтры</button>}</div>
     {!filtered.length?<div className="tas-classes-state" data-tas-read-state="empty" data-tas-surface=""><strong>{filterActive?'Классы не найдены':filters.archived?'Архив пуст':'Активных классов пока нет'}</strong>
       {!filterActive&&!filters.archived&&canCreate?<button type="button" onClick={()=>setModal({type:'choose'})}>Создать первый класс</button>:null}
     </div>:null}
@@ -163,7 +164,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
       </div>
     </Sheet>:null}
     {modal?.type==='create'&&canCreate?<ClassForm key={modal.kind+':'+(modal.membershipId??'')} kind={modal.kind} data={data} initialMembershipId={modal.membershipId}
-      commands={commands!} onClose={close} onStudentCreated={()=>refreshAfterWrite('Ученик добавлен.')} onSaved={item=>save(item,'Класс создан.')}/>:null}
+      commands={commands!} onClose={close} onChooseFormat={modal.membershipId?undefined:()=>setModal({type:'choose'})} onStudentCreated={()=>refreshAfterWrite('Ученик добавлен.')} onSaved={item=>save(item,'Класс создан.')}/>:null}
     {modal?.type==='edit'&&row?.target&&canManage?<ClassForm key={row.key} kind={row.target.kind} data={data} existing={row}
       commands={commands!} onClose={()=>setModal({type:'detail',key:row.key})} onStudentCreated={()=>{}} onSaved={item=>save(item,'Класс обновлён.')}/>:null}
     {modal?.type==='invite'&&row?.target&&canInvite?<InviteSheet key={row.key+':'+(modal.membershipId??'')} item={row} commands={commands!} data={data}

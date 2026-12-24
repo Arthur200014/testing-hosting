@@ -47,12 +47,14 @@ try {
  assert.equal(await page.locator('[data-home-select=tomorrow]').count(),0);
  assert.match(await page.locator('[aria-label="Выбранное занятие"]').innerText(),/Анна/);
  await page.locator('[data-home-action=lesson]').click();
+ const reviewBox=await page.getByRole('button',{name:'Проверить',exact:true}).boundingBox();assert.ok(reviewBox&&reviewBox.y+reviewBox.height<=900);
  await page.getByRole('button',{name:'Проверить',exact:true}).click();
  await page.getByRole('button',{name:'Назначить ДЗ'}).click();
  await page.getByRole('button',{name:'Следующий день'}).click();
  await page.locator('[data-home-select=tomorrow]').waitFor();
  assert.equal(await page.locator('[data-home-select=first]').count(),0);
  await page.getByRole('button',{name:'Запланировать урок'}).click();
+ assert.equal(await page.locator('[data-home-action=add-lesson]').evaluate(e=>e===document.activeElement),true);
  assert.deepEqual(await page.evaluate(()=>window.actions),[{kind:'lesson',id:'first',day:'2030-06-02'},{kind:'review',key:'native:g:batch',assignmentId:'one'},{kind:'add-homework'},{kind:'add-lesson',day:'2030-06-03'}]);
  await page.getByRole('button',{name:'Предыдущий день'}).click();
  await page.locator('[data-home-select=first]').waitFor();
@@ -78,10 +80,12 @@ try {
    else assert.ok(geometry.identity>1);
  }
  await page.setViewportSize({width:390,height:844});
+ await page.getByRole('button',{name:'На проверку: 1'}).click(); assert.equal(await page.getByRole('heading',{name:'Ответы на проверку',exact:true}).evaluate(e=>e===document.activeElement),true);
  await page.locator('[data-home-select=past]').click();
  await page.locator('[data-home-action=lesson]').click();
  assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'lesson',id:'past',day:'2030-06-02'});
  assert.equal(await page.locator('[data-home-select=past]').getAttribute('aria-pressed'),'true');
+ assert.notEqual(await page.locator('[data-home-select=past]').evaluate(e=>getComputedStyle(e).boxShadow),'none');
  assert.deepEqual(errors,[]);
  console.log('PASS: React HOME A route in 1440/768/390/320 Chromium, bounded Moscow lesson reads, homework groups + zero grade, restricted finance read omitted, error/retry, exact delegated actions, injection escaping.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

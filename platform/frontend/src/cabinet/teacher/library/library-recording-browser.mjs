@@ -49,7 +49,7 @@ try{
  await page.getByRole('button',{name:'К занятию',exact:true}).click();
  assert.equal((await page.evaluate(()=>window.actions.at(-1))).kind,'recording-return');
  await page.getByRole('button',{name:'Вся библиотека записей'}).click();await page.getByText('Чужая запись контекста',{exact:true}).waitFor();
- await page.getByRole('button',{name:'Материалы',exact:true}).click();await page.getByRole('button',{name:/Материал ·/}).count();
+ await page.getByRole('tab',{name:'Материалы',exact:true}).click();await page.getByRole('button',{name:/Материал ·/}).count();
  await page.locator('.tas-lib-item').first().click();await page.getByText('Управление материалом').click();
  assert.equal(await page.getByRole('button',{name:'Удалить: Материал',exact:true}).isDisabled(),true);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Снять привязку'}).click();
@@ -69,7 +69,7 @@ try{
  assert.equal(await del.getByRole('button',{name:'Отмена'}).isDisabled(),true);
  await del.getByRole('button',{name:'Повторить'}).click();await del.waitFor({state:'hidden'});
  const deletes=await page.evaluate(()=>window.calls.filter(c=>c.path?.endsWith('/delete')));assert.equal(deletes.length,2);assert.deepEqual(deletes[0],deletes[1]);assert.equal(deletes[0].path,'materials/m/delete');assert.equal(deletes[0].payload.expectedRevision,8);
- await page.getByRole('heading',{name:'Библиотека'}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Библиотека');
+ await page.getByRole('heading',{name:'Библиотека',exact:true}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Библиотека');
  assert.deepEqual(errors,[]);
  console.log('PASS: assigned lesson recording isolation, ACL source callback, locked lesson create/edit revision, return/all context, material unlink protection, move/folder create, single delete confirmation, Cancel/Escape zero writes and scoped same-request retry; synthetic memory only.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

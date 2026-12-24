@@ -187,3 +187,21 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
  .tas-popover-map,.tas-popover-pages,.tas-popover-help{bottom:121px}
  .tas-board .excalidraw .App-menu_top .HintViewer{display:none}
 }
+/* The surrounding compact layout hides selected secondary controls; don't
+   shrink the remaining controls, including the timer, below the touch target. */
+@media(max-width:760px){
+ .tas-board-top-left .tas-icon-button,.tas-board-top-right .tas-icon-button,.tas-file-toggle,.tas-presence-toggle,
+ .tas-pens .tas-pen,.tas-pages .tas-icon-button,.tas-viewport .tas-icon-button,.tas-page-count,
+ .tas-popover .tas-icon-button,.tas-popover .tas-result,#files .tas-file-action,#files .tas-file-picker{min-inline-size:44px;min-block-size:44px}
+}
+/* Keep the original 48px native mobile lock lane. At narrow widths,
+   split the local timer to a second row instead of covering search or lock. */
+@media(max-width:360px){
+ .tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right{
+   display:grid;grid-template-columns:repeat(2,max-content);justify-items:end;
+ }
+ .tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right .tas-timer{grid-column:1/-1;grid-row:2}
+ .tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right .tas-presence-toggle{grid-column:1;grid-row:1}
+ .tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right .tas-file-toggle:last-child{grid-column:2;grid-row:1}
+ .tas-board:has(.excalidraw .App-top-bar) .tas-board-top-right .tas-role-readonly{top:100px}
+}

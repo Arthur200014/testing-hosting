@@ -80,15 +80,14 @@ async function signTeacher(page,side,{wrong=false}={}){
  await page.getByLabel('Пароль',{exact:true}).fill(wrong?'incorrect-synthetic':teacherPassword);
  await page.getByRole('button',{name:'Войти',exact:true}).click();
 }
-async function appearanceOf(page,{theme='copper',pair='tall'}={}){
- const frame=page.locator('[data-tas-appearance]');
- const finish=await frame.getAttribute('data-finish');
+async function appearanceOf(page,{theme='copper',pair='tall',finish='marble'}={}){
  await page.getByRole('button',{name:'Оформление',exact:true}).click();
  const pane=page.getByRole('dialog',{name:'Оформление'});
  await chooseSelect(pane.getByRole('combobox',{name:'Цветовая тема'}), theme);
  await chooseSelect(pane.getByRole('combobox',{name:'Шрифты'}), pair);
- assert.equal(await pane.getByRole('combobox',{name:'Отделка'}).count(),0);
+ await chooseSelect(pane.getByRole('combobox',{name:'Отделка'}), finish);
  await pane.getByRole('button',{name:'Готово'}).click();
+ const frame=page.locator('[data-tas-appearance]');
  assert.equal(await frame.getAttribute('data-theme-id'),theme);
  assert.equal(await frame.getAttribute('data-font-pair-id'),pair);
  assert.equal(await frame.getAttribute('data-finish'),finish);
@@ -97,7 +96,7 @@ async function appearanceOf(page,{theme='copper',pair='tall'}={}){
 async function tokens(locator){
  return locator.evaluate(el=>{
   const style=getComputedStyle(el);
-  return Object.fromEntries(['--tas-ink','--tas-accent','--tas-dialog','--tas-font','--tas-font-heading'].map(key=>[key,style.getPropertyValue(key).trim()]));
+  return Object.fromEntries(['--tas-ink','--tas-dialog','--tas-font','--tas-font-heading'].map(key=>[key,style.getPropertyValue(key).trim()]));
  });
 }
 async function assertTheme(locator,expected){
@@ -127,7 +126,7 @@ async function teacherPass(page){
  const teacherTheme=await appearanceOf(page);
 
  await goto(page,'homework');
- await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+ await page.getByRole('tab',{name:'Шаблоны',exact:true}).click();
  await goto(page,'home');
  const line=home(page).getByRole('region',{name:'Работы на проверку'}).getByRole('listitem').filter({hasText:reviewTitle});
  await line.getByRole('button',{name:'Проверить',exact:true}).click();
@@ -202,12 +201,12 @@ async function teacherPass(page){
  const nameField=page.getByRole('textbox',{name:'Имя в кабинете'});
  await nameField.fill('Синтетический черновик');
  const node=await nameField.elementHandle();
- const profileTheme=await appearanceOf(page,{theme:'jade',pair:'tall'});
- assert.notEqual(profileTheme['--tas-accent'],teacherTheme['--tas-accent']);
+ const profileTheme=await appearanceOf(page,{theme:'jade',pair:'tall',finish:'glass'});
+ assert.notEqual(profileTheme['--tas-ink'],teacherTheme['--tas-ink']);
  await assertTheme(page.getByRole('region',{name:'Профиль преподавателя'}),profileTheme);
  assert.ok(await node.evaluate(el=>el.isConnected&&el.value==='Синтетический черновик'));
- assert.equal(await page.locator('[data-tas-liquid],.tas-liquid-anchor').count(),0);
- assert.equal(await page.locator('[data-tas-appearance]').getAttribute('data-motion-effective'),'off');
+ assert.equal(await page.locator('canvas[data-tas-liquid]').count(),1);
+ assert.equal(await page.locator('canvas[data-tas-liquid]').getAttribute('data-running'),'false');
  await page.getByRole('button',{name:'Отменить',exact:true}).click();
  assert.equal(await nameField.inputValue(),teacherRows.north.teacher);
  const beforeName=n(r=>r.method==='PATCH'&&r.path==='teacher/profile');
@@ -417,7 +416,7 @@ async function pupilPass(page){
  const submit=card.getByRole('button',{name:'Отправить ответ'});
  await response.waitFor();assert.equal(await submit.isDisabled(),true);
  await response.fill('Синтетический ответ');const node=await response.elementHandle();
- const learnerTheme=await appearanceOf(page,{theme:'jade',pair:'tall'});
+ const learnerTheme=await appearanceOf(page,{theme:'jade',pair:'tall',finish:'marble'});
  await assertTheme(card,learnerTheme);
  assert.ok(await node.evaluate(el=>el.isConnected&&el.value==='Синтетический ответ'));
  await goto(page,'files');await goto(page,'works');

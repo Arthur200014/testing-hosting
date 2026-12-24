@@ -119,7 +119,22 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const learner=await context(false),s=await cabinet(learner,'student');await s.locator('[data-cabinet-nav=studio]').click();await button(s,'Открыть: '+oldTitle).click();await s.locator('[data-tas-studio-assignment-id="'+oldAssignment+'"]').waitFor();await s.getByText('Версия 1 · Сдано',{exact:true}).first().waitFor();
  const teacher=await context(),p=await cabinet(teacher);await p.locator('[data-cabinet-nav=studio]').click();await studio(p).waitFor();
+ const startGoals=studio(p).getByRole('region',{name:'Цель урока',exact:true});await startGoals.getByRole('button',{name:'Новый урок',exact:true}).waitFor(); assert.match(await startGoals.innerText(),/Объяснить/);
+ await startGoals.getByRole('button',{name:'Сгенерировать урок',exact:true}).waitFor(); assert.match(await startGoals.innerText(),/Потренировать/);
+ await startGoals.getByRole('button',{name:'Настроить сопоставление',exact:true}).waitFor(); assert.match(await startGoals.innerText(),/Проверить понимание/);
+ assert.equal(await startGoals.getByRole('button',{name:'Урок с параметром',exact:true}).count(),0);
+ await studio(p).getByRole('region',{name:'Предметные примеры',exact:true}).getByRole('button',{name:'Урок с параметром',exact:true}).waitFor();
+ await startGoals.getByRole('button',{name:'Настроить сопоставление',exact:true}).click();
+ await studio(p).getByRole('heading',{name:/Сопоставление/}).waitFor();
+ for(const role of ['Левая','Правая'])for(const i of [1,2])assert.equal(await studio(p).getByLabel(role+' часть '+i,{exact:true}).inputValue(),'');
+ assert.equal(await studio(p).getByText(/Медиана/).count(),0,'manual subject-neutral starter contains no borrowed math answers');
+ await button(studio(p),'Предпросмотр').click();await studio(p).getByRole('alert').waitFor();
+ assert.equal(await p.getByRole('dialog',{name:'Предпросмотр урока',exact:true}).count(),0,'no preview without authored pairs');
+ noDerived('goal buttons cannot save or publish');p.once('dialog',d=>d.accept());await button(studio(p),'К списку уроков').click();
  let g=await openGeneration(p);await g.getByText(/Локальн/).first().waitFor();
+ assert.match(await g.getByRole('combobox',{name:'Шаблон урока',exact:true}).innerText(),/Любой предмет · Теория и сопоставление/);
+ await g.getByLabel('Введение',{exact:true}).waitFor();
+ assert.equal(await g.getByLabel('Термин 1',{exact:true}).inputValue(),'');
  await titleField(g).fill('<script>unsafe</script>');await start(g).click();await g.getByRole('alert').waitFor();noDerived('invalid local form must not write');assert.equal(genWrites().length,0);
  await titleField(g).fill(actualTitle);
  await chooseSelect(g.getByRole('combobox',{name:'Шаблон урока',exact:true}),'parameter-level');
@@ -160,7 +175,7 @@ try{
  await button(root,'Опубликовать').click();let confirm=p.getByRole('dialog',{name:'Публикация урока',exact:true});await confirm.waitFor();await button(confirm,'Закрыть').click();assert.equal(publishes().length,0);
  await button(root,'Опубликовать').click();confirm=p.getByRole('dialog',{name:'Публикация урока',exact:true});const published=await response(p,'POST',lessons+'/'+good.origin+'/publish',()=>button(confirm,'Опубликовать версию').click());assert.ok(published.ok());await root.getByText('Опубликована версия 1.',{exact:true}).waitFor();assert.equal(publishes().length,1);assert.equal(draftRows.get(good.origin).versions.get(1).document.title,editedTitle);
  // Explicit failed/canceled generation cannot preview/materialize.
- await button(root,'К списку уроков').click();g=await openGeneration(p);const failed=await submitGeneration(p,g,failTitle);failed.state='failed';
+ await button(root,'К списку уроков').click();g=await openGeneration(p);await chooseSelect(g.getByRole('combobox',{name:'Шаблон урока',exact:true}),'parameter-level');const failed=await submitGeneration(p,g,failTitle);failed.state='failed';
  await g.getByRole('region',{name:'Состояние создания урока',exact:true}).getByText('Создание не удалось',{exact:true}).waitFor();
  assert.equal(await openEditor(g).count(),0);assert.equal(draftRows.size,2);
  // New request after terminal state remains a new explicit typed action.

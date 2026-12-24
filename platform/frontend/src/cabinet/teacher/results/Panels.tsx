@@ -35,7 +35,7 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen,motio
  const filtered=rows.filter(x=>filter==='all'||x.status===filter);
  const visiblePage=Math.min(page,Math.max(0,Math.ceil(filtered.length/8)-1));
  return <section className="tas-results-panel" data-tas-surface="" id="results-homework" aria-labelledby="results-homework-heading">
-  <header className="tas-results-section-heading"><div><h2 id="results-homework-heading">Домашние задания</h2><p>Тема работы, статус и результат</p></div>
+  <header className="tas-results-section-heading"><div><h2 id="results-homework-heading" tabIndex={-1}>Домашние задания</h2><p>Тема работы, статус и результат</p></div>
     {rows.length>0?<label>Статус<TasSelect value={filter} onChange={e=>{setFilter(e.currentTarget.value as HomeworkStatus|'all');setPage(0);}}>
       <option value="all">Все статусы</option>{statusOrder.map(status=><option key={status} value={status}>{homeworkLabels[status]}</option>)}
     </TasSelect></label>:null}
@@ -65,7 +65,7 @@ export function NumberPanel({marks,onOpen,error,motionKey}:{motionKey?:string;ma
  const has=marks.filter(x=>x.score!==null).length;
  const rows=marks.filter(x=>filter==='all'||(filter==='graded'?x.score!==null:x.score===null));
  return <section className="tas-results-panel tas-results-numbers" data-tas-surface="" id="results-numbers" aria-labelledby="results-numbers-heading">
-  <header className="tas-results-section-heading"><div><h2 id="results-numbers-heading">Результаты по номерам</h2><p>Лучший оценённый тест по каждому номеру за выбранный период</p></div>
+  <header className="tas-results-section-heading"><div><h2 id="results-numbers-heading" tabIndex={-1}>Результаты по номерам</h2><p>Лучший оценённый тест по каждому номеру за выбранный период</p></div>
     {marks.length?<label>Показать<TasSelect value={filter} onChange={e=>{set(e.currentTarget.value as typeof filter);}}>
       <option value="all">Все номера</option><option value="graded">Есть результат</option><option value="none">Нет данных</option>
     </TasSelect></label>:null}

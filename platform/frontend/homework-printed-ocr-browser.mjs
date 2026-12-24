@@ -70,7 +70,7 @@ try{
  const ready=p.locator('[data-tas-react-shell][data-cabinet-role=teacher]'),stages=p.getByRole('navigation',{name:'Этапы сдачи'}),drawer=p.getByRole('dialog',{name:'Домашнее задание',exact:true});
  const ocr=button(drawer,'Распознать печатный текст'),cancel=button(drawer,'Отменить распознавание'),text=drawer.getByLabel('Распознанный текст',{exact:true}),grade=drawer.getByLabel('Оценка, %',{exact:true});
  async function start(){await p.goto(f.url+'teacher.html');await ready.or(button(p,'Повторить')).first().waitFor();if(await button(p,'Повторить').isVisible())await button(p,'Повторить').click();await ready.waitFor();await p.locator('[data-cabinet-nav=homework]').click();}
- async function open(i){await button(p,'По этапам').click();await button(stages,/Сдано к проверке/).click();await p.locator('[data-tas-homework-card]').filter({hasText:'Fixture Assignment '+i}).getByRole('button').click();await drawer.getByText(names[i],{exact:true}).waitFor();}
+ async function open(i){await p.getByRole('tab',{name:'По этапам',exact:true}).click();await button(stages,/Сдано к проверке/).click();await p.locator('[data-tas-homework-card]').filter({hasText:'Fixture Assignment '+i}).getByRole('button').click();await drawer.getByText(names[i],{exact:true}).waitFor();}
  async function close(){await button(drawer,'Закрыть').click();await drawer.waitFor({state:'hidden'});}
  const waitFor=async(condition)=>{for(let i=0;i<200&&!condition();i++)await p.waitForTimeout(20);assert.ok(condition());};
  // No server capability: old image preview available, no OCR action/asset.

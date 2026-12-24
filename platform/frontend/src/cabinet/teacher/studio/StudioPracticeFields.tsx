@@ -1,3 +1,4 @@
+import {useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {studioPracticeLimits as limits,type StudioBlock,type StudioProofPractice,type StudioMatching} from '../../shared/studio/document';
 
@@ -35,16 +36,15 @@ export function StudioProofPracticeFields({block,onChange}:Props<StudioProofPrac
 
 export function StudioMatchingFields({block,onChange}:Props<StudioMatching>){
  const {config}=block,{pairs}=config;
+ const [initiallyOpen]=useState(()=>pairs.some(pair=>!pair.left.trim()||!pair.right.trim()));
  const change=(patch:Partial<typeof config>)=>onChange({...block,config:{...config,...patch}});
  function add(){
-  let n=pairs.length+1;
-  while(pairs.some(pair=>pair.left==='Понятие '+n||pair.right==='Определение '+n))n++;
-  change({pairs:[...pairs,{id:crypto.randomUUID(),left:'Понятие '+n,right:'Определение '+n}]});
+  change({pairs:[...pairs,{id:crypto.randomUUID(),left:'',right:''}]});
  }
  return <>
-  <p>Заполните верные пары. Ученик увидит варианты в другом порядке. Без оценки.</p>
+  <p>Ученик увидит перемешанные варианты. Результат не влияет на оценку.</p>
   <label>Инструкция<textarea required rows={2} maxLength={limits.gamePrompt} value={config.prompt} onChange={e=>change({prompt:e.target.value})}/></label>
-  <details className="tas-studio-points">
+  <details className="tas-studio-points" open={initiallyOpen||undefined}>
    <summary>Пары · {pairs.length}</summary>
    {pairs.map((pair,index)=><div className="tas-studio-actions" key={pair.id}>
     <div className="tas-studio-parameter" style={{minWidth:0,flex:1}}>

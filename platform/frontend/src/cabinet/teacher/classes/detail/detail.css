@@ -1,23 +1,23 @@
 .tas-class-detail,.tas-class-sheet{font:400 14px/1.45 var(--tas-font,system-ui,sans-serif);color:var(--tas-ink,#eff5fb);min-width:0}
-.tas-class-detail *,.tas-class-sheet *{box-sizing:border-box}
+:is(.tas-class-detail,.tas-class-sheet) *{box-sizing:border-box}
 .tas-class-detail :is(h1,h2,h3,h4,p){margin:0}
 .tas-class-detail :is(h1,h2){font-family:var(--tas-font-heading,var(--tas-font,system-ui,sans-serif));line-height:1.13}
 .tas-class-detail h1{font-size:clamp(28px,4vw,40px);overflow-wrap:anywhere;letter-spacing:-.03em}
 .tas-class-detail h2{font-size:clamp(21px,2.7vw,28px)}
-.tas-class-detail :is(button,input,select,textarea,summary),.tas-class-sheet :is(.tas-class-detail-form button,.tas-class-detail-form input,.tas-class-detail-form select,.tas-class-detail-form textarea){
+.tas-class-detail :is(button,input,select,textarea,summary),.tas-class-sheet .tas-class-detail-form :is(button,input,select,textarea){
   color:inherit;background:var(--tas-field,#20364c);border:1px solid var(--tas-line,#c3ddff3e);
   border-radius:var(--tas-radius-control,12px);min-height:var(--tas-target,44px);min-width:0;padding:8px 13px;font:inherit;
 }
 .tas-class-detail :is(button,summary){cursor:pointer}
-.tas-class-detail button:disabled,.tas-class-sheet button:disabled{opacity:.55;cursor:default}
-.tas-class-detail :is(button,input,select,textarea,summary,a):focus-visible,.tas-class-sheet :is(button,input,select,textarea,summary,a):focus-visible{
+:is(.tas-class-detail,.tas-class-sheet) button:disabled{opacity:.55;cursor:default}
+:is(.tas-class-detail,.tas-class-sheet) :is(button,input,select,textarea,summary,a):focus-visible{
  outline:2px solid var(--tas-focus,#c8f1ff);outline-offset:3px
 }
-.tas-class-detail button:hover:not(:disabled),.tas-class-sheet button:hover:not(:disabled){background:var(--tas-field-hover,#324c63)}
+:is(.tas-class-detail,.tas-class-sheet) button:hover:not(:disabled){background:var(--tas-field-hover,#324c63)}
 .tas-class-detail .tas-class-primary,.tas-class-sheet button.tas-class-primary{
  background:var(--tas-primary,#d9ebf7);color:var(--tas-primary-ink,#152f43);border:1px solid transparent;font-weight:700
 }
-.tas-class-detail .tas-class-primary:hover:not(:disabled),.tas-class-sheet .tas-class-primary:hover:not(:disabled){
+:is(.tas-class-detail,.tas-class-sheet) .tas-class-primary:hover:not(:disabled){
  background:var(--tas-primary-active,var(--tas-primary,#c2dced));color:var(--tas-primary-ink,#152f43)
 }
 .tas-class-detail{display:grid;gap:15px}
@@ -25,14 +25,14 @@
   display:grid;gap:12px;padding:clamp(14px,2.4vw,28px);min-width:0;border:1px solid var(--tas-surface-edge,#c3ddff3e);
   border-radius:var(--tas-radius-panel,21px);background-color:var(--tas-surface,#253d52e9);background-image:var(--tas-surface-texture,none)
 }
-.tas-detail-hero>button,.tas-class-detail-panel>button{justify-self:start}
-.tas-detail-hero p,.tas-class-detail-panel p{color:var(--tas-muted,#bad0e0)}
+:is(.tas-detail-hero,.tas-class-detail-panel)>button{justify-self:start}
+:is(.tas-detail-hero,.tas-class-detail-panel) p{color:var(--tas-muted,#bad0e0)}
 .tas-detail-row,.tas-detail-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .tas-detail-menu{justify-self:start}
 .tas-detail-menu>summary{display:list-item;padding-left:9px}
 .tas-detail-menu[open]>summary{margin-bottom:7px}
 .tas-detail-tabs button{background:transparent;border-color:transparent}
-.tas-detail-tabs button[aria-current=page],.tas-class-detail button[aria-pressed=true],.tas-class-sheet button[aria-pressed=true]{
+.tas-detail-tabs button[aria-current=page],:is(.tas-class-detail,.tas-class-sheet) button[aria-pressed=true]{
  background:var(--tas-selected,#bbdbf33e);border-color:var(--tas-line,#c3ddff3e);font-weight:700
 }
 .tas-class-detail-panel>header{display:flex;align-items:start;justify-content:space-between;gap:9px}

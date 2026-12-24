@@ -85,7 +85,7 @@ async function requestBody(req){
  return chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};
 }
 function receipt(type){return {items:[],total:0,page:0,pageSize:20,...type};}
-export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null}={}){
+export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null,interactiveLibrary=false}={}){
  const manifest=JSON.parse(await readFile(join(dist,'react-cabinets.manifest.json'),'utf8'));
  const files=new Map(manifest.files.map(row=>[row.fileName,row]));
  assert.ok(files.has('teacher-react.mjs')&&files.has('student-react.mjs'));
@@ -250,6 +250,8 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
       if(teacher.side==='north'&&name==='teacher/lessons/'+north.lessonId+'/homework')
        return reply(res,200,contextWork.filter(item=>item.lessonId===north.lessonId));
       if(name==='teacher/tuition-invoices')return reply(res,200,url.searchParams.get('summary')==='dashboard'?{day:url.searchParams.get('day'),total:0,items:[]}:[]);
+      if(interactiveLibrary&&name==='teacher/interactive-lessons/catalog')return reply(res,200,[{id:'fixture-material',version:1,title:'Проверка чтения',path:'/fixture.html',launchReady:false}]);
+      if(interactiveLibrary&&name==='teacher/interactive-lessons/sessions')return reply(res,200,[]);
       if(name==='teacher/interactive-lessons/practice-results')return reply(res,200,{enabled:false,truncated:false,rows:[]});
       if(name==='teacher/tests/attempts')return reply(res,200,[{membershipId:teacher.memberId,testId:'fixture-zero',topic:'Арифметика',taskNumber:1,correct:0,total:4,percent:0,completedAt:'2026-12-10T10:00:00Z',durationSeconds:60,moscowMonthKey:'2026-12'}]);
       if(name==='teacher/mocks/results')return reply(res,200,[{membershipId:teacher.memberId,mockId:'fixture-mock',mockDate:'2026-12-10',variantName:'Fixture Mock',score:40,primaryScore:16,maxPrimaryScore:32,scorePercent:50,gradeMark:null}]);
@@ -352,6 +354,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
     // Exact transform shape of HostedSignalRBoard; do not insert React JS here.
     let markers='<meta name="tas-board-hosted" content="'+origin+'"><meta name="tas-board-transport" content="signalr">';
     if(react)markers+='<meta name="tas-react-'+role+'" content="1">';
+    if(react&&role==='teacher'&&interactiveLibrary)markers+='<meta name="tas-interactives" content="1">';
     if(react&&role==='teacher'&&printedOcr?.enabled)markers+='<meta name="tas-homework-printed-ocr" content="'+printedOcr.version+'">';
     file=raw.replaceAll(deployed,origin).replace(charset,charset+markers);
    }

@@ -94,7 +94,7 @@ try {
   const settings=page.getByRole('dialog',{name:'Оформление'});
   await chooseSelect(settings.getByRole('combobox',{name:'Цветовая тема'}), 'rose');
   await chooseSelect(settings.getByRole('combobox',{name:'Шрифты'}), 'tall');
-  assert.equal(await settings.getByRole('combobox',{name:'Отделка'}).count(),0);
+  await chooseSelect(settings.getByRole('combobox',{name:'Отделка'}), 'marble');
   await settings.getByRole('button',{name:'Готово'}).click();
   await page.locator('[data-cabinet-nav="boards"]').click();
   const boardHistory=await page.evaluate(()=>history.state?.tasTeacherNav);assert.ok(boardHistory&&boardHistory.v===1);
@@ -182,6 +182,41 @@ try {
   console.log('PASS automatic font pair and strict sender/origin/ID/finish/version/fields');
 
   await dismiss.press('Escape');assert.ok(await files.evaluate(n=>n===document.activeElement));
+  const lockWidths=new Set();
+  for(const [index,width] of [320,390,320,520,760].entries()){
+   await page.setViewportSize({width,height:844});
+   await editor.waitForFunction(w=>innerWidth===w&&Math.abs(window.__BOARD_EDITOR.getAppState().width-innerWidth)<=2,width);
+   if(index>0&&width<=400)await editor.locator('label.ToolIcon__lock.is-mobile').waitFor({state:'visible'});
+   await editor.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   const targets=await editor.evaluate(()=>{
+    const buttons=[...document.querySelectorAll(':is(.tas-board-top-left,.tas-board-top-right,.tas-pages,.tas-viewport) button')].filter(e=>e.getClientRects().length);
+    return buttons.map(e=>{
+     const r=e.getBoundingClientRect(),at=document.elementFromPoint((r.left+r.right)/2,(r.top+r.bottom)/2);
+     return {label:e.getAttribute('aria-label')||e.textContent.trim(),width:r.width,height:r.height,inView:r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1,reachable:e===at||e.contains(at)};
+    });
+   });
+   assert.ok(targets.length>=8,'board must retain usable navigation at '+width);
+   for(const target of targets)assert.ok(target.width>=44&&target.height>=44&&target.inView&&target.reachable,'board touch target at '+width+': '+JSON.stringify(target));
+   // Native mode may change independently on resize near the tablet boundary.
+   const geometry=await editor.evaluate(()=>{
+     const lock=document.querySelector('label.ToolIcon__lock.is-mobile');if(!lock?.getClientRects().length)return null;
+     const r=lock.getBoundingClientRect(),at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+     const overlaps=(x,y)=>Math.min(x.right,y.right)>Math.max(x.left,y.left)&&Math.min(x.bottom,y.bottom)>Math.max(x.top,y.top);
+     const buttons=[...document.querySelectorAll('.tas-board-top-right button,.tas-board-top-left button')].filter(e=>e.getClientRects().length);
+     return {reachable:at===lock||lock.contains(at),collision:buttons.some(button=>overlaps(r,button.getBoundingClientRect()))};
+   });
+   if(geometry)assert.deepEqual(geometry,{reachable:true,collision:false},'Native mobile tool lock has an independent lane at '+width);
+   if(index>0&&width<=400){
+    const nativeLock=editor.locator('label.ToolIcon__lock.is-mobile');
+    const locked=await nativeLock.getByTestId('toolbar-lock').isChecked();
+    for(const expected of [!locked,locked]){
+     await nativeLock.click({timeout:3000});
+     await editor.waitForFunction(value=>window.__BOARD_EDITOR.getAppState().activeTool.locked===value,expected);
+    }
+    lockWidths.add(width);
+   }
+  }
+  assert.ok(lockWidths.has(320)&&lockWidths.has(390),'Mobile lock was actually exercised on both phone widths');
   for (const width of [390,320]){
    await page.setViewportSize({width,height:844});
    const actual=await editor.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));
@@ -200,7 +235,7 @@ try {
   await page.evaluate(()=>history.back());await page.locator('[data-tas-react-shell][data-cabinet-route="home"]').waitFor();assert.equal(new URL(page.url()).searchParams.get('tas-view'),'home');
   assert.equal(allowedFonts.size>=8,true);
   assert.deepEqual(failures,[]);assert.deepEqual(fixture.failures,[]);
-  console.log('P1_BOARD_CHROME_PASS: actual canonical cabinet/editor, benign route fixtures only, 1440/390/320; untouched workspace and real services not tested');
+  console.log('P1_BOARD_CHROME_PASS: actual canonical cabinet/editor, benign route fixtures only, 1440/760/520/390/320; phone/tablet chrome 44px and unobstructed; real services not tested');
  }catch(e){console.error('P1 diagnostics',{failures,fixture:fixture.failures,boardPermits:boardRequests.length,hubActions:hubCalls.slice(0,20),url:page.url(),frames:page.frames().map(r=>r.url()),body:(await page.locator('body').innerText()).slice(0,500)});throw e;}
  finally{await context.close();}
 }finally{await launch.close();await fixture.close();}

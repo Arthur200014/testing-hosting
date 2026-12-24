@@ -1,4 +1,4 @@
-import {chooseSelect,selectValue} from "../../../../select-browser-helpers.mjs";
+import {chooseSelect} from "../../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
@@ -31,7 +31,7 @@ try{
  }
  for(const width of [320,390,768,1024,1440]){await overflow(width);if(width===390)await shot('390-homework-depth');}
  await p.locator('[data-cabinet-nav="results"]').click();
- const pupil=p.locator('.tas-results-filters').getByLabel('Ученик');await pupil.waitFor();
+ const pupil=p.locator('.tas-results-filters').getByRole('combobox',{name:'Ученик',exact:true});await pupil.waitFor();
  assert.equal(await pupil.count(),1);
  assert.equal(await p.getByRole('button',{name:'Выбрать ученика',exact:true}).count(),0);
  await p.getByRole('heading',{name:'История результатов',exact:true}).waitFor();await shot('1440-results-overview-depth');

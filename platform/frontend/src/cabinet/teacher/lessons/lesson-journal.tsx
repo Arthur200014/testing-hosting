@@ -193,7 +193,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
         <div ref={active==='journal'?node=>{tabRef.current=node;}:undefined} className="tas-lj-workspace" hidden={active!=='journal'}>
           <section className="tas-lj-panel" data-tas-surface aria-labelledby="tas-lj-people">
             <h2 id="tas-lj-people">Участники</h2>
-            <p className="tas-lj-muted">{lesson.participants.length?`Присутствовали ${attended} из ${lesson.participants.length}${notMarked?' · Не отмечено: '+notMarked:''}`:'Нет сохранённых отметок.'}</p>
+            <p className="tas-lj-muted">{!lesson.participants.length?'В журнале нет участников.':notMarked===lesson.participants.length?'Посещаемость пока не отмечена.':`Присутствовали ${attended} из ${lesson.participants.length}${notMarked?' · Не отмечено: '+notMarked:''}`}</p>
             {lesson.participants.length>0&&<ul className="tas-lj-people">
               {lesson.participants.map(row=>{
                 const named=presentation.members.find(member=>member.membershipId===row.membershipId);

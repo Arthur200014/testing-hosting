@@ -15,7 +15,7 @@
 .tas-dz :is(button,input,a):focus-visible,.tas-dz-drawer :is(button,input,a,textarea,select):focus-visible{outline:2px solid var(--tas-focus,#9ccdfb);outline-offset:3px}
 .tas-dz button.tas-dz-primary,.tas-dz-drawer button.tas-dz-primary{background:var(--tas-primary,#acd4f5);color:var(--tas-primary-ink,#172638);border-color:transparent;font-weight:700}
 .tas-dz button.tas-dz-primary:hover:not(:disabled),.tas-dz-drawer button.tas-dz-primary:hover:not(:disabled){background:var(--tas-primary-active,#b8deff)}
-.tas-dz :is(.tas-dz-tabs,.tas-dz-toolbar) button[aria-pressed=true]{background:var(--tas-selected,#2e4259);border-color:var(--tas-focus,#9ccdfb)}
+.tas-dz .tas-dz-tabs button[aria-selected=true],.tas-dz .tas-dz-toolbar button[aria-pressed=true]{background:var(--tas-selected,#2e4259);border-color:var(--tas-focus,#9ccdfb)}
 .tas-dz-tabs{display:flex;flex-wrap:wrap;gap:8px}
 .tas-dz-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:10px}
 .tas-dz-toolbar label{flex:1 1 270px;max-inline-size:490px}
@@ -75,7 +75,7 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
 .tas-dz-grade-actions{justify-content:flex-end}
 .tas-dz-grade{display:grid;gap:6px;color:var(--tas-ok,#bcedd9)}
 @media(max-width:700px){
-  .tas-dz .tas-dz-stage-tabs button{flex-direction:column;justify-content:center;text-align:center;font-size:.875rem}
+  .tas-dz .tas-dz-stage-tabs button{font-size:.875rem}
   .tas-dz button.tas-dz-card{gap:8px 12px}
   .tas-dz-card-identity{grid-column:1;grid-row:1}.tas-dz-card-task{grid-column:1;grid-row:2}.tas-dz-card-foot{grid-column:1;grid-row:3}.tas-dz-row-action{grid-column:2;grid-row:1 / 4}
 }
@@ -98,7 +98,7 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
 .tas-dz{gap:16px}
 .tas-dz .tas-dz-tabs{gap:4px 14px;border-bottom:1px solid var(--tas-line)}
 .tas-dz .tas-dz-tabs button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding-inline:5px;color:var(--tas-muted)}
-.tas-dz .tas-dz-tabs button[aria-pressed=true]{color:var(--tas-ink);background:transparent;border-color:var(--tas-accent);font-weight:700}
+.tas-dz .tas-dz-tabs button[aria-selected=true]{color:var(--tas-ink);background:transparent;border-color:var(--tas-accent);font-weight:700}
 .tas-dz [data-stage=waiting]{--dz-stage-tone:var(--tas-wait,#f0e2b9);--dz-stage-fill:var(--tas-wait-bg,#514b3c)}
 .tas-dz [data-stage=review]{--dz-stage-tone:var(--tas-review,#d8edfd);--dz-stage-fill:var(--tas-review-bg,#345874)}
 .tas-dz [data-stage=checked]{--dz-stage-tone:var(--tas-ok,#d1f4dd);--dz-stage-fill:var(--tas-ok-bg,#2b574e)}
@@ -160,3 +160,9 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
 .tas-dz-numeric-facts dt{color:var(--tas-muted)}
 .tas-dz-numeric-facts dd{margin:0;font-weight:650;overflow-wrap:anywhere;min-inline-size:0}
 .tas-dz-numeric-review summary{cursor:pointer;min-block-size:44px;padding-block:10px}
+
+/* Preserve existing visual spacing with semantic tab panels and reachable form navigation. */
+.tas-dz-tabpanel:not([hidden]){display:grid;gap:16px;min-width:0}
+.tas-dz-tabpanel:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px;border-radius:var(--tas-radius-control,14px)}
+.tas-dz-wizard-actions{position:sticky;bottom:0;z-index:1;padding-block:10px;background:var(--tas-dialog,var(--tas-surface));border-top:1px solid var(--tas-line)}
+.tas-dz-drawer-body{scroll-padding-bottom:72px}

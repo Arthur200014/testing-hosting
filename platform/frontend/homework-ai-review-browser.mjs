@@ -152,7 +152,7 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const teacher=await context(),p=await cabinet(teacher);await nav(p).click();await p.getByRole('heading',{name:'Домашние задания',exact:true}).waitFor();
  const stages=p.getByRole('navigation',{name:'Этапы сдачи'}),drawer=p.getByRole('dialog',{name:'Домашнее задание',exact:true});
- const open=async(row)=>{await button(p,'По этапам').click();await button(stages,/Сдано к проверке/).click();await p.locator('[data-tas-homework-card]').filter({hasText:row.title}).getByRole('button').click();await drawer.getByRole('heading',{name:row.title,exact:true}).waitFor();};
+ const open=async(row)=>{await p.getByRole('tab',{name:'По этапам',exact:true}).click();await button(stages,/Сдано к проверке/).click();await p.locator('[data-tas-homework-card]').filter({hasText:row.title}).getByRole('button').click();await drawer.getByRole('heading',{name:row.title,exact:true}).waitFor();};
  const close=async()=>{await button(drawer,'Закрыть').click();await drawer.waitFor({state:'hidden'});};
  const use=()=>button(drawer,'Использовать в оценке');
  const score=()=>field(drawer,'Оценка, %');const feedback=()=>drawer.getByLabel('Комментарий');
@@ -162,7 +162,7 @@ try{
  const grade=async(r)=>{const res=await response(p,'POST',root+'/grades',()=>button(drawer,'Сохранить оценку').click());return res;};
  expectReport(40,48);noOfficial();
  // Publish a second immutable rubric through the native template workflow.
- await button(p,'Шаблоны').click();const article=p.locator('article').filter({hasText:a.title});
+ await p.getByRole('tab',{name:'Шаблоны',exact:true}).click();const article=p.locator('article').filter({hasText:a.title});
  await button(article,'Критерии проверки').click();const criteria=p.getByRole('dialog',{name:'Критерии проверки',exact:true});
  await field(criteria,'Правильный числовой ответ').fill('2');await field(criteria,'Допуск').fill('0');
  const cr=await response(p,'POST',root+'/tasks/'+a.taskId+'/rubrics',()=>button(criteria,'Сохранить версию критериев').click());assert.ok(cr.ok());

@@ -47,7 +47,7 @@ let browser;try{
  const ready=p.locator('[data-tas-react-shell][data-cabinet-role=teacher]');await ready.or(button(p,'Повторить')).first().waitFor();if(await button(p,'Повторить').isVisible())await button(p,'Повторить').click();await ready.waitFor();
  await p.locator('[data-cabinet-nav=homework]').click();
  const stages=p.getByRole('navigation',{name:'Этапы сдачи'}),drawer=p.getByRole('dialog',{name:'Домашнее задание',exact:true});
- async function open(i){await button(p,'По этапам').click();await button(stages,/Сдано к проверке/).click();await p.locator('[data-tas-homework-card]').filter({hasText:'Fixture Assignment '+i}).getByRole('button').click();await drawer.getByText(sampleNames[i],{exact:true}).waitFor();}
+ async function open(i){await p.getByRole('tab',{name:'По этапам',exact:true}).click();await button(stages,/Сдано к проверке/).click();await p.locator('[data-tas-homework-card]').filter({hasText:'Fixture Assignment '+i}).getByRole('button').click();await drawer.getByText(sampleNames[i],{exact:true}).waitFor();}
  async function close(){await button(drawer,'Закрыть').click();await drawer.waitFor({state:'hidden'});}
  await open(0);assert.equal(reads.length,0);assert.equal(await drawer.getByLabel('Оценка, %',{exact:true}).inputValue(),'');
  await button(drawer,'Извлечь текст PDF').click();

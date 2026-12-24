@@ -8,6 +8,7 @@ import {DateReadout} from '../../shared/DateReadout';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
+import {RouteTabs,RouteTabPanel} from '../../shared/RouteTabs';
 import {useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import {useFloatingFilters} from '../../shared/useFloatingFilters';
 import type {FormEvent,ReactNode} from 'react';
@@ -46,6 +47,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const {data,status,cards,unavailable}=useSyncExternalStore(controller.subscribe,controller.getSnapshot,controller.getSnapshot);
   const [scope,setScope]=useState<Scope>('all'),[query,setQuery]=useState(''),[onlyLate,setOnlyLate]=useState(false);
   const [stage,setStage]=useState<Stage>('review');
+  const tabPrefix=useId();
   const panelRef=useRef<HTMLElement>(null);useSectionMotion(scope==='all'?scope+':'+stage:scope,panelRef,{kind:'panel'});useReadReveal(status,panelRef);
   const [pages,setPages]=useState<Record<string,number>>({});
   const [adminExpanded,setAdminExpanded]=useState(false),[mobileFilters,setMobileFilters]=useState(false);
@@ -177,6 +179,8 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     </button>
   </li>;
   const checklist=scope==='all'||stages.some(s=>s.id===scope);
+  const scopeTab=scope==='templates'||scope==='external'||scope==='history'?scope:'all';
+  const sections=tabs.filter(t=>(!nested||t.id==='all'||t.id==='templates')&&!(controller.restricted&&t.id==='external'));
   const templateRows=data.nativeTasks.filter(r=>searchHit(r.title,r.prompt));
   const catalogRows=data.catalog.filter(r=>searchHit(r.name,String(r.taskNumber)));
   const history=data.submissions.filter(r=>searchHit(data.students.find(s=>s.membershipId===r.membershipId)?.studentName??'Ученик',
@@ -186,8 +190,9 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     {!templateOnly&&<>
     <header className="tas-dz-header"><div><h1>{nested?'ДЗ занятия':'Домашние задания'}</h1><p>{nested?'Только работы, связанные с этим занятием.':'Назначайте задания и проверяйте ответы учеников.'}</p></div>
       {!readonly&&<button ref={mainAction} className="tas-dz-primary" type="button" disabled={status==='loading'} onClick={()=>begin()}>Назначить ДЗ</button>}</header>
-    <nav className="tas-dz-tabs" aria-label="Разделы домашних заданий">{tabs.filter(t=>(!nested||t.id==='all'||t.id==='templates')&&!(controller.restricted&&t.id==='external')).map(t=>
-      <button type="button" key={t.id} aria-pressed={t.id===scope||t.id==='all'&&checklist} onClick={()=>selectScope(t.id)}>{t.label}</button>)}</nav>
+    <RouteTabs prefix={tabPrefix} tabs={sections} active={scopeTab} select={selectScope} label="Разделы домашних заданий" className="tas-dz-tabs"/>
+    {sections.map(t=><RouteTabPanel key={t.id} prefix={tabPrefix} tab={t.id} active={t.id===scopeTab} className="tas-dz-tabpanel">
+    {t.id===scopeTab&&<>
     {status==='ready'&&checklist&&<nav className="tas-dz-stage-tabs" aria-label="Этапы сдачи">
         {stages.map(s=><button type="button" key={s.id} data-stage={s.id} aria-pressed={stage===s.id} aria-controls="tas-dz-current-stage" onClick={()=>setStage(s.id)}>
           <span className="tas-dz-stage-label">{s.name}<small> · назначений</small></span><span className="tas-dz-stage-count" aria-label={`Назначений: ${shown.filter(c=>c.stage===s.id).length}`}>{shown.filter(c=>c.stage===s.id).length}</span>
@@ -231,6 +236,8 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
         <p>{data.students.find(s=>s.membershipId===r.membershipId)?.studentName||'Ученик'} · {date(r.completedAt)}{r.isLate?' · с опозданием':''}</p></div><strong>{r.scorePercent}%</strong></article>)}
       {!history.length&&!unavailable.includes('submissions')&&<p className="tas-dz-empty" data-tas-read-state="empty">Сдач пока нет.</p>}{pager(history.length,'history')}
     </section>}
+    </>}
+    </RouteTabPanel>)}
     </>}
     {templateOnly&&!dialog&&<Drawer close={close} busy={false} label="Создать шаблон">{status==='error'?<p role="alert" data-tas-read-state="error">Не удалось загрузить список программ. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>:<p role="status" data-tas-read-state="loading">Загружаем форму…</p>}</Drawer>}
     {dialog?.kind==='detail'&&<Drawer close={close} busy={busy} label="Домашнее задание">
@@ -302,14 +309,13 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
 function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   draft:Draft;controller:TeacherHomeworkController;disabled:boolean;busy:boolean;retry:boolean;edit:(delta:Partial<Draft>)=>void;submit:(e:FormEvent)=>void;
 }){
-  const [search,setSearch]=useState(''),[validation,setValidation]=useState('');
+  const [validation,setValidation]=useState('');
   const touched=useRef(false),heading=useRef<HTMLHeadingElement>(null);
   const {data}=controller.getSnapshot();
   const options=audiences(data,draft.recipientKind);
   const scoped=controller.lesson;
   const scopedPupils=scoped?lessonAudience(data,scoped):[];
   const recipient=draftRecipient(data,draft,scoped);
-  const list=options.filter(r=>r.id===draft.recipientId||r.label.toLocaleLowerCase('ru').includes(search.trim().toLocaleLowerCase('ru')));
   const tasks=draft.mode==='external'
     ?data.catalog.filter(t=>t.isActive&&t.programId===recipient?.programId).map(t=>({id:t.id,label:t.name,prompt:''}))
     :data.nativeTasks.filter(t=>t.programId===recipient?.programId).map(t=>({id:t.id,label:t.title,prompt:t.prompt}));
@@ -355,12 +361,11 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
         onChange={event=>change({lessonMemberIds:event.currentTarget.checked?[...(draft.lessonMemberIds??[]),pupil.membershipId]:(draft.lessonMemberIds??[]).filter(id=>id!==pupil.membershipId)})}/>{pupil.studentName}</label>)}
         {!scopedPupils.length&&<p>Нет доступных участников занятия.</p>}
         {(draft.lessonMemberIds?.length??0)>0&&!correctRecipient&&<p className="tas-dz-muted">Выберите участников одной программы.</p>}</>:<>
-      <label><span>Тип получателя</span><TasSelect value={draft.recipientKind} onChange={e=>{setSearch('');change({recipientKind:e.currentTarget.value as RecipientKind,recipientId:''});}}>
+      <label><span>Тип получателя</span><TasSelect value={draft.recipientKind} onChange={e=>change({recipientKind:e.currentTarget.value as RecipientKind,recipientId:''})}>
         {!controller.restricted&&<option value="student">Ученик</option>}<option value="individual">Индивидуальный класс</option><option value="group">Группа</option>
       </TasSelect></label>
-      <label><span>Поиск получателя</span><input type="search" value={search} onChange={e=>{touched.current=true;setSearch(e.currentTarget.value);}}/></label>
       <label><span>Получатель</span><TasSelect aria-label="Получатель" required value={draft.recipientId} onChange={e=>change({recipientId:e.currentTarget.value})}>
-        <option value="">Выберите получателя</option>{list.map(r=><option key={r.id} value={r.id} disabled={r.disabled}>{r.label}{r.reason?' · '+r.reason:''}</option>)}
+        <option value="">Выберите получателя</option>{options.map(r=><option key={r.id} value={r.id} disabled={r.disabled}>{r.label}{r.reason?' · '+r.reason:''}</option>)}
       </TasSelect></label></>}
     </fieldset>}
     {step===2&&<fieldset disabled={disabled}>
