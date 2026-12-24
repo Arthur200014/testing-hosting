@@ -111,7 +111,7 @@ jobs:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
           node platform/frontend/ocr-assets/build.mjs
-          dotnet run --project platform/tests/PrintedOcrAssets.Proof/PrintedOcrAssets.Proof.csproj -- platform/frontend/ocr-assets-dist
+          dotnet run --project platform/tests/PrintedOcrAssets.Proof/PrintedOcrAssets.Proof.csproj -- "$GITHUB_WORKSPACE/platform/frontend/ocr-assets-dist"
           cd platform/frontend
           node --test homework-printed-ocr.test.mjs
           node homework-printed-ocr-browser.mjs
