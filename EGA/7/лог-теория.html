@@ -704,6 +704,10 @@ body{
 <script>
 /* ═══════════ УТИЛИТЫ ═══════════ */
 const $=id=>document.getElementById(id);
+const tasMode=new URLSearchParams(location.search).get('tas')==='1';
+let earlyTasEvent=null,tasScopeEpoch=0;
+function captureTasEvent(event){if(earlyTasEvent||event.source!==parent||!['https://arthur200014-testing-hosting-8c4e.twc1.net','http://127.0.0.1:18081'].includes(event.origin)||event.data?.type!=='tas:interactive-channel'||event.data.protocolVersion!==1||event.ports?.length!==1)return;earlyTasEvent=event;}
+if(tasMode)window.addEventListener('message',captureTasEvent);
 function K(el,tex){ if(!el)return; try{katex.render(tex,el,{throwOnError:false});}catch(e){el.textContent=tex;} }
 const pow=(a,n)=>Math.round(Math.pow(a,n));
 
@@ -715,8 +719,8 @@ window.GuideLocal={
   stations:{},applying:false,onPatch:null,
   patch(patch){ if(!this.applying&&typeof this.onPatch==='function')this.onPatch(patch); },
   defaultState(){
-    const order=['3-2','2-5','5-7','7-9'].sort(()=>Math.random()-.5);
-    return {done:[],s1:{a:2,n:0},s2:{n:0,touched:0},s3:{A:null,B:null,OP:null},s4:{k:0},s5:{a:null},s6:{order,placed:[]},s7:{solved:{},hint:'Тащи жетон на карточку.',tip:'Начни с тех, где основание и число — соседи по лестнице.'}};
+    const order=tasMode?['2-5','7-9','3-2','5-7']:['3-2','2-5','5-7','7-9'].sort(()=>Math.random()-.5);
+    return {done:[],s1:{a:2,n:0},s2:{n:0,touched:0},s3:{A:null,B:null,OP:null},s4:{k:0},s5:{a:null},s6:{order,placed:[]},s7:tasMode?{solved:[],hintKind:'idle',question:null,tip:null,reset:false}:{solved:{},hint:'Тащи жетон на карточку.',tip:'Начни с тех, где основание и число — соседи по лестнице.'}};
   },
   applyState(state){
     if(!state)return; this.applying=true;
@@ -729,7 +733,7 @@ window.GuideLocal={
 function sharedPatch(patch){ window.GuideLocal.patch(patch); }
 function sharedThrottle(key,fn,wait=80){
   sharedThrottle.timers=sharedThrottle.timers||{};
-  clearTimeout(sharedThrottle.timers[key]);sharedThrottle.timers[key]=setTimeout(fn,wait);
+  clearTimeout(sharedThrottle.timers[key]);const actionScope=tasScopeEpoch;sharedThrottle.timers[key]=setTimeout(()=>{if(!tasMode||tasScopeEpoch===actionScope)fn()},wait);
 }
 
 /* универсальный «тащить» */
@@ -866,7 +870,7 @@ const Snd=(()=>{
   return {start,stop,sfx,toggle(){on?stop():start();},get on(){return on;}};
 })();
 $('muBtn').onclick=()=>Snd.toggle();
-document.addEventListener('pointerdown',function once(){ if(!Snd.on) Snd.start(); document.removeEventListener('pointerdown',once); },{once:true});
+document.addEventListener('pointerdown',function once(){ if(!tasMode&&!Snd.on) Snd.start(); document.removeEventListener('pointerdown',once); },{once:true});
 
 /* ═══════════ ПРОГРЕСС ═══════════ */
 const STATIONS=[
@@ -977,12 +981,17 @@ window.GuideProgress={applyDone(ids){done.clear();(ids||[]).forEach(x=>done.add(
 (function(){
   const VALS=[{k:'0',t:'0'},{k:'1',t:'1'},{k:'2',t:'2'},{k:'3',t:'3'},{k:'4',t:'4'},{k:'5',t:'5'},{k:'6',t:'6'},{k:'32',t:'32'},{k:'-1',t:'-1'}];
   const QS=[{q:'\\log_7 1=\\ ?',a:'0',tip:'Стоишь на земле — ни одного шага не сделал.'},{q:'\\log_9 9=\\ ?',a:'1',tip:'Один шаг — и ты ровно на основании.'},{q:'\\log_3 81=\\ ?',a:'4',tip:'Лестница с шагом 3: 3, 9, 27, 81 — считай ступеньки.'},{q:'\\log_2 8+\\log_2 4=\\log_2\\ ?',a:'32',tip:'Этажи сложились (3+2), значит числа перемножились: 8·4.'},{q:'\\log_5 250-\\log_5 2=\\ ?',a:'3',tip:'Разность логов = логарифм частного: 250:2=125=5³.'},{q:'\\log_2 8^{2}=\\ ?',a:'6',tip:'Стопка из 2 копий по 3 этажа: 2·3.'},{q:'\\dfrac{\\log_3 32}{\\log_3 2}=\\ ?',a:'5',tip:'Дробь свернулась в log₂32 — линейка с шагом 2, стена 32.'},{q:'\\log_{\\sqrt{5}}25=\\ ?',a:'4',tip:'Линейка вдвое короче ⇒ шагов вдвое больше: 2·log₅25.'}];
-  const grid=$('s7grid'),toks=$('s7toks');let solved={},hint='Тащи жетон на карточку.',tip='Начни с тех, где основание и число — соседи по лестнице.';
+  const grid=$('s7grid'),toks=$('s7toks');let solved={},hint='Тащи жетон на карточку.',tip='Начни с тех, где основание и число — соседи по лестнице.',wireHint='idle',wireQuestion=null,wireTip=null;
+  function publishPractice(reset=false){sharedPatch({s7:tasMode?{solved:Object.keys(solved).map(Number),hintKind:wireHint,question:wireQuestion,tip:wireTip,reset}:{solved,hint,tip}});}
   function build(){grid.innerHTML='';QS.forEach((o,i)=>{const c=document.createElement('div');c.className='qcard';c.id='q7c'+i;c.innerHTML=`<span class="qq"></span><span class="drop dz" data-i="${i}">?</span>`;grid.appendChild(c);const q=c.querySelector('.qq');try{katex.render(o.q,q,{throwOnError:false});}catch(e){q.textContent=o.q;}});render();}
   function render(){let score=0;QS.forEach((o,i)=>{const c=$('q7c'+i),z=c&&c.querySelector('.drop');if(!c||!z)return;const v=solved[i];c.classList.toggle('ok',v!=null);if(v!=null){score++;z.classList.remove('dz');z.innerHTML='';const s=document.createElement('span');z.appendChild(s);try{katex.render(v,s,{throwOnError:false});}catch(e){s.textContent=v;}}else{z.classList.add('dz');z.textContent='?';}});$('s7sc').textContent=score+' / '+QS.length;$('s7hint').textContent=hint;$('s7tip').textContent=tip;if(score===QS.length)complete('s7');}
-  build();VALS.forEach(v=>{const t=document.createElement('div');t.className='tok grab';toks.appendChild(t);try{katex.render(v.t,t,{throwOnError:false});}catch(e){t.textContent=v.t;}drag(t,{onDrop(z){const i=z.dataset.i;if(i===undefined)return;const card=$('q7c'+i);if(card.classList.contains('ok'))return;if(QS[i].a===v.k){solved[i]=v.t;hint='✅ Верно! '+QS[i].tip;Snd.sfx('ok');if(Object.keys(solved).length===QS.length)hint='🏆 Все восемь! Огр доволен и даже почти улыбнулся.';render();sharedPatch({s7:{solved,hint,tip}});}else{shake(card);Snd.sfx('err');hint='❌ Не то. Подсказка: '+QS[i].tip;tip=QS[i].tip;render();sharedPatch({s7:{solved,hint,tip}});}}});});
-  $('s7reset').onclick=()=>{solved={};hint='Тащи жетон на карточку.';tip='Начни с тех, где основание и число — соседи по лестнице.';build();sharedPatch({s7:{solved,hint,tip}});};
-  window.GuideLocal.stations.s7={apply(s){solved=s.solved&&typeof s.solved==='object'?{...s.solved}:{};hint=s.hint||'Тащи жетон на карточку.';tip=s.tip||'Начни с тех, где основание и число — соседи по лестнице.';build();},get(){return{solved:{...solved},hint,tip}}};
+  build();VALS.forEach(v=>{const t=document.createElement('div');t.className='tok grab';toks.appendChild(t);try{katex.render(v.t,t,{throwOnError:false});}catch(e){t.textContent=v.t;}drag(t,{onDrop(z){const i=z.dataset.i;if(i===undefined)return;const card=$('q7c'+i);if(card.classList.contains('ok'))return;if(QS[i].a===v.k){solved[i]=v.t;wireHint='correct';wireQuestion=+i;hint='✅ Верно! '+QS[i].tip;Snd.sfx('ok');if(Object.keys(solved).length===QS.length){hint='🏆 Все восемь! Огр доволен и даже почти улыбнулся.';wireHint='complete';wireQuestion=null;}render();publishPractice();}else{shake(card);Snd.sfx('err');hint='❌ Не то. Подсказка: '+QS[i].tip;tip=QS[i].tip;wireHint='error';wireQuestion=wireTip=+i;render();publishPractice();}}});});
+  $('s7reset').onclick=()=>{solved={};hint='Тащи жетон на карточку.';tip='Начни с тех, где основание и число — соседи по лестнице.';wireHint='idle';wireQuestion=wireTip=null;build();publishPractice(true);};
+  window.GuideLocal.stations.s7={apply(s){
+   if(tasMode){solved=Object.fromEntries((s.solved||[]).map(i=>[i,QS[i].a]));wireHint=s.hintKind;wireQuestion=s.question;wireTip=s.tip;
+    hint=wireHint==='complete'?'🏆 Все восемь! Огр доволен и даже почти улыбнулся.':wireHint==='correct'?'✅ Верно! '+QS[wireQuestion].tip:wireHint==='error'?'❌ Не то. Подсказка: '+QS[wireQuestion].tip:'Тащи жетон на карточку.';
+    tip=wireTip===null?'Начни с тех, где основание и число — соседи по лестнице.':QS[wireTip].tip;
+   }else{solved=s.solved&&typeof s.solved==='object'?{...s.solved}:{};hint=s.hint||'Тащи жетон на карточку.';tip=s.tip||'Начни с тех, где основание и число — соседи по лестнице.';}build();},get(){return{solved:{...solved},hint,tip}}};
 })();
 
 /* ═══════════ ПУЗЫРЬКИ ═══════════ */
@@ -1017,6 +1026,7 @@ const statePath='state',membersPath='members',padsPath='pads',epochPath='pads/bo
 const HOST_SAVE_KEY=`${APP}:host`,STUDENT_SAVE_KEY=`${APP}:student`,TOOLBAR_POSITION_KEY=`${APP}:toolbar`,CLIENT_ID_KEY=`${APP}:client`;
 let lessonPromise=null,data=null,realtime=null,transport=null,ink=null,cursor=null,presence=null;
 function prepareSharedLesson(){
+ if(tasMode)throw Error('Авторизация выполняется только в TAS');
  if(!lessonPromise){
   const base=location.protocol==='file:'?'https://arthur200014.github.io/testing-hosting/shared/interactive/v1/':'../../shared/interactive/v1/';
   lessonPromise=import(base+'interactive-lesson-runtime.js').then(({createInteractiveLessonRuntime})=>{
@@ -1040,7 +1050,7 @@ function prepareSharedLesson(){
 const $=id=>document.getElementById(id);const clone=o=>JSON.parse(JSON.stringify(o));
 function deepMerge(a,b){const out=(a&&typeof a==='object'&&!Array.isArray(a))?{...a}:{};for(const[k,v]of Object.entries(b||{})){out[k]=(v&&typeof v==='object'&&!Array.isArray(v))?deepMerge(out[k],v):clone(v);}return out;}
 function uuid(){return crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)}
-let clientId=sessionStorage.getItem(CLIENT_ID_KEY);if(!clientId){clientId='c-'+uuid();sessionStorage.setItem(CLIENT_ID_KEY,clientId)}
+let clientId=tasMode?'tas':sessionStorage.getItem(CLIENT_ID_KEY);if(!clientId){clientId='c-'+uuid();sessionStorage.setItem(CLIENT_ID_KEY,clientId)}
 let role='',participantId='',participantName='',connected=false,lastState=null,memberPath=null,unsubs=[],activeMembers={},cancelWaiting=null;
 const modal=$('lessonModal'),body=$('lessonModalBody'),msg=$('lessonMessage');
 function openModal(){modal.classList.remove('hidden');modal.setAttribute('aria-hidden','false')}
@@ -1178,28 +1188,28 @@ async function changeIdentity(){
  }
  await disconnect();roleHome();openModal();
 }
-$('lessonFab').onclick=()=>{roleHome();openModal()};$('lessonClose').onclick=closeModal;$('lessonPeople').onclick=participantsView;$('lessonIdentity').onclick=changeIdentity;
+$('lessonFab').onclick=()=>{if(!tasMode){roleHome();openModal()}};$('lessonClose').onclick=closeModal;$('lessonPeople').onclick=()=>{if(!tasMode)participantsView()};$('lessonIdentity').onclick=()=>{if(!tasMode)void changeIdentity()};
 
 /* ---------- Общая доска ---------- */
 const layers=new Map(),cursorEls=new Map();let boardEpoch=0,boardCache={},tool='off',drawing=null,lastPoint=null,lastSend=0,localRev=new Map();
 document.querySelectorAll('[data-board-anchor]').forEach(anchor=>{const id=anchor.dataset.boardAnchor,svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('shared-board-layer');svg.dataset.anchor=id;anchor.appendChild(svg);layers.set(id,svg);const c=document.createElement('div');c.className='teacher-cursor hidden';anchor.appendChild(c);cursorEls.set(id,c);svg.addEventListener('pointerdown',boardDown);svg.addEventListener('pointermove',boardMove);svg.addEventListener('pointerup',boardUp);svg.addEventListener('pointercancel',boardUp);});
-function setBoardTool(t){tool=t;layers.forEach(svg=>svg.classList.toggle('active',connected&&(t==='pen'||t==='eraser')));$('toolPen').classList.toggle('on',t==='pen');$('toolEraser').classList.toggle('on',t==='eraser');$('toolOff').classList.toggle('on',t==='off');}
+function setBoardTool(t){if(tasMode&&t!=='off'&&!tasAdapter?.canInk())return;tool=t;layers.forEach(svg=>svg.classList.toggle('active',connected&&(t==='pen'||t==='eraser')));$('toolPen').classList.toggle('on',t==='pen');$('toolEraser').classList.toggle('on',t==='eraser');$('toolOff').classList.toggle('on',t==='off');}
 $('toolPen').onclick=()=>setBoardTool('pen');$('toolEraser').onclick=()=>setBoardTool('eraser');$('toolOff').onclick=()=>setBoardTool('off');
 function pointIn(svg,e){const r=svg.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}}
-function boardDown(e){if(!connected)return;const svg=e.currentTarget,p=pointIn(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id='s-'+uuid();drawing={id,anchorId:svg.dataset.anchor,authorId:participantId,name:participantName,color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoards();ink.set(id,drawing).catch(()=>{});}else if(tool==='eraser')eraseAt(svg,p,p);e.preventDefault();}
-function boardMove(e){if(!connected||(tool!=='pen'&&tool!=='eraser'))return;const svg=e.currentTarget,p=pointIn(svg,e);if(!(e.buttons&1)&&!drawing)return;if(tool==='pen'&&drawing){const q=drawing.points[drawing.points.length-1],r=svg.getBoundingClientRect();if(Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height)<2)return;drawing.points.push(p);drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoards();if(performance.now()-lastSend>55){lastSend=performance.now();ink.set(drawing.id,clone(drawing)).catch(()=>{});}}else if(tool==='eraser'){eraseAt(svg,lastPoint||p,p);}lastPoint=p;e.preventDefault();}
+function boardDown(e){if(!connected||tasMode&&!tasAdapter?.canInk())return;const svg=e.currentTarget,p=pointIn(svg,e);svg.setPointerCapture(e.pointerId);lastPoint=p;if(tool==='pen'){const id=tasMode?tasAdapter.newStrokeId():'s-'+uuid();drawing={id,anchorId:svg.dataset.anchor,authorId:participantId,name:participantName,color:$('toolColor').value,width:+$('toolWidth').value,points:[p],done:false,epoch:boardEpoch,rev:1,updatedAt:Date.now()};localRev.set(id,1);boardCache[id]=clone(drawing);renderBoards();ink.set(id,drawing).catch(()=>{});}else if(tool==='eraser')eraseAt(svg,p,p);e.preventDefault();}
+function boardMove(e){if(!connected||tasMode&&!tasAdapter?.canInk()||(tool!=='pen'&&tool!=='eraser'))return;const svg=e.currentTarget,p=pointIn(svg,e);if(!(e.buttons&1)&&!drawing)return;if(tool==='pen'&&drawing){const q=drawing.points[drawing.points.length-1],r=svg.getBoundingClientRect();if(Math.hypot((p.x-q.x)*r.width,(p.y-q.y)*r.height)<2)return;drawing.points.push(p);drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);renderBoards();if(performance.now()-lastSend>55){lastSend=performance.now();ink.set(drawing.id,clone(drawing)).catch(()=>{});}}else if(tool==='eraser'){eraseAt(svg,lastPoint||p,p);}lastPoint=p;e.preventDefault();}
 function boardUp(){if(drawing){drawing.done=true;drawing.rev++;drawing.updatedAt=Date.now();localRev.set(drawing.id,drawing.rev);boardCache[drawing.id]=clone(drawing);ink.set(drawing.id,clone(drawing)).catch(()=>{});drawing=null;}lastPoint=null;}
-function applyPads(pads){const epoch=+pads.boardEpoch||0;if(epoch!==boardEpoch){boardEpoch=epoch;drawing=null;}const incoming=pads.strokes||{},merged={};for(const[id,s]of Object.entries(incoming)){if(!s||+s.epoch!==boardEpoch)continue;const lr=localRev.get(id)||0;if(s.authorId===participantId&&lr>(+s.rev||0)&&boardCache[id])merged[id]=boardCache[id];else merged[id]=s;}for(const[id,s]of Object.entries(boardCache)){if(s&&s.authorId===participantId&&+s.epoch===boardEpoch&&(localRev.get(id)||0)>(+(incoming[id]?.rev||0)))merged[id]=s;}boardCache=merged;renderBoards();}
+function applyPads(pads){const epoch=+pads.boardEpoch||0;if(tasMode){if(epoch!==boardEpoch){drawing=null;localRev.clear()}boardEpoch=epoch;boardCache=pads.strokes||{};renderBoards();return}if(epoch!==boardEpoch){boardEpoch=epoch;drawing=null;}const incoming=pads.strokes||{},merged={};for(const[id,s]of Object.entries(incoming)){if(!s||+s.epoch!==boardEpoch)continue;const lr=localRev.get(id)||0;if(s.authorId===participantId&&lr>(+s.rev||0)&&boardCache[id])merged[id]=boardCache[id];else merged[id]=s;}for(const[id,s]of Object.entries(boardCache)){if(s&&s.authorId===participantId&&+s.epoch===boardEpoch&&(localRev.get(id)||0)>(+(incoming[id]?.rev||0)))merged[id]=s;}boardCache=merged;renderBoards();}
 function renderBoards(){layers.forEach((svg,anchorId)=>{const r=svg.getBoundingClientRect();svg.innerHTML='';for(const s of Object.values(boardCache)){if(!s||s.anchorId!==anchorId||+s.epoch!==boardEpoch||!Array.isArray(s.points)||!s.points.length)continue;const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.dataset.stroke=s.id;path.setAttribute('stroke',s.color||'#e8551e');path.setAttribute('stroke-width',String(s.width||4));path.setAttribute('d',s.points.map((p,i)=>(i?'L':'M')+(p.x*r.width).toFixed(1)+' '+(p.y*r.height).toFixed(1)).join(' '));svg.appendChild(path);}})}
 window.addEventListener('resize',renderBoards);
 function distPointSeg(px,py,ax,ay,bx,by){const vx=bx-ax,vy=by-ay,wx=px-ax,wy=py-ay,c1=vx*wx+vy*wy;if(c1<=0)return Math.hypot(px-ax,py-ay);const c2=vx*vx+vy*vy;if(c2<=c1)return Math.hypot(px-bx,py-by);const t=c1/c2,qx=ax+t*vx,qy=ay+t*vy;return Math.hypot(px-qx,py-qy)}
-function eraseAt(svg,a,b){const r=svg.getBoundingClientRect(),radius=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(radius*.55))),samples=[];for(let i=0;i<=steps;i++){const t=i/steps;samples.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}const victims=[];for(const[id,s]of Object.entries(boardCache)){if(!s||s.anchorId!==svg.dataset.anchor||+s.epoch!==boardEpoch||!s.points?.length)continue;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j],ax=p.x*r.width,ay=p.y*r.height,bx=q.x*r.width,by=q.y*r.height;for(const z of samples){if(distPointSeg(z.x,z.y,ax,ay,bx,by)<=radius+(+s.width||4)/2){hit=true;break}}}if(hit)victims.push(id)}victims.forEach(id=>{const backup=boardCache[id];delete boardCache[id];renderBoards();ink.remove(id).catch(()=>{boardCache[id]=backup;renderBoards()})});}
+function eraseAt(svg,a,b){const r=svg.getBoundingClientRect(),radius=14,steps=Math.max(1,Math.ceil(Math.hypot((b.x-a.x)*r.width,(b.y-a.y)*r.height)/(radius*.55))),samples=[];for(let i=0;i<=steps;i++){const t=i/steps;samples.push({x:(a.x+(b.x-a.x)*t)*r.width,y:(a.y+(b.y-a.y)*t)*r.height})}const victims=[];for(const[id,s]of Object.entries(boardCache)){if(!s||s.anchorId!==svg.dataset.anchor||+s.epoch!==boardEpoch||!s.points?.length||tasMode&&!tasAdapter?.mayErase(id))continue;let hit=false;for(let j=1;j<s.points.length&&!hit;j++){const p=s.points[j-1],q=s.points[j],ax=p.x*r.width,ay=p.y*r.height,bx=q.x*r.width,by=q.y*r.height;for(const z of samples){if(distPointSeg(z.x,z.y,ax,ay,bx,by)<=radius+(+s.width||4)/2){hit=true;break}}}if(hit)victims.push(id)}victims.forEach(id=>{const backup=boardCache[id];delete boardCache[id];renderBoards();ink.remove(id).catch(()=>{boardCache[id]=backup;renderBoards()})});}
 $('toolUndo').onclick=()=>{const own=Object.values(boardCache).filter(s=>s&&s.authorId===participantId&&+s.epoch===boardEpoch).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));if(own[0])ink.remove(own[0].id).catch(()=>{})};
-$('toolClear').onclick=async()=>{if(role!=='teacher')return;await transport.transaction(epochPath,v=>(+v||0)+1)};
+$('toolClear').onclick=async()=>{if(tasMode){if(tasAdapter?.canInk()&&(tasAdapter.teacher||tasAdapter.stream()==='personal'))await tasAdapter.drawing.clear().catch(()=>{});return}if(role!=='teacher')return;await transport.transaction(epochPath,v=>(+v||0)+1)};
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&connected){e.preventDefault();$('toolUndo').click()}});
 
 /* ---------- Панель доски локальна ---------- */
-const toolbar=$('boardToolbar'),handle=$('boardHandle');let dragBar=null;function saveToolbar(){localStorage.setItem(TOOLBAR_POSITION_KEY,JSON.stringify({left:toolbar.style.left,top:toolbar.style.top,bottom:toolbar.style.bottom,collapsed:toolbar.classList.contains('collapsed')}))}const tb=readJson(localStorage.getItem(TOOLBAR_POSITION_KEY));if(tb){if(tb.left)toolbar.style.left=tb.left;if(tb.top){toolbar.style.top=tb.top;toolbar.style.bottom='auto'}if(tb.bottom)toolbar.style.bottom=tb.bottom;if(tb.collapsed)toolbar.classList.add('collapsed')}
+const toolbar=$('boardToolbar'),handle=$('boardHandle');let dragBar=null;function saveToolbar(){if(tasMode)return;localStorage.setItem(TOOLBAR_POSITION_KEY,JSON.stringify({left:toolbar.style.left,top:toolbar.style.top,bottom:toolbar.style.bottom,collapsed:toolbar.classList.contains('collapsed')}))}const tb=tasMode?null:readJson(localStorage.getItem(TOOLBAR_POSITION_KEY));if(tb){if(tb.left)toolbar.style.left=tb.left;if(tb.top){toolbar.style.top=tb.top;toolbar.style.bottom='auto'}if(tb.bottom)toolbar.style.bottom=tb.bottom;if(tb.collapsed)toolbar.classList.add('collapsed')}
 handle.addEventListener('pointerdown',e=>{if(e.target.tagName==='BUTTON')return;const r=toolbar.getBoundingClientRect();dragBar={dx:e.clientX-r.left,dy:e.clientY-r.top};handle.setPointerCapture(e.pointerId)});handle.addEventListener('pointermove',e=>{if(!dragBar)return;toolbar.style.left=Math.max(4,Math.min(innerWidth-toolbar.offsetWidth-4,e.clientX-dragBar.dx))+'px';toolbar.style.top=Math.max(4,Math.min(innerHeight-toolbar.offsetHeight-4,e.clientY-dragBar.dy))+'px';toolbar.style.bottom='auto'});handle.addEventListener('pointerup',()=>{dragBar=null;saveToolbar()});$('boardCollapse').onclick=()=>{toolbar.classList.toggle('collapsed');$('boardCollapse').textContent=toolbar.classList.contains('collapsed')?'+':'−';saveToolbar()};
 
 /* ---------- Курсор только учителя ---------- */
@@ -1209,7 +1219,53 @@ function cursorPayload(e){
  return {anchorId:anchor.dataset.boardAnchor,x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,at:Date.now()};
 }
 function renderTeacherCursor(c){hideAllCursors();if(!c||!c.anchorId||Date.now()-(c.at||0)>2500)return;const el=cursorEls.get(c.anchorId);if(!el)return;el.style.left=(Math.max(0,Math.min(1,c.x))*100)+'%';el.style.top=(Math.max(0,Math.min(1,c.y))*100)+'%';el.classList.remove('hidden');clearTimeout(renderTeacherCursor.timer);renderTeacherCursor.timer=setTimeout(()=>el.classList.add('hidden'),1600)}function hideAllCursors(){cursorEls.forEach(e=>e.classList.add('hidden'))}
+let tasAdapter=null;
 setBoardTool('off');
+if(tasMode){
+ const targets=[...document.querySelectorAll('[data-board-anchor]')];targets.forEach(el=>{el.inert=true});
+ for(const id of ['lessonFab','lessonModal','lessonOnline','lessonPeople','lessonIdentity']){const el=$(id);el.hidden=true;el.inert=true;el.style.display='none'}
+ $('lessonMini').classList.remove('hidden');$('lessonRole').textContent='Подключение к TAS…';
+ const notice=document.createElement('span');notice.dataset.tasStatus='';notice.setAttribute('role','status');notice.textContent='TAS · Восстанавливаем урок…';$('lessonMini').append(notice);
+ const choices=document.createElement('span');choices.hidden=true;choices.style.display='none';$('lessonMini').append(choices);
+ let timer=null,inflight=null,sendTask=null,queued={},lastView=null,busy=false,failed=false,mergePatch=null;
+ const labels={syncing:'TAS · Восстанавливаем урок…',ready:'TAS · Сохранено',pending:'TAS · Сохранение…',offline:'TAS · Нет связи',conflict:'TAS · Не сохранено',blocked:'TAS · Доступ закрыт',closed:'TAS · Урок закрыт'};
+ function reflect(){
+  const allowed=!!tasAdapter?.canWrite(),canInk=!!tasAdapter?.canInk();targets.forEach(el=>{el.inert=!allowed});
+  $('boardToolbar').classList.toggle('hidden',!canInk);$('toolClear').style.display=canInk&&(tasAdapter.teacher||tasAdapter.stream()==='personal')?'':'none';
+  if(!canInk){drawing=null;setBoardTool('off')}
+  for(const button of choices.querySelectorAll('button'))button.setAttribute('aria-pressed',String(tasAdapter?.stream()===button.dataset.scope));
+ }
+ function renderState(state,force=false){
+  const view=mergePatch(mergePatch(state,inflight||{}),queued),keys=['done','s1','s2','s3','s4','s5','s6','s7'];
+  const diff=Object.fromEntries(keys.filter(k=>force||!lastView||JSON.stringify(lastView[k])!==JSON.stringify(view[k])).map(k=>[k,view[k]]));
+  lastView=clone(view);window.GuideLocal.applyState(diff);reflect();
+ }
+ let lastStatus='syncing';function status(){notice.textContent=['blocked','closed','offline'].includes(lastStatus)?labels[lastStatus]:failed?'TAS · Не сохранено':lastStatus==='ready'&&(timer!==null||inflight||Object.keys(queued).length)?labels.pending:tasAdapter?.inspection&&lastStatus==='ready'?'TAS · Только просмотр':labels[lastStatus]||labels.syncing;}
+ async function flush(){
+  if(timer!==null){clearTimeout(timer);timer=null}if(sendTask)return sendTask;if(inflight||!tasAdapter?.canWrite()||!Object.keys(queued).length)return;
+  const keys=Object.keys(queued).slice(0,2);inflight=Object.fromEntries(keys.map(k=>[k,queued[k]]));for(const k of keys)delete queued[k];status();
+  sendTask=(async()=>{try{await tasAdapter.action({type:'patch',patch:inflight});}catch{failed=true;queued={};}finally{inflight=null;sendTask=null;if(failed){lastView=null;renderState(tasAdapter.read(),true);}status();}})();
+  await sendTask;if(Object.keys(queued).length&&tasAdapter.canWrite())return flush();
+ }
+ for(const [which,label] of [['shared','Общий экран'],['personal','Свой экран']]){
+  const button=document.createElement('button');button.type='button';button.dataset.scope=which;button.textContent=label;
+  button.onclick=async()=>{if(busy||!tasAdapter||tasAdapter.stream()===which)return;busy=true;tasScopeEpoch++;
+   do{await flush()}while(tasAdapter.canWrite()&&(inflight||Object.keys(queued).length));if(inflight||Object.keys(queued).length){busy=false;return;}
+   drawing=null;localRev.clear();lastView=null;setBoardTool('off');tasAdapter.choose(which);reflect();busy=false;};choices.append(button);
+ }
+ void(async()=>{try{
+  const [{acceptTasLessonChannel},{createLogTheoryTasAdapter,validLogTheoryAction,mergeLogTheoryPatch}]=await Promise.all([import('../../shared/interactive/v1/tas-lesson-channel.mjs'),import('../../shared/interactive/v1/log-theory-tas-adapter.mjs')]);mergePatch=mergeLogTheoryPatch;
+  window.removeEventListener('message',captureTasEvent);const channel=await acceptTasLessonChannel({initialEvent:earlyTasEvent});earlyTasEvent=null;
+  role=channel.role;participantId=role==='teacher'?'teacher':'student-'+channel.session.participantSlot;participantName=role==='teacher'?'Учитель':'Ученик '+channel.session.participantSlot;$('lessonRole').textContent='TAS · '+participantName;
+  tasAdapter=createLogTheoryTasAdapter({channel,createState:()=>({...window.GuideLocal.defaultState(),boardEpoch:0}),onState:value=>renderState(value),onCursor:renderTeacherCursor,onError(){failed=true;connected=!!tasAdapter?.canWrite();status();reflect()},onStatus(value){lastStatus=value.state;connected=['ready','pending','conflict'].includes(lastStatus);if(!connected)tasScopeEpoch++;status();reflect();if(connected&&Object.keys(queued).length)void flush();}});
+  ink={set:(id,value)=>tasAdapter.drawing.set(id,value),remove:id=>tasAdapter.drawing.updateMany({[id]:null})};tasAdapter.drawing.subscribeSnapshot(snap=>applyPads({boardEpoch:tasAdapter.read().boardEpoch,strokes:snap.val()}));
+  window.GuideLocal.onPatch=patch=>{if(patch.s2)patch={...patch,s2:{...patch.s2,touched:Math.min(3,patch.s2.touched)}};
+   if(busy||!tasAdapter.canWrite()||!validLogTheoryAction({type:'patch',patch}))return;
+   failed=false;queued=mergePatch(queued,patch);if(lastView)lastView=mergePatch(lastView,patch);status();if(timer===null)timer=setTimeout(()=>{timer=null;void flush()},80);};
+  if(!tasAdapter.teacher&&!tasAdapter.inspection&&channel.session.mode!=='personal'){choices.hidden=false;choices.style.display='inline-flex'}
+  window.addEventListener('pointermove',e=>{if(tool!=='off')return;const v=cursorPayload(e);if(v)tasAdapter.cursor(v.x,v.y,Date.now(),v.anchorId)},{passive:true});window.addEventListener('pagehide',()=>tasAdapter.close(),{once:true});reflect();status();
+ }catch{window.removeEventListener('message',captureTasEvent);try{earlyTasEvent?.ports?.[0]?.close()}catch{}connected=false;notice.textContent='Не удалось подтвердить урок в TAS. Вернитесь в кабинет.';reflect()}})();
+}
 </script>
 
 </body>
