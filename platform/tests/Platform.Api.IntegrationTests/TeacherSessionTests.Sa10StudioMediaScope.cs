@@ -33,11 +33,11 @@ public sealed partial class TeacherSessionTests
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             db.WorkspaceMemberships.Add(new WorkspaceMembership
                 { Id=member,WorkspaceId=owner.WorkspaceId,TeacherUserId=authorUser.TeacherId,Role="teacher" });
-            var a=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupilA,ct);
-            var b=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupilB,ct);
+            var membershipA=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupilA,ct);
+            var membershipB=await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pupilB,ct);
             db.TeacherClasses.AddRange(
-                new TeacherClass{Id=classA,WorkspaceId=owner.WorkspaceId,RequestId=Guid.NewGuid(),StudentMembershipId=pupilA,StudentId=a.StudentId,Title="Media class A"},
-                new TeacherClass{Id=classB,WorkspaceId=owner.WorkspaceId,RequestId=Guid.NewGuid(),StudentMembershipId=pupilB,StudentId=b.StudentId,Title="Media class B"});
+                new TeacherClass{Id=classA,WorkspaceId=owner.WorkspaceId,RequestId=Guid.NewGuid(),StudentMembershipId=pupilA,StudentId=membershipA.StudentId,Title="Media class A"},
+                new TeacherClass{Id=classB,WorkspaceId=owner.WorkspaceId,RequestId=Guid.NewGuid(),StudentMembershipId=pupilB,StudentId=membershipB.StudentId,Title="Media class B"});
             await db.SaveChangesAsync(ct);
         }
         using var own=factory.CreateClient(); using var author=factory.CreateClient();
