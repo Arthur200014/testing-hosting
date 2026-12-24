@@ -39,7 +39,7 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
    if(activeKey)popover.current?.focus({preventScroll:true});
  },[activeKey]);
  const {width,height:h}=size, narrow=width<530;
- const left=narrow?34:52,right=width-(narrow?27:40),top=29,bottom=h-38;
+ const left=narrow?35:53,right=width-(narrow?29:41),top=26,bottom=h-42;
  const start=groups[0]?.day??0, stop=groups.at(-1)?.day??0, span=stop-start;
  const x=(day:number)=>span?left+(day-start)/span*(right-left):(left+right)/2;
  const y=(value:number)=>bottom-value/Math.max(1,max)*(bottom-top);
@@ -50,8 +50,8 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
  const label=(p:ChartPoint,short=true)=>monthly?formatResultMonth(p.when):formatResultDate(p.when,short);
  const show=[] as Group[];
  for(const g of groups){
-   if(show.length&&x(g.day)-x(show[show.length-1].day)<(narrow?57:77))continue;
-   if(g.day!==stop&&right-x(g.day)<(narrow?52:70)&&groups.length>1)continue;
+   if(show.length&&x(g.day)-x(show[show.length-1].day)<(narrow?63:85))continue;
+   if(g.day!==stop&&right-x(g.day)<(narrow?56:76)&&groups.length>1)continue;
    show.push(g);
  }
  if(groups.length&&show.at(-1)?.day!==stop)show.push(groups.at(-1)!);
@@ -89,8 +89,8 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
    {count?<><svg width="100%" height={h} viewBox={'0 0 '+width+' '+h} aria-hidden="true">
      {grid.map(value=><g key={value}><path d={'M '+left+' '+y(value)+' H '+right} vectorEffect="non-scaling-stroke" className={'tas-results-grid-line'+(value===0?' tas-results-grid-zero':'')}/><text x="0" y={y(value)+4} className="tas-results-chart-axis">{text(value)}</text></g>)}
      {groups.length>1?<DataLine motionKey={motionKey} dataRevision={JSON.stringify(points.map(p=>[p.id,p.when,p.value]))+':'+max} points={series} fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>:null}
-     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={h-12} className="tas-results-chart-axis">{label(g.points[0])}</text>)}
-     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={y(g.value)-16} className="tas-results-chart-value">{text(g.value)}</text>)}
+     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={h-13} className="tas-results-chart-axis">{label(g.points[0])}</text>)}
+     {show.map(g=><text key={g.key} textAnchor="middle" x={x(g.day)} y={y(g.value)-(g.points.length>1?16:11)} className="tas-results-chart-value">{text(g.value)}</text>)}
    </svg>
    {groups.map(g=>{
      const list=g.points.length>1||!onSelect;
@@ -106,10 +106,10 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
    {active?<div ref={popover} className="tas-results-chart-choice" id={disclosureId} tabIndex={-1}
        role="group" aria-label={groupName(active)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();dismiss();}}}>
        <header><strong>{groupName(active)}</strong><button type="button" className="tas-action-icon" aria-label="Свернуть точку графика" title="Свернуть" onClick={dismiss}><ActionIcon name="close"/></button></header>
-       {onSelect?<ul className="tas-results-evidence">{active.points.map(p=><li key={p.id}><button className="tas-results-work-link" type="button" onClick={()=>onSelect(p)}>{p.label}<ActionIcon name="open"/></button></li>)}</ul>:null}
+       {onSelect?<ul className="tas-results-evidence">{active.points.map(p=><li key={p.id}><button className="tas-results-text-button" type="button" aria-label={p.label} onClick={()=>onSelect(p)}>{p.label}<span aria-hidden="true"> ↗</span></button></li>)}</ul>:null}
    </div>:null}
    <div className="tas-results-chart-foot">
-   {count?<details className="tas-results-chart-data"><summary>Данные графика · {count}{count===1?<small>Динамики пока нет</small>:null}</summary><table><thead><tr><th scope="col">Дата</th><th scope="col">{monthly?'Месяц':'Работа'}</th><th scope="col">Результат</th></tr></thead><tbody>{points.map(p=><tr key={p.id}><td>{label(p,false)}</td><td>{onSelect?<button className="tas-results-work-link" type="button" onClick={()=>onSelect(p)}>{p.label}<ActionIcon name="open"/></button>:p.label}{p.count?' · оценённых попыток: '+p.count:''}</td><td>{result(p.value)}</td></tr>)}</tbody></table></details>:null}
+   {count?<details className="tas-results-chart-data"><summary>Данные графика · {count}{count===1?<small>Динамики пока нет</small>:null}</summary><table><thead><tr><th scope="col">Дата</th><th scope="col">{monthly?'Месяц':'Работа'}</th><th scope="col">Результат</th></tr></thead><tbody>{points.map(p=><tr key={p.id}><td>{label(p,false)}</td><td>{onSelect?<button className="tas-results-text-button" type="button" aria-label={p.label} onClick={()=>onSelect(p)}>{p.label}<span aria-hidden="true"> ↗</span></button>:p.label}{p.count?' · оценённых попыток: '+p.count:''}</td><td>{result(p.value)}</td></tr>)}</tbody></table></details>:null}
    </div>
  </div>;
 }

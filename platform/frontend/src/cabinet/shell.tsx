@@ -106,7 +106,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
     <div className="tas-cab-menu-backdrop" aria-hidden="true" onClick={closeMenu}/>
     <aside ref={sidebar} className="tas-cab-sidebar" data-tas-structural="rail" data-expanded={modalMenu} role={modalMenu?'dialog':undefined} aria-modal={modalMenu||undefined} aria-label={modalMenu?'Основное меню':undefined}>
       <div className="tas-cab-brand-row">
-        {items.some(i=>i.id==='home'&&!i.disabled)?<button type="button" className="tas-cab-brand" aria-label="TAS — главная" onClick={e=>choose('home',e.detail===0)}><span className="tas-cab-mark"><Icon name="brandMark" kind="nav"/></span><span><b>TAS</b><small>{brandName}</small></span></button>:<span className="tas-cab-brand"><span className="tas-cab-mark"><Icon name="brandMark" kind="nav"/></span><span><b>TAS</b><small>{brandName}</small></span></span>}
+        {items.some(i=>i.id==='home'&&!i.disabled)?<button type="button" className="tas-cab-brand" aria-label="TAS — главная" onClick={e=>choose('home',e.detail===0)}><span className="tas-cab-mark"><CabinetIcon name="learningPath"/></span><span><b>TAS</b><small>{brandName}</small></span></button>:<span className="tas-cab-brand"><span className="tas-cab-mark"><CabinetIcon name="learningPath"/></span><span><b>TAS</b><small>{brandName}</small></span></span>}
         <button type="button" ref={menuToggle} className="tas-cab-menu" aria-label={modalMenu?'Свернуть меню':'Открыть меню'} aria-controls={navId} aria-expanded={modalMenu} onClick={()=>modalMenu?closeMenu():setExpanded(true)}><CabinetIcon name={modalMenu?'close':'menu'}/></button>
       </div>
       <div ref={sidebarBody} id={navId} className="tas-cab-sidebar-body" aria-hidden={compact&&!expanded||undefined}>
@@ -123,6 +123,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
       </div>
     </aside>
     <main id={mainId} className="tas-cab-main" ref={content} tabIndex={-1} aria-label={title}>
+      <div className="tas-cab-crumb"><span>{brandName}</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
       {children}
     </main>
   </div>;

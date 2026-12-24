@@ -69,7 +69,7 @@ try{
  assert.equal(await del.getByRole('button',{name:'Отмена'}).isDisabled(),true);
  await del.getByRole('button',{name:'Повторить'}).click();await del.waitFor({state:'hidden'});
  const deletes=await page.evaluate(()=>window.calls.filter(c=>c.path?.endsWith('/delete')));assert.equal(deletes.length,2);assert.deepEqual(deletes[0],deletes[1]);assert.equal(deletes[0].path,'materials/m/delete');assert.equal(deletes[0].payload.expectedRevision,8);
- await page.getByRole('heading',{name:'Библиотека'}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Библиотека');
+ await page.getByRole('heading',{name:'Библиотека',exact:true}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Библиотека');
  assert.deepEqual(errors,[]);
  console.log('PASS: assigned lesson recording isolation, ACL source callback, locked lesson create/edit revision, return/all context, material unlink protection, move/folder create, single delete confirmation, Cancel/Escape zero writes and scoped same-request retry; synthetic memory only.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -71,7 +71,7 @@
   margin-inline:calc(-1 * var(--tas-modal-pad));
   padding:14px var(--tas-modal-pad);
   border-bottom:1px solid var(--tas-line);
-  background:var(--tas-note-surface,var(--tas-dialog-background));
+  background:var(--tas-dialog-background);
 }
 [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :nth-last-child(1 of :not(.tas-action-tooltip)) {padding-bottom:14px}
 [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > form {margin:0;padding:0;min-block-size:0;grid-auto-rows:max-content;align-content:start}
@@ -110,11 +110,15 @@
   [data-tas-appearance][data-theme-id] .tas-dz-drawer-body {scroll-padding-block-end:118px}
 }
 
-/* All cabinet themes share a light document. Named scroll areas still
-   use their theme tokens above. */
+/* The document's own scrollbar remains visible, but must not be a white
+   track beside a dark cabinet. Keep the two color-scheme families scoped
+   to cabinets only; route scroll regions above use the precise theme. */
 html:has([data-tas-appearance][data-theme-id]) {
   scrollbar-width:thin;
-  scrollbar-color:#747783 #f1f1f3;
+  scrollbar-color:#91a5b4 #172736;
+}
+html:has([data-tas-appearance]:is([data-theme-id=copper],[data-theme-id=pearl],[data-theme-id=rose],[data-theme-id=lavender],[data-theme-id=frost],[data-theme-id=sage],[data-theme-id=sand])) {
+  scrollbar-color:#8b9299 #eeeeef;
 }
 /* A native modal makes the background inert. Freeze only the document for
    these open cabinet dialogs so wheel/touch cannot create a second page scroll. */

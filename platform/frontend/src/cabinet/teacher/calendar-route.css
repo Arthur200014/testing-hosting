@@ -9,7 +9,6 @@
 .tas-day-timeline{display:grid;grid-template-columns:58px minmax(0,1fr);height:1920px;padding-top:4px}
 .tas-day-axis{display:grid;grid-template-rows:repeat(24,1fr);position:relative;font-size:.8rem;color:var(--tas-muted);font-variant-numeric:tabular-nums}
 .tas-day-grid{display:grid;grid-template-rows:repeat(96,minmax(0,1fr));position:relative;isolation:isolate;background:var(--tas-surface-soft);border-radius:14px;min-width:0}
-.tas-day-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .tas-day-route .tas-day-slot{border:0;border-bottom:1px solid var(--tas-line);border-radius:0;background:transparent;min-height:0;padding:0;position:relative;text-align:left;width:100%;font-size:.75rem}
 .tas-day-route .tas-day-slot:nth-child(4n+1){border-top:1px solid var(--tas-hour-line)}
 .tas-day-route .tas-day-slot span{opacity:0;position:absolute;left:8px;top:-.65em;background:var(--tas-surface);border-radius:8px;padding:2px 6px;z-index:1}
@@ -24,8 +23,8 @@
 .tas-day-event span{font-size:.75rem;color:var(--tas-muted)}
 .tas-day-route .tas-day-rule{border-style:dashed}
 .tas-day-dialog{max-height:90vh;width:min(620px,calc(100% - 24px));padding:24px;border:1px solid var(--tas-line);border-radius:24px;background:var(--tas-dialog,var(--tas-surface));color:var(--tas-ink);font-family:var(--tas-font)}
-.tas-day-dialog::backdrop{background:var(--tas-overlay,rgb(0 0 0/.45))}
-.tas-day-route h1{font-family:var(--tas-font-heading,var(--tas-font));font-variant-numeric:lining-nums tabular-nums}.tas-day-dialog h2{font-size:1.5rem}
+.tas-day-dialog::backdrop{background:rgb(0 0 0/.45)}
+.tas-day-route h1{font-family:var(--tas-font);font-variant-numeric:lining-nums tabular-nums}.tas-day-dialog h2{font-size:1.5rem}
 .tas-day-dialog form,.tas-day-dialog fieldset{display:grid;gap:16px;margin:0;padding:0;border:0;min-width:0}
 .tas-day-dialog form{margin-top:20px}
 .tas-day-dialog label{display:grid;gap:6px;min-width:0}
@@ -38,17 +37,16 @@
 
 /* Continuous timeline; explicit today jump doesn't change the quarter-hour grid. */
 .tas-day-route .tas-day-controls [role=group],.tas-period-controls [role=group]{display:flex;flex-wrap:wrap;gap:4px}
-:is(.tas-day-controls,.tas-period-controls)>[role=group][aria-label="Режим календаря"] :is(button:not([aria-pressed=true])){background:transparent}
-.tas-period-controls>[role=group] button[aria-pressed=true]{background:var(--tas-selected);border-color:var(--tas-accent);font-weight:650}
 .tas-day-now{position:absolute;height:2px;inset-inline:0;pointer-events:none;z-index:1}
-.tas-day-now-label{position:absolute;z-index:1;right:3px;transform:translateY(-45%);padding:3px 4px;border:1px solid var(--tas-calendar-today,var(--tas-accent));border-radius:6px;color:var(--tas-calendar-today,var(--tas-accent));background:var(--tas-dialog,var(--tas-surface));font-size:.72rem;font-weight:700;line-height:1;pointer-events:none}
+.tas-day-now-label{position:absolute;right:4px;transform:translateY(-45%);padding:2px 6px;border-radius:6px;color:var(--tas-ink);background:var(--tas-surface);font-size:.75rem;line-height:1;pointer-events:none}
 .tas-day-dialog[open]{display:flex;flex-direction:column;max-height:min(90dvh,900px);overflow:hidden;padding:0;box-sizing:border-box}
 .tas-day-dialog>header{flex:0 0 auto;padding:18px 24px;border-bottom:1px solid var(--tas-line)}
 .tas-day-dialog>form{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:0;margin:0;padding:0}
 .tas-day-form-scroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:20px 24px}
 .tas-day-planner-state{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .tas-day-planner-state p{margin:0;color:var(--tas-muted)}
-.tas-home-plan-notice{margin:0 0 12px;padding:8px 12px;border:1px solid var(--tas-surface-edge);border-radius:var(--tas-radius-md,14px);background:var(--tas-surface-soft);color:var(--tas-ink)}
+.tas-home-plan-notice{margin:0 0 12px;color:var(--tas-ink)}
+.tas-day-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .tas-day-dialog .tas-day-member{display:grid;grid-template-columns:20px minmax(0,1fr);justify-content:start;align-items:center;gap:12px;padding:6px 10px;border:1px solid var(--tas-line);border-radius:12px;cursor:pointer}
 .tas-day-dialog .tas-day-member input[type=checkbox]{width:18px;height:18px;min-width:0;min-height:0;margin:0;padding:0;justify-self:start;accent-color:var(--tas-accent)}
 .tas-day-dialog .tas-day-member span{min-width:0;text-align:left}
@@ -78,7 +76,7 @@
 /* Hour bands and quiet minor ticks support visual scanning. The 24-hour
    canonical summary is independent of the platform's native date picker. */
 .tas-day-route .tas-day-slot{border-bottom-color:color-mix(in srgb,var(--tas-line) 38%,transparent)}
-.tas-day-route .tas-day-slot:nth-child(4n){border-bottom-color:var(--tas-control-border,var(--tas-hour-line))}
+.tas-day-route .tas-day-slot:nth-child(4n){border-bottom-color:var(--tas-hour-line)}
 .tas-day-route .tas-day-event{border-inline-start:3px solid var(--tas-lesson-accent,var(--tas-calendar-event,var(--tas-accent)))}
 .tas-day-now{background:var(--tas-calendar-today,var(--tas-accent))}
 .tas-day-when{display:grid;gap:8px;padding:12px;border:1px solid var(--tas-line);border-radius:14px;background:var(--tas-surface-soft)}

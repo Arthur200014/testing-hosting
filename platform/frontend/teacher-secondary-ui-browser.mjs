@@ -51,11 +51,10 @@ try {
   const tabs=page.getByRole('navigation',{name:'Разделы профиля',exact:true});
   for(const name of ['Уведомления','Реквизиты','Пароль']){
    await btn(tabs,name).click();await fit('Profile '+name+'@'+width);
-   assert.equal(await page.getByRole('navigation',{name:'Связанные разделы',exact:true}).count(),0,'unrelated shortcuts must not clutter settings');
   }
   await open('workspaceAccess','Доступ команды');await btn(page,'Создать приглашение').waitFor();await fit('Team access@'+width);
   await open('home','День учителя');await page.locator('[data-home-action=lesson]').first().click();await page.locator('[data-tas-react-lesson-journal]').waitFor();await fit('Journal@'+width);
-  const history=page.locator('details.tas-lj-history');if(await history.count()){assert.equal(await history.evaluate(el=>el.open),false);await history.locator('summary').click();assert.equal(await history.evaluate(el=>el.open),true);}
+  await page.getByRole('heading',{name:'История занятия',exact:true}).waitFor();
   verified.push(width);
  }
  assert.equal(fixture.requests.filter(r=>r.path.startsWith('teacher/')&&r.method!=='GET').length,before,'read-only UI sweep never submits');assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);

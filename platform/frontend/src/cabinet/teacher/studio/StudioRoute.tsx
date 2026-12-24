@@ -2,7 +2,6 @@ import {StudioGenerationDialog} from './StudioGenerationDialog';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
-import {Icon} from '../../shared/Icon';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import {useNativeDialog} from '../../shared/useNativeDialog';
@@ -17,7 +16,6 @@ import {StudioHistory} from './StudioHistory';
 import {StudioSharedTeacherLauncher} from './StudioSharedTeacherLauncher';
 import {TeacherStudioLiveRoute} from './TeacherStudioLiveRoute';
 import {studioSessionId} from '../../shared/studio/location';
-import './studio-entry.css';
 
 type ReadState<T>={status:'loading'}|{status:'ready';value:T}|{status:'error';message:string};
 type Draft={id:string;document:StudioDocument;draftRevision:number;latestVersion:number|null};
@@ -53,15 +51,15 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  return <>
   <header className="tas-studio-actions">
    <div><h1>TAS Studio</h1><p>Соберите интерактивный урок по своему предмету.</p></div>
+   {state.status==='ready'&&<div className="tas-studio-actions">
+    <section aria-label="Цель урока" className="tas-studio-actions">
+     <Button variant="primary" aria-label="Новый урок" onClick={()=>onNew('explain')}>Объяснить · Новый урок</Button>
+     <Button aria-label="Сгенерировать урок" onClick={onGenerate}>Потренировать · Сгенерировать урок</Button>
+     <Button aria-label="Настроить сопоставление" onClick={()=>onNew('check')}>Проверить понимание</Button>
+    </section>
+    <section aria-label="Предметные примеры"><Button aria-label="Урок с параметром" onClick={()=>onNew('parameter')}>Математика · Урок с параметром</Button></section>
+   </div>}
   </header>
-  {state.status==='ready'&&<section aria-label="Цель урока" className="tas-studio-start">
-   <h2>С чего начнём?</h2>
-   <div className="tas-studio-goals">
-    <article data-studio-purpose="explain"><Icon name="classes"/><h3>Объяснить</h3><p>Добавьте объяснение и материалы к новой теме.</p><Button variant="primary" onClick={()=>onNew('explain')}>Новый урок</Button></article>
-    <article data-studio-purpose="practice"><Icon name="learningPath"/><h3>Потренировать</h3><p>Создайте упражнение из своих примеров. Подходит для любого предмета.</p><Button onClick={onGenerate}>Сгенерировать урок</Button></article>
-    <article data-studio-purpose="check"><Icon name="results"/><h3>Проверить понимание</h3><p>Предложите ученику соединить понятия с примерами или определениями.</p><Button onClick={()=>onNew('check')}>Настроить сопоставление</Button></article>
-   </div>
-  </section>}
   {state.status==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
   {state.status==='error'&&<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
   {state.status==='ready'&&<section data-tas-surface aria-label="Ваши уроки" className="tas-studio-panel">
@@ -79,7 +77,6 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
     <Button disabled={current+1>=pages} onClick={()=>onPage(current+1)} aria-label="Следующая страница уроков">Следующие</Button>
    </nav>}
   </section>}
-  {state.status==='ready'&&<section data-tas-surface className="tas-studio-panel tas-studio-subject" aria-label="Предметные примеры"><div><h2>Для математики</h2><p>Готовый пример урока с графиком и вопросом.</p></div><Button onClick={()=>onNew('parameter')}>Урок с параметром</Button></section>}
  </>;
 }
 

@@ -1,4 +1,4 @@
-.tas-period-route h1,.tas-period-route h2{font-family:var(--tas-font-heading,var(--tas-font));font-variant-numeric:lining-nums tabular-nums;margin:0;line-height:1.2}
+.tas-period-route h1,.tas-period-route h2{font-family:var(--tas-font);font-variant-numeric:lining-nums tabular-nums;margin:0;line-height:1.2}
 .tas-period-route h1{font-size:clamp(1.7rem,3vw,2.4rem)}
 .tas-period-route h2{font-size:1.2rem}
 .tas-period-route p,.tas-period-route small{color:var(--tas-muted)}
@@ -29,11 +29,11 @@
 .tas-period-month-scroll{overflow:auto;overscroll-behavior:contain}
 .tas-period-month-grid{display:grid;gap:4px}
 .tas-period-month-cell{min-height:112px;border:1px solid var(--tas-line);border-radius:12px;padding:4px;display:grid;align-content:start;gap:4px}
-.tas-period-month-cell.is-selected{border-color:var(--tas-accent);box-shadow:inset 3px 0 var(--tas-accent);background:var(--tas-surface-soft)}
+.tas-period-month-cell.is-selected{border-color:var(--tas-accent)}
 .tas-period-month-cell>div{display:flex;justify-content:space-between}
 .tas-period-route .tas-period-month-cell button{padding:4px 6px;font-size:.8rem}
 .tas-period-route .tas-period-preview{display:grid;text-align:left;min-width:0;max-width:100%;overflow:hidden}
-.tas-period-weekday{position:sticky;top:0;z-index:1;text-align:center;color:var(--tas-muted);padding:8px;background:var(--tas-surface)}
+.tas-period-weekday{text-align:center;color:var(--tas-muted);padding:8px}
 @media(max-width:1100px){.tas-period-layout{grid-template-columns:minmax(0,1fr)}}
 
 /* Seven equal weekday columns on wide teacher desktops. Keep horizontal
@@ -55,7 +55,7 @@
 .tas-period-month-grid{grid-template-columns:repeat(7,minmax(100px,1fr));min-width:720px}
 @media(hover:none){.tas-period-month-cell:not(.is-selected) .tas-period-month-add{visibility:hidden}}
 @media(max-width:600px){.tas-period-week-scroll{max-height:68dvh}.tas-period-side{padding:10px}.tas-period-month-cell{min-height:100px}}
-@media(max-width:900px),(pointer:coarse){.tas-period-month-scroll{max-height:min(67dvh,620px)}}
+@media(max-width:900px),(pointer:coarse){.tas-period-month-scroll{max-height:min(67dvh,620px)}.tas-period-weekday{position:sticky;top:0;z-index:1;background:var(--tas-surface)}}
 .tas-period-week-head,.tas-period-week-head>span,.tas-period-axis{background:var(--tas-dialog,var(--tas-surface))}
 .tas-period-week-head>div>button{white-space:nowrap;font-size:.81rem}
 .tas-period-route .tas-period-event{background:var(--tas-lesson-surface,var(--tas-dialog,var(--tas-surface)))}
@@ -104,4 +104,3 @@
 @container(max-width:350px){.tas-period-week-nav>div{grid-template-columns:repeat(4,minmax(0,1fr))}}
 
 .tas-period-route .tas-period-month-cell>div>button:first-child:not([aria-pressed=true],[aria-current=date]):not(:hover,:focus-visible){background:transparent;border-color:transparent}
-.tas-period-route .tas-period-month-cell>div>button[aria-current=date]{font-weight:750;color:var(--tas-calendar-today,var(--tas-accent));border-color:var(--tas-calendar-today,var(--tas-accent))}

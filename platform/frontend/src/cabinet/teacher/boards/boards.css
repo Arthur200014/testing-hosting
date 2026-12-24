@@ -12,15 +12,14 @@
 .tas-board-index button:not(:disabled):hover{background:var(--tas-selected)}
 .tas-board-index button:disabled{opacity:.55}
 .tas-board-index :is(button,input,select):focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
-.tas-board-index .tbc-primary{display:inline-flex;align-items:center;gap:6px;color:var(--tas-ink);background:var(--tas-surface-soft)}
-.tas-board-index .tbc-primary:not(:disabled):hover{background:var(--tas-selected)}
+.tas-board-index .tbc-primary:not(:disabled){background:var(--tas-primary);color:var(--tas-primary-ink)}
 .tbc-message,.tbc-card{padding:clamp(14px,2.3vw,24px);background:var(--tas-surface);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);overflow-wrap:anywhere}
 .tbc-message button{margin-inline-start:.35em}
 .tbc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;list-style:none;padding:0;margin:0}
-.tbc-card{display:flex;min-width:0;min-height:132px;flex-direction:column;align-items:start;gap:12px}
+.tbc-card{display:flex;min-width:0;min-height:175px;flex-direction:column;align-items:start;gap:12px}
 .tbc-card .tbc-primary{margin-block-start:auto}
 .tbc-label{display:flex;align-items:center;gap:8px}
-.tbc-label>svg{box-sizing:content-box;width:24px;height:24px;padding:8px;border-radius:var(--tas-radius-control);color:var(--tas-accent);background:var(--tas-library-surface,var(--tas-selected));flex-shrink:0}
+.tbc-label svg{color:var(--tas-accent);flex-shrink:0}
 .tbc-pager{justify-content:end;align-items:center}
 .tbc-pager p{margin-inline-end:auto}
 @media(max-width:1100px){.tbc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}

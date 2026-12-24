@@ -1,131 +1,172 @@
-.tas-home-route{width:100%;max-inline-size:1650px;margin-inline:auto;gap:clamp(16px,1.8vw,26px);--home-pad:clamp(16px,1.75vw,26px);--home-review:var(--tas-review,#563977);--home-wait:var(--tas-wait,#613e21);--home-ok:var(--tas-ok,#235b41)}
-.tas-home-route :where(h1,h2){font-family:var(--tas-font-heading,Georgia,serif);font-weight:700;line-height:1.13;letter-spacing:-.026em;margin:0;overflow-wrap:anywhere}
-.tas-home-route h1{font-size:clamp(2rem,4vw,4rem)}
-.tas-home-route h2{font-size:clamp(1.25rem,2.1vw,1.9rem)}
-.tas-home-route p{margin:0}
-.tas-home-hero,.tas-home-panel-head,.tas-home-more,.tas-home-actions,.tas-home-day-nav,.tas-home-panel footer{display:flex;align-items:center;gap:8px;min-width:0}
-.tas-home-hero{justify-content:space-between;align-items:end;gap:12px 24px;flex-wrap:wrap}
-.tas-home-hero-note,.tas-home-message,.tas-home-caption,.tas-home-scope{color:var(--tas-muted,#685f53);line-height:1.45}
-.tas-home-route .tas-home-hero-note{margin-top:7px}
-.tas-home-kicker{display:flex;align-items:center;gap:8px;color:var(--tas-muted,#685f53);font-size:.875rem;line-height:1.35;font-weight:650}
-.tas-home-hero .tas-home-kicker{margin:0 0 8px}
-.tas-home-route .tas-action-glyph{width:1.04em;height:1.04em;flex:none}
-.tas-home-actions{flex-wrap:wrap}
-.tas-home-route button{border-radius:var(--tas-radius-control,13px);line-height:1.2}
-.tas-home-route button:is(.tas-home-primary,.tas-home-secondary,.tas-home-ghost,.tas-home-review-jump){display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 13px;font-weight:700}
-.tas-home-route button.tas-home-secondary{background:var(--tas-surface,#fffcf8)}
-.tas-home-route button.tas-home-ghost{background:transparent;border-color:transparent;color:var(--tas-accent,#9b2f26)}
-.tas-home-route button:is(.tas-home-secondary,.tas-home-ghost,.tas-action-icon):hover:not(:disabled){background:var(--tas-selected,#fae5de)}
-.tas-home-route button.tas-home-primary:hover:not(:disabled){filter:brightness(.93)}
-.tas-home-route button.tas-home-review-jump{display:none}
-.tas-home-route .tas-home-link{background:none;border-color:transparent;color:inherit;text-decoration:underline;padding-inline:5px}
-.tas-home-agenda-grid,.tas-home-body-grid,.tas-home-work-grid{display:grid;min-width:0;gap:clamp(14px,1.5vw,24px)}
-.tas-home-agenda-grid{grid-template-columns:minmax(0,1.87fr) minmax(0,1fr)}
-.tas-home-body-grid{grid-template-columns:minmax(0,1.23fr) minmax(0,1fr);align-items:start}
-.tas-home-panel{min-width:0;display:grid;gap:12px;align-content:start;padding:var(--home-pad);border-radius:var(--tas-radius-panel,24px);border:1px solid var(--tas-surface-edge,#e7ddd0);background:var(--tas-surface,#fffcf8)}
-.tas-home-onboarding button{justify-self:start}
-[data-tas-appearance][data-theme-id] .tas-home-route .tas-home-focus[data-tas-surface],.tas-home-route .tas-home-focus[data-tas-surface]{background:var(--tas-home-next-bg,#f3d9c6);color:var(--tas-home-next-ink,#2b251e);border-color:var(--tas-home-next-line,transparent)}
-.tas-home-focus{position:relative;isolation:isolate;overflow:hidden;min-height:clamp(220px,19vw,286px);align-content:center}
-.tas-home-focus-identity{position:relative;z-index:1;display:grid;min-width:0;gap:7px;width:66%}
-.tas-home-focus .tas-home-kicker,.tas-home-focus .tas-home-focus-caption{color:var(--tas-home-next-muted,#604a3d);font-size:.85rem}
-.tas-home-focus h2{font-family:var(--tas-font,system-ui,sans-serif);font-size:clamp(1.25rem,2vw,1.7rem);font-weight:750;line-height:1.15;letter-spacing:-.015em}
-.tas-home-focus-time,.tas-home-plan-total>.tas-data-number,.tas-home-count{font-family:var(--tas-font-heading,Georgia,serif);font-variant-numeric:lining-nums tabular-nums;font-weight:750;letter-spacing:-.03em}
-.tas-home-focus-time{font-size:clamp(2rem,4vw,3.7rem);line-height:1.04;margin-block:7px 2px}
-.tas-home-focus-time span{font-family:var(--tas-font,system-ui,sans-serif);font-size:.54em;white-space:nowrap;font-weight:600}
-.tas-home-focus-dot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
-.tas-home-focus .tas-home-focus-action{margin-top:9px}
-.tas-home-route .tas-home-focus-action button.tas-home-primary{background:var(--tas-home-next-button,#ae382d);color:var(--tas-home-next-button-ink,#fff);border-color:transparent}
-.tas-home-route .tas-home-focus-action button:focus-visible{outline-color:var(--tas-home-next-ink,var(--tas-focus,#682d23))}
-.tas-home-art{position:absolute;z-index:0;right:2%;bottom:-1%;width:min(35%,250px);height:auto;pointer-events:none}
-.tas-home-route .tas-home-plan[data-tas-surface]{background:var(--tas-home-plan-surface,#e6ecd8);color:var(--tas-home-plan-ink,#31452a);border-color:var(--tas-home-plan-line,#cbd4bc);align-content:stretch;grid-template-rows:auto 1fr auto}
-.tas-home-plan h2{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;font-family:var(--tas-font,system-ui,sans-serif);font-size:clamp(1.05rem,1.55vw,1.35rem);letter-spacing:-.02em}
-.tas-home-plan h2 .tas-action-glyph{width:22px;height:22px}
-.tas-home-plan-total{display:flex;align-items:baseline;gap:8px;align-self:center;line-height:1}
-.tas-home-plan-total>.tas-data-number{font-size:clamp(2.2rem,5vw,3.9rem)}
-.tas-home-plan-progress{display:grid;gap:8px}
-.tas-home-plan-segments{display:flex;gap:5px}
-.tas-home-plan-segments span{height:7px;flex:1;background:var(--tas-home-plan-line,#cbd4bc);border-radius:4px}
-.tas-home-plan-segments [data-completed=true]{background:var(--tas-home-plan-fill,#506646)}
-.tas-home-plan .tas-data-progress-track{display:block;position:relative;height:7px;border-radius:5px;background:var(--tas-home-plan-line,#cbd4bc);overflow:hidden}
-.tas-home-plan .tas-data-progress-track i{display:block;height:100%;background:var(--tas-home-plan-fill,#506646);border-radius:5px}
-.tas-home-plan-caption{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap;font-size:.81rem}
-.tas-home-panel-head{justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
-.tas-home-panel-head .tas-home-caption{font-size:.875rem;margin-top:3px}
-.tas-home-agenda>.tas-home-panel-head .tas-home-ghost svg,.tas-home-work-grid footer .tas-home-ghost svg{order:2}
-.tas-home-day-nav{justify-self:start;border-radius:var(--tas-radius-control,13px);font-size:.85rem;color:var(--tas-muted,#685f53)}
-.tas-home-day-nav .tas-action-icon{background:transparent;border-color:transparent}
-.tas-home-day-nav>span{display:inline-flex;align-items:center;min-height:44px;font-weight:650}
-.tas-home-timeline,.tas-home-work-list{list-style:none;padding:0;margin:0;display:grid;gap:3px;min-width:0}
-.tas-home-timeline li+li{border-top:1px solid var(--tas-line,#e7ddd0)}
-.tas-home-route .tas-home-lesson-row{width:100%;display:grid;grid-template-columns:4.15rem 4px minmax(0,1fr) max-content auto;gap:clamp(6px,1vw,12px);align-items:center;text-align:left;background:transparent;border:1px solid transparent;min-height:64px;padding:8px 10px}
-.tas-home-route .tas-home-lesson-row:hover{background:var(--tas-surface-soft,#f8f0e7)}
-.tas-home-route .tas-home-lesson-row[aria-pressed=true]{background:var(--tas-selected,#f9e3da);border-color:var(--tas-surface-edge,#e7ddd0);color:var(--tas-selected-ink,var(--tas-ink,#222))}
-.tas-home-line-dot{width:4px;height:36px;border-radius:3px;background:var(--tas-line,#e7ddd0)}
-.tas-home-lesson-row[aria-pressed=true] .tas-home-line-dot{background:var(--tas-accent,#9b2f26)}
-.tas-home-time,.tas-home-lesson-label,.tas-home-work-label{min-width:0;display:grid;gap:3px;overflow-wrap:anywhere}
-.tas-home-time b{font-variant-numeric:lining-nums tabular-nums;white-space:nowrap}
-.tas-home-route small{font-size:.79rem;line-height:1.35;color:var(--tas-muted,#685f53)}
-.tas-home-phase{padding:4px 8px;background:var(--tas-surface-soft,#f8f0e7);color:var(--tas-muted,#685f53);border-radius:8px;font-size:.74rem;line-height:1.25;font-weight:650}
-.tas-home-phase[data-phase=complete]{background:var(--tas-ok-bg,#e5f1e8);color:var(--home-ok)}
-.tas-home-phase[data-phase=awaiting]{background:var(--tas-wait-bg,#fff0d9);color:var(--home-wait)}
-.tas-home-lesson-row[aria-pressed=true] .tas-home-phase[data-phase=planned]{background:var(--tas-surface,#fffcf8);color:var(--tas-selected-ink,#873026)}
-.tas-home-work-grid{align-content:start}
-[data-tas-appearance][data-theme-id] .tas-home-route .tas-home-work-grid .tas-home-panel[data-tas-surface]{background:var(--tas-surface);border-color:var(--tas-surface-edge)}
-.tas-home-work-grid .tas-home-panel{padding-block-start:0;gap:0;overflow:hidden}
-.tas-home-work-grid .tas-home-panel-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;min-height:72px;margin-inline:calc(-1 * var(--home-pad));padding:9px var(--home-pad);background:var(--tas-tone-surface,var(--tas-review-bg,#ece5f7));color:var(--tas-tone-accent,var(--home-review))}
-.tas-home-pending .tas-home-panel-head{background:var(--tas-tone-surface,var(--tas-wait-bg,#fff0d9));color:var(--tas-tone-accent,var(--home-wait))}
-.tas-home-work-grid .tas-home-panel-head h2{font-size:clamp(1.2rem,1.9vw,1.62rem);scroll-margin-top:88px}
-.tas-home-work-grid .tas-home-panel-head h2:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
-.tas-home-work-grid .tas-home-panel-head small{color:inherit}
-.tas-home-work-grid .tas-home-panel-head .tas-action-glyph{width:20px;height:20px}
-.tas-home-count{font-size:clamp(1.5rem,3vw,2.3rem);line-height:1}
-.tas-home-work-list li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;min-height:62px;padding:6px 0;border-bottom:1px solid var(--tas-line,#e7ddd0)}
-.tas-home-work-list li:last-child{border-bottom:0}
-.tas-home-work-list li[data-status=late] small{color:var(--tas-late,#a23933)}
-.tas-home-work-label span{font-size:.85rem;color:var(--tas-muted,#685f53)}
-.tas-home-avatar{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;color:var(--home-review);background:var(--tas-review-bg,#ece5f7);font-size:.75rem;font-weight:750}
-.tas-home-avatar[data-alt=true]{color:var(--home-wait);background:var(--tas-wait-bg,#fff0d9)}
-.tas-home-review .tas-home-work-list button.tas-home-ghost{padding-inline:7px;color:var(--home-review)}
-.tas-home-work-grid .tas-home-panel footer{justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--tas-line,#e7ddd0)}
-.tas-home-work-grid .tas-home-panel footer button{padding-inline:0}
-.tas-home-work-grid .tas-home-message{padding-block:14px 0}
-.tas-home-more{justify-content:flex-start;flex-wrap:wrap;font-size:.875rem;color:var(--tas-muted,#685f53)}
-.tas-home-error{border:1px solid var(--tas-line,#e7ddd0);border-radius:14px;padding:12px}
-.tas-home-route .tas-home-reminders-compact{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 10px 0 var(--home-pad);font-size:.875rem;color:var(--tas-muted,#685f53)}
-.tas-home-route .tas-home-reminders-compact button{padding-inline:8px}
-@media (max-width:1120px) and (min-width:901px){.tas-home-body-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.tas-home-lesson-row>.tas-action-glyph{display:none}.tas-home-route .tas-home-lesson-row{grid-template-columns:3rem 4px minmax(0,1fr) max-content;gap:6px;padding-inline:6px}}
-@media (max-width:1100px){.tas-home-body-grid{grid-template-columns:minmax(0,1fr)}.tas-home-route button.tas-home-review-jump{display:inline-flex;color:var(--home-review);background:var(--tas-review-bg,#ece5f7);border-color:transparent}}
-@media (max-width:520px){
- .tas-home-route{--home-pad:14px}
- .tas-home-hero h1{font-size:clamp(1.9rem,8vw,2.4rem)}
- .tas-home-hero-note{font-size:.91rem}
- .tas-home-actions{width:100%}
- .tas-home-route .tas-home-actions button{flex:1 1 43%;padding-inline:6px;font-size:.84rem}
- .tas-home-route .tas-home-actions button.tas-home-review-jump{flex:1 1 100%;justify-content:flex-start;padding-inline:10px}
- .tas-home-agenda-grid{grid-template-columns:minmax(0,1fr)}
- .tas-home-focus{min-height:0}
- .tas-home-focus-time{margin-block:2px 0}
- .tas-home-focus-identity{width:74%}
- .tas-home-art{width:25%;right:2%;bottom:4%;opacity:.9}
- .tas-home-route .tas-home-plan[data-tas-surface]{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;gap:6px 10px}
- .tas-home-plan-total{align-self:start;grid-column:2;grid-row:1;font-size:.79rem}
- .tas-home-plan-total>.tas-data-number{font-size:1.7rem}
- .tas-home-plan h2{align-self:center;font-size:.98rem;justify-content:flex-start;flex-direction:row-reverse}
- .tas-home-plan h2 .tas-action-glyph{width:18px;height:18px}
- .tas-home-plan-progress{grid-column:1/-1}
- .tas-home-route .tas-home-lesson-row{grid-template-columns:2.9rem 4px minmax(0,1fr);grid-template-rows:auto auto;gap:4px 7px;padding-inline:6px}
- .tas-home-lesson-row>.tas-action-glyph{display:none}
- .tas-home-time,.tas-home-line-dot{grid-row:1/3}.tas-home-lesson-label{grid-column:3;grid-row:1}.tas-home-phase{grid-column:3;grid-row:2;justify-self:start;max-width:none;padding-inline:5px}
- .tas-home-work-grid .tas-home-panel-head{min-height:58px}
+.tas-home-route h1,.tas-home-route h2{font-family:var(--tas-font-heading);font-weight:600;line-height:1.15;letter-spacing:-.025em;margin:0;overflow-wrap:anywhere}
+.tas-home-route h1{font-size:clamp(2rem,4vw,3rem)}
+.tas-home-route h2{font-size:clamp(1.25rem,2vw,1.65rem)}
+.tas-home-hero,.tas-home-panel-head,.tas-home-more{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.tas-home-hero-note,.tas-home-focus p,.tas-home-message{color:var(--tas-muted);line-height:1.5;margin:8px 0}
+.tas-home-kicker{color:var(--tas-muted);font-size:.875rem;line-height:1.4;margin:0 0 6px}
+.tas-home-actions,.tas-home-day-nav,.tas-home-panel footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tas-home-route button{border-radius:var(--tas-radius-md,14px);padding:10px 16px;line-height:1.2}
+.tas-home-route button:hover:not(:disabled){background:var(--tas-selected)}
+.tas-home-route button.tas-home-primary:hover:not(:disabled){filter:brightness(.94)}
+.tas-home-route .tas-home-link{background:none;border:0;text-decoration:underline;padding-inline:4px}
+.tas-home-agenda-grid,.tas-home-work-grid{display:grid;gap:20px}
+.tas-home-work-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
+.tas-home-panel{min-width:0;border:1px solid transparent;border-radius:var(--tas-radius-xl,24px);display:flex;flex-direction:column;padding:20px 24px;gap:12px;background:var(--tas-surface);box-shadow:0 6px 22px var(--tas-shadow,#07102122)}
+.tas-home-day-nav button{padding:10px 12px;min-width:44px}
+.tas-home-progress-label{display:flex;justify-content:space-between;gap:16px;color:var(--tas-muted);font-size:.875rem}
+.tas-home-timeline,.tas-home-work-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.tas-home-route .tas-home-lesson-row{width:100%;display:grid;grid-template-columns:7rem 12px minmax(0,1fr) 12px;gap:14px;align-items:center;text-align:left;background:transparent;border:0;border-radius:12px;min-height:60px;padding:10px 12px}
+.tas-home-time{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
+.tas-home-line-dot{width:10px;height:10px;border-radius:50%;border:2px solid var(--tas-accent)}
+.tas-home-lesson-row[aria-pressed=true] .tas-home-line-dot{background:var(--tas-accent)}
+.tas-home-lesson-label,.tas-home-work-label{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.tas-home-route strong{font-weight:600}
+.tas-home-route small,.tas-home-caption{color:var(--tas-muted);font-size:.82rem;line-height:1.4}
+.tas-home-arrow{font-size:1.4rem;color:var(--tas-muted)}
+.tas-home-focus{align-items:flex-start}
+.tas-home-focus p{margin:0}
+.tas-home-work-list li{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--tas-line)}
+.tas-home-work-list li:last-child{border:0}
+.tas-home-more{justify-content:flex-start;font-size:.875rem;color:var(--tas-muted)}
+.tas-home-error{border:1px solid var(--tas-line);border-radius:14px;padding:12px}
+@media(max-width:520px){.tas-home-route .tas-home-lesson-row{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) 12px;gap:8px;padding:10px 6px}.tas-home-line-dot{display:none}.tas-home-time{white-space:normal}.tas-home-actions{width:100%}.tas-home-actions button{flex:1 1 130px}}
+/* Operate: compact day overview; density grows with actual work, not blank cards. */
+.tas-home-agenda-grid[data-has-selection=false]{grid-template-columns:minmax(0,1fr)}
+.tas-home-panel footer{margin-block-start:4px}
+.tas-home-focus{justify-content:flex-start}
+.tas-home-agenda .tas-home-progress-label{margin-top:2px}
+.tas-home-empty{padding-block:8px;display:grid;gap:3px}
+.tas-home-empty .tas-home-message{margin:0}
+.tas-home-work-heading{margin-top:4px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tas-home-due-group{display:grid;gap:4px;min-width:0}
+.tas-home-due-group+.tas-home-due-group{padding-top:12px;border-top:1px solid var(--tas-line)}
+.tas-home-route .tas-home-due-title{font-family:var(--tas-font);font-variant-numeric:lining-nums tabular-nums;display:flex;align-items:center;gap:8px;font-size:.95rem;font-weight:600;margin:0;color:var(--tas-muted)}
+.tas-home-due-title span{font-variant-numeric:tabular-nums}
+.tas-home-work-list{gap:0}
+.tas-home-work-list li:first-child{padding-block-start:4px}
+@media(min-width:981px){.tas-home-focus{align-self:stretch}}
+@media(max-width:520px){.tas-home-work-list li{flex-wrap:nowrap;gap:8px}.tas-home-work-list li button{flex:none;padding-inline:12px}}
+@media(max-width:520px){
+ .tas-home-hero{gap:10px}
+ .tas-home-hero-note{margin-block:4px}
+ .tas-home-actions{align-items:stretch}
+ .tas-home-agenda .tas-home-panel-head{gap:8px}
+ .tas-home-focus h2,.tas-home-focus-caption{grid-column:1/-1}
+ .tas-home-focus .tas-home-focus-time{font-size:1.55rem}
 }
-.tas-home-panel[data-tas-reminders] .tas-home-work-list li{grid-template-columns:minmax(0,1fr) max-content}
-@media (max-width:520px){.tas-home-panel[data-tas-reminders] .tas-home-work-list li{grid-template-columns:minmax(0,1fr);align-items:start}}
-.tas-home-route .tas-home-debts{grid-template-columns:minmax(0,1fr) max-content;align-items:start;gap:4px 10px;padding:4px 12px 4px var(--home-pad);font-size:.875rem}
-.tas-home-debt-details summary,.tas-home-debt-zero{min-height:44px;line-height:1.35;padding-block:12px;color:var(--tas-muted)}
-.tas-home-debt-details summary{cursor:pointer}
-.tas-home-debt-details summary b{color:var(--tas-ink)}
-.tas-home-debt-details summary:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px;border-radius:6px}
-.tas-home-debt-details ul{list-style:none;padding:0;margin:0;display:grid;gap:5px}
-.tas-home-debt-details li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 0;border-top:1px solid var(--tas-line)}
-.tas-home-debt-details li>span{min-width:0;overflow-wrap:anywhere}.tas-home-debt-details li>b{white-space:nowrap;color:var(--tas-late)}
-@media (max-width:520px){.tas-home-route .tas-home-debts:has(details[open]){grid-template-columns:minmax(0,1fr)}.tas-home-debts>button{justify-self:end}}
+/* A working day: the event itself is the visual priority. The queue stays calm. */
+.tas-home-route{
+ max-inline-size:1440px;margin-inline:auto;
+ --home-review:var(--tas-review,var(--tas-accent));
+ --home-late:var(--tas-late,var(--tas-ink));
+ --home-done:var(--tas-ok,var(--tas-accent));
+ gap:24px;
+}
+.tas-home-route .tas-home-hero-note{max-width:48ch}
+.tas-home-agenda-grid{grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);align-items:stretch}
+.tas-home-agenda{background:var(--tas-surface-subtle,var(--tas-surface-soft))}
+.tas-home-focus{
+ position:relative;overflow:hidden;
+ background:linear-gradient(140deg,color-mix(in srgb,var(--tas-primary) 16%,var(--tas-surface-strong,var(--tas-surface)) 84%),var(--tas-surface) 70%);
+ background-color:var(--tas-surface);
+ border:1px solid color-mix(in srgb,var(--tas-primary) 40%,transparent);
+ gap:14px;padding:24px 28px;
+}
+.tas-home-focus>.tas-home-kicker{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;color:var(--tas-ink);font-weight:600;letter-spacing:.025em;margin:0}
+.tas-home-focus-identity{display:grid;gap:4px;position:relative;z-index:1;min-width:0}
+.tas-home-focus-time{font-family:var(--tas-font);letter-spacing:-.03em;font-size:clamp(2rem,4vw,3rem);line-height:1.04;font-weight:600;font-variant-numeric:lining-nums tabular-nums}
+.tas-home-focus h2{font-size:clamp(1.25rem,2.4vw,1.75rem);letter-spacing:-.02em}
+.tas-home-focus-meta{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tas-home-focus-status{display:inline-flex;align-items:center;gap:7px;font-size:.875rem;font-weight:600;color:var(--tas-ink)}
+.tas-home-focus-status::before{content:'';width:8px;height:8px;background:var(--tas-accent);border-radius:50%}
+.tas-home-focus-status[data-completed=true]{color:var(--home-done)}
+.tas-home-focus-status[data-completed=true]::before{background:var(--home-done)}
+.tas-home-focus-caption{font-size:.875rem}
+.tas-home-focus-action{margin-top:auto;position:relative;z-index:1}
+.tas-home-focus-action button{min-width:180px}
+.tas-home-day-nav button{background:transparent}
+.tas-home-day-nav button:disabled{border-color:transparent}
+.tas-home-progress-label strong{font-variant-numeric:tabular-nums;font-weight:700;color:var(--tas-ink)}
+.tas-home-route progress{width:100%;accent-color:var(--tas-accent);margin-top:0;appearance:none;display:block;height:5px;border:0;border-radius:99px;background:var(--tas-line);overflow:hidden}
+.tas-home-route progress::-webkit-progress-bar{background:var(--tas-line);border-radius:99px}
+.tas-home-route progress::-webkit-progress-value{background:var(--home-done);border-radius:99px}
+.tas-home-route progress::-moz-progress-bar{background:var(--home-done);border-radius:99px}
+.tas-home-route .tas-home-lesson-row[aria-pressed=true]{background:color-mix(in srgb,var(--tas-accent) 15%,var(--tas-surface) 85%)}
+.tas-home-lesson-row[data-completed=true] .tas-home-line-dot{border-color:var(--home-done);background:var(--home-done)}
+.tas-home-lesson-row[data-completed=true] .tas-home-lesson-label small{color:var(--home-done)}
+.tas-home-work-heading h2{font-size:clamp(1.4rem,2.4vw,1.8rem)}
+.tas-home-work-heading button,.tas-home-agenda footer button{background:transparent;border-color:var(--tas-control-border)}
+.tas-home-work-grid .tas-home-panel{gap:16px}
+.tas-home-work-grid .tas-home-panel-head{align-items:center}
+.tas-home-work-grid .tas-home-panel h2{font-size:1.24rem;letter-spacing:-.012em}
+.tas-home-count{font-variant-numeric:tabular-nums;border-radius:8px;font-size:1.55rem;line-height:1.05;font-weight:650;background:transparent;padding:0 2px;color:var(--tas-muted)}
+.tas-home-count[data-tone=review]{color:var(--home-review)}
+.tas-home-count[data-tone=late]{color:var(--home-late)}
+.tas-home-work-list li{padding-block:14px}
+.tas-home-work-list .tas-home-work-label span{overflow-wrap:anywhere;color:var(--tas-ink);font-size:.95rem}
+.tas-home-work-list .tas-home-work-label small{font-size:.85rem}
+.tas-home-review .tas-home-work-list button{border-color:transparent;background:var(--tas-selected);font-weight:600}
+.tas-home-pending .tas-home-work-list button{background:transparent}
+.tas-home-due-title{min-height:28px;width:fit-content;padding:3px 9px;border-radius:7px;background:var(--tas-surface-soft)}
+.tas-home-due-title.tas-home-overdue{background:var(--tas-late-bg,color-mix(in srgb,var(--home-late) 12%,transparent));color:var(--home-late)}
+.tas-home-work-list li[data-status=late] small{color:var(--home-late)}
+@media(max-width:980px){
+ .tas-home-agenda-grid{grid-template-columns:minmax(0,1fr);gap:0}
+ .tas-home-agenda-grid[data-has-selection=true] .tas-home-agenda{border-radius:var(--tas-radius-xl,24px) var(--tas-radius-xl,24px) 0 0;box-shadow:none;padding-bottom:12px}
+ .tas-home-focus{border-radius:0 0 var(--tas-radius-xl,24px) var(--tas-radius-xl,24px);margin:0;padding:12px 24px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center;border:0;border-top:1px solid var(--tas-line);box-shadow:none}
+ .tas-home-focus .tas-home-kicker{grid-column:1;font-size:.82rem}
+ .tas-home-focus .tas-home-focus-identity{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .tas-home-focus .tas-home-focus-meta{grid-column:1;grid-row:2;gap:6px}
+ .tas-home-focus .tas-home-focus-status{display:none}
+ .tas-home-focus .tas-home-focus-action{grid-column:2;grid-row:1/3;margin:0}
+ .tas-home-focus .tas-home-focus-action button{min-width:0;width:100%;white-space:normal}
+ .tas-home-work-grid{grid-template-columns:minmax(0,1fr);gap:14px}
+}
+@media(max-width:520px){
+ .tas-home-route{gap:16px}
+ .tas-home-panel{padding:16px;gap:12px}
+ .tas-home-hero h1{font-size:clamp(1.8rem,8vw,2.15rem)}
+ .tas-home-hero-note{font-size:.95rem;line-height:1.35}
+ .tas-home-focus{padding:12px 16px;gap:4px 8px;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+ .tas-home-focus .tas-home-focus-action button{padding-inline:8px}
+ .tas-home-work-grid .tas-home-panel{gap:12px}
+ .tas-home-work-list li{padding-block:12px}
+}
+/* Specific role layers must win over the generic appearance surface while retaining the selected finish. */
+[data-tas-appearance] .tas-home-route .tas-home-panel[data-tas-surface]{
+ background:var(--tas-surface-texture,none),var(--tas-matte-surface,none),var(--tas-surface);
+ border-color:transparent;box-shadow:0 6px 22px var(--tas-shadow,#07102122);
+}
+[data-tas-appearance] .tas-home-route .tas-home-agenda[data-tas-surface]{
+ background:var(--tas-surface-texture,none),var(--tas-surface-subtle,var(--tas-surface-soft));
+}
+[data-tas-appearance] .tas-home-route .tas-home-focus[data-tas-surface]{
+ --tas-surface-texture:var(--tas-feature-texture,none);
+ background:var(--tas-surface-texture,none),linear-gradient(140deg,color-mix(in srgb,var(--tas-primary) 16%,var(--tas-surface-strong,var(--tas-surface)) 84%),var(--tas-surface-strong,var(--tas-surface)) 70%);
+ border-color:color-mix(in srgb,var(--tas-primary) 28%,transparent);
+}
+@media(max-width:980px){
+ [data-tas-appearance] .tas-home-route .tas-home-agenda-grid[data-has-selection=true] .tas-home-agenda[data-tas-surface]{
+  border-radius:var(--tas-radius-panel,24px) var(--tas-radius-panel,24px) 0 0;box-shadow:none;
+ }
+ [data-tas-appearance] .tas-home-route .tas-home-focus[data-tas-surface]{
+  border-radius:0 0 var(--tas-radius-panel,24px) var(--tas-radius-panel,24px);box-shadow:none;border:0;border-top:1px solid var(--tas-line);
+ }
+}
+
+/* A route through real lessons: linked stops express an ordered day, not a
+   subject-specific symbol. The repeated mark belongs only to its focus surface. */
+.tas-home-path-mark{display:grid;place-items:center;flex:none;width:32px;height:32px;color:var(--tas-accent);margin-block:-4px}
+.tas-home-path-mark .tas-cab-icon{width:28px;height:28px}
+@media(min-width:521px){
+ .tas-home-timeline>li{position:relative}
+ .tas-home-timeline>li:not(:only-child)::after{content:'';position:absolute;pointer-events:none;left:calc(7rem + 32px);width:1px;top:-8px;bottom:0;background:var(--tas-accent);opacity:.45}
+ .tas-home-timeline>li:first-child::after{top:50%}
+ .tas-home-timeline>li:last-child::after{bottom:50%}
+ .tas-home-line-dot{position:relative;z-index:1;background:var(--tas-surface-subtle,var(--tas-surface-soft));box-sizing:border-box}
+}
+@media(max-width:980px){.tas-home-path-mark{display:none}}
+.tas-home-route .tas-home-review-jump{display:none}.tas-home-review h2{scroll-margin-top:88px}
+@media(max-width:980px){.tas-home-route .tas-home-review-jump{display:inline-flex;align-items:center;justify-content:center}}
+@media(max-width:520px){.tas-home-route .tas-home-lesson-row[aria-pressed=true]{box-shadow:inset 4px 0 0 var(--tas-focus,#7957d5);padding-left:12px}}
+.tas-home-route .tas-home-reminders-compact{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-direction:row;padding:4px 12px}.tas-home-route .tas-home-reminders-compact .tas-home-message{margin:0;font-size:.875rem}

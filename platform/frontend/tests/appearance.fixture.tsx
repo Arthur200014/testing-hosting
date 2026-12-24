@@ -27,14 +27,14 @@ function verifyStore(){
     store.bind(B);
     late?.(results);
     await new Promise(resolve=>setTimeout(resolve,0));
-    if(store.get().appearance.themeId!=='copper'||store.get().appearance.finish!=='glass')throw Error('account preference leaked');
+    if(store.get().appearance.themeId!=='mirror'||store.get().appearance.finish!=='glass')throw Error('account preference leaked');
     store.bind(B,{load:async()=>({...results,motion:'paused'})});
     await new Promise(resolve=>setTimeout(resolve,0));
     if(store.get().appearance.themeId!=='pearl'||store.get().appearance.motion!=='system')throw Error('synced or local tuple rule failed');
     store.bind(null);
     const before=local.size;
     store.update({themeId:'wine'});
-    if(store.get().accountBound||store.get().appearance.themeId!=='copper'||local.size!==before)throw Error('anonymous write');
+    if(store.get().accountBound||store.get().appearance.themeId!=='mirror'||local.size!==before)throw Error('anonymous write');
     const failing=createAppearanceStore({getItem:()=>{throw Error('security');},setItem:()=>{throw Error('quota');}});
     failing.bind(A);
     failing.update({themeId:'jade',fontPairId:'bogus' as never});

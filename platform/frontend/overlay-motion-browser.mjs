@@ -24,7 +24,8 @@ try{
  // Use library/main rather than a menu when small. Open mobile navigation first if necessary.
  for(const width of [320,390,768,1440]){
    await p.setViewportSize({width,height:844});
-   if(!await opener.isVisible())await p.getByRole('button',{name:'Открыть меню',exact:true}).click();
+   if(width<=900){const menu=p.locator('.tas-cab-menu');await menu.waitFor({state:'visible'});if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();await p.locator('.tas-cab-frame[data-menu-open=true]').waitFor();}
+   await opener.waitFor({state:'visible'});
    await openApp();
    const dialog=p.locator('.tas-appearance-dialog'),select=p.getByRole('combobox',{name:'Цветовая тема',exact:true});
    const support=await dialog.evaluate(e=>CSS.supports('transition-behavior','allow-discrete')&&CSS.supports('overlay','auto'));

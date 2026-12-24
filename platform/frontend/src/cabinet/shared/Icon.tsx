@@ -1,7 +1,6 @@
 /** Shared application chrome glyphs. Navigation and material symbols keep their
  * exact existing silhouettes; specialized drawing/media glyphs remain local. */
 const paths={
- brandMark:'M4 17l5-5 4 2 6-7m-5 0h5v5M4 17h.01',
  left:'m15 18-6-6 6-6',
  right:'m9 18 6-6-6-6',
  close:'M6 6l12 12M18 6 6 18',

@@ -43,7 +43,7 @@ async function test(width,exam) {
   const menu=page.getByRole('button',{name:'Открыть меню',exact:true});
   if(await menu.isVisible())await menu.click();
   await page.locator('[data-cabinet-nav="results"]').click();
-  await page.getByRole('heading',{name:'Прогресс ученика',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Результаты',exact:true}).waitFor();
   const pupil=page.locator('.tas-results-filters').getByLabel('Ученик');
   await chooseSelect(pupil,dimensions.memberId);
   const plot=kind=>page.locator('.tas-results-chart-'+kind+' .tas-results-chart-plot');
@@ -83,9 +83,9 @@ async function test(width,exam) {
       await group.waitFor();
       assert.equal(await group.getAttribute('aria-label'),name);
       observed.push(await group.locator('li').count());
-      const choice=group.locator('li button').first(), title=(await choice.innerText()).trim();
+      const choice=group.locator('li button').first(), title=await choice.getAttribute('aria-label');
       await choice.press('Enter');
-      const dialog=page.getByRole('dialog',{name:title,exact:true});await dialog.waitFor();
+      assert.ok(title);const dialog=page.getByRole('dialog',{name:title,exact:true});await dialog.waitFor();
       await page.keyboard.press('Escape');
       assert.equal(await choice.evaluate(el=>document.activeElement===el),true);
       await page.keyboard.press('Escape');

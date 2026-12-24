@@ -37,7 +37,7 @@ try{
  await p.getByRole('button',{name:'Закрыть сведения'}).click();await p.getByRole('button',{name:'Файлы',exact:true}).click();
  await p.getByRole('heading',{name:'Материалов не найдено'}).waitFor();await p.getByRole('button',{name:'Сбросить фильтры'}).click();await p.getByRole('button',{name:/Fixture Library Template/}).waitFor();
  await nav('Результаты');
- await p.getByRole('heading',{name:'Прогресс ученика',exact:true}).waitFor();await screenshot('results-unselected');
+ await p.getByRole('heading',{name:'Результаты',exact:true}).waitFor();await screenshot('results-unselected');
  await chooseSelect(p.locator('.tas-results-filters').getByRole('combobox',{name:'Ученик',exact:true}), dimensions.memberId);
  await p.getByRole('heading',{name:dimensions.pupilName,exact:true}).waitFor();
  await p.getByRole('group',{name:'Динамика первичных баллов'}).waitFor();

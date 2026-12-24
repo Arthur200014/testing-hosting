@@ -82,7 +82,7 @@ export function ClassForm({kind,data,initialMembershipId,existing,commands,onClo
   }
   return <Sheet title={isEdit?'Изменить класс':isGroup?'Создать групповой класс':'Создать индивидуальный класс'} onClose={close} busy={busy}>
     <form className="tas-class-form" onSubmit={submit}>
-      {onChooseFormat&&!partial&&<button className="tas-class-format-return" type="button" onClick={onChooseFormat} disabled={busy}>← К выбору формата</button>}
+      {onChooseFormat&&!partial&&<button type="button" onClick={()=>{if(!busyGuard.current)onChooseFormat();}} disabled={busy}>← К выбору формата</button>}
       <fieldset disabled={busy}>
         <label>Название класса<input name="title" autoFocus required maxLength={50} defaultValue={saved?.title??''}/></label>
         {!isGroup&&!isEdit&&!partial?<><label>Ученик<TasSelect aria-label="Как добавить ученика" value={mode} onChange={e=>setMode(e.currentTarget.value==='new'?'new':'existing')}>

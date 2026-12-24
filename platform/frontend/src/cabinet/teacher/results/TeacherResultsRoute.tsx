@@ -1,14 +1,14 @@
 import {DataNumber} from '../../shared/data-motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useState,useRef} from 'react';
 import type {MouseEvent} from 'react';
 import {Chart} from './Chart.js';
 import {MockTasks} from './MockTasks.js';
 import type {MockTasksReader} from './MockTasks.js';
 import {HomeworkPanel,Journal,NumberPanel,Pager,ResultSheet} from './Panels.js';
-import {classChoices,formatResultDate,homeworkRows,isExamProgram,moscowDay,numberMarks,periodStart,resultRows,trendMocks,trendTests} from './model.js';
-import type {HomeworkRow,Period,ResultsReadClient,ResultsRoster} from './model.js';
+import {classChoices,formatResultDate,homeworkLabels,homeworkRows,isExamProgram,moscowDay,numberMarks,periodStart,resultRows,trendMocks,trendTests} from './model.js';
+import type {HomeworkRow,NumberMark,Period,ResultRow,ResultsReadClient,ResultsRoster} from './model.js';
 import {useResults} from './useResults.js';
 import './results.css';
 
@@ -72,8 +72,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
    setSelected(id);setDetail(null);navigation.selectionChanged?.(id);
  }
  function jump(event:MouseEvent<HTMLAnchorElement>,id:string) {
-   // A bare #hash changes browser history outside the teacher router's indexed
-   // entries. These are local jumps, so scroll/focus without making a history entry.
+   // Local jumps must not create foreign hash entries in the cabinet history.
    event.preventDefault();
    const target=root.current?.querySelector<HTMLElement>('#'+id);
    if(target){
@@ -83,8 +82,8 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
  }
  const actualRosterPage=Math.min(rosterPage,Math.max(0,Math.ceil(roster.length/10)-1));
  return <section ref={root} className="tas-results" aria-label="Результаты">
-  <header className="tas-results-hero"><div><h1>Результаты</h1></div>
-    {workspace&&member&&navigation.pupilReport?<button type="button" className="tas-results-primary" onClick={()=>navigation.pupilReport?.(member.membershipId)}><ActionIcon name="report"/> Отчёт ученика</button>:null}
+  <header className="tas-results-hero"><div><h1>Результаты</h1><p>Пробники, тесты и история работ</p></div>
+    {workspace&&member&&navigation.pupilReport?<button type="button" className="tas-results-primary" onClick={()=>navigation.pupilReport?.(member.membershipId)}>Отчёт ученика ↗</button>:null}
   </header>
   {status==='loading'?<p className="tas-results-empty" role="status" data-tas-read-state="loading">Загружаем список учеников…</p>:null}
   {status==='error'?<div className="tas-results-empty" role="alert" data-tas-read-state="error">Не удалось загрузить список учеников. {onRetryRoster?<button type="button" onClick={onRetryRoster}>Повторить</button>:null}</div>:null}
@@ -96,7 +95,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     :<p className="tas-results-empty">Нет доступных учеников.</p>}
     <Pager page={actualRosterPage} total={roster.length} size={10} onChange={setRosterPage} label="Страницы списка учеников"/>
   </section>:null}
-  {workspace?<><section className="tas-results-controls" aria-labelledby="results-progress-heading"><header><span aria-hidden="true"><ActionIcon name="report"/></span><h2 id="results-progress-heading">Прогресс ученика</h2></header><div className="tas-results-filters">
+  {workspace?<><div className="tas-results-filters">
     {filters.length?<label>Класс<TasSelect value={activeClass?.key??''} onChange={e=>{setClassId(e.currentTarget.value);changePupil('');}}>
       <option value="">Все классы</option>{filters.map(x=><option key={x.key} value={x.key}>{x.title}</option>)}
     </TasSelect></label>:null}
@@ -106,26 +105,21 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     <label>Период<TasSelect value={period} onChange={e=>{setPeriod(e.currentTarget.value as Period);setDetail(null);}}>
       {(['all','30','90','180'] as const).map(x=><option key={x} value={x}>{periods[x]}</option>)}
     </TasSelect></label>
-  </div></section>
+  </div>
+  {activeClass?<p className="tas-results-muted">Класс ограничивает список учеников. Для выбранного ученика показаны его результаты по программе.</p>:null}
   {failed.length?<div className="tas-results-warning" role="status"><span>Часть источников пока недоступна.</span>
     <button type="button" className="tas-action-icon" aria-label="Обновить" title="Обновить" onClick={()=>setRevision(n=>n+1)}><ActionIcon name="refresh"/></button></div>:null}
   {member?<div className="tas-results-sections">
-    <header className="tas-results-member"><div><h2>{member.studentName}</h2><p>{member.programName}</p></div>
-      <nav aria-label="Разделы результатов">
-        {showMock?<a href="#results-mock-heading" onClick={e=>jump(e,'results-mock-heading')}><ActionIcon name="report"/> Пробники</a>:null}
-        <a href="#results-tests-heading" onClick={e=>jump(e,'results-tests-heading')}><ActionIcon name="grid"/> Тесты</a>
-        {markList.length?<a href="#results-numbers-heading" onClick={e=>jump(e,'results-numbers-heading')}><ActionIcon name="list"/> По номерам</a>:null}
-        <a href="#results-homework-heading" onClick={e=>jump(e,'results-homework-heading')} aria-label="ДЗ"><ActionIcon name="homework"/> ДЗ</a>
-      </nav>
-    </header>
-    {showMock?<section className="tas-results-panel tas-results-mock" data-tas-surface="" aria-labelledby="results-mock-heading">
-      <header className="tas-results-section-heading"><div><h2 id="results-mock-heading" tabIndex={-1}>Пробники</h2><p>Первичные баллы по одной шкале</p></div></header>
+    <header className="tas-results-member"><div><p>Индивидуальные результаты</p><h2>{member.studentName}</h2><p>{member.programName} · {periods[period]}</p></div><nav aria-label="Разделы результатов">{showMock?<a href="#results-mock-heading" onClick={e=>jump(e,'results-mock-heading')}>Пробники</a>:null}<a href="#results-tests-heading" onClick={e=>jump(e,'results-tests-heading')}>Тесты</a>{markList.length?<a href="#results-numbers-heading" onClick={e=>jump(e,'results-numbers-heading')}>По номерам</a>:null}<a href="#results-homework-heading" onClick={e=>jump(e,'results-homework-heading')}>ДЗ</a></nav></header>
+    {showMock?<section className="tas-results-panel tas-results-mock" data-tas-surface="" data-tas-tone="results" aria-labelledby="results-mock-heading">
+      <header className="tas-results-section-heading"><div><h2 id="results-mock-heading" tabIndex={-1}>Пробники</h2><p>Первичные баллы по одной шкале</p></div>
+      </header>
       <div className="tas-results-mock-lead"><div className="tas-results-chart-lead" data-chart-loading={inFlight('mocks')||undefined}>
         {mock.latest?<><p className="tas-results-figure"><strong><DataNumber value={mock.latest.value} motionKey={motionScope+':mock-score'}/></strong><span> / {mock.max}</span></p>
           <p>Последний пробник · {formatResultDate(mock.latest.when)}</p>
           {mock.points.length>1&&mock.points[0].value!==mock.latest.value?<p className="tas-results-delta">
             {mock.latest.value>mock.points[0].value?'+':''}{mock.latest.value-mock.points[0].value} б. с {formatResultDate(mock.points[0].when,true)}
-          </p>:null}</>:null}
+          </p>:null}</>:inFlight('mocks')?null:<p className="tas-results-muted">Оценённого пробника нет</p>}
       </div>
       <Chart key={scopePrefix+'-mock'} motionKey={motionScope+':mock-line'} busy={inFlight('mocks')} error={readError('mocks')} points={mock.points} max={mock.max??1} kind="mock" onSelect={p=>setDetail({type:'record',id:p.id})}/>
       </div>
@@ -133,13 +127,13 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     </section>:null}
     <section className="tas-results-tests" aria-labelledby="results-tests-heading">
       <header className="tas-results-section-heading"><div><h2 id="results-tests-heading" tabIndex={-1}>Динамика тестов</h2>
-      <p>{monthly?'Среднее по месяцам с оценёнными работами':'Оценённые попытки' +(scoredRecords>30?' · последние 30':'')}</p></div>
+      <p>{monthly?'Среднее оценённых работ по месяцам · до шести месяцев с данными':'Оценённые попытки' +(scoredRecords>30?' · последние 30':'')}</p></div>
         <div className="tas-results-test-toggle" role="group" aria-label="Вид графика тестов">
           <button type="button" aria-pressed={monthly} onClick={()=>setMonthly(true)}>По месяцам</button>
           <button type="button" aria-pressed={!monthly} onClick={()=>setMonthly(false)}>Попытки</button>
         </div>
       </header>
-      <div className="tas-results-test-surface" data-tas-surface="">
+      <div className="tas-results-test-surface" data-tas-surface="" data-tas-tone="results">
         <div className="tas-results-test-lead tas-results-chart-lead" data-chart-loading={(inFlight('tests')||inFlight('live'))||undefined}>{tests.length>0?<><p className="tas-results-figure"><strong><DataNumber value={tests[tests.length-1].value} motionKey={motionScope+':test-score:'+monthly}/></strong><span>%</span></p><p>{monthly?'Среднее за последний месяц с данными':'Последняя оценённая попытка'}<small>{monthly?tests[tests.length-1].label:formatResultDate(tests[tests.length-1].when)}</small></p></>:null}</div>
         <Chart key={scopePrefix+'-test-'+monthly} motionKey={motionScope+':test-line:'+monthly} points={tests}
         max={100} kind="test" busy={inFlight('tests')||inFlight('live')} error={testsError} monthly={monthly}
@@ -148,8 +142,8 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     {markList.length?<NumberPanel key={scopePrefix+'-numbers'} motionKey={motionScope+':number'} marks={markList} error={testsError} onOpen={mark=>setDetail({type:'number',number:mark.number})}/>:null}
     <HomeworkPanel key={scopePrefix+'-homework'} motionKey={motionScope+':homework-stack'} rows={tasks} pending={inFlight('native')||inFlight('imported')}
       error={hwError} canOpen={navigation.canOpenHomework} truncated={sources.native.value?.truncated??false} onOpen={navigation.homework?row=>navigation.homework?.({id:row.id,source:row.source,membershipId:row.membershipId}):undefined}/>
-  </div>:<p className="tas-results-overview-hint">{roster.length?'Выберите ученика, чтобы увидеть его тесты и домашние задания.':'В выбранном классе нет доступных учеников.'}</p>}
-  <Journal key={scopePrefix+'-journal'} rows={rows} names={names} learnerSelected={Boolean(member)} busy={pending} partial={readError('tests','live','mocks','sessions','practice')}
+  </div>:<p className="tas-results-overview-hint">{roster.length?'Выберите ученика в фильтре выше, чтобы открыть его прогресс, динамику тестов и домашние задания.':'В выбранном классе нет доступных учеников.'}</p>}
+  <Journal key={scopePrefix+'-journal'} rows={rows} names={names} busy={pending} partial={readError('tests','live','mocks','sessions','practice')}
     practiceStatus={sources.practice.status} practiceEnabled={sources.practice.value?.enabled??false} practiceTruncated={sources.practice.value?.truncated??false}
     onOpen={row=>setDetail({type:'record',id:row.id})}/>
   </>:null}

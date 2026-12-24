@@ -29,7 +29,7 @@ function boardFilesMime(path){
 const launch=await chromium.launch({executablePath:process.env.TAS_CHROMIUM,headless:true,args:['--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try {
  const context=await launch.newContext({viewport:{width:1440,height:900},reducedMotion:'no-preference',serviceWorkers:'block'});
- await context.addInitScript(()=>{ if(window===window.top){const old=HTMLCanvasElement.prototype.getContext; window.qaBackdropContexts=0; HTMLCanvasElement.prototype.getContext=function(...args){if(String(args[0]).includes('webgl'))window.qaBackdropContexts++;return old.apply(this,args);};}});
+ await context.addInitScript(()=>{ if(window===window.top){const old=HTMLCanvasElement.prototype.getContext; window.qaBackdropContexts=0; HTMLCanvasElement.prototype.getContext=function(...args){if(args[0]==='webgl'&&this.hasAttribute('data-tas-liquid'))window.qaBackdropContexts++;return old.apply(this,args);};}});
  await context.routeWebSocket('**/*',socket=>{
   if(socket.url()!=='ws://127.0.0.1:18081/board-pilot/hubs/board'){failures.push('unexpected socket');socket.close();return;}
   socket.onMessage(message=>{
@@ -85,11 +85,6 @@ try {
   }catch(error){failures.push(error.message);return route.abort('blockedbyclient').catch(()=>{});}
  });
  const page=await context.newPage();page.setDefaultTimeout(12000);
- async function noBackground(stage){
-  assert.equal(await page.locator('[data-tas-liquid],.tas-liquid-anchor').count(),0,stage+' decorative DOM');
-  assert.equal(await page.evaluate(()=>window.qaBackdropContexts),0,stage+' cabinet WebGL contexts');
- }
-
  page.on('pageerror',error=>failures.push(error.message));
  try {
   await page.goto(host+cabinetPath);
@@ -104,10 +99,12 @@ try {
   const settings=page.getByRole('dialog',{name:'Оформление'});
   await chooseSelect(settings.getByRole('combobox',{name:'Цветовая тема'}), 'rose');
   await chooseSelect(settings.getByRole('combobox',{name:'Шрифты'}), 'tall');
-  assert.equal(await settings.getByRole('combobox',{name:'Отделка'}).count(),0);
+  await chooseSelect(settings.getByRole('combobox',{name:'Отделка'}), 'marble');
   await settings.getByRole('button',{name:'Готово'}).click();
   await page.locator('[data-cabinet-nav="boards"]').click();
-  await noBackground('before opening board');
+  await page.waitForTimeout(800);console.log('BACKDROP DEBUG',await page.evaluate(()=>[...document.querySelectorAll('[data-tas-liquid],.tas-liquid-anchor,[data-tas-appearance]')].map(e=>[e.outerHTML.slice(0,200),getComputedStyle(e).display,[e.getBoundingClientRect().width,e.getBoundingClientRect().height]])));
+  await page.waitForSelector('[data-tas-liquid][data-engine=fallback]');
+  await page.evaluate(()=>window.qaLiquid=document.querySelector('[data-tas-liquid]'));
   const openButton=page.getByRole('button',{name:'Открыть доску: '+teacherRows.north.className});
   await openButton.click();
   const modal=page.getByRole('dialog',{name:'Доска класса'}), iframe=modal.locator('iframe'), back=modal.getByRole('button',{name:'Назад к доскам'});
@@ -115,7 +112,8 @@ try {
   assert.equal(await iframe.count(),1);assert.equal(await iframe.getAttribute('src'),boardPath);
   const editor=await (await iframe.elementHandle()).contentFrame();assert.ok(editor);
   await editor.getByText('Редактирование',{exact:true}).waitFor();await editor.locator('html[data-tas-board-chrome=rose]').waitFor();
-  await noBackground('open native board dialog');
+  assert.ok(await page.evaluate(()=>document.querySelector('dialog .tas-liquid')===window.qaLiquid&&document.querySelectorAll('[data-tas-liquid]').length===1&&window.qaBackdropContexts===1));
+  assert.equal(await page.locator('dialog .tas-liquid').getAttribute('data-running'),'false');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).overflowY),'hidden');
   const swatches=await editor.locator('.tas-pens button').evaluateAll(nodes=>nodes.map(n=>({stroke:getComputedStyle(n.querySelector('svg')).stroke,bg:getComputedStyle(n).backgroundColor,pen:n.style.getPropertyValue('--pen')})));
   console.log('pen swatches',JSON.stringify(swatches)); assert.equal(swatches.length,6); assert.ok(swatches.every(x=>x.stroke.startsWith('color(srgb')&&x.bg==='rgb(255, 255, 255)'));
@@ -212,7 +210,7 @@ try {
   }
   await back.click();await modal.waitFor({state:'detached'});
   assert.ok(await openButton.evaluate(n=>n===document.activeElement));
-  assert.equal(await page.locator('dialog iframe').count(),0);await noBackground('after closing board');
+  assert.equal(await page.locator('dialog iframe').count(),0); await page.waitForSelector('[data-tas-liquid][data-engine=fallback]'); assert.ok(await page.evaluate(()=>window.qaLiquid===document.querySelector('[data-tas-liquid]')&&window.qaBackdropContexts===1));
   assert.equal(allowedFonts.size>=8,true);
   assert.deepEqual(failures,[]);assert.deepEqual(fixture.failures,[]);
   console.log('P1_BOARD_CHROME_PASS: actual canonical cabinet/editor, benign route fixtures only, 1440/390/320; untouched workspace and real services not tested');

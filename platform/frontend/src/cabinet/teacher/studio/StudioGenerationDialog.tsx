@@ -39,9 +39,9 @@ function TemplateFields({template,value,onChange}:{template:GenerationTemplate;v
  if(template==='cube')return num('side','Ребро куба');
  if(template==='cuboid')return <div className="tas-studio-actions">{num('width','Ширина')}{num('depth','Глубина')}{num('height','Высота')}</div>;
  if(template==='square-pyramid')return <div className="tas-studio-actions">{num('side','Сторона основания')}{num('height','Высота',3,30,3)}</div>;
- return <div className="tas-studio-fact-matching">
-  <p>Короткое объяснение, затем упражнение на сопоставление. Используются только ваши формулировки.</p>
-  <label>Введение<textarea rows={3} required maxLength={800} placeholder="Что ученику нужно вспомнить или заметить?" value={value.intro} onChange={e=>onChange({...value,intro:e.target.value})}/></label>
+ return <div style={{display:'grid',gap:12,minWidth:0}}>
+  <p>Добавьте собственные учебные факты любого предмета. Конструктор оформит вводный текст и упражнение, но не проверяет достоверность фактов.</p>
+  <label>Введение<textarea rows={4} required maxLength={800} placeholder="Что ученику нужно вспомнить или заметить?" value={value.intro} onChange={e=>onChange({...value,intro:e.target.value})}/></label>
   {value.pairs.map((pair,i)=><div className="tas-studio-panel" key={i}><div className="tas-studio-actions"><strong>Пара {i+1}</strong><Button disabled={value.pairs.length<=2} onClick={()=>onChange({...value,pairs:value.pairs.filter((_,n)=>n!==i)})} aria-label={'Удалить пару '+(i+1)}>Убрать</Button></div>
    <label>Термин {i+1}<input required maxLength={120} value={pair.term} onChange={e=>onChange({...value,pairs:value.pairs.map((p,n)=>n===i?{...p,term:e.target.value}:p)})}/></label>
    <label>Определение {i+1}<textarea required maxLength={160} rows={2} value={pair.definition} onChange={e=>onChange({...value,pairs:value.pairs.map((p,n)=>n===i?{...p,definition:e.target.value}:p)})}/></label>
@@ -121,7 +121,7 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
  }
  const templates=cap?[...cap.templates].sort((a,b)=>Number(b.id==='fact-matching')-Number(a.id==='fact-matching')):[];
  return <div data-tas-studio-generation style={{display:'grid',gap:16,minWidth:0}}>
-  <p>Локальный конструктор. Сначала вы увидите урок и сможете его отредактировать. Ученикам ничего не отправится автоматически.</p>
+  <p>Локальный конструктор, без внешнего ИИ. По строго заданным шаблонам создаёт редактируемый урок. Ничего не публикуется и не отправляется ученикам автоматически.</p>
   {!cap&&!capError?<LoadingState>Загружаем доступные шаблоны…</LoadingState>:capError?<ErrorState>{capError} <Button onClick={()=>setCapLoad(n=>n+1)}>Повторить загрузку шаблонов</Button></ErrorState>:cap?.available?
    <form onSubmit={event=>void enqueue(event)} aria-label="Параметры создания урока" noValidate>
     <fieldset disabled={!!busy||!!pending} style={{display:'grid',gap:12,minWidth:0}}>
