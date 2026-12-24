@@ -108,7 +108,14 @@ try{
  const beforeId=rows[0].id;const ack=await response(p,'PUT',reminders+'/'+rows[0].id+'/read',()=>mark(inbox,name).click());assert.equal(ack.status(),204);
  await rowFor(inbox,name).getByText(/Прочитано/).waitFor();assert.equal(await mark(inbox,name).count(),0);assert.equal(receipts.get(beforeId),date);assert.equal(markWrites().length,1);
  let n=reads.filter(r=>r.path===reminders).length;await button(inbox,'Обновить').click();await waitFor(()=>reads.filter(r=>r.path===reminders).length>n,'explicit refresh did not read');
- await rowFor(inbox,name).getByText(/Прочитано/).waitFor();n=reads.filter(r=>r.path===reminders).length;await p.clock.fastForward(61_000);await waitFor(()=>reads.filter(r=>r.path===reminders).length>n,'visible minute refresh did not read');assert.equal(markWrites().length,1);
+ await rowFor(inbox,name).getByText(/Прочитано/).waitFor();await waitFor(()=>button(inbox,'Обновить').isEnabled(),'explicit refresh did not settle');
+ assert.equal(await p.evaluate(()=>document.visibilityState),'visible');n=reads.filter(r=>r.path===reminders).length;
+ // A force refresh updates the minute throttle but not the interval phase. The
+ // next fixed tick may be too early, so two ticks are sufficient for the first
+ // eligible poll. Advance the actual browser clock, never invoke a private
+ // loader or another explicit refresh to manufacture the periodic read.
+ await p.clock.fastForward(61_000);if(reads.filter(r=>r.path===reminders).length===n)await p.clock.fastForward(61_000);
+ await waitFor(()=>reads.filter(r=>r.path===reminders).length>n,'visible minute refresh did not read');assert.equal(markWrites().length,1);
  // Server has removed the second occurrence just before marking. No receipt
  // can be fabricated for an expired/rescheduled/unauthorized notification.
  staleId=rows[1].id;const stale=await response(p,'PUT',reminders+'/'+staleId+'/read',()=>mark(inbox,staleTitle).click());assert.equal(stale.status(),404);
