@@ -14,6 +14,20 @@ asset_title = "entity.Property(x=>x.Sha256).HasMaxLength(64);entity.Property(x=>
 if old.count(asset_title) != 1:
     raise RuntimeError("The historic SA-04 file metadata mapping changed")
 old = old.replace(asset_title, asset_title + "\n            entity.Property(x=>x.PrimaryObjectKey).HasMaxLength(96);", 1)
+# SA-11 attachment migration 20261224190000 intentionally adds a nullable UUID
+# and a bounded SHA-256 column, and permits sealed attachment-only submissions.
+# The generated context sees current entity properties via conventions; preserve
+# the precise EF model changes approved by that migration. Do not copy current
+# mapping at runtime or infer new changes: each overlay is fixed and fail-closed.
+attachment_anchor = "entity.Property(x => x.Answer).HasMaxLength(10000);"
+old_deadline = r'''entity.ToTable(t => t.HasCheckConstraint("CK_NativeHomeworkAssignments_DeadlineAnswer",
+                "\"DeadlineAt\" > \"AssignedAt\" AND ((\"Answer\" IS NULL AND \"SubmittedAt\" IS NULL AND \"SubmissionId\" IS NULL) OR (length(\"Answer\") > 0 AND \"SubmittedAt\" IS NOT NULL AND \"SubmissionId\" IS NOT NULL))"));'''
+new_deadline = r'''entity.ToTable(t => t.HasCheckConstraint("CK_NativeHomeworkAssignments_DeadlineAnswer",
+                "\"DeadlineAt\" > \"AssignedAt\" AND ((\"Answer\" IS NULL AND \"SubmittedAt\" IS NULL AND \"SubmissionId\" IS NULL AND \"SubmissionAttachmentId\" IS NULL AND \"SubmissionAttachmentSha256\" IS NULL) OR (\"SubmittedAt\" IS NOT NULL AND \"SubmissionId\" IS NOT NULL AND ((\"Answer\" IS NOT NULL AND length(\"Answer\") > 0) OR \"SubmissionAttachmentId\" IS NOT NULL) AND ((\"SubmissionAttachmentId\" IS NULL AND \"SubmissionAttachmentSha256\" IS NULL) OR (\"SubmissionAttachmentId\" IS NOT NULL AND \"SubmissionAttachmentSha256\" IS NOT NULL AND \"SubmissionAttachmentSha256\" ~ '^[0-9a-f]{64}$'))))"));'''
+if old.count(attachment_anchor) != 1 or old.count(old_deadline) != 1:
+    raise RuntimeError("The historic SA-04 homework assignment mapping changed")
+old = old.replace(attachment_anchor, attachment_anchor + "\n            entity.Property(x => x.SubmissionAttachmentSha256).HasMaxLength(64);", 1)
+old = old.replace(old_deadline, new_deadline, 1)
 test_dir = pathlib.Path("platform/tests/Platform.Api.IntegrationTests")
 (test_dir / "Sa04BaselineContext.generated.cs").write_text(old)
 (test_dir / "Sa04ModelParity.generated.cs").write_text("""using Microsoft.EntityFrameworkCore;
@@ -34,3 +48,4 @@ public sealed class Sa04ModelParity
     }
 }
 """)
+
