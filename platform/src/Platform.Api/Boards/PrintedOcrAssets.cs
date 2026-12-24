@@ -9,7 +9,7 @@ namespace TestingHosting.Platform.Boards;
 // the same verified file handle on each request; keep no model byte arrays.
 internal sealed class PrintedOcrAssets
 {
-    internal const string Version = "7.0.0-fast4.1.0";
+    internal const string Version = "7.0.0-fast4.1.0-r2";
     internal const string Route = "/board-pilot/cabinet/ocr/" + Version + "/{**name}";
     internal const string Marker = "<meta name=\"tas-homework-printed-ocr\" content=\"" + Version + "\">";
     internal const string WorkerCsp = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; worker-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'";
@@ -17,10 +17,10 @@ internal sealed class PrintedOcrAssets
     private const string Text = "text/plain; charset=utf-8";
     private const string Binary = "application/octet-stream";
     private sealed record Pin(string Name, int Bytes, string Sha256, string ContentType, bool Worker = false, bool Immutable = true);
-    private static readonly Pin Manifest = new("manifest.json", 2239, "7357db702d8be78f2262619a43a0c870fb7bfb576c148ca2be625e3c37afddf6", "application/json");
+    private static readonly Pin Manifest = new("manifest.json", 2242, "370b29b3f34eec26d569077ec828e07fbce290284159e4f8892c77984df3857f", "application/json");
     private static readonly Pin[] AssetPins =
     [
-        new("runner.js", 4005, "90eb7883a81d673156998c1b2a78c478150db31bf2d250b59786b65db0f9e65e", Js, Worker:true, Immutable:false),
+        new("runner.js", 4244, "59497329d39859127cec2d04be35d333a03403dc670c08cf55d90a9c61dceb71", Js, Worker:true, Immutable:false),
         new("tesseract.min.js", 62961, "000c27d9cd0def655f77b36c72a389c0ab13793aa31cb4d7aab56d09c0afbc7e", Js),
         new("worker.min.js", 111307, "576b7df7e3393e137e51849357c9adb53fe7ac1bb69bfa06cf3d61520f182c6d", Js, Worker:true),
         new("tesseract.min.js.LICENSE.txt", 149, "cdf963ced7d25a0f98901a547647b4d6e2dbe0197fd78c87a059a87b0e542fe2", Text),

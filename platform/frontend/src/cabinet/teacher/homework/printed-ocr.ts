@@ -1,6 +1,7 @@
 import {homeworkAttachmentMaxBytes,type HomeworkAttachment} from '../../shared/homework/attachments';
 
-export const printedOcrVersion='7.0.0-fast4.1.0';
+export const printedOcrVersion='7.0.0-fast4.1.0-r2';
+export type PrintedOcrResult=Readonly<{text:string;confidence:number|null}>;
 export const printedOcrLimits={pixels:4_000_000,dimension:4096,characters:20_000,timeoutMs:15_000} as const;
 type ImageMime='image/png'|'image/jpeg';
 const allowedDimension=(width:number,height:number)=>width>0&&height>0&&width<=printedOcrLimits.dimension&&height<=printedOcrLimits.dimension&&width*height<=printedOcrLimits.pixels;
@@ -68,6 +69,14 @@ export function printedOcrError(caught:unknown){
   default:return 'Не удалось распознать текст. Проверьте изображение вручную.';
  }
 }
+/** Treat the engine index as optional evidence, never score/probability. */
+export function parsePrintedOcrResult(value:unknown):PrintedOcrResult{
+ const raw=value&&typeof value==='object'?value as {text?:unknown;confidence?:unknown}:{};
+ if(typeof raw.text!=='string'||raw.text.length>printedOcrLimits.characters)throw new PrintedOcrError('recognition');
+ const text=raw.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim();
+ const confidence=text&&typeof raw.confidence==='number'&&Number.isFinite(raw.confidence)&&raw.confidence>=0&&raw.confidence<=100?raw.confidence:null;
+ return {text,confidence};
+}
 function abortable<T>(operation:Promise<T>,signal:AbortSignal):Promise<T>{
  return new Promise((resolve,reject)=>{
   const abort=()=>{signal.removeEventListener('abort',abort);reject(signal.reason);};
@@ -78,7 +87,7 @@ function abortable<T>(operation:Promise<T>,signal:AbortSignal):Promise<T>{
 }
 let active=false,nextId=0;
 /** Explicit teacher-only, single local worker operation. No grade or saved transcription. */
-export async function recognizePrintedImage(read:(signal:AbortSignal)=>Promise<Blob>,attachment:HomeworkAttachment,external:AbortSignal):Promise<string>{
+export async function recognizePrintedImage(read:(signal:AbortSignal)=>Promise<Blob>,attachment:HomeworkAttachment,external:AbortSignal):Promise<PrintedOcrResult>{
  if(!isPrintedOcrAvailable())throw new PrintedOcrError('unavailable');
  if(active)throw new PrintedOcrError('busy');
  const mime=attachment.contentType;
@@ -100,15 +109,15 @@ export async function recognizePrintedImage(read:(signal:AbortSignal)=>Promise<B
   signal.throwIfAborted();
   const id=++nextId,port=new Worker('/board-pilot/cabinet/ocr/'+printedOcrVersion+'/runner.js',{name:'tas-homework-printed-ocr'});
   worker=port;
-  const result=new Promise<string>((resolve,reject)=>{
+  const result=new Promise<PrintedOcrResult>((resolve,reject)=>{
    const failed=()=>reject(new PrintedOcrError('recognition'));
    port.addEventListener('error',failed,{once:true});port.addEventListener('messageerror',failed,{once:true});
    port.onmessage=event=>{
     const value=event.data;
     if(!value||value.id!==id)return failed();
     if(value.phase==='recognizing')return;
-    if(value.phase!=='result'||typeof value.text!=='string'||value.text.length>printedOcrLimits.characters)return failed();
-    resolve(value.text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim());
+    if(value.phase!=='result')return failed();
+    try{resolve(parsePrintedOcrResult(value));}catch{failed();}
    };
    port.postMessage({id,bytes,mime,language:'rus+eng'},[bytes]);
   });

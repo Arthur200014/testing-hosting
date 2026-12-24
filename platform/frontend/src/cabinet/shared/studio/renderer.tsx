@@ -113,7 +113,8 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
  </section>;
 }
 
-type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void};
+type LocalControl<T>={value:T|undefined;epoch:number;change:(value:T)=>void};
+type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
  media:({block,readMedia})=><StudioMediaBlock block={block} read={readMedia} style={card}/>,
  geometry:({block})=><StudioGeometryFigure config={block.config}/>,
@@ -129,8 +130,14 @@ const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'bloc
  'proof-practice':({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioProofPracticeBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
  matching:({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioMatchingBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
  theory:({block})=><section data-studio-block="theory" aria-label="Теория" style={card}><p style={textStyle}>{block.config.text}</p></section>,
- graph:({block,parameterValues,onParameter,readOnly,readOnlyParameters})=><Graph key={JSON.stringify(block.config.parameter??null)} block={block} remembered={parameterValues&&Object.hasOwn(parameterValues,block.id)?parameterValues[block.id]:undefined} onParameter={onParameter} readOnly={readOnly||readOnlyParameters}/>,
- 'numeric-question':({block,mode,onAnswer,answerValues,onAnswerChange,readOnly,readOnlyAnswers})=><Question block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioNumericPrompt&{rubric:StudioRubric}).rubric:undefined} onAnswer={mode==='student'?onAnswer:undefined} answer={answerValues&&Object.hasOwn(answerValues,block.id)?answerValues[block.id]:undefined} onAnswerChange={onAnswerChange} readOnly={readOnly||readOnlyAnswers}/>,
+ graph:({block,parameterValues,onParameter,readOnly,readOnlyParameters,localParameter})=><Graph
+  key={JSON.stringify(block.config.parameter??null)+(localParameter?':local-'+localParameter.epoch:'')} block={block}
+  remembered={localParameter?localParameter.value??block.config.parameter?.initial:parameterValues&&Object.hasOwn(parameterValues,block.id)?parameterValues[block.id]:undefined}
+  onParameter={localParameter?(_,value)=>localParameter.change(value):onParameter} readOnly={readOnly||readOnlyParameters}/>,
+ 'numeric-question':({block,mode,onAnswer,answerValues,onAnswerChange,readOnly,readOnlyAnswers,localAnswer})=><Question
+  key={localAnswer?localAnswer.epoch:undefined} block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioNumericPrompt&{rubric:StudioRubric}).rubric:undefined}
+  onAnswer={mode==='student'?onAnswer:undefined} answer={localAnswer?localAnswer.value??'':answerValues&&Object.hasOwn(answerValues,block.id)?answerValues[block.id]:undefined}
+  onAnswerChange={localAnswer?(_,raw)=>localAnswer.change(raw):onAnswerChange} readOnly={readOnly||readOnlyAnswers}/>,
 };
 function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
@@ -161,6 +168,27 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
   if(strokes.length)blocks.set(blockId,strokes);else blocks.delete(blockId);
   return {document,blocks};
  });
+ // Only uncontrolled presentation is remembered locally. Neither live graph
+ // callbacks nor the official learner attempt's controlled answers use this map.
+ const [localControls,setLocalControls]=useState(()=>({document,mode,epoch:0,parameters:new Map<string,number>(),answers:new Map<string,string>()}));
+ const current=localControls.document===document&&localControls.mode===mode;
+ if(!current)setLocalControls({document,mode,epoch:localControls.epoch+1,parameters:new Map(),answers:new Map()});
+ const localParameters=interaction.parameterValues===undefined&&interaction.onParameter===undefined;
+ const localAnswers=mode==='teacher-preview'&&interaction.answerValues===undefined&&interaction.onAnswerChange===undefined&&interaction.onAnswer===undefined;
+ const parameterFor=(id:string):LocalControl<number>|undefined=>localParameters?{
+  epoch:localControls.epoch,value:current?localControls.parameters.get(id):undefined,
+  change:value=>setLocalControls(previous=>{
+   if(previous.document!==document||previous.mode!==mode)return previous;
+   const parameters=new Map(previous.parameters);parameters.set(id,value);return {...previous,parameters};
+  })
+ }:undefined;
+ const answerFor=(id:string):LocalControl<string>|undefined=>localAnswers?{
+  epoch:localControls.epoch,value:current?localControls.answers.get(id):undefined,
+  change:value=>setLocalControls(previous=>{
+   if(previous.document!==document||previous.mode!==mode)return previous;
+   const answers=new Map(previous.answers);answers.set(id,value.slice(0,64));return {...previous,answers};
+  })
+ }:undefined;
  const reader=interaction.readMedia;
  const readMedia:StudioMediaReader|undefined=reader?async(blockId,type,signal)=>{
   if(pendingMedia.current)throw Error('Загружается другой материал.');
@@ -186,7 +214,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
    {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
   </nav>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
-   {renderBlock({block,mode,...interaction,readMedia,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes)})}
+   {renderBlock({block,mode,...interaction,readMedia,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes),localParameter:block.type==='graph'?parameterFor(block.id):undefined,localAnswer:block.type==='numeric-question'?answerFor(block.id):undefined})}
   </div>)}</div>
  </article>;
 }

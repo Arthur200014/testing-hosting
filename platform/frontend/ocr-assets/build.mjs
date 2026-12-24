@@ -10,13 +10,13 @@ import {gunzipSync} from 'node:zlib';
 // arbitrary build asset names or widened core cabinet admission. The two
 // official tarballs are integrity verified before extracting fixed members.
 const source=dirname(fileURLToPath(import.meta.url)),output=join(source,'..','ocr-assets-dist');
-const version='7.0.0-fast4.1.0';
+const version='7.0.0-fast4.1.0-r2';
 const packages=[
  {name:'tesseract.js',file:'tesseract.js-7.0.0.tgz',bytes:616435,integrity:'exPBkd+z+wM1BuMkx/Bjv43OeLBxhL5kKWsz/9JY+DXcXdiBjiAch0V49QR3oAJqCaL5qURE0vx9Eo+G5YE7mA=='},
  {name:'tesseract.js-core',file:'tesseract.js-core-7.0.0.tgz',bytes:16935308,integrity:'WnNH518NzmbSq9zgTPeoF8c+xmilS8rFIl1YKbk/ptuuc7p6cLNELNuPAzcmsYw450ca6bLa8j3t0VAtq435Vw=='},
 ];
 const entries=[
- ['runner.js',null,'runner.js',4005,'90eb7883a81d673156998c1b2a78c478150db31bf2d250b59786b65db0f9e65e'],
+ ['runner.js',null,'runner.js',4244,'59497329d39859127cec2d04be35d333a03403dc670c08cf55d90a9c61dceb71'],
  ['tesseract.min.js',0,'dist/tesseract.min.js',62961,'000c27d9cd0def655f77b36c72a389c0ab13793aa31cb4d7aab56d09c0afbc7e'],
  ['worker.min.js',0,'dist/worker.min.js',111307,'576b7df7e3393e137e51849357c9adb53fe7ac1bb69bfa06cf3d61520f182c6d'],
  ['tesseract.min.js.LICENSE.txt',0,'dist/tesseract.min.js.LICENSE.txt',149,'cdf963ced7d25a0f98901a547647b4d6e2dbe0197fd78c87a059a87b0e542fe2'],

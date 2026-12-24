@@ -8,7 +8,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "teacher-studio-DSqWR2ym.mjs"
+      "studio": "teacher-studio-BCvIcTf-.mjs"
     },
     "student": {
       "script": "student-react.mjs",
@@ -17,7 +17,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "student-studio-CjsKTCc_.mjs"
+      "studio": "student-studio-CjR987I8.mjs"
     }
   },
   "files": [
@@ -144,13 +144,13 @@
     {
       "fileName": "student-react.mjs",
       "bytes": 371710,
-      "sha256": "d30dbe27e115c1f4b69348979a2d1f26df3a0a3f963fa3d6fd1ed08dc18c116e",
+      "sha256": "3b03b4a04e5e7a7c0ff88ada8fd16cd8ac55746d7d6724966703b9bf09112ab0",
       "kind": "script"
     },
     {
-      "fileName": "student-studio-CjsKTCc_.mjs",
-      "bytes": 71885,
-      "sha256": "e5584f324e2bf00b2306471f9440741c628e23c0a2d6a9e73886d2b9f7b58edc",
+      "fileName": "student-studio-CjR987I8.mjs",
+      "bytes": 72891,
+      "sha256": "924d6c33ff3c83d4c30781b074a5a65eeedb98d1e9012c3834b74a6616a9c531",
       "kind": "studio-script"
     },
     {
@@ -161,14 +161,14 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 977030,
-      "sha256": "1b022393f496c90b0db56ccd8f87019c4e20b8976c96058758ec3d334f9b253b",
+      "bytes": 978396,
+      "sha256": "e4114ffc61a6de03a54ea74f24002d7e4e01f764bc0915b35d88ab0f70ae1a27",
       "kind": "script"
     },
     {
-      "fileName": "teacher-studio-DSqWR2ym.mjs",
-      "bytes": 149333,
-      "sha256": "9fa26612cfe438db7f0ea1a11ab4dfc283f0a924522ece7cc67e3a0fcef3ddf2",
+      "fileName": "teacher-studio-BCvIcTf-.mjs",
+      "bytes": 150342,
+      "sha256": "69871eff5b214279600442bdf6388a73680f060c2d83927bbd1516f8b9c23ed2",
       "kind": "studio-script"
     }
   ],

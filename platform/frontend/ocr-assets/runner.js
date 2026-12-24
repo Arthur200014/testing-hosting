@@ -70,8 +70,10 @@ self.onmessage=async(e)=>{
     const output=await worker.recognize(new Uint8Array(bytes),{},{text:true});
     const recognitionMs=performance.now()-ready,text=output?.data?.text;
     if(typeof text!=='string'||text.length>20000)throw Error('Bounded OCR output rejected');
+    // Tesseract MeanTextConf is an optional engine index, not a probability or grade.
+    const mean=output?.data?.confidence,confidence=text.trim()&&typeof mean==='number'&&Number.isFinite(mean)&&mean>=0&&mean<=100?mean:null;
     await worker.terminate();worker=null;
-    self.postMessage({id,phase:'result',text,initMs:ready-start,recognitionMs});
+    self.postMessage({id,phase:'result',text,confidence,initMs:ready-start,recognitionMs});
   }catch{self.postMessage({id,phase:'error'});}
   finally{if(worker)try{await worker.terminate()}catch{}self.close();}
 };

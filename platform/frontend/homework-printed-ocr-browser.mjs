@@ -8,7 +8,7 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const pack=process.env.TAS_PRINTED_OCR_ASSETS||'ocr-assets-dist';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const manifest=JSON.parse(await readFile(join(pack,'manifest.json'),'utf8'));
-assert.equal(manifest.schema,1);assert.equal(manifest.version,'7.0.0-fast4.1.0');
+assert.equal(manifest.schema,1);assert.equal(manifest.version,'7.0.0-fast4.1.0-r2');
 const files=new Map();
 for(const row of manifest.files){
  assert.match(row.fileName,/^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/);assert.ok(!row.fileName.split('/').some(v=>v==='.'||v==='..'));
@@ -84,9 +84,14 @@ try{
  assert.match(result,/Печатный/i);assert.match(result,/12345/);assert.equal(reads.length,2);
  assert.ok(assetRequests.some(x=>x.endsWith('/runner.js'))&&assetRequests.some(x=>x.endsWith('/worker.min.js'))&&assetRequests.some(x=>x.endsWith('rus.traineddata.gz')));
  assert.equal(await grade.inputValue(),'');assert.match(await drawer.innerText(),/Формулы и рукописный текст могут распознаваться неверно/);
- await text.fill('Исправленный временный текст');assert.equal(await grade.inputValue(),'');assert.match(await drawer.innerText(),/Fixture reply Fixture Assignment 0/);
+ const confidence=drawer.locator('[data-tas-ocr-confidence]');assert.match(await confidence.innerText(),/не вероятность правильности ответа/);
+ const index=await confidence.getAttribute('data-tas-ocr-confidence');assert.ok(index!==null&&index!=='unknown'&&Number.isFinite(Number(index))&&Number(index)>=0&&Number(index)<=100);
+ await drawer.getByText('Исходный результат OCR',{exact:true}).click();const raw=drawer.getByRole('textbox',{name:'Исходный распознанный текст',exact:true});assert.equal(await raw.inputValue(),result);assert.equal(await raw.isEditable(),false);
+ await text.fill('Исправленный временный текст');assert.equal(await raw.inputValue(),result);assert.equal(await confidence.getAttribute('data-tas-ocr-confidence'),index);assert.equal(await grade.inputValue(),'');assert.match(await drawer.innerText(),/Fixture reply Fixture Assignment 0/);
+ await drawer.getByText('Рабочая копия изменена. Исходный результат OCR не изменён.',{exact:true}).waitFor();await button(drawer,'Вернуть исходный текст').click();assert.equal(await text.inputValue(),result);assert.equal(await raw.inputValue(),result);
+ await text.fill('Исправленный временный текст');
  await p.setViewportSize({width:390,height:844});assert.equal(await drawer.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
- await button(drawer,'Скрыть распознанный текст').click();assert.equal(await text.count(),0);await close();await p.setViewportSize({width:1440,height:900});
+ await button(drawer,'Скрыть распознанный текст').click();assert.equal(await text.count(),0);assert.equal(await raw.count(),0);assert.equal(await confidence.count(),0);await close();await p.setViewportSize({width:1440,height:900});
  await open(1);await ocr.click();await text.waitFor();assert.match(await text.inputValue(),/Answer/i);assert.match(await text.inputValue(),/12345/);await close();
  const beforeInvalid=assetRequests.length;
  await open(2);await ocr.click();await drawer.getByText(/Поддерживаются одиночные изображения/).waitFor();assert.equal(await text.count(),0);await close();
@@ -107,5 +112,5 @@ try{
  await p.evaluate(()=>sessionStorage.setItem('qa-device-memory','2'));await start();await open(0);
  assert.equal(await ocr.count(),0);await close();
  assert.deepEqual(external,[]);assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);
- console.log('PASS actual teacher attachment local printed OCR: optional capability, lazy pinned assets, PNG/JPEG, editable local text, no grading/network uploads, dimension and scope rejection, bounded timeout, cancel read/vendor, no orphan worker, 390px, low-memory gate');
+ console.log('PASS actual teacher attachment local printed OCR: optional capability, lazy pinned assets, PNG/JPEG, engine index and immutable original vs editable local note, no grading/network uploads, dimension and scope rejection, bounded timeout, cancel read/vendor, no orphan worker, 390px, low-memory gate');
 }finally{releaseContent?.();releaseAsset?.();await browser?.close();await f.close();}

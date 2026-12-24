@@ -2,7 +2,7 @@ import {build} from 'esbuild';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 const {outputFiles}=await build({entryPoints:['src/cabinet/teacher/homework/printed-ocr.ts'],bundle:true,format:'esm',platform:'node',write:false});
-const {validPrintedImage,printedOcrLimits}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {validPrintedImage,printedOcrLimits,parsePrintedOcrResult}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const buffer=b=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);
 const PNG=Buffer.from([137,80,78,71,13,10,26,10]);
 const chunk=(type,body)=>{const head=Buffer.alloc(8);head.writeUInt32BE(body.length);head.write(type,4);return Buffer.concat([head,body,Buffer.alloc(4)]);};
@@ -19,4 +19,12 @@ test('JPEG bounded baseline/progressive frame, intrinsic dimensions, entropy and
  for(const b of [jpeg(0,100),jpeg(4097,1),jpeg(2001,2000),jpeg(100,100,0xc3),jpeg(100,100,0xc8),jpeg(100,100,0xc0,[jpeg(10,10).subarray(2,15)]),jpeg(100,100).subarray(0,-2),Buffer.concat([jpeg(10,10),Buffer.from([1])])])assert.equal(check(b,'image/jpeg'),false);
  assert.equal(printedOcrLimits.timeoutMs,15000);
  assert.equal(check(png(100,100),'image/jpeg'),false);
+});
+test('OCR evidence preserves text, bounds and distinguishes unknown from a genuine zero index',()=>{
+ assert.deepEqual(parsePrintedOcrResult({text:'  x\u202a+2  ',confidence:91}),{text:'x+2',confidence:91});
+ assert.deepEqual(parsePrintedOcrResult({text:'x',confidence:0}),{text:'x',confidence:0});
+ assert.deepEqual(parsePrintedOcrResult({text:'x',confidence:100}),{text:'x',confidence:100});
+ for(const confidence of [undefined,null,-1,101,NaN,Infinity,'99',{}])assert.deepEqual(parsePrintedOcrResult({text:'x',confidence}),{text:'x',confidence:null});
+ assert.deepEqual(parsePrintedOcrResult({text:' \u0000\u202a ',confidence:100}),{text:'',confidence:null});
+ for(const value of [null,{}, {text:17}, {text:'x'.repeat(printedOcrLimits.characters+1)}])assert.throws(()=>parsePrintedOcrResult(value));
 });
