@@ -1,9 +1,11 @@
 import {useEffect,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
+import {StudioProofPracticeFields,StudioMatchingFields} from './StudioPracticeFields';
+import {StudioGeometryFields} from './StudioGeometryFields';
 import {studioGeometryLimits,studioRegistry,type StudioBlock,type StudioBlockType,type StudioGeometry} from '../../shared/studio/document';
 
-export const blockLabels:Record<StudioBlockType,string>={theory:studioRegistry.theory.label,graph:studioRegistry.graph.label,geometry:studioRegistry.geometry.label,'numeric-question':studioRegistry['numeric-question'].label};
+export const blockLabels=Object.fromEntries(Object.entries(studioRegistry).map(([type,definition])=>[type,definition.label])) as Record<StudioBlockType,string>;
 
 function readNumber(value:string){
  const v=value.trim().replace(',','.');
@@ -109,6 +111,9 @@ export function StudioBlockFields({block,onChange}:{block:StudioBlock;onChange:(
   case 'theory':return <label>Текст объяснения<textarea required maxLength={8000} rows={4} value={block.config.text} onChange={e=>onChange({...block,config:{text:e.target.value}})}/></label>;
   case 'graph':return <GraphForm block={block} onChange={onChange}/>;
   case 'geometry':return <GeometryForm block={block} onChange={onChange}/>;
+  case 'geometry-3d':return <StudioGeometryFields config={block.config} NumberField={NumberField} onChange={config=>onChange({...block,config})}/>;
+  case 'proof-practice':return <StudioProofPracticeFields block={block} onChange={onChange}/>;
+  case 'matching':return <StudioMatchingFields block={block} onChange={onChange}/>;
   case 'numeric-question':return <>
    <label>Вопрос<textarea required maxLength={2000} rows={3} value={block.config.prompt} onChange={e=>onChange({...block,config:{prompt:e.target.value}})}/></label>
    <div className="tas-studio-parameter">

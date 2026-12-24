@@ -59,12 +59,55 @@ internal static class StudioDeliveryDocument
         }).ToArray()
     }, Wire);
 
+    private static JsonElement Geometry3DConfig(JsonElement config) => JsonSerializer.SerializeToElement(new
+    {
+        label = config.GetProperty("label").GetString(),
+        vertices = config.GetProperty("vertices").EnumerateArray().Select(v => new
+        {
+            label = v.GetProperty("label").GetString(),
+            x = v.GetProperty("x").GetDouble(), y = v.GetProperty("y").GetDouble(), z = v.GetProperty("z").GetDouble()
+        }).ToArray(),
+        edges = config.GetProperty("edges").EnumerateArray().Select(e => new
+        {
+            @from = (int)e.GetProperty("from").GetDouble(), to = (int)e.GetProperty("to").GetDouble()
+        }).ToArray()
+    }, Wire);
+
+    private static JsonElement ProofPracticeConfig(JsonElement config)
+    {
+        var steps = config.GetProperty("steps").EnumerateArray().Select(step =>
+        {
+            var visible = new Dictionary<string, string?>
+            {
+                ["id"] = step.GetProperty("id").GetString(), ["label"] = step.GetProperty("label").GetString()
+            };
+            if (step.TryGetProperty("hint", out var hint)) visible["hint"] = hint.GetString();
+            return visible;
+        }).ToArray();
+        return JsonSerializer.SerializeToElement(new
+        {
+            given = config.GetProperty("given").GetString(), goal = config.GetProperty("goal").GetString(), steps
+        }, Wire);
+    }
+
+    private static JsonElement MatchingConfig(JsonElement config) => JsonSerializer.SerializeToElement(new
+    {
+        prompt = config.GetProperty("prompt").GetString(),
+        pairs = config.GetProperty("pairs").EnumerateArray().Select(p => new
+        {
+            id = p.GetProperty("id").GetString(), left = p.GetProperty("left").GetString(), right = p.GetProperty("right").GetString()
+        }).ToArray()
+    }, Wire);
+
     private static JsonElement BlockConfig(string type, JsonElement config) => type switch
     {
         "theory" => JsonSerializer.SerializeToElement(new { text = config.GetProperty("text").GetString() }, Wire),
         "numeric-question" => JsonSerializer.SerializeToElement(new { prompt = config.GetProperty("prompt").GetString() }, Wire),
         "graph" => GraphConfig(config),
         "geometry" => GeometryConfig(config),
+        "geometry-3d" => Geometry3DConfig(config),
+        "proof-practice" => ProofPracticeConfig(config),
+        "matching" => MatchingConfig(config),
         _ => throw new InvalidOperationException("Unsupported Studio delivery block.")
     };
 

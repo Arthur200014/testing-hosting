@@ -15,7 +15,7 @@ export * from './src/cabinet/shared/studio/document';
 export {projectStudioGeometry} from './src/cabinet/shared/studio/geometry';
 import {StudioRenderer} from './src/cabinet/shared/studio/renderer';
 export const renderStudioDocument=(doc,mode)=>renderToStaticMarkup(<StudioRenderer document={doc} mode={mode}/>);
-`},write:false,bundle:true,format:'cjs',platform:'node',jsx:'automatic'});
+`},write:false,bundle:true,format:'cjs',platform:'node',jsx:'automatic',loader:{'.css':'empty'}});
 const temp=await mkdtemp(join(tmpdir(),'tas-studio-geometry-'));
 let runtime;
 try{

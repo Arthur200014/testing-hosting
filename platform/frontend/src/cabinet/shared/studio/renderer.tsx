@@ -1,5 +1,7 @@
 import {useId,useState,type CSSProperties,type ReactNode} from 'react';
 import {StudioGeometryFigure} from './geometry';
+import {GeometryBlock} from './GeometryBlock';
+import {StudioMatchingBlock,StudioProofPracticeBlock,type StudioPrivateValues} from './practice-blocks';
 import {matchesStudioPreviewRubric,parseStudioNumericAnswer,validateStudioDocument,validateStudioPublishedView,type StudioDocument,type StudioGraph,type StudioNumericPrompt,type StudioParameter,type StudioPublishedView,type StudioRubric,type StudioVisibleBlock} from './document';
 
 export type StudioRendererProps={
@@ -102,9 +104,12 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
  </section>;
 }
 
-type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock};
+type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
  geometry:({block})=><StudioGeometryFigure config={block.config}/>,
+ 'geometry-3d':({block})=><GeometryBlock config={block.config}/>,
+ 'proof-practice':({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioProofPracticeBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
+ matching:({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioMatchingBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
  theory:({block})=><section data-studio-block="theory" aria-label="Теория" style={card}><p style={textStyle}>{block.config.text}</p></section>,
  graph:({block,parameterValues,onParameter,readOnly,readOnlyParameters})=><Graph key={JSON.stringify(block.config.parameter??null)} block={block} remembered={parameterValues&&Object.hasOwn(parameterValues,block.id)?parameterValues[block.id]:undefined} onParameter={onParameter} readOnly={readOnly||readOnlyParameters}/>,
  'numeric-question':({block,mode,onAnswer,answerValues,onAnswerChange,readOnly,readOnlyAnswers})=><Question block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioNumericPrompt&{rubric:StudioRubric}).rubric:undefined} onAnswer={mode==='student'?onAnswer:undefined} answer={answerValues&&Object.hasOwn(answerValues,block.id)?answerValues[block.id]:undefined} onAnswerChange={onAnswerChange} readOnly={readOnly||readOnlyAnswers}/>,
@@ -114,12 +119,24 @@ function renderBlock({block,...props}:BlockProps):ReactNode{
   case 'theory':return components.theory({...props,block});
   case 'graph':return components.graph({...props,block});
   case 'geometry':return components.geometry({...props,block});
+  case 'geometry-3d':return components['geometry-3d']({...props,block});
+  case 'proof-practice':return components['proof-practice']({...props,block});
+  case 'matching':return components.matching({...props,block});
   case 'numeric-question':return components['numeric-question']({...props,block});
  }
 }
 
+const emptyPrivateValues:StudioPrivateValues=new Map();
 export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,readOnlyNavigation,...interaction}:StudioRendererProps){
  const [active,setActive]=useState('');
+ // Proof notes and matching choices are private, in-memory presentation state.
+ // They never use attempt scoring, shared realtime callbacks or browser storage.
+ const [practice,setPractice]=useState<{document:StudioDocument|StudioPublishedView;blocks:ReadonlyMap<string,StudioPrivateValues>}|null>(null);
+ const privateValues=(blockId:string)=>practice?.document===document?practice.blocks.get(blockId)??emptyPrivateValues:emptyPrivateValues;
+ const changePrivate=(blockId:string,values:StudioPrivateValues)=>setPractice(previous=>{
+  const blocks=new Map(previous?.document===document?previous.blocks:undefined);
+  blocks.set(blockId,values);return {document,blocks};
+ });
  const invalid=mode==='student'?validateStudioPublishedView(document):validateStudioDocument(document);
  if(invalid.length)return <p role="alert" data-studio-renderer-error>Урок содержит недопустимые или неполные данные.</p>;
  const page=document.pages.find(entry=>entry.id===(pageId??active))??document.pages[0];
@@ -132,7 +149,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
    {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
   </nav>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
-   {renderBlock({block,mode,...interaction})}
+   {renderBlock({block,mode,...interaction,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values)})}
   </div>)}</div>
  </article>;
 }

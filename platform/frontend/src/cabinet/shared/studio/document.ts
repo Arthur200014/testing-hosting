@@ -1,3 +1,4 @@
+import {createStudioGeometryPreset,studioGeometryLimits as studioGeometry3DLimits,type StudioGeometryConfig as StudioGeometry3DConfig} from './geometry-model';
 /** Declarative SA-10 v1. Keep parity with studio-document-v1.schema.json and StudioDocument.cs. */
 export type StudioPoint={x:number;y:number};
 export type StudioParameter={label:string;min:number;max:number;step:number;initial:number};
@@ -8,11 +9,17 @@ export type StudioGeometryPoint={id:string;label:string;x:number;y:number};
 export type StudioGeometryConfig={label:string;points:StudioGeometryPoint[];lines:{from:string;to:string}[];circles:{center:string;radius:number}[]};
 export type StudioGeometry=StudioBlockBase<'geometry',StudioGeometryConfig>;
 export const studioGeometryLimits={points:32,lines:48,circles:16,label:24,coordinate:10000,minRadius:1e-6} as const;
+export type StudioGeometry3D=StudioBlockBase<'geometry-3d',StudioGeometry3DConfig>;
+export type StudioProofPracticeConfig={given:string;goal:string;steps:{id:string;label:string;hint?:string}[]};
+export type StudioMatchingConfig={prompt:string;pairs:{id:string;left:string;right:string}[]};
+export type StudioProofPractice=StudioBlockBase<'proof-practice',StudioProofPracticeConfig>;
+export type StudioMatching=StudioBlockBase<'matching',StudioMatchingConfig>;
+export const studioPracticeLimits={proofText:1600,steps:16,stepLabel:300,hint:500,gamePrompt:1000,pairs:12,pairText:200} as const;
 export type StudioNumericPrompt=StudioBlockBase<'numeric-question',{prompt:string}>;
 export type StudioRubric={correctAnswer:number;tolerance:number};
 export type StudioQuestion=StudioNumericPrompt&{rubric:StudioRubric};
-export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioQuestion;
-export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioNumericPrompt;
+export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioQuestion;
+export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioNumericPrompt;
 export type StudioBlockType=StudioBlock['type'];
 export type StudioPage={id:string;blocks:StudioBlock[]};
 export type StudioDocument={schemaVersion:1;title:string;pages:StudioPage[]};
@@ -136,6 +143,83 @@ function geometry(config:unknown,path:string):StudioDocumentIssue|undefined{
   circles.add(key);
  }
 }
+function geometry3d(config:unknown,path:string):StudioDocumentIssue|undefined{
+ const malformed=shape(config,path,['label','vertices','edges']);
+ if(malformed)return malformed;
+ const value=config as Record<string,unknown>,limit=studioGeometry3DLimits;
+ const labelIssue=text(value.label,path+'.label',120);
+ if(labelIssue)return labelIssue;
+ if(!count(value.vertices,2,limit.vertices))return issue('limit',path+'.vertices');
+ if(!count(value.edges,1,limit.edges))return issue('limit',path+'.edges');
+ const labels=new Set<string>(),positions=new Set<string>();
+ for(const [index,entry] of value.vertices.entries()){
+  const p=path+'.vertices['+index+']';
+  const malformed=shape(entry,p,['label','x','y','z']);
+  if(malformed)return malformed;
+  const {label,x,y,z}=entry as Record<string,unknown>;
+  const invalid=text(label,p+'.label',limit.vertexLabel);
+  if(invalid)return invalid;
+  const name=label as string;
+  if(labels.has(name))return issue('duplicate_label',p+'.label');
+  labels.add(name);
+  if(!range(x,-limit.coordinate,limit.coordinate))return issue('invalid_number',p+'.x');
+  if(!range(y,-limit.coordinate,limit.coordinate))return issue('invalid_number',p+'.y');
+  if(!range(z,-limit.coordinate,limit.coordinate))return issue('invalid_number',p+'.z');
+  const key=x+'|'+y+'|'+z;
+  if(positions.has(key))return issue('coincident_point',p);
+  positions.add(key);
+ }
+ const edges=new Set<string>();
+ for(const [index,entry] of value.edges.entries()){
+  const p=path+'.edges['+index+']';
+  const malformed=shape(entry,p,['from','to']);
+  if(malformed)return malformed;
+  const {from,to}=entry as Record<string,unknown>;
+  if(typeof from!=='number'||typeof to!=='number'||!Number.isInteger(from)||!Number.isInteger(to)||from<0||to<0||from>=value.vertices.length||to>=value.vertices.length||from===to)
+   return issue('invalid_reference',p);
+  const key=Math.min(from,to)+'|'+Math.max(from,to);
+  if(edges.has(key))return issue('duplicate_shape',p);
+  edges.add(key);
+ }
+}
+function proofPractice(config:unknown,path:string):StudioDocumentIssue|undefined{
+ const malformed=shape(config,path,['given','goal','steps']);
+ if(malformed)return malformed;
+ const value=config as Record<string,unknown>,limit=studioPracticeLimits;
+ const textIssue=text(value.given,path+'.given',limit.proofText)??text(value.goal,path+'.goal',limit.proofText);
+ if(textIssue)return textIssue;
+ if(!count(value.steps,1,limit.steps))return issue('limit',path+'.steps');
+ const ids=new Set<string>();
+ for(const [index,entry] of value.steps.entries()){
+  const p=path+'.steps['+index+']';
+  const malformed=shape(entry,p,['id','label'],'hint');
+  if(malformed)return malformed;
+  const {id,label,hint}=entry as Record<string,unknown>;
+  const invalid=validId(id,p+'.id',ids)??text(label,p+'.label',limit.stepLabel)??(Object.hasOwn(entry as object,'hint')?text(hint,p+'.hint',limit.hint):undefined);
+  if(invalid)return invalid;
+ }
+}
+function matching(config:unknown,path:string):StudioDocumentIssue|undefined{
+ const malformed=shape(config,path,['prompt','pairs']);
+ if(malformed)return malformed;
+ const value=config as Record<string,unknown>,limit=studioPracticeLimits;
+ const promptIssue=text(value.prompt,path+'.prompt',limit.gamePrompt);
+ if(promptIssue)return promptIssue;
+ if(!count(value.pairs,2,limit.pairs))return issue('limit',path+'.pairs');
+ const ids=new Set<string>(),lefts=new Set<string>(),rights=new Set<string>();
+ for(const [index,entry] of value.pairs.entries()){
+  const p=path+'.pairs['+index+']';
+  const malformed=shape(entry,p,['id','left','right']);
+  if(malformed)return malformed;
+  const {id,left,right}=entry as Record<string,unknown>;
+  const invalid=validId(id,p+'.id',ids)??text(left,p+'.left',limit.pairText)??text(right,p+'.right',limit.pairText);
+  if(invalid)return invalid;
+  const l=left as string,r=right as string;
+  if(lefts.has(l))return issue('duplicate_label',p+'.left');
+  if(rights.has(r))return issue('duplicate_label',p+'.right');
+  lefts.add(l);rights.add(r);
+ }
+}
 function templatePoints():StudioPoint[]{
  return Array.from({length:49},(_,index)=>{const x=(index-24)/8;return {x,y:x*x};});
 }
@@ -149,6 +233,13 @@ export const studioRegistry={
   lines:[{from:'p-a',to:'p-b'},{from:'p-b',to:'p-c'},{from:'p-c',to:'p-a'}],
   circles:[{center:'p-o',radius:3}]
  }})},
+ 'geometry-3d':{version:1,label:'Стереометрия',validate:geometry3d,create:(id:string):StudioGeometry3D=>({id,type:'geometry-3d',version:1,config:createStudioGeometryPreset('cube')})},
+ 'proof-practice':{version:1,label:'Практика доказательства',validate:proofPractice,create:(id:string):StudioProofPractice=>({id,type:'proof-practice',version:1,config:{
+  given:'В треугольнике ABC стороны AB и AC равны.',goal:'Докажите, что углы при основании BC равны.',
+  steps:[{id:'altitude',label:'Проведите высоту AD к основанию BC.',hint:'Укажите прямые углы при D.'},{id:'triangles',label:'Докажите равенство прямоугольных треугольников ABD и ACD.',hint:'Сравните гипотенузы AB, AC и общий катет AD.'},{id:'conclude',label:'Сделайте вывод об углах ABC и ACB.'}]
+ }})},
+ matching:{version:1,label:'Сопоставление',validate:matching,create:(id:string):StudioMatching=>({id,type:'matching',version:1,config:{prompt:'Соотнесите термин и определение.',
+  pairs:[{id:'median',left:'Медиана',right:'Соединяет вершину с серединой противоположной стороны'},{id:'altitude',left:'Высота',right:'Перпендикуляр из вершины к прямой противоположной стороны'},{id:'bisector',left:'Биссектриса',right:'Делит угол при вершине на два равных угла'}]}})},
  graph:{version:1,label:'График',validate:graph,create:(id:string):StudioGraph=>({id,type:'graph',version:1,config:{label:'График y = x²',points:templatePoints(),parameter:{label:'a',min:-2,max:8,step:.25,initial:2}}})},
 } as const;
 export function createStudioBlock(type:StudioBlockType,id:string):StudioBlock{return studioRegistry[type].create(id);}
