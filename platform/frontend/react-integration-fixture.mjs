@@ -228,6 +228,15 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
        if(sample.status&&sample.status!==200)return reply(res,sample.status);
        res.writeHead(200,{'content-type':'application/pdf','cache-control':'no-store','x-content-type-options':'nosniff'});res.end(sample.bytes);return;
       }
+      // Legacy synthetic assignments deliberately have no pinned rubric.
+      // New AI-specific fixtures override these reads with their own exact jobs.
+      if(name==='teacher/homework/native/tasks/'+uuid(999)+'/rubrics'&&teacher.side==='north')
+       return reply(res,200,{canPublish:false,items:[],latestVersion:0});
+      const manualReview=/^teacher\/homework\/native\/assignments\/([a-f0-9-]{36})\/review$/i.exec(name);
+      if(manualReview){
+       const row=[...teacherWork(teacher,updated),...(teacher.side==='north'?[...contextWork,...(classStatistics?priorWork:[])]:[])].find(item=>item.id===manualReview[1]);
+       return row?reply(res,200,{assignmentId:row.id,submissionId:row.submittedAt?row.id:null,rubricVersion:null,rubric:null,status:row.scorePercent!=null?'graded':row.submittedAt?'manual_only':'unsubmitted',available:false,request:null,decision:null}):reply(res,404,{code:'not_found'});
+      }
       if(name==='teacher/homework/native/tasks')return reply(res,200,teacher.side==='north'?[{id:uuid(999),programId,title:'Fixture Library Template',prompt:'Fixture exact template content',createdAt:dayText(day)}]:[]);
       if(name==='teacher/homework/native/assignments')return reply(res,200,[...teacherWork(teacher,updated),
        ...(teacher.side==='north'?[...contextWork,...(classStatistics?priorWork:[])]:[])]);

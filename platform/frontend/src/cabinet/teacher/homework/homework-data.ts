@@ -1,3 +1,4 @@
+import {createNumericReviewApi,numericReviewError,type AssistantRequest} from './numeric-review-api';
 import type {
   NativeAssignmentView, NativeTaskView, TeacherClassView, TeacherGroupClassView, TeacherStudentView,
   TeacherHomeworkAssignmentView, TeacherHomeworkCatalogView, TeacherHomeworkSubmissionView, ProgramLookup,
@@ -34,12 +35,12 @@ export type Card = {key:string;title:string;label:string;source:'native'|'extern
 export type TaskBlock = {prompt:string;links:string[]};
 export type Draft = {
   id:string; recipientKind:RecipientKind; recipientId:string; mode:'new'|'template'|'external'; title:string; tasks:TaskBlock[];
-  selectedId:string; deadlineHours:24|48|72; lessonMemberIds?:string[];
+  selectedId:string; deadlineHours:24|48|72; rubricVersion?:number|null; lessonMemberIds?:string[];
 };
 export type AdminDraft =
   | {id:string;kind:'catalog';programId:string;taskNumber:string;name:string;url:string}
   | {id:string;kind:'template';programId:string;title:string;prompt:string}
-  | {id:string;kind:'native-bulk'|'external-bulk';taskId:string;membershipIds:string[];deadlineHours:number;assignedAt:string};
+  | {id:string;kind:'native-bulk'|'external-bulk';taskId:string;membershipIds:string[];deadlineHours:number;assignedAt:string;rubricVersion?:number|null};
 type AdminOperation={path:string;body:Record<string,unknown>;affected:string[]};
 export function adminOperation(data:HomeworkData,draft:AdminDraft,restricted:boolean):AdminOperation {
   if(restricted)throw Error('Дополнительные назначения доступны только в полном кабинете преподавателя.');
@@ -72,7 +73,7 @@ export function adminOperation(data:HomeworkData,draft:AdminDraft,restricted:boo
       throw Error('Укажите дату и время назначения.');
     return {path:'homework/assignments',body:{...body,catalogItemId:draft.taskId,assignedAt:new Date(stamp).toISOString()},affected:['assignments']};
   }
-  return {path:'homework/native/assignments',body:{...body,taskId:draft.taskId},affected:['nativeAssignments']};
+  return {path:'homework/native/assignments',body:{...body,taskId:draft.taskId,...rubricPin(draft.rubricVersion)},affected:['nativeAssignments']};
 }
 export function localDate(value=new Date()) {
   return new Date(value.getTime()-value.getTimezoneOffset()*60_000).toISOString().slice(0,16);
@@ -84,7 +85,7 @@ export type HomeworkSnapshot={data:HomeworkData;status:'loading'|'ready'|'error'
 type Mutation=(kind:string,path:string,build:()=>Record<string,unknown>)=>Promise<unknown>;
 type Options={
   scopeId:string;restricted:boolean;request:(path:string)=>Promise<unknown>;mutate:Mutation;
-  invalidate?:(keys:string[])=>void;now?:()=>number;lesson?:HomeworkLessonScope;
+  invalidate?:(keys:string[])=>void;now?:()=>number;lesson?:HomeworkLessonScope;assistantRequest?:AssistantRequest;
 };
 
 export function projectCards(data:HomeworkData, now=Date.now()):Card[] {
@@ -129,7 +130,14 @@ export function validateComposeRecipient(data:HomeworkData,draft:Draft,restricte
   if(!recipient?.programId||recipient.disabled)throw Error('Получатель недоступен.');
   return recipient;
 }
+function rubricPin(version:number|null|undefined){
+ if(version==null)return {};
+ if(!Number.isSafeInteger(version)||version<1||version>100)throw Error('Выберите опубликованную версию критериев.');
+ return {rubricVersion:version};
+}
 export function validateComposeContent(data:HomeworkData,draft:Draft,recipient:Audience) {
+ if(draft.mode!=='template'&&draft.rubricVersion!=null)throw Error('Критерии доступны только для выбранного шаблона.');
+ rubricPin(draft.rubricVersion);
   let title='', prompt='', taskId=draft.selectedId;
   if(draft.mode==='new'){
     title=draft.title.trim();
@@ -147,7 +155,7 @@ export function validateComposeContent(data:HomeworkData,draft:Draft,recipient:A
   return {title,prompt,taskId};
 }
 export function draftFingerprint(draft:Draft) {
-  return JSON.stringify([draft.recipientKind,draft.recipientId,draft.mode,draft.title,draft.tasks,draft.selectedId,draft.deadlineHours,draft.lessonMemberIds]);
+  return JSON.stringify([draft.recipientKind,draft.recipientId,draft.mode,draft.title,draft.tasks,draft.selectedId,draft.deadlineHours,draft.lessonMemberIds,draft.rubricVersion??null]);
 }
 export function newDraft(initial?:Partial<Pick<Draft,'recipientId'|'recipientKind'|'selectedId'>>):Draft {
   return {id:crypto.randomUUID(),recipientKind:initial?.recipientKind||'student',recipientId:initial?.recipientId||'',
@@ -208,7 +216,7 @@ export function createTeacherHomeworkController(options:Options) {
     await load(affected.filter(k=>keys.some(key=>key===k)));
   };
   return {
-    restricted:options.restricted, scopeId:options.scopeId,lesson:options.lesson,
+    restricted:options.restricted, scopeId:options.scopeId,lesson:options.lesson,assistant:options.assistantRequest?createNumericReviewApi(options.assistantRequest):undefined,
     start(){if(!started&&!disposed){started=true;void load(keys);}},
     getSnapshot:()=>snapshot,
     subscribe(fn:()=>void){if(disposed)return ()=>{};listeners.add(fn);return ()=>listeners.delete(fn);},
@@ -219,12 +227,13 @@ export function createTeacherHomeworkController(options:Options) {
       await options.mutate('hwAdmin:'+draft.id,operation.path,()=>operation.body);
       await refreshAfter(operation.affected);
     }),
-    grade: (assignmentId:string,score:string,feedback:string)=>checkedWrite(async()=>{
+    grade: (assignmentId:string,score:string,feedback:string,review?:{evaluationId:string;decision:'accepted'|'overridden'})=>checkedWrite(async()=>{
       if(options.lesson&&!options.lesson.writable)throw Error('Домашнее задание доступно только для просмотра.');
       const row=snapshot.data.nativeAssignments.find(x=>x.id===assignmentId);
       if(!row?.submittedAt||row.scorePercent!=null)throw Error('Этот ответ недоступен для проверки. Обновите список.');
       const values=gradeValue(score,feedback);
-      await options.mutate('nativeGrade:'+assignmentId,'homework/native/grades',()=>({assignmentId,...values}));
+      try{await options.mutate('nativeGrade:'+assignmentId,'homework/native/grades',()=>({assignmentId,...values,...(review??{})}));}
+      catch(caught){const error=caught as Error & {code?:string};if(error?.code?.startsWith('evaluation_')||error?.code==='already_graded')error.message=numericReviewError(caught,error.message);throw caught;}
       await refreshAfter(['nativeAssignments']);
     }),
     abandon(draftId:string, acknowledged=false) {
@@ -267,7 +276,7 @@ export function createTeacherHomeworkController(options:Options) {
           if(disposed)return;
           const context=draft.recipientKind==='group'?{groupClassId:recipient.id}:draft.recipientKind==='individual'?{individualClassId:recipient.id}:{};
           await options.mutate('hwAssign:'+draft.id,draft.recipientKind==='student'?'homework/native/assignments':'homework/native/context-assignments',
-            ()=>({taskId,membershipIds:pending.memberIds,deadlineHours:draft.deadlineHours,...context,...(options.lesson?{lessonId:options.lesson.lessonId}:{})}));
+            ()=>({taskId,membershipIds:pending.memberIds,deadlineHours:draft.deadlineHours,...rubricPin(draft.rubricVersion),...context,...(options.lesson?{lessonId:options.lesson.lessonId}:{})}));
         }
       } catch (reason) {
         const error=reason as Interrupted;
@@ -279,7 +288,7 @@ export function createTeacherHomeworkController(options:Options) {
           'Проверьте раздел «Шаблоны»: сервер не вернул идентификатор. Повторять создание нельзя.' : pending.conflicting ?
           'Сервер не подтвердил отправку. Повторите с прежними данными.' : pending.createdTaskId ?
           'Шаблон сохранён, но задание не назначено. Повторите отправку или закройте форму.' :
-          'Не удалось назначить ДЗ. Проверьте данные и повторите.'),{locked, retrySameRequest:pending.conflicting});
+          numericReviewError(reason,'Не удалось назначить ДЗ. Проверьте данные и повторите.')),{locked, retrySameRequest:pending.conflicting});
       }
       interrupted.delete(draft.id);
       await refreshAfter(draft.mode==='external'?['assignments']:['nativeTasks','nativeAssignments']);

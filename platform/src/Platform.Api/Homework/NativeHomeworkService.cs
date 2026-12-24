@@ -18,13 +18,19 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             .ToListAsync(ct);
 
     public Task<(int Status, object? Value)> CreateAsync(Guid workspace, CreateNativeTaskRequest request, CancellationToken ct) =>
-        CreateCoreAsync(workspace,request,null,ct);
+        CreateCoreAsync(workspace,request,null,false,ct);
 
     internal Task<(int Status, object? Value)> CreateOwnedAsync(ClaimsPrincipal p,CreateNativeTaskRequest request,CancellationToken ct) =>
-        CreateCoreAsync(TeacherOperationalMutations.Workspace(p),request,p,ct);
+        CreateCoreAsync(TeacherOperationalMutations.Workspace(p),request,p,true,ct);
+
+    // Legacy workspace access has always permitted staff to create a template
+    // using an active program. Record the authenticated creator for newly
+    // created templates only, without retrospectively claiming any old task.
+    internal Task<(int Status,object? Value)> CreateLegacyOwnedAsync(ClaimsPrincipal p,CreateNativeTaskRequest request,CancellationToken ct) =>
+        CreateCoreAsync(TeacherOperationalMutations.Workspace(p),request,p,false,ct);
 
     private async Task<(int Status, object? Value)> CreateCoreAsync(Guid workspace, CreateNativeTaskRequest request,
-        ClaimsPrincipal? principal,CancellationToken ct)
+        ClaimsPrincipal? principal,bool restrictedScope,CancellationToken ct)
     {
         var title = request.Title?.Trim() ?? "";
         var prompt = request.Prompt?.Trim() ?? "";
@@ -37,13 +43,13 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         if (existing is not null)
         {
             // Shared read/assignment permission never grants template ownership.
-            if(principal is not null&&!await TeacherNativeTaskOwnership.Active(principal,db)
+            if(restrictedScope&&principal is not null&&!await TeacherNativeTaskOwnership.Active(principal,db)
                 .AnyAsync(o=>o.TaskId==existing.Id&&o.ProgramId==existing.ProgramId,ct))return (404,null);
             return existing.ProgramId == request.ProgramId && existing.Title == title && existing.Prompt == prompt
                 ? (200, new NativeTaskView(existing.Id, existing.ProgramId, existing.Title, existing.Prompt, existing.CreatedAt))
                 : (409, "Request ID already used for another task.");
         }
-        if(principal is not null&&!await new TeacherEducationalScope(principal,db).Pupils()
+        if(restrictedScope&&principal is not null&&!await new TeacherEducationalScope(principal,db).Pupils()
             .AnyAsync(p=>p.ProgramId==request.ProgramId,ct))return (404,null);
         if (!await db.Programs.AnyAsync(x => x.WorkspaceId == workspace && x.Id == request.ProgramId && x.IsActive, ct))
             return (404, null);
@@ -57,8 +63,17 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         return (201, new NativeTaskView(task.Id, task.ProgramId, task.Title, task.Prompt, task.CreatedAt));
     }
 
-    public async Task<(int Status, object? Value)> AssignAsync(Guid workspace, AssignNativeTaskRequest request, CancellationToken ct)
+    public Task<(int Status, object? Value)> AssignAsync(Guid workspace, AssignNativeTaskRequest request, CancellationToken ct) =>
+        AssignCoreAsync(workspace,request,false,ct);
+
+    internal Task<(int Status, object? Value)> AssignRubricAsync(Guid workspace,AssignNativeTaskRequest request,CancellationToken ct) =>
+        AssignCoreAsync(workspace,request,true,ct);
+
+    private async Task<(int Status, object? Value)> AssignCoreAsync(Guid workspace, AssignNativeTaskRequest request,bool rubricAuthorized,CancellationToken ct)
     {
+        if(request.RubricVersion.HasValue!=rubricAuthorized||
+            rubricAuthorized&&(db.Database.CurrentTransaction is null||request.RubricVersion is not (>=1 and <=NativeHomeworkRubricStore.VersionLimit)))
+            return (400,new {code="invalid_request"});
         var ids = request.MembershipIds?.Distinct().Order().ToArray() ?? [];
         if (request.RequestId == Guid.Empty || request.TaskId == Guid.Empty || ids.Length is < 1 or > 100 ||
             ids.Any(x => x == Guid.Empty) || request.GroupClassId == Guid.Empty || request.IndividualClassId == Guid.Empty || request.LessonId == Guid.Empty ||
@@ -71,7 +86,8 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             .Where(x => x.WorkspaceId == workspace && x.RequestId == request.RequestId).ToListAsync(ct);
         if (existing.Count > 0)
             return existing.Count == ids.Length && existing.All(x => x.GroupClassId == request.GroupClassId && x.IndividualClassId == request.IndividualClassId && x.LessonId == request.LessonId && x.TaskId == request.TaskId &&
-                ids.Contains(x.MembershipId) && (x.DeadlineAt - x.AssignedAt).TotalHours == request.DeadlineHours)
+                ids.Contains(x.MembershipId) && (x.DeadlineAt - x.AssignedAt).TotalHours == request.DeadlineHours) &&
+                await NativeHomeworkRubricStore.MatchBatch(db,workspace,request.RequestId,existing.Count,request.RubricVersion,ct)
                 ? (200, existing.Select(x => x.Id).ToArray()) : (409, "Request ID already used for another assignment.");
         if (request.GroupClassId is { } groupId)
         {
@@ -120,6 +136,9 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             AssignedAt = now, DeadlineAt = now.AddHours(request.DeadlineHours) }).ToArray();
         db.NativeHomeworkAssignments.AddRange(items);
         await db.SaveChangesAsync(ct);
+        if(request.RubricVersion is int pinned &&
+            await NativeHomeworkRubricStore.PinBatch(db,workspace,request.RequestId,pinned,ct)!=items.Length)
+            throw new InvalidOperationException("Homework rubric pins did not match assigned recipients.");
         if(tx is not null)await tx.CommitAsync(ct);
         return (201, items.Select(x => x.Id).ToArray());
     }
@@ -245,18 +264,26 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
     }
 
     public Task<(int Status, object? Value)> GradeAsync(Guid workspace, GradeNativeAnswerRequest request, CancellationToken ct) =>
-        GradeCoreAsync(workspace,request,null,null,ct);
+        GradeCoreAsync(workspace,request,null,null,false,ct);
 
     // Used only by the isolated shadow endpoint. Serialize with assignment
     // and team revocation; re-check the live session after acquiring the lock.
     // Keep legacy grade behavior unchanged for existing callers.
     internal Task<(int Status, object? Value)> GradeAssignedAsync(ClaimsPrincipal principal,
         GradeNativeAnswerRequest request, IAuthorizationService authorization, CancellationToken ct) =>
-        GradeCoreAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,principal,authorization,ct);
+        GradeCoreAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,principal,authorization,false,ct);
+
+    internal Task<(int Status,object? Value)> GradeReviewedAsync(ClaimsPrincipal principal,GradeNativeAnswerRequest request,
+        IAuthorizationService authorization,CancellationToken ct) =>
+        GradeCoreAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,principal,authorization,true,ct);
 
     private async Task<(int Status, object? Value)> GradeCoreAsync(Guid workspace, GradeNativeAnswerRequest request,
-        ClaimsPrincipal? principal, IAuthorizationService? authorization, CancellationToken ct)
+        ClaimsPrincipal? principal, IAuthorizationService? authorization,bool reviewed,CancellationToken ct)
     {
+        var proof=request.EvaluationId.HasValue||request.Decision is not null;
+        if(proof!=reviewed||reviewed&&(principal is null||request.EvaluationId is not Guid evaluation||evaluation==Guid.Empty||
+            request.Decision is not ("accepted" or "overridden")))
+            return (400,new {code="evaluation_decision_invalid"});
         var feedback = string.IsNullOrWhiteSpace(request.Feedback) ? null : request.Feedback.Trim();
         if (request.RequestId == Guid.Empty || request.AssignmentId == Guid.Empty ||
             request.ScorePercent is < 0 or > 100 || feedback?.Length > 2000)
@@ -269,7 +296,12 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
                 return (403,null);
         }
         await LockAsync(workspace, request.AssignmentId, ct);
-        if(principal is not null)
+        if(reviewed)
+        {
+            if(await NativeHomeworkRubricStore.LockScoped(db,principal!,request.AssignmentId,clock,ct) is null)
+                return (404,null);
+        }
+        else if(principal is not null)
         {
             var scope=new TeacherEducationalScope(principal,db);
             var link=await scope.NativeHomework().Where(a=>a.Id==request.AssignmentId)
@@ -286,16 +318,26 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         if (assignment.SubmittedAt is null || assignment.SubmissionId is null)
             return (409, "Student has not submitted an answer.");
         if (assignment.GradeRequestId is not null)
+        {
+            var priorDecision=await NativeHomeworkReviewStore.Decision(db,workspace,assignment.Id,ct);
+            var sameProof=priorDecision is null?!proof:proof&&priorDecision.EvaluationId==request.EvaluationId&&
+                priorDecision.Decision==request.Decision&&priorDecision.ScorePercent==request.ScorePercent;
             return assignment.GradeRequestId == request.RequestId &&
                    assignment.ScorePercent == request.ScorePercent &&
-                   assignment.TeacherFeedback == feedback
+                   assignment.TeacherFeedback == feedback && sameProof
                 ? (200, new { assignment.Id, assignment.ScorePercent, assignment.TeacherFeedback, assignment.GradedAt })
                 : (409, "This answer has already been graded. Refresh the assignment.");
+        }
+        if(reviewed&&!await NativeHomeworkReviewStore.IsReadyDecision(db,workspace,assignment,request,ct))
+            return (409,new {code="evaluation_not_ready"});
         assignment.ScorePercent = request.ScorePercent;
         assignment.TeacherFeedback = feedback;
         assignment.GradedAt = clock.GetUtcNow();
         assignment.GradeRequestId = request.RequestId;
         await db.SaveChangesAsync(ct);
+        if(reviewed && await NativeHomeworkReviewStore.SaveDecision(db,workspace,assignment,request,
+                Guid.Parse(principal!.FindFirstValue("membership_id")!),assignment.GradedAt!.Value,ct)!=1)
+            throw new InvalidOperationException("Homework grade review receipt missing.");
         await tx.CommitAsync(ct);
         return (201, new { assignment.Id, assignment.ScorePercent, assignment.TeacherFeedback, assignment.GradedAt });
     }

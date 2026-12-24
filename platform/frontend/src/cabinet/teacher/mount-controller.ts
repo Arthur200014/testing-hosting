@@ -187,6 +187,10 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
     const value=await response.json().catch(()=>null);
     if(['revision_conflict','lesson_limit','version_limit','invalid_document','request_too_large','material_unavailable','attach_class_materials_first'].includes(value?.code))code=value.code;
    }
+   if(path.startsWith('teacher/homework/native/')&&[400,404,409,429,503].includes(response.status)){
+    const value=await response.json().catch(()=>null);
+    if(['invalid_request','rubric_version_conflict','rubric_request_conflict','rubric_version_unavailable','evaluation_unavailable','evaluation_conflict','submission_required','already_graded','evaluation_not_ready','evaluation_decision_invalid','evaluation_quota','ai_worker_unavailable','ai_quota_exceeded','ai_request_conflict','not_found'].includes(value?.code))code=value.code;
+   }
    const error=Object.assign(new Error(!auth&&path==='teacher-sessions'&&response.status===401?'Неверная почта или пароль. Проверьте данные и попробуйте снова.':safeError(response.status)),{status:response.status,...(code?{code}:{})});throw error;
   }
   if(response.status===204)return null;

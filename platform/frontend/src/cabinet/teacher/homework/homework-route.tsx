@@ -1,3 +1,5 @@
+import {NumericReviewPanel,NumericRubricChoice,NumericRubricEditor} from './numeric-review-ui';
+import {reviewFeedback,type GradeReviewContext,type NumericReviewApi} from './numeric-review-api';
 import {noticeReadState} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
 import {useReadReveal} from '../../shared/ReadState';
@@ -22,7 +24,7 @@ const safeExternal=(value:string)=>{try{const u=new URL(value);return ['http:','
 const limit=6;
 const tabs=[{id:'all',label:'По этапам'},{id:'templates',label:'Шаблоны'},{id:'external',label:'Внешний каталог'},{id:'history',label:'История сдач'}] as const;
 type Props={ controller:TeacherHomeworkController; intent?:HomeworkRouteIntent; onBusyChange?:(busy:boolean)=>void;templateOnly?:boolean;onTemplateDone?:(saved:boolean)=>void;registerLeaveGuard?:(guard:()=>boolean)=>(()=>void)|void };
-type DialogChoice = {kind:'detail';key:string}|{kind:'compose';draft:Draft}|{kind:'admin';draft:AdminDraft};
+type DialogChoice = {kind:'rubric';taskId:string}|{kind:'detail';key:string}|{kind:'compose';draft:Draft}|{kind:'admin';draft:AdminDraft};
 const adminTitles={catalog:'Добавить внешнюю работу',template:'Создать шаблон','native-bulk':'Назначить встроенное ДЗ ученикам','external-bulk':'Назначить внешнее ДЗ ученикам'} as const;
 
 function Drawer({label,close,busy,children}:{label:string;close:()=>void;busy:boolean;children:ReactNode}) {
@@ -50,7 +52,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const [dialog,setDialog]=useState<DialogChoice|null>(null);
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
   const [dirty,setDirty]=useState(false),[locked,setLocked]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
-  const [memberId,setMemberId]=useState(''),[gradeScore,setGradeScore]=useState(''),[feedback,setFeedback]=useState('');
+  const [memberId,setMemberId]=useState(''),[gradeScore,setGradeScore]=useState(''),[feedback,setFeedback]=useState(''),[gradeReview,setGradeReview]=useState<GradeReviewContext|null>(null);
   const handledIntent=useRef(''),busyRef=useRef(false),mounted=useRef(false);
   const nested=controller.lesson,readonly=Boolean(nested&&!nested.writable);
   const leaveRef=useRef<()=>boolean>(()=>true);
@@ -61,7 +63,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   useEffect(()=>{onBusyChange?.(busy);return ()=>onBusyChange?.(false);},[busy,onBusyChange]);
   const start=(next:DialogChoice)=>{
     setDialog(next);setError('');setDirty(false);setLocked(false);setUnconfirmed(false);
-    setGradeScore('');setFeedback('');setNotice('');
+    setGradeScore('');setFeedback('');setGradeReview(null);setNotice('');
   };
   useEffect(()=>{
     if(!intent||status!=='ready'||busyRef.current)return;
@@ -214,7 +216,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     </>}
     {status==='ready'&&scope==='templates'&&<section ref={panelRef} data-tas-surface className="tas-dz-list">
       <div className="tas-dz-stage-head"><h2>Шаблоны заданий</h2>{!nested&&!controller.restricted&&<button type="button" onClick={()=>beginAdmin('template')}>Создать шаблон</button>}</div>{loadError(['nativeTasks'])}
-      {pageOf(templateRows,'templates').map(r=><article key={r.id}><div><strong>{r.title}</strong><p>{r.prompt.slice(0,160)}{r.prompt.length>160?'…':''}</p></div>{!readonly&&<button type="button" onClick={()=>begin(r.id)}>Назначить</button>}</article>)}
+      {pageOf(templateRows,'templates').map(r=><article key={r.id}><div><strong>{r.title}</strong><p>{r.prompt.slice(0,160)}{r.prompt.length>160?'…':''}</p></div>{!readonly&&<div className="tas-dz-form-actions">{controller.assistant&&<button type="button" onClick={()=>start({kind:'rubric',taskId:r.id})}>Критерии проверки</button>}<button type="button" onClick={()=>begin(r.id)}>Назначить</button></div>}</article>)}
       {!templateRows.length&&!unavailable.includes('nativeTasks')&&<p className="tas-dz-empty" data-tas-read-state="empty">Нет подходящих шаблонов.</p>}{pager(templateRows.length,'templates')}
     </section>}
     {status==='ready'&&scope==='external'&&<section ref={panelRef} data-tas-surface className="tas-dz-list">
@@ -235,26 +237,46 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
       {notice&&<p role="status" className="tas-dz-message" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
       {selected&&detail?<><h3>{detail.title}</h3>
         {detail.rows.length>1?<label><span>Ученик</span><TasSelect value={selected.id} disabled={busy||locked}
-          onChange={e=>{if(!dirty||window.confirm('Отменить несохранённую оценку?')){setMemberId(e.currentTarget.value);setGradeScore('');setFeedback('');setDirty(false);setError('');}}}>
+          onChange={e=>{if(!dirty||window.confirm('Отменить несохранённую оценку?')){setMemberId(e.currentTarget.value);setGradeScore('');setFeedback('');setGradeReview(null);setDirty(false);setError('');}}}>
           {detail.rows.map(r=><option key={r.id} value={r.id}>{r.name} · {rowStates[r.status]}</option>)}</TasSelect></label>:<p>{selected.name}</p>}
         <p><strong>{rowStates[selected.status]}</strong>{selected.completedLate?' · Сдано с опозданием':''}</p>
         <p className="tas-dz-muted">Срок: {date(selected.deadlineAt)} (МСК)</p>
         {selected.source==='native'?<>
           <h4>Условие</h4><p className="tas-dz-text">{selected.prompt}</p>
           {selected.submittedAt&&<><h4>Ответ ученика</h4><p className="tas-dz-text">{selected.answer||'Ответ без текста'}</p></>}
+          {(selected.status==='review'&&!readonly||selected.status==='checked')&&controller.assistant&&<NumericReviewPanel key={selected.id+':'+selected.status} api={controller.assistant} assignmentId={selected.id} historical={selected.status==='checked'} disabled={busy||locked||readonly||selected.status==='checked'}
+           choice={gradeReview}
+           onUse={job=>{
+            const evidence=job.evidence;
+            if(!evidence||evidence.suggestedScorePercent===null)return;
+            if(dirty&&(gradeScore||feedback)&&!window.confirm('Заменить текущую оценку и комментарий рекомендацией?'))return;
+            setGradeScore(String(evidence.suggestedScorePercent));setFeedback(reviewFeedback(evidence));setGradeReview({assignmentId:selected.id,evaluationId:job.id,proposedScore:evidence.suggestedScorePercent,use:'applied'});setDirty(true);setError('');
+           }}
+           onReject={job=>{
+            if(!job.evidence)return;
+            if(gradeReview?.evaluationId===job.id&&gradeReview.use==='applied'&&gradeScore===String(job.evidence.suggestedScorePercent)&&feedback===reviewFeedback(job.evidence)){
+             setGradeScore('');setFeedback('');
+            }
+            setGradeReview({assignmentId:selected.id,evaluationId:job.id,proposedScore:job.evidence.suggestedScorePercent,use:'rejected'});setDirty(true);setError('');
+           }}/>}
           {selected.status==='review'&&!readonly&&<form className="tas-dz-form" onSubmit={(e)=>{
             e.preventDefault();try{gradeValue(gradeScore,feedback);}catch(cause){setError((cause as Error).message);return;}
-            void write(()=>controller.grade(selected.id,gradeScore,feedback),'Оценка сохранена.',()=>{setGradeScore('');setFeedback('');setMemberId(selected.id);});
+            const review=gradeReview?.assignmentId===selected.id?{evaluationId:gradeReview.evaluationId,decision:gradeReview.use==='applied'&&Number(gradeScore)===gradeReview.proposedScore?'accepted' as const:'overridden' as const}:undefined;
+            void write(()=>controller.grade(selected.id,gradeScore,feedback,review),'Оценка сохранена.',()=>{setGradeScore('');setFeedback('');setGradeReview(null);setMemberId(selected.id);});
           }}>
             <label><span>Оценка, %</span><input required type="number" inputMode="numeric" min="0" max="100" step="1" value={gradeScore}
               disabled={busy||locked} onChange={e=>{setGradeScore(e.currentTarget.value);setDirty(true);}}/></label>
             <label><span>Комментарий</span><textarea rows={3} maxLength={2000} value={feedback} disabled={busy||locked} onChange={e=>{setFeedback(e.currentTarget.value);setDirty(true);}}/></label>
-            <div className="tas-dz-form-actions tas-dz-grade-actions"><button type="button" disabled={busy||locked} onClick={()=>{setGradeScore('');setFeedback('');setDirty(false);setError('');}}>Сбросить</button>
+            <div className="tas-dz-form-actions tas-dz-grade-actions"><button type="button" disabled={busy||locked} onClick={()=>{setGradeScore('');setFeedback('');setGradeReview(null);setDirty(false);setError('');}}>Сбросить</button>
               <button type="submit" className="tas-dz-primary" disabled={busy}>{busy?'Сохраняем…':locked?'Повторить проверку':'Сохранить оценку'}</button></div>
           </form>}
           {selected.scorePercent!=null&&<div className="tas-dz-grade"><strong>{selected.scorePercent}%</strong>{selected.teacherFeedback&&<p className="tas-dz-text">{selected.teacherFeedback}</p>}</div>}
         </>:<p>Внешняя работа. Её результат доступен в истории, ручная проверка не нужна. {safeExternal(selected.url)&&<a href={safeExternal(selected.url)} target="_blank" rel="noopener noreferrer">Открыть материал ↗</a>}</p>}
       </>:<p role="status" data-tas-read-state={status==='loading'?'loading':undefined}>{status==='loading'?'Обновляем ответ…':'Ответ недоступен. Проверьте последние назначения.'}</p>}
+    </Drawer>}
+    {dialog?.kind==='rubric'&&controller.assistant&&<Drawer close={close} busy={busy} label="Критерии проверки">
+     <NumericRubricEditor key={dialog.taskId} api={controller.assistant} taskId={dialog.taskId} title={data.nativeTasks.find(row=>row.id===dialog.taskId)?.title??'Шаблон'}
+      onDirty={setDirty} onBusy={value=>{busyRef.current=value;setBusy(value);}} onUnconfirmed={setUnconfirmed}/>
     </Drawer>}
     {dialog?.kind==='compose'&&<Drawer close={close} busy={busy} label="Назначить ДЗ">
       {error&&<p role="alert" className="tas-dz-message">{error}</p>}
@@ -264,7 +286,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     </Drawer>}
     {dialog?.kind==='admin'&&!controller.restricted&&<Drawer close={close} busy={busy} label={adminTitles[dialog.draft.kind]}>
       {error&&<p role="alert" className="tas-dz-message">{error}</p>}
-      <AdminForm draft={dialog.draft} data={data} busy={busy} locked={locked}
+      <AdminForm draft={dialog.draft} data={data} assistant={controller.assistant} busy={busy} locked={locked}
         update={draft=>{setDialog({kind:'admin',draft});setDirty(true);setError('');}}
         submit={e=>{
           e.preventDefault();
@@ -342,7 +364,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
     </fieldset>}
     {step===2&&<fieldset disabled={disabled}>
       <legend>Содержание</legend>
-      <label><span>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:''})}>
+      <label><span>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:'',rubricVersion:null})}>
         <option value="new">Новое задание</option><option value="template">Из шаблона</option>{!scoped&&!controller.restricted&&<option value="external">Из внешнего каталога</option>}
       </TasSelect></label>
       {draft.mode==='new'?<>
@@ -357,7 +379,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
         </div>)}
         {draft.tasks.length<20&&<button type="button" onClick={()=>change({tasks:[...draft.tasks,{prompt:'',links:['']}]})}>Добавить условие</button>}
         <p className="tas-dz-muted">Условия и ссылки сохраняются как один шаблон. Ученик отправляет один ответ.</p>
-      </>:<><label><span>{draft.mode==='template'?'Шаблон':'Внешняя работа'}</span><TasSelect aria-label={draft.mode==='template'?'Шаблон':'Внешняя работа'} required value={chosen?.id||''} onChange={e=>change({selectedId:e.currentTarget.value})}>
+      </>:<><label><span>{draft.mode==='template'?'Шаблон':'Внешняя работа'}</span><TasSelect aria-label={draft.mode==='template'?'Шаблон':'Внешняя работа'} required value={chosen?.id||''} onChange={e=>change({selectedId:e.currentTarget.value,rubricVersion:null})}>
         <option value="">Выберите работу</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
       </TasSelect></label>{!tasks.length&&<p className="tas-dz-muted">Для этой программы пока нет подходящих работ.</p>}{chosen?.prompt&&<p className="tas-dz-text">{chosen.prompt}</p>}</>}
     </fieldset>}
@@ -372,6 +394,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
       </div>
       {!retry&&!correctRecipient&&<p role="status">Получатель изменился. Вернитесь к первому шагу.</p>}
       {!retry&&draft.mode!=='new'&&!chosen&&<p role="status">Выберите доступное задание на предыдущем шаге.</p>}
+      {draft.mode==='template'&&chosen&&controller.assistant&&<NumericRubricChoice key={chosen.id} api={controller.assistant} taskId={chosen.id} value={draft.rubricVersion} onChange={rubricVersion=>change({rubricVersion})}/>}
       <label><span>Срок сдачи</span><TasSelect value={draft.deadlineHours} onChange={e=>change({deadlineHours:Number(e.currentTarget.value) as Draft['deadlineHours']})}>
         <option value={24}>24 часа</option><option value={48}>48 часов</option><option value={72}>72 часа</option></TasSelect></label>
     </fieldset>}
@@ -385,8 +408,8 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
 }
 
 
-function AdminForm({draft,data,busy,locked,update,submit}:{
-  draft:AdminDraft;data:ReturnType<TeacherHomeworkController['getSnapshot']>['data'];busy:boolean;locked:boolean;
+function AdminForm({draft,data,assistant,busy,locked,update,submit}:{
+  draft:AdminDraft;data:ReturnType<TeacherHomeworkController['getSnapshot']>['data'];assistant?:NumericReviewApi;busy:boolean;locked:boolean;
   update:(draft:AdminDraft)=>void;submit:(event:FormEvent)=>void;
 }){
   const [query,setQuery]=useState('');
@@ -411,7 +434,7 @@ function AdminForm({draft,data,busy,locked,update,submit}:{
     const members=data.students.filter(s=>choice?.programId===s.programId);
     const visible=members.filter(s=>s.studentName.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))||draft.membershipIds.includes(s.membershipId));
     canSubmit=Boolean(choice&&draft.membershipIds.length);
-    inputs=<><label><span>Задание</span><TasSelect aria-label="Задание" required value={draft.taskId} onChange={e=>{setQuery('');update({...draft,taskId:e.currentTarget.value,membershipIds:[]});}}>
+    inputs=<><label><span>Задание</span><TasSelect aria-label="Задание" required value={draft.taskId} onChange={e=>{setQuery('');update({...draft,taskId:e.currentTarget.value,membershipIds:[],rubricVersion:null});}}>
       <option value="">Выберите задание</option>{options.map(t=><option key={t.id} value={t.id}>{t.label} · {data.programs.find(p=>p.id===t.programId)?.displayName||'Программа'}</option>)}</TasSelect></label>
       {choice&&<fieldset className="tas-dz-bulk"><legend>Ученики той же программы</legend><label><span>Поиск ученика</span><input type="search" value={query} onChange={e=>setQuery(e.currentTarget.value)}/></label>
         <p className="tas-dz-muted">Выбрано: {draft.membershipIds.length} из {members.length}</p>
@@ -419,6 +442,7 @@ function AdminForm({draft,data,busy,locked,update,submit}:{
           disabled={draft.membershipIds.length>=100&&!draft.membershipIds.includes(s.membershipId)}
           onChange={e=>update({...draft,membershipIds:e.currentTarget.checked?[...draft.membershipIds,s.membershipId]:draft.membershipIds.filter(id=>id!==s.membershipId)})}/>{s.studentName}</label>)}</div>
         {!visible.length&&<p className="tas-dz-empty" data-tas-read-state="empty">Не найдено подходящих учеников.</p>}</fieldset>}
+      {draft.kind==='native-bulk'&&choice&&assistant&&<NumericRubricChoice key={choice.id} api={assistant} taskId={choice.id} value={draft.rubricVersion} onChange={rubricVersion=>update({...draft,rubricVersion})}/>}
       {draft.kind==='external-bulk'&&<label><span>Дата назначения (местное время)</span><input type="datetime-local" aria-label="Дата назначения (местное время)" required value={draft.assignedAt} onChange={e=>update({...draft,assignedAt:e.currentTarget.value})}/><DateReadout value={draft.assignedAt} mode="local"/></label>}
       <label><span>Срок сдачи</span><TasSelect aria-label="Срок сдачи" value={draft.deadlineHours} onChange={e=>update({...draft,deadlineHours:Number(e.currentTarget.value)})}><option value={24}>24 часа</option><option value={48}>48 часов</option><option value={72}>72 часа</option></TasSelect></label>
     </>;

@@ -13,6 +13,10 @@ Console.CancelKeyPress += Stop;
 try
 {
     // There is intentionally no implicit startup mode, network listener, or API host here.
+    if (args is ["--ai-evaluate-local"])
+        return Console.IsInputRedirected && Console.IsOutputRedirected
+            ? await LocalAiEvaluation.RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput(), stopping.Token)
+            : 64;
     if (args is ["--isolated-fixture"] && FixtureWorker.TryReadSettings(out var fixture))
         return await FixtureWorker.RunAsync(fixture!, stopping.Token);
     if (args is ["--isolated-material-copy"] && MaterialWorker.TryReadSettings(true, out var isolated))

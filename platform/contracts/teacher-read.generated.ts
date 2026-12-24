@@ -783,6 +783,7 @@ export interface AssignNativeTaskRequest {
   groupClassId?: string | null;
   individualClassId?: string | null;
   lessonId?: string | null;
+  rubricVersion?: number | null;
 }
 
 export interface SubmitNativeAnswerRequest {
@@ -796,6 +797,8 @@ export interface GradeNativeAnswerRequest {
   assignmentId: string;
   scorePercent: number;
   feedback?: string | null;
+  evaluationId?: string | null;
+  decision?: "accepted" | "overridden" | null;
 }
 
 export interface NativeSubmissionReceipt {
@@ -5137,6 +5140,20 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "null"
           }
         ]
+      },
+      "rubricVersion": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 100
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Optional immutable numeric rubric version. Omit for manual homework."
       }
     },
     "required": [
@@ -5195,6 +5212,33 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "null"
           }
         ]
+      },
+      "evaluationId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Optional ready evaluation of this exact submission and pinned rubric, paired with decision."
+      },
+      "decision": {
+        "anyOf": [
+          {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "overridden"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "Explicit teacher review decision. Accepted requires the suggested numeric score; overridden applies the teacher chosen score. Omit both optional fields for ordinary manual grading."
       }
     },
     "required": [

@@ -70,6 +70,7 @@ export function hasWorkshopHomework(id:string,membershipId:string,host:TeacherCa
 function useHomework(host:TeacherCabinetController,scope:string,restricted:boolean,lesson?:HomeworkLessonScope){
   const owned=useMemo(()=>createTeacherHomeworkController({scopeId:lesson?scope+':'+lesson.lessonId:scope,restricted,lesson,
     request:async path=>{ensureScope(host,scope);const value=await host.featureRequest(path);ensureScope(host,scope);return value;},
+    assistantRequest:async(path,options)=>{ensureScope(host,scope);const value=await host.authorizedRequest<unknown>(path,options);ensureScope(host,scope);return value;},
     mutate:async (kind,path,build)=>{ensureScope(host,scope);const value=await host.authorizedMutation(kind,path,build);ensureScope(host,scope);return value;},
     invalidate:keys=>{ensureScope(host,scope);host.invalidate(lesson&&keys.includes('nativeAssignments')?[...keys,'lessonHomework:'+lesson.lessonId]:keys);},
   }),[host,scope,restricted,lesson]);

@@ -152,3 +152,11 @@ dialog.tas-dz-drawer::backdrop{background:var(--tas-overlay,rgba(0,0,0,.52))}
  .tas-dz .tas-dz-stage-tabs button{min-block-size:76px;gap:4px;padding-block:8px}
 }
 
+/* One quiet evidence section inside the existing review drawer. */
+.tas-dz-numeric-review{margin-block:8px;min-inline-size:0}
+.tas-dz-numeric-review h4,.tas-dz-numeric-review p{margin:0;overflow-wrap:anywhere}
+.tas-dz-numeric-facts{display:grid;gap:6px;margin:6px 0}
+.tas-dz-numeric-facts>div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.tas-dz-numeric-facts dt{color:var(--tas-muted)}
+.tas-dz-numeric-facts dd{margin:0;font-weight:650;overflow-wrap:anywhere;min-inline-size:0}
+.tas-dz-numeric-review summary{cursor:pointer;min-block-size:44px;padding-block:10px}

@@ -8,6 +8,9 @@ using NpgsqlTypes;
 
 namespace TestingHosting.Platform.BackgroundJobs;
 
+// Only these literal, compiled schemas are valid. A job payload or caller's
+// workspace/identifier can never select an SQL table.
+internal enum BackgroundQueueSchema { Material, Ai }
 internal enum BackgroundJobEnqueueDisposition { Created, Existing, Conflict }
 internal sealed record BackgroundJobEnqueueResult(Guid JobId, BackgroundJobEnqueueDisposition Disposition);
 internal sealed record BackgroundJobLease(
@@ -16,8 +19,17 @@ internal sealed record BackgroundJobLease(
 // Unregistered foundation: no startup DDL, service registration, HTTP endpoints, or background processing.
 // An attempt number is a fencing generation for queue state, not an exactly-once handler guarantee.
 // Future handlers must make their side effects idempotent and transactional where appropriate.
-internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSource) : IBackgroundJobQueue
+internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSource,
+    BackgroundQueueSchema schema = BackgroundQueueSchema.Material) : IBackgroundJobQueue
 {
+    private readonly BackgroundQueueSchema queueSchema = schema;
+    private readonly string table = QueueTable(schema);
+    internal static string QueueTable(BackgroundQueueSchema schema) => schema switch
+    {
+        BackgroundQueueSchema.Material => "tas_background_sa09.jobs",
+        BackgroundQueueSchema.Ai => "tas_background_sa11.jobs",
+        _ => throw new ArgumentOutOfRangeException(nameof(schema))
+    };
     // Only the explicit owner console command calls this. The ordinary startup never
     // creates a schema, migrates existing assets or enables a worker.
     internal static async Task ProvisionMainMaterialsAsync(IHostEnvironment environment, IConfiguration config,
@@ -167,7 +179,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
     {
         ValidateEnqueue(workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
-        return await EnqueueCoreAsync(connection, null, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts, ct);
+        return await EnqueueCoreAsync(connection, null, table, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts, ct);
     }
 
     // The caller owns authorization, domain idempotency, and commit/rollback. Do not commit domain changes on Conflict.
@@ -179,7 +191,8 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         string idempotencyKey,
         string payloadJson,
         int maxAttempts,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        BackgroundQueueSchema schema = BackgroundQueueSchema.Material)
     {
         ArgumentNullException.ThrowIfNull(transaction);
         ValidateEnqueue(workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
@@ -191,7 +204,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         if (connection.State != ConnectionState.Open)
             throw new InvalidOperationException("The transaction connection is not open.");
 
-        return await EnqueueCoreAsync(connection, transaction, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts, ct);
+        return await EnqueueCoreAsync(connection, transaction, QueueTable(schema), workspaceId, kind, idempotencyKey, payloadJson, maxAttempts, ct);
     }
 
     // The product upload path may enqueue only for an explicitly bound workspace.
@@ -245,6 +258,7 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
     private static async Task<BackgroundJobEnqueueResult> EnqueueCoreAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction? transaction,
+        string table,
         Guid workspaceId,
         string kind,
         string idempotencyKey,
@@ -253,8 +267,8 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         CancellationToken ct)
     {
         var newId = Guid.NewGuid();
-        await using (var insert = new NpgsqlCommand("""
-            INSERT INTO tas_background_sa09.jobs (workspace_id, job_id, kind, idempotency_key, payload, max_attempts)
+        await using (var insert = new NpgsqlCommand($$"""
+            INSERT INTO {{table}} (workspace_id, job_id, kind, idempotency_key, payload, max_attempts)
             VALUES (@workspace, @id, @kind, @key, CAST(@payload AS jsonb), @attempts)
             ON CONFLICT (workspace_id, idempotency_key) DO NOTHING
             RETURNING job_id
@@ -268,9 +282,9 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
 
         // A separate READ COMMITTED statement can see the concurrent row that an INSERT waited for.
         // Payload, kind and max-attempts are immutable; the queue never deletes rows or rewrites their definition.
-        await using var lookup = new NpgsqlCommand("""
+        await using var lookup = new NpgsqlCommand($$"""
             SELECT job_id, kind = @kind AND payload = CAST(@payload AS jsonb) AND max_attempts = @attempts
-            FROM tas_background_sa09.jobs WHERE workspace_id = @workspace AND idempotency_key = @key
+            FROM {{table}} WHERE workspace_id = @workspace AND idempotency_key = @key
             """, connection, transaction);
         SetEnqueueParameters(lookup, workspaceId, kind, idempotencyKey, payloadJson, maxAttempts);
         await using var reader = await lookup.ExecuteReaderAsync(ct);
@@ -293,14 +307,9 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         return ClaimCoreAsync(workspaceId, kinds, leaseDuration, ct);
     }
 
-    private async Task<BackgroundJobLease?> ClaimCoreAsync(
-        Guid workspaceId, string[]? kinds, TimeSpan leaseDuration, CancellationToken ct)
-    {
-        RequireId(workspaceId, nameof(workspaceId));
-        RequireDelay(leaseDuration, MaxLease, allowZero: false, nameof(leaseDuration));
-        await using var command = dataSource.CreateCommand("""
+    private string ClaimSql() => $$"""
             WITH expired AS MATERIALIZED (
-                SELECT job_id FROM tas_background_sa09.jobs
+                SELECT job_id FROM {{table}}
                 WHERE workspace_id = @workspace AND state = 'running'
                   AND (@kinds IS NULL OR kind = ANY(@kinds))
                   AND attempts = max_attempts AND lease_expires_at <= statement_timestamp()
@@ -308,11 +317,11 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
                 LIMIT 32
                 FOR UPDATE SKIP LOCKED
             ), sweep AS (
-                UPDATE tas_background_sa09.jobs j
+                UPDATE {{table}} j
                 SET state = 'dead', lease_expires_at = NULL, finished_at = clock_timestamp()
                 FROM expired WHERE j.workspace_id = @workspace AND j.job_id = expired.job_id
             ), next_job AS MATERIALIZED (
-                SELECT job_id FROM tas_background_sa09.jobs
+                SELECT job_id FROM {{table}}
                 WHERE workspace_id = @workspace AND (@kinds IS NULL OR kind = ANY(@kinds))
                   AND ((state = 'queued' AND available_at <= statement_timestamp())
                     OR (state = 'running' AND attempts < max_attempts AND lease_expires_at <= statement_timestamp()))
@@ -320,11 +329,60 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
                 LIMIT 1
                 FOR UPDATE SKIP LOCKED
             )
-            UPDATE tas_background_sa09.jobs j
+            UPDATE {{table}} j
             SET state = 'running', attempts = j.attempts + 1, lease_expires_at = clock_timestamp() + @duration
             FROM next_job WHERE j.workspace_id = @workspace AND j.job_id = next_job.job_id
             RETURNING j.job_id, j.kind, j.payload::text, j.attempts, j.lease_expires_at
-            """);
+            """;
+
+    private async Task<BackgroundJobLease?> ClaimCoreAsync(
+        Guid workspaceId, string[]? kinds, TimeSpan leaseDuration, CancellationToken ct)
+    {
+        RequireId(workspaceId, nameof(workspaceId));
+        RequireDelay(leaseDuration, MaxLease, allowZero: false, nameof(leaseDuration));
+        if (queueSchema == BackgroundQueueSchema.Material)
+        {
+            await using var command = dataSource.CreateCommand(ClaimSql());
+            return await ExecuteClaim(command, workspaceId, kinds, leaseDuration, ct);
+        }
+        // AI may have multiple API coordinators after a deployment. One active
+        // lease per workspace remains enforced across processes, not in RAM.
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await using (var guard = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", connection, tx))
+        {
+            guard.Parameters.AddWithValue("key", "tas-sa11-claim:" + workspaceId.ToString("N"));
+            await guard.ExecuteNonQueryAsync(ct);
+        }
+        // Observe any in-flight renewal before deciding that a prior lease
+        // expired. Otherwise READ COMMITTED could see the old expiration while
+        // a renewal holds that row, then SKIP LOCKED would claim a second job.
+        await using (var prior = new NpgsqlCommand("""
+            SELECT job_id FROM tas_background_sa11.jobs WHERE workspace_id=@workspace AND state='running'
+            ORDER BY job_id FOR UPDATE
+            """, connection, tx))
+        {
+            prior.Parameters.AddWithValue("workspace", workspaceId);
+            await using var readers = await prior.ExecuteReaderAsync(ct);
+            while (await readers.ReadAsync(ct)) { }
+        }
+        await using (var active = new NpgsqlCommand("""
+            SELECT EXISTS (SELECT 1 FROM tas_background_sa11.jobs WHERE workspace_id=@workspace
+                AND state='running' AND lease_expires_at > clock_timestamp())
+            """, connection, tx))
+        {
+            active.Parameters.AddWithValue("workspace", workspaceId);
+            if (await active.ExecuteScalarAsync(ct) is true) return null;
+        }
+        await using var aiCommand = new NpgsqlCommand(ClaimSql(), connection, tx);
+        var lease = await ExecuteClaim(aiCommand, workspaceId, kinds, leaseDuration, ct);
+        await tx.CommitAsync(ct);
+        return lease;
+    }
+
+    private static async Task<BackgroundJobLease?> ExecuteClaim(NpgsqlCommand command, Guid workspaceId,
+        string[]? kinds, TimeSpan leaseDuration, CancellationToken ct)
+    {
         command.Parameters.AddWithValue("workspace", workspaceId);
         command.Parameters.AddWithValue("duration", leaseDuration);
         command.Parameters.AddWithValue("kinds", NpgsqlDbType.Array | NpgsqlDbType.Text, (object?)kinds ?? DBNull.Value);
@@ -354,10 +412,13 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
 
     public async Task<bool> CancelAsync(Guid workspaceId, Guid jobId, CancellationToken ct = default)
     {
+        // AI cancellation also checks the immutable result receipt under this
+        // row lock. Only its domain cancellation method can do that atomically.
+        if (queueSchema == BackgroundQueueSchema.Ai) throw new InvalidOperationException("Use AI domain cancellation.");
         RequireId(workspaceId, nameof(workspaceId));
         RequireId(jobId, nameof(jobId));
-        await using var command = dataSource.CreateCommand("""
-            UPDATE tas_background_sa09.jobs SET state = 'cancelled', lease_expires_at = NULL, finished_at = clock_timestamp()
+        await using var command = dataSource.CreateCommand($$"""
+            UPDATE {{table}} SET state = 'cancelled', lease_expires_at = NULL, finished_at = clock_timestamp()
             WHERE workspace_id = @workspace AND job_id = @id AND state IN ('queued', 'running')
             """);
         command.Parameters.AddWithValue("workspace", workspaceId);
@@ -372,16 +433,16 @@ internal sealed partial class PostgresBackgroundJobQueue(NpgsqlDataSource dataSo
         RequireId(lease.WorkspaceId, nameof(lease.WorkspaceId));
         RequireId(lease.JobId, nameof(lease.JobId));
         if (lease.Generation is < 1 or > 10) throw new ArgumentOutOfRangeException(nameof(lease));
-        await using var command = dataSource.CreateCommand("""
+        await using var command = dataSource.CreateCommand($$"""
             WITH locked AS MATERIALIZED (
-                SELECT job_id, lease_expires_at FROM tas_background_sa09.jobs
+                SELECT job_id, lease_expires_at FROM {{table}}
                 WHERE workspace_id = @workspace AND job_id = @id AND state = 'running' AND attempts = @generation
                 FOR UPDATE
             ), active AS MATERIALIZED (
                 -- Test wall-clock expiry after acquiring the lock, not when a waiting command started.
                 SELECT job_id FROM locked WHERE lease_expires_at > clock_timestamp()
             )
-            UPDATE tas_background_sa09.jobs j
+            UPDATE {{table}} j
             SET state = CASE
                     WHEN @action = 'renew' THEN 'running'
                     WHEN @action = 'complete' THEN 'succeeded'

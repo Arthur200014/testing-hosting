@@ -397,6 +397,7 @@ builder.Services.AddCors(options => options.AddPolicy("browser", policy =>
     policy.WithOrigins(StartupConfiguration.GetAllowedOrigins(builder.Configuration))
         .WithMethods("GET", "POST", "PATCH").WithHeaders("Content-Type", "Authorization")));
 TestingHosting.Platform.Studio.StudioEndpoints.Register(builder);
+TestingHosting.Platform.AI.AiGatewayModule.Register(builder);
 builder.Services.AddRateLimiter(options =>
 {
     var studentSessionOptions = StartupConfiguration.GetStudentSessionOptions(builder.Configuration);
