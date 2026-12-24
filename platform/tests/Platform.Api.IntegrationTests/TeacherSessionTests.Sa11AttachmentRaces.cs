@@ -234,7 +234,7 @@ public sealed partial class TeacherSessionTests
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             var actual=await db.NativeHomeworkAssignments.AsNoTracking().Where(a=>assignments.Contains(a.Id)).ToListAsync(ct);
             Assert.Equal(assignments.Length,actual.Count);Assert.All(actual,a=>{Assert.Null(a.GradeRequestId);Assert.Null(a.ScorePercent);Assert.Null(a.Answer);});
-            Assert.Single(actual.Where(a=>a.SubmissionId.HasValue));
+            Assert.Single(actual,a=>a.SubmissionId.HasValue);
             Assert.Equal(submission,actual.Single(a=>a.Id==assignments[1]).SubmissionId);
         }
     }

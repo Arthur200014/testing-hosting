@@ -64,7 +64,7 @@ function pupilRows(){return rows.map(({rubricVersion,submissionId,revision,...r}
 async function dispatch(route){
  const q=route.request(),u=new URL(q.url()),path=apiPath(u),method=q.method();
  if(u.origin!==f.origin){if(!['fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))bad.push('Unexpected request origin '+u.hostname);return route.abort('blockedbyclient');}
- if(path!=='homework/native/assignments'&&!path.startsWith(root+'/'))return route.continue();
+ if(path!=='homework/native/assignments'&&!path.startsWith(root+'/')&&!path.startsWith('homework/native/assignments/'))return route.continue();
  const auth=q.headers().authorization,teacher=auth===teacherToken,pupil=auth===studentToken;
  const reply=(status,json)=>route.fulfill({status,json,headers:{'cache-control':'no-store'}});
  try{
@@ -72,6 +72,14 @@ async function dispatch(route){
   if(path==='homework/native/assignments'&&method==='GET'){
    if(!pupil)return reply(403,{code:'forbidden'});
    const body=pupilRows();assert.doesNotMatch(JSON.stringify(body),/"(?:expectedAnswer|tolerance|rubric|evidence|evaluationId|rubricSha256|inputSha256|promptVersion)"/);return reply(200,body);
+  }
+  // These historic text-only synthetic submissions have no attachment. The
+  // newer protected reader is part of the ordinary review/history flow.
+  const attachment=/^(teacher\/)?homework\/native\/assignments\/([a-f0-9-]+)\/attachments$/i.exec(path);
+  if(attachment&&method==='GET'){
+   const [,staff,id]=attachment,r=rows.find(x=>x.id===id);
+   if(!r||(staff?!teacher:!pupil))return reply(404,{code:'not_found'});
+   return reply(200,{assignmentId:r.id,submissionId:r.submissionId,available:false,maxBytes:5242880,attachment:null});
   }
   if(!teacher){if(method==='GET'&&(path===root+'/assignments'||path===root+'/tasks'))return reply(200,[]);return reply(404,{code:'not_found'});}
   if(path===root+'/assignments'&&method==='GET')return reply(200,clone(rows));
