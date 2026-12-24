@@ -331,7 +331,7 @@ public sealed partial class TeacherSessionTests
             await Error(eb,"Submit",stroke);Assert.Equal(4,(await RtCall(ea,"Submit",stroke)).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(1,(await RtCall(eb,"Submit",EqPatch("personal",0,new{angleRange=315}))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Empty((await RtCall(ea,"Replay","personal",0)).GetProperty("result").GetProperty("events").EnumerateArray());
-            var replay=(await RtCall(eb,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(4,replay.GetArrayLength());Assert.Equal(135,replay[0].GetProperty("value").GetProperty("patch").GetProperty("angleRange").GetInt32());Assert.Equal(1800,replay[3].GetProperty("value").GetProperty("points")[0][1].GetInt32());
+            var equationsReplay=(await RtCall(eb,"Replay","shared",0)).GetProperty("result").GetProperty("events");Assert.Equal(4,equationsReplay.GetArrayLength());Assert.Equal(135,equationsReplay[0].GetProperty("value").GetProperty("patch").GetProperty("angleRange").GetInt32());Assert.Equal(1800,equationsReplay[3].GetProperty("value").GetProperty("points")[0][1].GetInt32());
             await Join(et,teacher,eqLed);await Join(ea,a,eqLed);await Error(ea,"Submit",EqPatch("shared",0,new{angleRange=90}));Assert.Equal(1,(await RtCall(ea,"Submit",EqPatch("personal",0,new{angleRange=90}))).GetProperty("result").GetProperty("revision").GetInt32());
             Assert.Equal(before,await db.TestAttempts.CountAsync());
         }

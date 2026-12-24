@@ -227,6 +227,29 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   const real=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
    materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'personal',classKind:'group',classId:group.id,participantIds:[north.students[0].membershipId]});
   const stereo=await open('student',students[0].accessToken,real,null,true);
+  // Place only the real pointer on an unobscured, stable content target. The fixed
+  // historical collab panel can otherwise intercept Playwright auto-scroll.
+  const clickContent=async loc=>{
+   const pos=await loc.evaluate(el=>new Promise((resolve,reject)=>{
+    const levels=[.68,.42,.8,.28],deadline=performance.now()+4000;let index=0,previous=null,stable=0,blocker='';
+    el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+    function tick(){
+     if(!el.isConnected||performance.now()>deadline){reject(Error('No stable unobscured target: '+blocker));return;}
+     const r=el.getBoundingClientRect(),box=[r.left,r.top,r.width,r.height];
+     stable=previous&&box.every((v,i)=>Math.abs(v-previous[i])<.5)?stable+1:0;previous=box;
+     if(stable>=2&&r.width>0&&r.height>0){
+      for(const fy of [.5,.25,.75])for(const fx of [.5,.25,.75]){
+       const x=r.left+fx*r.width,y=r.top+fy*r.height;if(x<1||x>=innerWidth-1||y<1||y>=innerHeight-1)continue;
+       const hit=document.elementFromPoint(x,y);if(hit&&el.contains(hit)){resolve({x:x-r.left,y:y-r.top});return;}
+       blocker=hit?.closest('[id]')?.id||hit?.tagName||'outside';
+      }
+      if(index<levels.length){window.scrollBy({top:r.top+r.height/2-innerHeight*levels[index++],behavior:'instant'});previous=null;stable=0;}
+     }
+     requestAnimationFrame(tick);
+    }tick();
+   }));
+   await loc.click({position:pos});
+  };
   const ready=async x=>x.f.locator('[data-tas-status]').filter({hasText:/^TAS · Сохранено$/}).waitFor({timeout:30000});
   const startTitle=await stereo.f.locator('#tasknum').textContent();
   // First task has multiple-choice answers. Capture a real local answer.
@@ -622,7 +645,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await mcInput(mcTeacher,'#priceBase',8000);await mcInput(mcTeacher,'#pricePct',25);await ready(mcTeacher);await mcValue(mcLearner,'#priceBase',8000);await textIs(mcLearner,'#priceNew','6000 ₽');
   await mcTeacher.f.locator('[data-eqmode="system"]').click();for(let i=0;i<7;i++)await mcTeacher.f.locator('#eqStackNext').click();await ready(mcTeacher);await mcLearner.f.locator('#eqStack .visible-step').nth(7).waitFor({state:'attached',timeout:15000});
   await mcTeacher.f.locator('#p1 .guide-next').first().click();await ready(mcTeacher);await mcLearner.f.locator('#p1 .step-count').first().filter({hasText:'ШАГ 2'}).waitFor();
-  await mcTeacher.f.locator('#p1 [data-practice-dir="1"]').click();await ready(mcTeacher);await textIs(mcLearner,'#p1 .practice-carousel-count','2 / 3');
+  await clickContent(mcTeacher.f.locator('#p1 [data-practice-dir="1"]'));await ready(mcTeacher);await textIs(mcLearner,'#p1 .practice-carousel-count','2 / 3');
   const mcSelects=mcLearner.f.locator('#p1 [data-practice] select[data-answer]');for(let i=0;i<await mcSelects.count();i++){const el=mcSelects.nth(i);await el.selectOption(await el.getAttribute('data-answer'));}await ready(mcLearner);
   await mcTeacher.f.locator('#p1 .equation-step.unlocked').waitFor({state:'attached',timeout:15000});
   await mcLearner.f.locator('#p1 .eq-choice[data-value="12·0,25 + 0,45x = 0,35(12+x)"]').click();await ready(mcLearner);await textIs(mcTeacher,'#p1 .practice-score','2 / 2');
@@ -640,14 +663,15 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   const eqTeacher=await open('teacher',north.token,eq,null,true),eqLearner=await open('student',students[0].accessToken,eq,null,true);
   const eqAngle=async(x,v)=>x.f.locator('#angleRange').evaluate((n,v)=>{n.value=String(v);n.dispatchEvent(new Event('input',{bubbles:true}))},v);
   const eqAngleIs=async(x,v)=>x.f.locator('#angleRange').evaluate((n,v)=>new Promise((resolve,reject)=>{const end=Date.now()+15000;const check=()=>Number(n.value)===v?resolve():Date.now()>end?reject(Error('Incorrect angle: '+n.value)):requestAnimationFrame(check);check()}),v);
-  const eqClick=async n=>{await n.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));await n.click();};
+  const eqClick=clickContent;
+  const eqSeedIs=async(x,v)=>x.f.locator('[data-b-generator]').evaluate((node,wanted)=>new Promise((resolve,reject)=>{const end=Date.now()+15000;function check(){if(node.getAttribute('data-gen-seed')===wanted)return resolve();if(Date.now()>end)return reject(Error('Incorrect synchronized seed: '+node.getAttribute('data-gen-seed')));requestAnimationFrame(check)}check()}),v);
   await eqAngle(eqTeacher,135);await eqAngleIs(eqLearner,135);await ready(eqTeacher);
   await eqClick(eqTeacher.f.locator('[data-practice="p1"] .practice-task').first().locator('[data-practice-change]'));await eqLearner.f.locator('[data-practice="p1"] .practice-task[data-practice-index="3"]').waitFor();await ready(eqTeacher);
-  await eqClick(eqTeacher.f.locator('[data-b-generate]'));await ready(eqTeacher);const eqSeed=await eqTeacher.f.locator('[data-b-generator]').getAttribute('data-gen-seed');assert.notEqual(eqSeed,'173');assert.equal(await eqLearner.f.locator('[data-b-generator]').getAttribute('data-gen-seed'),eqSeed);assert.equal(await eqTeacher.f.locator('[data-bgen-points]').textContent(),await eqLearner.f.locator('[data-bgen-points]').textContent());
+  await eqClick(eqTeacher.f.locator('[data-b-generate]'));await ready(eqTeacher);const eqSeed=await eqTeacher.f.locator('[data-b-generator]').getAttribute('data-gen-seed');assert.notEqual(eqSeed,'173');await eqSeedIs(eqLearner,eqSeed);assert.equal(await eqLearner.f.locator('[data-b-generator]').getAttribute('data-gen-seed'),eqSeed);assert.equal(await eqTeacher.f.locator('[data-bgen-points]').textContent(),await eqLearner.f.locator('[data-bgen-points]').textContent());
   await eqClick(eqTeacher.f.locator('[data-page-tool="pen"]'));const eqArea=eqTeacher.f.locator('#base');await eqArea.evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}));const ebox=await eqArea.boundingBox();const ex=ebox.x+ebox.width*.5,ey=Math.max(200,Math.min(800,ebox.y+ebox.height*.5));await eqTeacher.p.mouse.move(ex,ey);await eqTeacher.p.mouse.down();await eqTeacher.p.mouse.move(ex+92,ey+24,{steps:10});await eqTeacher.p.mouse.up();await ready(eqTeacher);
   await eqLearner.f.locator('.page-board-layer path[data-stroke-id]').waitFor({state:'attached'});await eqClick(eqTeacher.f.locator('[data-page-tool="cursor"]'));
   await eqLearner.f.getByRole('button',{name:'Свой экран'}).click();await eqAngle(eqLearner,315);await ready(eqLearner);await eqAngleIs(eqTeacher,135);
-  await eqLearner.c.close();const eqRestored=await open('student',students[0].accessToken,eq,null,true);await eqRestored.f.getByRole('button',{name:'Свой экран'}).click();await eqAngleIs(eqRestored,315);await eqRestored.f.getByRole('button',{name:'Общий экран'}).click();await eqAngleIs(eqRestored,135);assert.equal(await eqRestored.f.locator('[data-b-generator]').getAttribute('data-gen-seed'),eqSeed);assert.equal(await eqRestored.f.locator('.page-board-layer path[data-stroke-id]').count(),1);
+  await eqLearner.c.close();const eqRestored=await open('student',students[0].accessToken,eq,null,true);await eqRestored.f.getByRole('button',{name:'Свой экран'}).click();await eqAngleIs(eqRestored,315);await eqRestored.f.getByRole('button',{name:'Общий экран'}).click();await eqAngleIs(eqRestored,135);await eqSeedIs(eqRestored,eqSeed);await eqRestored.f.locator('.page-board-layer path[data-stroke-id]').waitFor({state:'attached'});assert.equal(await eqRestored.f.locator('[data-b-generator]').getAttribute('data-gen-seed'),eqSeed);assert.equal(await eqRestored.f.locator('.page-board-layer path[data-stroke-id]').count(),1);
   for(const x of [eqTeacher,eqRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
   console.log('PASS: RT05 equations guide, finite practice/seed, document-space ink, private restore; no result writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
