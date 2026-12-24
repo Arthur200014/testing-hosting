@@ -1,3 +1,4 @@
+import {ChapterTitle} from '../../shared/ChapterTitle';
 import {RouteSearch} from '../route-search';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useRef,useState} from 'react';
@@ -69,7 +70,7 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
     finally{opening.current=false;}
   }
   return <section className="tas-board-index" aria-label="Доски классов">
-    <header className="tbc-header"><div><h1 ref={head} tabIndex={-1}>Доски</h1></div>
+    <header className="tbc-header"><div><ChapterTitle icon="boards" tone="lesson" headingRef={head} tabIndex={-1}>Доски</ChapterTitle></div>
       <button onClick={host.openClasses}>Мои классы</button>
     </header>
     {(host.status==='ready'||host.data)&&entries.length>0&&<RouteSearch className="tbc-search" aria-label="Поиск" value={query} placeholder="Название класса" onChange={event=>filter(event.target.value)}/>}
@@ -96,7 +97,7 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
 
 export function TeacherBoardsRoute({host}:{host:TeacherBoardsHost}){
   if(!host.enabled||!host.scopeKey)return <section className="tas-board-index" aria-label="Доски классов">
-    <header className="tbc-header"><div><h1>Доски</h1><p>Доски недоступны в этом кабинете.</p></div></header>
+    <header className="tbc-header"><div><ChapterTitle icon="boards" tone="lesson">Доски</ChapterTitle><p>Доски недоступны в этом кабинете.</p></div></header>
   </section>;
   return <ScopedBoards key={host.scopeKey} host={host}/>;
 }

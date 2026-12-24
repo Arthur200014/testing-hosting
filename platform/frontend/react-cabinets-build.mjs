@@ -37,7 +37,7 @@ const legacySiblings=[
 const limits={script:1_000_000,'studio-script':240_000,css:180_000,font:200_000,notice:100_000};
 // Exactly one generated lazy Studio module per role. No arbitrary chunks or
 // alternative entry paths; the root entry owns the sole React runtime.
-const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/useNativeDialog.ts']);
+const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/BackButton.tsx','src/cabinet/shared/useNativeDialog.ts']);
 // Independently pinned, lazy teacher-only PDF parser, worker and license. Never
 // bundle them into the cabinet or relax the generic script/extra-chunk limits.
 const pdfAssets=[

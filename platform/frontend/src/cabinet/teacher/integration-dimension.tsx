@@ -7,6 +7,7 @@ import type {
 import {AppearanceControl,AppearanceProvider} from '../../appearance';
 import type {AppearanceAdapter} from '../../appearance';
 import {TeacherClassesRoute,createClassCommands} from './classes';
+import type {ClassCatalogPosition} from './classes/TeacherClassesRoute';
 import {LegacyPupil} from './legacy-pupil';
 import type {ClassesData,SavedClass} from './classes/types';
 import {TeacherClassDetail,createClassPageNavigation} from './classes/detail';
@@ -122,7 +123,8 @@ function makeNavigation(s:TeacherSnapshot,c:DimensionController,options:Dimensio
  const match=options.hasHomework?(id:string,member:string)=>options.hasHomework!(id,member,c):c.canOpenClassHomework;
  const go=(fn:()=>unknown)=>afterNavigation(fn,options.onNavigationError);
  const host:ClassHostNavigation={
-  listClasses:()=>go(()=>c.navigate('overview')),
+  listClasses:()=>go(c.returnFromClass),
+  backLabel:c.classBackLabel(),
   classPage:target=>go(()=>c.showFeature({kind:'class',target},'overview')),
   replaceClassTab:target=>go(()=>c.showFeature({kind:'class',target},'overview')),
   lesson:action=>go(()=>{
@@ -173,6 +175,7 @@ function ClassCreation({s,c,data,preselect,onSaved}:{s:TeacherSnapshot;c:Teacher
 }
 function ClassesPresenter({s,c,options}:{s:TeacherSnapshot;c:DimensionController;options:DimensionOptions}){
  const guard=useCanonicalGuard(c);
+ const position=useRef<ClassCatalogPosition|null>(null);
  if(!s.scope)return null;
  const access=s.scope, optimisticOwner=!access.restricted;
  const data=getClasses(s), current=ports(c), navigation=makeNavigation(s,c,options), key=scopeKey(s);
@@ -200,7 +203,7 @@ function ClassesPresenter({s,c,options}:{s:TeacherSnapshot;c:DimensionController
    const id=s.feature.target.classId;
    return <LegacyPupil key={key+':'+id} s={s} c={c} id={id}/>;
  }
- return <TeacherClassesRoute scopeKey={key} data={data} status={s.status} policy={{
+ return <TeacherClassesRoute scopeKey={key} data={data} status={s.status} position={position} policy={{
     create:optimisticOwner,invite:optimisticOwner,manage:optimisticOwner,board:Boolean(navigation.catalog.board),
  }} commands={current.commands} navigation={navigation.catalog} onRefresh={()=>c.refresh(true)} onRetry={()=>void c.refresh(true)}/>;
 }

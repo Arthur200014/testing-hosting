@@ -1,3 +1,4 @@
+import {ChapterTitle} from '../../shared/ChapterTitle';
 import {RouteSearch} from '../route-search';
 import {FormHeading,FormChoices} from '../../shared/FormPresentation';
 import {TeacherHomeworkAttachment} from './TeacherHomeworkAttachment';
@@ -201,7 +202,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const loadError=(resources:string[])=>unavailable.some(k=>resources.includes(k))?<p role="alert" className="tdz-msg" data-tas-read-state="error">Не удалось загрузить часть данных. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>:null;
   return <div ref={root} className="tas-dz" data-tas-react-teacher-homework>
     {!templateOnly&&<>
-    <header className="tdz-head"><div><h1>{nested?'ДЗ занятия':'Домашние задания'}</h1></div>
+    <header className="tdz-head"><div><ChapterTitle icon="navHomework" tone="review">{nested?'ДЗ занятия':'Домашние задания'}</ChapterTitle></div>
       {!readonly&&<button ref={mainAction} className="tdz-primary" type="button" disabled={status==='loading'} onClick={()=>begin()}>Назначить ДЗ</button>}</header>
     <RouteTabs prefix={tabPrefix} tabs={sections} active={scopeTab} select={selectScope} label="Разделы домашних заданий" className="tdz-tabs"/>
     {sections.map(t=><RouteTabPanel key={t.id} prefix={tabPrefix} tab={t.id} active={t.id===scopeTab} className="tdz-panel">

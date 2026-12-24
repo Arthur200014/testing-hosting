@@ -1,3 +1,4 @@
+import {ChapterTitle} from '../../shared/ChapterTitle';
 import {DataNumber} from '../../shared/data-motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
@@ -89,7 +90,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     onOpen={row=>setDetail({type:'record',id:row.id})}/>;
  const actualRosterPage=Math.min(rosterPage,Math.max(0,Math.ceil(roster.length/10)-1));
  return <section className="tas-results" aria-label="Результаты">
-  <header className="tr-hero"><div><h1>Результаты</h1></div>
+  <header className="tr-hero"><div><ChapterTitle icon="results" tone="results">Результаты</ChapterTitle></div>
     {workspace&&member&&navigation.pupilReport?<button type="button" className="tr-primary" onClick={()=>navigation.pupilReport?.(member.membershipId)}>Отчёт ученика ↗</button>:null}
   </header>
   {status==='loading'?<p className="tr-empty" role="status" data-tas-read-state="loading">Загружаем список учеников…</p>:null}

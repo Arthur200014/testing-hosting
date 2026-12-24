@@ -2,6 +2,8 @@ import {noticeReadState} from '../../../shared/ReadState';
 import {useSectionMotion} from '../../../shared/motion';
 import {useReadReveal} from '../../../shared/ReadState';
 import {useEffect,useRef,useState} from 'react';
+import {BackButton} from '../../../shared/BackButton';
+import {ChapterTitle} from '../../../shared/ChapterTitle';
 import {ClassForm} from '../ClassForm.js';
 import {InviteSheet} from '../InviteSheet.js';
 import {Sheet} from '../Sheet.js';
@@ -51,7 +53,13 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const roots={classes:data.classes.map(x=>overlay&&requested.kind==='individual'&&x.id===overlay.id&&x.revision<overlay.revision&&'studentMembershipId' in overlay?overlay:x),
   groups:data.groups.map(x=>overlay&&requested.kind==='group'&&x.id===overlay.id&&x.revision<overlay.revision&&'members' in overlay?overlay:x)};
  const item=isId(requested.id)?buildClasses({...data,...roots},Date.now(),false).find(x=>x.target?.id===requested.id&&x.target.kind===requested.kind):undefined;
- const target=item?.target, contextReady=status==='ready'&&!!target;
+ // Once the scoped class exists, its heading and section controls should not
+ // disappear while a section loads an independent, narrower read.
+ const target=item?.target, contextReady=!!target;
+ const heading=useRef<HTMLHeadingElement>(null),focused=useRef(false);
+ useEffect(()=>{
+  if(contextReady&&!focused.current){focused.current=true;heading.current?.focus({preventScroll:true});}
+ },[contextReady]);
  const showTab=tab==='payment'&&!policy.finance?'summary':tab;
  const tabRef=useRef<HTMLElement>(null);useSectionMotion(showTab,tabRef,{kind:'panel'});
  const wantRules=contextReady&&(showTab==='summary'||showTab==='schedule');
@@ -82,8 +90,10 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    onRosterChanged?.(value);refresh([target.kind==='group'?'groups':'classes'],onRefresh);
  }
  const doneBack=()=>{if(form.discard())navigation.back();};
- if(status!=='ready'||!item||!target)return <section ref={tabRef} className="tas-class-detail" aria-label="Класс">
-  <button type="button" onClick={doneBack}>← Мои классы</button>
+ const backLabel=navigation.backLabel??'К списку классов';
+ const back=<div className="tcd-back"><BackButton label={backLabel} onBack={doneBack} disabled={writer.busy}/></div>;
+ if(!item||!target)return <section ref={tabRef} className="tas-class-detail" data-tas-nested-page={classKey(requested)} aria-label="Класс">
+  {back}
   <DetailPanel title={status==='loading'?'Открываем класс':'Класс недоступен'}>
    <p role={status==='error'?'alert':'status'} data-tas-read-state={status==='loading'?'loading':status==='error'?'error':undefined}>{status==='loading'?'Загружаем данные…':status==='error'?'Не удалось получить данные класса.':'Класс не найден или нет доступа.'}</p>
    {status==='error'&&onRefresh?<button type="button" onClick={()=>refresh(['classes','groups','students','lessons'],onRefresh)}>Повторить</button>:null}
@@ -112,18 +122,21 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
     </div>:null}
    </li>)}</ul>:<p>{awaitingStudent?'Ученик появится после регистрации по ссылке.':'В классе пока нет учеников.'}</p>}
  </DetailPanel>;
- return <section ref={tabRef} className="tas-class-detail" aria-label="Класс">
-  <header className="tcd-hero" data-tas-surface=""><button type="button" onClick={doneBack}>← Мои классы</button>
-   <div><p>{group?'Групповое обучение':'Индивидуальное обучение'}</p><h1>{item.title}</h1></div>
-   <div className="tcd-row">
+ return <section ref={tabRef} className="tas-class-detail" data-tas-nested-page={classKey(requested)} aria-label="Класс">
+  {back}
+  <header className="tcd-hero" data-tas-surface="">
+   <div className="tcd-title"><ChapterTitle headingRef={heading} tabIndex={-1} icon="classes" tone="lesson">{item.title}</ChapterTitle>
+    {item.description?<p className="tcd-description">{item.description}</p>:null}
+   </div>
+   <div className="tcd-hero-actions">
+    {canInvite?<button type="button" className="tas-class-primary" onClick={()=>openInvite()}>Пригласить ученика</button>:null}
     {canOpenBoard?<button type="button" onClick={()=>navigation.board?.(target)}>Доска ↗</button>:null}
     {canAnnounce?<button type="button" onClick={()=>setOpened({kind:'announcements'})}>Объявления</button>:null}
-    {canInvite?<button type="button" className="tas-class-primary" onClick={()=>openInvite()}>Пригласить ученика</button>:null}
+    {managed?<details className="tcd-menu"><summary>Действия с классом</summary><div className="tcd-row">
+     {editable?<button type="button" onClick={edit}>Редактировать</button>:null}
+     <button type="button" onClick={()=>{writer.setError('');setOpened({kind:'archive'});}}>{item.archived?'Восстановить':'В архив'}</button>
+    </div></details>:null}
    </div>
-   {managed?<details className="tcd-menu"><summary>Действия с классом</summary><div className="tcd-row">
-    {editable?<button type="button" onClick={edit}>Редактировать</button>:null}
-    <button type="button" onClick={()=>{writer.setError('');setOpened({kind:'archive'});}}>{item.archived?'Восстановить':'В архив'}</button>
-   </div></details>:null}
   </header>
   <nav className="tcd-tabs" aria-label="Разделы класса">
    {classTabs.filter(([id])=>id!=='payment'||policy.finance).map(([id,label])=><button type="button" key={id}
@@ -131,14 +144,14 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   </nav>
   {item.archived?<p role="status">Класс в архиве. Сохранённая история остаётся доступной.</p>:null}
   {notice?<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
-  {showTab==='summary'?<>
+  {showTab==='summary'?<div className="tcd-summary">
     <Upcoming item={item} lessons={ownedLessons} navigation={policy.planning&&!awaitingStudent?navigation:{...navigation,schedule:undefined}} changeTab={()=>switchTab('schedule')}/>
     {roster}
     <DetailPanel title="Регулярные слоты"><LoadState {...rules}/>
      {rules.data?<ul className="tcd-list">{ownedRules.filter(x=>x.isActive).map(x=><li key={x.id}><strong>{ruleLabel(x)}</strong><span>{x.timeZoneId}</span></li>)}
        {!ownedRules.some(x=>x.isActive)?<li>Активных слотов пока нет.</li>:null}</ul>:null}
     </DetailPanel>
-  </>:null}
+  </div>:null}
   {showTab==='schedule'?<>
    <LoadState {...rules}/>
    <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport} writes={writes}

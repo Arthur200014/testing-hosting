@@ -79,6 +79,8 @@
 .tcb .tcbm button[aria-pressed=true]{background:var(--cp);color:var(--cpi);font-weight:650;border-color:var(--ce);box-shadow:0 1px 5px rgb(0 0 0/.15)}
 .tcb .tcbd{justify-content:center;flex-wrap:wrap}
 .tcd .tcbd h1,.tcp .tcbd h1{font-family:var(--cf);font-variant-numeric:lining-nums tabular-nums;font-size:clamp(.95rem,1.3vw,1.18rem);line-height:1.2;text-transform:capitalize;margin:0;text-align:center;min-width:0;font-weight:650}
+.tcbd .tas-chapter-title{gap:5px;justify-content:center}
+.tcbd .tas-chapter-mark{font-size:.75em}
 .tcb .tcbd button{min-height:44px;min-width:44px}
 .tcb .tcba{min-height:44px;border-radius:22px;justify-self:end;padding-inline:16px;white-space:nowrap}
 .tdl{display:grid;grid-template-columns:minmax(0,69fr) minmax(290px,31fr);gap:16px;align-items:start}

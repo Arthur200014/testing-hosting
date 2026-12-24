@@ -84,5 +84,10 @@ export function createRouteHistory(browser:Window){
   accepted=target;recover=null;
   browser.history.replaceState(state(accepted),'',addressUrl(new URL(browser.location.href),address));
  };
- return {currentAddress,begin,write,clear,inspectPop,reject,accept};
+ function goBackTo(index:number|null){
+  if(!accepted||recover!==null||index===null||index<0||index>=accepted.index)return false;
+  browser.history.go(index-accepted.index);
+  return true;
+ }
+ return {currentAddress,begin,write,clear,inspectPop,reject,accept,goBackTo,currentIndex:()=>accepted?.index??null};
 }

@@ -46,6 +46,48 @@ function nameInitials(displayName:string){
   return displayName.trim().split(/\s+/u).slice(0,2).map(p=>Array.from(p)[0]??'').join('').toLocaleUpperCase('ru-RU');
 }
 
+const nestedPage='[data-tas-nested-page]';
+function useCabinetScroll(route:string){
+  const scroller=useRef<HTMLDivElement>(null),body=useRef<HTMLDivElement>(null);
+  const positions=useRef(new Map<string,number>()),key=useRef(''),restore=useRef(0);
+  const abandon=()=>{restore.current=0;};
+  function remember(){
+    if(!scroller.current||!key.current||restore.current)return;
+    const saved=positions.current;
+    saved.delete(key.current);saved.set(key.current,scroller.current.scrollTop);
+    if(saved.size>32)saved.delete(saved.keys().next().value!);
+  }
+  useLayoutEffect(()=>{
+    const el=scroller.current,source=body.current;
+    if(!el||!source)return;
+    const apply=()=>{
+      if(!restore.current)return;
+      const top=Math.max(0,Math.min(restore.current,el.scrollHeight-el.clientHeight));
+      if(el.scrollTop!==top)el.scrollTop=top;
+      if(top>=restore.current-1)restore.current=0;
+    };
+    const sync=()=>{
+      const detail=source.querySelector(nestedPage)?.getAttribute('data-tas-nested-page');
+      const next=detail?route+':'+detail:route;
+      if(next===key.current)return;
+      key.current=next;
+      restore.current=positions.current.get(next)??0;
+      if(restore.current)apply();else if(el.scrollTop)el.scrollTop=0;
+    };
+    sync();
+    // Local nested presenters (such as Studio) can switch without changing the
+    // top-level cabinet route. Watch only their explicit page markers.
+    const marked=(node:Node)=>node instanceof Element&&(node.matches(nestedPage)||node.querySelector(nestedPage)!==null);
+    const observer=new MutationObserver(records=>{
+      if(records.some(record=>record.type==='attributes'||[...record.addedNodes,...record.removedNodes].some(marked)))sync();
+    });
+    observer.observe(source,{subtree:true,childList:true,attributes:true,attributeFilter:['data-tas-nested-page']});
+    const size=new ResizeObserver(apply);size.observe(source);
+    return()=>{observer.disconnect();size.disconnect();};
+  },[route]);
+  return {scroller,body,abandon,remember};
+}
+
 /** Presentation only: no API, session tokens, route mutation or fetch in a component. */
 export function CabinetShell({role,displayName,roleLabel,currentRoute,title,items,navigate,signOut,appearance,children}:CabinetShellProps){
   const [expanded,setExpanded]=useState(false);
@@ -64,6 +106,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
     return()=>{for(const node of nodes)if(node)node.inert=false;if(body)body.inert=false;};
   },[modalMenu,compact,expanded]);
   const menuToggle=useRef<HTMLButtonElement>(null),content=useRef<HTMLElement>(null),previousRoute=useRef(currentRoute),focusAfterRoute=useRef(false),id=useId();
+  const work=useCabinetScroll(currentRoute);
   const navId=id+'-nav',mainId=id+'-main';
   const brandName=role==='teacher'?'Рабочий стол учителя':role==='representative'?'Кабинет родителя':'Кабинет ученика';
   useEffect(()=>{
@@ -102,7 +145,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
         }
       }
     }}>
-    <a ref={skipLink} className="tas-cab-skip" href={'#'+mainId} onClick={e=>{e.preventDefault();content.current?.focus();content.current?.scrollIntoView();}}>К содержанию</a>
+    <a ref={skipLink} className="tas-cab-skip" href={'#'+mainId} onClick={e=>{e.preventDefault();content.current?.focus({preventScroll:true});}}>К содержанию</a>
     <div className="tas-cab-menu-backdrop" aria-hidden="true" onClick={closeMenu}/>
     <aside ref={sidebar} className="tas-cab-sidebar" data-tas-structural="rail" data-expanded={modalMenu} role={modalMenu?'dialog':undefined} aria-modal={modalMenu||undefined} aria-label={modalMenu?'Основное меню':undefined}>
       <div className="tas-cab-brand-row">
@@ -124,7 +167,10 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
     </aside>
     <main id={mainId} className="tas-cab-main" ref={content} tabIndex={-1} aria-label={title}>
       <div className="tas-cab-crumb"><span>{brandName}</span><span aria-hidden="true">/</span><strong>{title}</strong></div>
-      {children}
+      <div className="tas-cab-scroll" data-tas-cabinet-scroll ref={work.scroller} onScroll={work.remember}
+       onWheelCapture={work.abandon} onPointerDownCapture={work.abandon} onKeyDownCapture={work.abandon}>
+        <div className="tas-cab-content" ref={work.body}>{children}</div>
+      </div>
     </main>
   </div>;
 }

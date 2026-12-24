@@ -29,7 +29,7 @@ try{
  await p.goto(f.url+'teacher.html');
  const ready=p.locator('[data-tas-react-shell][data-cabinet-role=teacher]');await ready.or(button(p,'Повторить')).first().waitFor();if(await button(p,'Повторить').isVisible())await button(p,'Повторить').click();await ready.waitFor();
  await p.locator('[data-cabinet-nav=overview]').click();
- await button(p,'Открыть: '+dimensions.className).click();await button(p,'Все разделы класса ↗').click();await button(p.getByRole('navigation',{name:'Разделы класса'}),'Задания').click();
+ await button(p,'Открыть: '+dimensions.className).click();await button(p.getByRole('navigation',{name:'Разделы класса'}),'Задания').click();
  const classItem=p.locator('li').filter({hasText:row.title});await button(classItem,'Открыть').click();
  const classDrawer=p.getByRole('dialog',{name:row.title});await classDrawer.getByText('Текст ответа не добавлен.',{exact:true}).waitFor();await classDrawer.getByText(meta.fileName,{exact:true}).waitFor();
  async function download(scope){const [d]=await Promise.all([p.waitForEvent('download'),button(scope,'Скачать PDF').click()]);assert.equal(d.suggestedFilename(),meta.fileName);assert.deepEqual(await readFile(await d.path()),content);}

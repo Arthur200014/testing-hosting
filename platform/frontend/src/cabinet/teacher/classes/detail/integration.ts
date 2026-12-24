@@ -16,6 +16,7 @@ export type ClassHostNavigation=Readonly<{
   // Commands below must bind to the existing, authenticated domain controllers.
   // Readiness and role permission are established by those controllers, never by URL/query state.
   listClasses:()=>void;
+  backLabel?:string;
   classPage?:(intent:ClassPageIntent)=>void;
   classStatistics?:()=>void;
   pupil?:(action:PupilIntent)=>void;
@@ -74,7 +75,7 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
  return {
    catalog:{classDetail:host.classPage?(target,tab)=>host.classPage?.(intent(target,tab)):undefined,
      stats:host.classStatistics,student:toPupil,lesson:toLesson,schedule,board},
-   detail:{back:host.listClasses,student:toPupil,lesson:toLesson,schedule,board,
+   detail:{back:host.listClasses,backLabel:host.backLabel,student:toPupil,lesson:toLesson,schedule,board,
      studentLearning:host.pupil?(membershipId,target,tab,originTab)=>{
        if(isId(membershipId)&&validTarget(target))host.pupil?.({kind:'card',membershipId,tab,classOrigin:intent(target,originTab)});
      }:undefined,

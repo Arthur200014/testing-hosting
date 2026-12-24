@@ -6,7 +6,7 @@
 .tas-home-route button:hover:not(:disabled){background:var(--tas-selected)}
 .tas-home-route button.tas-home-primary:hover:not(:disabled){filter:brightness(.94)}
 .tas-home-route strong{font-weight:600}
-.tas-home-route small,.th-caption,.th-message{color:var(--tas-muted);font-size:.82rem;line-height:1.4;overflow-wrap:anywhere}
+.tas-home-route small,.th-message{color:var(--tas-muted);font-size:.82rem;line-height:1.4;overflow-wrap:anywhere}
 .th-message{font-size:.9rem;margin:6px 0}
 .th-kicker{display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--tas-muted);line-height:1.3;margin:0 0 5px}
 .th-kicker svg{width:13px;height:13px;flex:none}
@@ -33,7 +33,7 @@
 .tas-home-day-nav{gap:4px}
 .tas-home-timeline,.th-review-list,.th-work-list{list-style:none;padding:0;margin:0;display:grid;gap:4px}
 .tas-home-timeline>li+li{border-top:1px solid var(--tas-line)}
-.tas-home-lesson-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) auto;align-items:center;gap:10px;padding:2px 6px;border:1px solid transparent;border-radius:12px}
+.tas-home-lesson-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:2px 6px;border:1px solid transparent;border-radius:12px}
 .tas-home-timeline>li[data-selected=true] .tas-home-lesson-row{background:var(--tas-selected);border-color:var(--tas-surface-edge);box-shadow:inset 3px 0 0 var(--tas-focus),inset 0 1px 0 var(--tas-matte-rim)}
 .tas-home-route .tas-home-select{display:grid;grid-template-columns:44px 32px minmax(0,1fr);align-items:center;gap:8px;min-width:0;text-align:left;background:transparent;border:0;padding:2px;min-height:44px}
 .tas-home-time{font-variant-numeric:tabular-nums;display:grid;gap:1px;font-size:.9rem;white-space:nowrap;position:relative}
@@ -41,11 +41,11 @@
 .th-sr-separator{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .th-lesson-label,.th-work-label{min-width:0;display:grid;gap:2px;overflow-wrap:anywhere;line-height:1.25}
 .th-lesson-label strong,.th-work-label strong{font-size:.91rem}
-.tas-home-lesson-row>[data-home-action]{padding-inline:10px;font-size:.82rem;grid-column:3}
+.tas-home-lesson-row>[data-home-action]{padding-inline:10px;font-size:.82rem;grid-column:2;min-height:44px;white-space:nowrap}
 .tas-home-status{font-size:.73rem;line-height:1.2;color:var(--tas-muted);overflow-wrap:anywhere}
 .tas-home-status::before{content:'';display:inline-block;width:5px;height:5px;background:currentColor;border-radius:50%;vertical-align:2px;margin-right:4px}
-.tas-home-status[data-phase=next],.tas-home-status[data-phase=scheduledTime]{color:var(--tas-lesson-accent)}.tas-home-status[data-phase=complete]{color:var(--home-done)}
-.tas-home-status[data-phase=late],.tas-home-status[data-phase=awaiting]{color:var(--home-late)}
+.tas-home-status[data-phase=complete]{color:var(--home-done)}
+.tas-home-status[data-phase=late]{color:var(--home-late)}
 .th-review-list{gap:5px}
 .tas-home-route .th-review-row{display:grid;width:100%;grid-template-columns:32px minmax(0,1fr) 16px;align-items:center;gap:8px;text-align:left;padding:5px 8px;background:var(--tas-surface-soft);border-color:var(--tas-line);min-height:50px}
 .th-review .th-work-label{gap:1px;line-height:1.12}.th-review .th-work-label>span{font-size:.79rem;color:var(--tas-muted);line-height:1.15}
@@ -72,7 +72,6 @@
 .th-work-list li{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid var(--tas-line);flex-wrap:wrap}
 .th-work-list li:last-child{border:0}
 .th-error{border:1px solid var(--tas-line);border-radius:14px;padding:12px}
-.tas-home-mobile-next{display:none}
 [data-tas-appearance][data-theme-id] .tas-home-route :is(.th-panel,.th-quick-actions)[data-tas-surface]{background:var(--tas-surface-texture,none),var(--tas-matte-surface,none),var(--tas-surface);border-color:var(--tas-surface-edge);box-shadow:var(--tas-matte-shadow)}
 [data-tas-appearance][data-theme-id] .tas-home-route .tas-home-hero[data-tas-surface]{background:var(--tas-feature-texture,none),linear-gradient(112deg,var(--tas-lesson-surface),var(--tas-surface) 62%,var(--tas-canvas));border-color:var(--tas-surface-edge);box-shadow:var(--tas-matte-shadow)}
 @media(min-width:981px){.th-main-grid>.tas-home-agenda,.th-main-grid>.th-payments{align-self:stretch}}
@@ -81,11 +80,6 @@
  .th-quick-actions{grid-template-columns:repeat(2,minmax(0,1fr))}
  .tas-home-route .th-quick:nth-child(2n){border-right:0}
  .tas-home-route .th-quick:nth-child(-n+2){border-bottom:1px solid var(--tas-line)}
- .tas-home-mobile-next{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;padding:8px 12px;gap:8px;scroll-margin-top:88px}
- .tas-home-mobile-next .th-kicker{margin:0}
- .th-mobile-time{font-size:1rem;font-variant-numeric:tabular-nums}
- .tas-home-mobile-next strong{font-size:.88rem;overflow-wrap:anywhere}
- .tas-home-mobile-next button{font-size:.78rem}
 }
 @media(max-width:520px){
  .tas-home-route{gap:10px}.th-panel{padding:12px;gap:6px}
@@ -96,13 +90,11 @@
  .th-quick-icon{width:30px;height:30px}.th-quick strong{font-size:.8rem}.th-quick small{font-size:.68rem}
  .tas-home-route .tas-home-select{grid-template-columns:39px 24px minmax(0,1fr);gap:6px}.tas-home-select .th-avatar{width:24px;height:24px}
  .tas-home-lesson-row{grid-template-columns:minmax(0,1fr) auto;gap:2px 6px;padding-inline:0}
- .tas-home-lesson-row .tas-home-select{grid-row:1/3}.tas-home-lesson-row>[data-home-action]{grid-column:2;grid-row:1;padding-inline:6px}
- .tas-home-lesson-row>.tas-home-status{grid-column:2;grid-row:2;text-align:center}
+ .tas-home-lesson-row>[data-home-action]{padding-inline:7px}
  .th-table th:nth-child(2),.th-table td:nth-child(2){display:none}
  .th-table th:first-child{width:45%}.th-table th:nth-child(3){width:29%}.th-table th:last-child{width:26%}
  .th-table-mobile-title{display:block;line-height:1.2;font-size:.72rem}
  .th-table td{padding:1px 3px}.th-table .th-avatar{display:none}
- .tas-home-mobile-next button{max-width:112px;white-space:normal}
 }
 
 [data-home-signal=review]{--home-signal:var(--tas-review)}[data-home-signal=ok]{--home-signal:var(--tas-ok)}[data-home-signal=late]{--home-signal:var(--tas-late)}[data-home-signal=wait]{--home-signal:var(--tas-wait)}[data-home-signal=library]{--home-signal:var(--tas-library-accent)}.tas-home-route [data-home-signal]{color:var(--home-signal,var(--tas-accent))}.th-count[data-home-signal=review]{background:var(--tas-review-bg)}

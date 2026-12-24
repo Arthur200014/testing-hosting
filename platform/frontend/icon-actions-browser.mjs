@@ -24,7 +24,7 @@ try{
  let refresh=p.getByRole('button',{name:'Обновить данные',exact:true});await refresh.focus();await p.keyboard.press('Enter');await refresh.waitFor();
  await p.locator('[data-cabinet-nav="overview"]').click();await p.getByRole('heading',{name:'Мои классы'}).waitFor();
  await p.getByRole('button',{name:'Открыть: Fixture Class',exact:true}).click();
- await p.getByRole('button',{name:'Закрыть',exact:true}).waitFor();await checkTargets();await p.getByRole('button',{name:'Закрыть',exact:true}).focus();await p.keyboard.press('Enter');
+ const back=p.getByRole('button',{name:'К списку классов',exact:true});await back.waitFor();await checkTargets();await back.focus();await p.keyboard.press('Enter');await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
  await p.locator('[data-cabinet-nav="library"]').click();await p.getByRole('heading',{name:'Библиотека'}).waitFor();
  const list=p.getByRole('button',{name:'Список',exact:true});await list.focus();await p.keyboard.press('Space');assert.equal(await list.getAttribute('aria-pressed'),'true');await p.getByRole('button',{name:'Плитки',exact:true}).click();await checkTargets();await p.screenshot({path:screenshotDir+'/1440-library-icons.png'});
  await p.getByRole('button',{name:'Создать папку',exact:true}).click();await p.getByRole('dialog',{name:'Создать папку'}).waitFor();await p.keyboard.press('Escape');

@@ -1,7 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {Icon} from '../../shared/Icon';
-import {TasSelect} from '../../shared/TasSelect';
 import {coverValue} from './model.js';
 import {Sheet} from './Sheet.js';
 import type {ClassCard,ClassCommands,ClassesData,ClassKind,GroupInput,SavedClass,SettingsInput} from './types.js';
@@ -17,6 +16,8 @@ export function ClassForm({kind:initialKind='individual',data,initialMembershipI
    onClose:()=>void;onSaved:(item:SavedClass)=>void}) {
   const saved=existing?.saved, alive=useRef(false), busyGuard=useRef(false);
   const isEdit=Boolean(existing?.target), fixedKind=isEdit||Boolean(initialMembershipId);
+  // Currency is not a class setup choice. Preserve existing non-ruble prices on edits.
+  const currency=saved?.priceCurrency==='EUR'||saved?.priceCurrency==='USD'?saved.priceCurrency:'RUB';
   const [kind,setKind]=useState<ClassKind>(initialKind);
   const [members,setMembers]=useState(()=>new Set(existing?.members.map(m=>m.membershipId)));
   const previousDuration=saved?.durationMinutes;
@@ -35,11 +36,10 @@ export function ClassForm({kind:initialKind='individual',data,initialMembershipI
     const form=new FormData(event.currentTarget), title=val(form,'title');
     const duration=durationKey==='unset'?null:durationKey==='custom'?Number(customDuration):durationKey;
     const priceValue=val(form,'price'),price=priceValue===''?null:Number(priceValue);
-    const currency=val(form,'currency') as NonNullable<SettingsInput['priceCurrency']>;
     const capacity=Number(val(form,'capacity'));
     if(!title||title.length>50){setError('Введите название от 1 до 50 символов.');return;}
     if(duration!=null&&(!Number.isInteger(duration)||duration<15||duration>240||duration%5)){setError('Укажите длительность от 15 до 240 минут с шагом 5.');return;}
-    if(price!=null&&(!Number.isFinite(price)||price<0||price>10_000_000||Math.abs(price*100-Math.round(price*100))>0.0001||!['RUB','EUR','USD'].includes(currency))){setError('Проверьте цену и валюту.');return;}
+    if(price!=null&&(!Number.isFinite(price)||price<0||price>10_000_000||Math.abs(price*100-Math.round(price*100))>0.0001)){setError('Проверьте сумму.');return;}
     if(isGroup&&(!Number.isInteger(capacity)||capacity<1||capacity>20||members.size>capacity)){
       setError('Укажите от 1 до 20 мест. Мест не может быть меньше, чем участников.');return;
     }
@@ -90,8 +90,7 @@ export function ClassForm({kind:initialKind='individual',data,initialMembershipI
             {durationKey==='custom'&&<label>Минуты<input type="number" name="duration" min={15} max={240} step={5} value={customDuration} onChange={event=>setCustomDuration(event.currentTarget.value)} required/></label>}
           </div>
           <div className="tas-class-setting"><h3>Стоимость <span>(необязательно)</span></h3>
-            <div className="tas-class-price-fields"><label>Сумма<input type="number" name="price" min={0} max={10_000_000} step="0.01" defaultValue={saved?.priceAmount??''}/></label>
-              <label>Валюта<TasSelect name="currency" defaultValue={saved?.priceCurrency??'RUB'}><option>RUB</option><option>EUR</option><option>USD</option></TasSelect></label></div>
+            <label>Сумма<input aria-description={currency==='EUR'?'В евро':currency==='USD'?'В долларах США':'В рублях'} type="number" name="price" min={0} max={10_000_000} step="0.01" defaultValue={saved?.priceAmount??''}/></label>
             <div className="tas-class-presets" role="group" aria-label="Период оплаты">
               <button type="button" aria-pressed={basis==='lesson'} onClick={()=>setBasis('lesson')}>За занятие</button>
               <button type="button" aria-pressed={basis==='month'} onClick={()=>setBasis('month')}>За месяц</button>

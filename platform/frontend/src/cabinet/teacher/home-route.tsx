@@ -2,10 +2,10 @@ import {DataNumber} from '../shared/data-motion';
 import {LoadingState,ErrorState} from '../shared/ReadState';
 import {Button,IconButton} from '../shared/Button';
 import {Icon,type IconName} from '../shared/Icon';
-import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {useEffect,useState,useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import type {TeacherHomeAction,TeacherHomeReader,HomeSection,HomeAssignment,HomeLesson} from './home-data';
-import {lessonPhaseAt,lessonPhaseNames} from './lessons/lesson-journal-data';
+import {lessonPhaseAt} from './lessons/lesson-journal-data';
 import './route-base.css';
 import './home-route.css';
 
@@ -35,26 +35,21 @@ export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=fal
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{reader.start();},[reader]);
  useEffect(()=>{setSelection(null);setError('');},[reader]);
- const mobileNext=useRef<HTMLElement>(null);
  const rows=lessons.value??[];
  const phase=(row:HomeLesson)=>lessonPhaseAt(row.completed,row.startsAt,row.durationMinutes,now);
  const current=rows.find(l=>phase(l)==='scheduledTime');
  const next=rows.find(l=>!l.completed&&l.startsAt>=now)??rows.find(l=>!l.completed);
  const selected=(selection?.day===day?rows.find(l=>l.id===selection.id):undefined)??current??next??rows[0];
- const status=(row:HomeLesson)=>phase(row)==='awaiting'?'':row===next&&day===today&&phase(row)==='planned'?'Ближайший':lessonPhaseNames[phase(row)];
 
  const invoke=async(action:TeacherHomeAction)=>{
   if(busy)return;
   setBusy(true);setError('');
   try{await onAction(action);}catch{setError('Не удалось открыть раздел. Попробуйте ещё раз.');}finally{setBusy(false);}
  };
- const button=(label:string,action:TeacherHomeAction,primary=false)=><Button disabled={busy} className={primary?'tas-home-primary':'tas-home-secondary'} data-home-action={action.kind} {...(action.kind==='lesson'?{'data-home-lesson':action.id}:action.kind==='class'?{'data-home-class':action.classId,'data-home-class-kind':action.classKind}:{})} onClick={event=>{if(action.kind==='add-lesson')event.currentTarget.focus({preventScroll:true});void invoke(action);}} variant={primary?'primary':'secondary'}>{label}</Button>;
- const classButton=(row:HomeLesson,primary=false)=>row.classId&&row.classKind?button('К классу',{kind:'class',classId:row.classId,classKind:row.classKind},primary):null;
+ const button=(label:string,action:TeacherHomeAction,primary=false,descriptionId?:string)=><Button aria-describedby={descriptionId} disabled={busy} className={primary?'tas-home-primary':'tas-home-secondary'} data-home-action={action.kind} {...(action.kind==='lesson'?{'data-home-lesson':action.id}:action.kind==='class'?{'data-home-class':action.classId,'data-home-class-kind':action.classKind}:{})} onClick={event=>{if(action.kind==='add-lesson')event.currentTarget.focus({preventScroll:true});void invoke(action);}} variant={primary?'primary':'secondary'}>{label}</Button>;
+ const lessonLabelId=(row:HomeLesson)=>'tas-home-lesson-'+row.id;
+ const classButton=(row:HomeLesson,primary=false)=>row.classId&&row.classKind?button('К классу',{kind:'class',classId:row.classId,classKind:row.classKind,...(row.classMembershipId?{membershipId:row.classMembershipId}:{})},primary,lessonLabelId(row)):null;
  const quick=(title:string,subtitle:string,icon:IconName,action:TeacherHomeAction|null,kind:string)=><Button className="th-quick" aria-label={title} disabled={busy||!action} data-home-action={kind} onClick={event=>{if(kind==='add-lesson')event.currentTarget.focus({preventScroll:true});if(action)void invoke(action);}}><span className="th-avatar th-quick-icon" data-home-signal={kind==='add-homework'?'review':kind==='mark-lesson'?'ok':kind==='create-class'?'library':undefined}><Icon name={icon}/></span><span><strong>{title}</strong><small>{subtitle}</small></span><Icon name="open"/></Button>;
- const selectLesson=(row:HomeLesson)=>{
-  setSelection({day,id:row.id});
-  if(narrow)requestAnimationFrame(()=>{const panel=mobileNext.current;(panel?.querySelector('button')??panel)?.focus({preventScroll:true});panel?.scrollIntoView({block:'start'});});
- };
  const retry=()=>void reader.refresh();
  const review=homework.value?.review??[];
  const count=(n:number,label:string,tone?:'review')=><span className="th-count" data-home-signal={n>0?tone:undefined} aria-label={label+': '+n}><DataNumber value={n} motionKey={'teacher-home:'+label}/></span>;
@@ -67,7 +62,6 @@ export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=fal
    <span className="th-hero-mark" aria-hidden="true"><Icon name="learningPath" kind="material"/></span>
   </header>
   {error&&<p role="alert" className="th-error">{error}</p>}
-  {narrow&&selected&&<section ref={mobileNext} tabIndex={-1} className="th-panel tas-home-mobile-next" data-tas-surface aria-label="Выбранный урок" data-home-mobile-selected={selected.id}><span className="th-mobile-time">{selected.time.split(/[–—-]/)[0]}</span><div>{status(selected)&&<p className="th-kicker">{status(selected)}</p>}<strong>{selected.name}</strong></div>{classButton(selected,true)}</section>}
   <section className="th-quick-actions" data-tas-surface aria-label="Быстрые действия">
    {quick('Создать ДЗ','Назначить ученику','homework',{kind:'add-homework'},'add-homework')}
    {quick('Отметить урок','Посещаемость и запись','report',selected?{kind:'lesson',id:selected.id,day}:null,'mark-lesson')}
@@ -78,9 +72,9 @@ export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=fal
   <div className="th-main-grid tas-home-agenda-grid" data-finance-read={Boolean(payments)}>
    <section data-tas-surface className="th-panel tas-home-agenda" aria-label="Расписание">
     <header className="th-panel-head"><div><h2>{day===today?'Уроки сегодня':formatDay(day)} {lessons.status==='ready'&&count(rows.length,'Уроков')}</h2></div><div className="tas-home-day-nav"><IconButton icon="left" label="Предыдущий день" onClick={()=>reader.moveDay(-1)}/><IconButton icon="right" label="Следующий день" onClick={()=>reader.moveDay(1)}/>{day!==today&&<Button onClick={reader.setToday}>Сегодня</Button>}</div></header>
-    <ReadState section={lessons} retry={retry}>{items=>items.length===1&&narrow?<p className="th-caption">Выбранный урок показан выше.</p>:items.length?<ul className="tas-home-timeline">{items.filter(row=>!narrow||selected?.id!==row.id).map(row=><li key={row.id} data-selected={selected?.id===row.id}><div className="tas-home-lesson-row" role={selected?.id===row.id?'region':undefined} aria-label={selected?.id===row.id?'Выбранное занятие':undefined}>
-     <button type="button" className="tas-home-select" aria-pressed={selected?.id===row.id} data-home-select={row.id} onClick={()=>selectLesson(row)}><TimeRange row={row}/><span className="th-avatar" aria-hidden="true">{row.participantCount>1?<Icon name="students" kind="nav"/>:initials(row.name)}</span><span className="th-lesson-label"><strong>{row.name}</strong><small>{row.durationMinutes?row.durationMinutes+' мин · ':''}Ученики: {row.participantCount}</small></span></button>
-     {status(row)&&<span className="tas-home-status" data-phase={row===next&&day===today&&phase(row)==='planned'?'next':phase(row)}>{status(row)}</span>}{classButton(row,selected?.id===row.id&&!row.completed)}
+    <ReadState section={lessons} retry={retry}>{items=>items.length?<ul className="tas-home-timeline">{items.map(row=><li key={row.id} data-selected={selected?.id===row.id}><div className="tas-home-lesson-row" role={selected?.id===row.id?'region':undefined} aria-label={selected?.id===row.id?'Выбранное занятие':undefined}>
+     <button type="button" className="tas-home-select" aria-pressed={selected?.id===row.id} data-home-select={row.id} onClick={()=>setSelection({day,id:row.id})}><TimeRange row={row}/><span className="th-avatar" aria-hidden="true">{row.participantCount>1?<Icon name="students" kind="nav"/>:initials(row.name)}</span><span className="th-lesson-label"><strong id={lessonLabelId(row)}>{row.name}</strong><small>{row.durationMinutes?row.durationMinutes+' мин · ':''}Ученики: {row.participantCount}</small></span></button>
+     {classButton(row,selected?.id===row.id&&!row.completed)}
     </div></li>)}</ul>:<div className="th-empty"><strong>Свободный день</strong><p className="th-message">На этот день занятий пока нет.</p></div>}</ReadState>
    </section>
    {payments&&<section data-tas-surface className="th-panel th-payments" aria-label="Кто должен оплатить"><header className="th-panel-head"><h2>Кто должен оплатить {payments.status==='ready'&&count(payments.value?.total??0,'Абонементов к продлению')}</h2></header>

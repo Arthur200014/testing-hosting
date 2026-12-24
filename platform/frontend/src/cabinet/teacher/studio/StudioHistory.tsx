@@ -1,3 +1,4 @@
+import {BackButton} from '../../shared/BackButton';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
@@ -33,7 +34,7 @@ function HistoryDetail({api,row,target,onBack}:{api:StudioHistoryApi;row:StudioH
   return()=>controller.abort();
  },[api,row,retry]);
  return <section className="tas-studio-panel" aria-label="Подробности назначения">
-  <header className="tas-studio-actions"><h3 tabIndex={-1} ref={heading}>Подробности назначения</h3><Button onClick={onBack}>К списку назначений</Button></header>
+  <header className="tas-studio-actions"><h3 tabIndex={-1} ref={heading}>Подробности назначения</h3><BackButton label="К списку назначений" onBack={onBack}/></header>
   {state.status==='loading'&&<LoadingState>Загружаем результат и сохранённую версию…</LoadingState>}
   {state.status==='error'&&<ErrorState>{state.message} <Button onClick={()=>setRetry(n=>n+1)}>Повторить</Button></ErrorState>}
   {state.status==='ready'&&<>

@@ -1,4 +1,5 @@
 import {ActionIcon} from '../action-icon';
+import {ChapterTitle} from '../shared/ChapterTitle';
 import type {CalendarOccurrence} from './calendar-data';
 import {miniShift} from './calendar-period-data';
 import './calendar-mini.css';
@@ -8,7 +9,7 @@ export type CalendarMiniAction={kind:'day'|'mini-date';day:string};
 type ToolbarMode='day'|'week'|'month';
 export function CalendarToolbar({mode,title,longTitle,onMode,onShift,onToday,onAdd,disabled}:{mode:ToolbarMode;title:string;longTitle?:string;onMode:(mode:ToolbarMode)=>void;onShift:(delta:number)=>void;onToday:()=>void;onAdd:()=>void;disabled:boolean}){
  const day=mode==='day',period=day?'день':'период';
- return <header className={(day?'tdh':'tph')+' tcb'}><div role="group" className="tcbm" aria-label="Режим календаря">{(['month','week','day'] as const).map(m=><button type="button" key={m} aria-pressed={mode===m} onClick={()=>onMode(m)}>{m==='day'?'День':m==='week'?'Неделя':'Месяц'}</button>)}</div><div className="tcbd"><button type="button" className="tas-action-icon" aria-label={'Предыдущий '+period} title={'Предыдущий '+period} onClick={()=>onShift(-1)}><ActionIcon name="left"/></button><h1 title={longTitle}>{title}</h1><button type="button" className="tas-action-icon" aria-label={'Следующий '+period} title={'Следующий '+period} onClick={()=>onShift(1)}><ActionIcon name="right"/></button><button type="button" onClick={onToday}>Сегодня</button></div><button type="button" className={(day?'tas-day-primary tdpr':'tas-period-primary tpp')+' tcba'} disabled={disabled} onClick={onAdd}>Добавить занятие</button></header>;
+ return <header className={(day?'tdh':'tph')+' tcb'}><div role="group" className="tcbm" aria-label="Режим календаря">{(['month','week','day'] as const).map(m=><button type="button" key={m} aria-pressed={mode===m} onClick={()=>onMode(m)}>{m==='day'?'День':m==='week'?'Неделя':'Месяц'}</button>)}</div><div className="tcbd"><button type="button" className="tas-action-icon" aria-label={'Предыдущий '+period} title={'Предыдущий '+period} onClick={()=>onShift(-1)}><ActionIcon name="left"/></button><ChapterTitle icon="calendar" tone="lesson" title={longTitle}>{title}</ChapterTitle><button type="button" className="tas-action-icon" aria-label={'Следующий '+period} title={'Следующий '+period} onClick={()=>onShift(1)}><ActionIcon name="right"/></button><button type="button" onClick={onToday}>Сегодня</button></div><button type="button" className={(day?'tas-day-primary tdpr':'tas-period-primary tpp')+' tcba'} disabled={disabled} onClick={onAdd}>Добавить занятие</button></header>;
 }
 export function CalendarMini({day,today,miniDay,miniStatus,days,rows,onAction}:{day:string;today:string;miniDay:string;miniStatus:'ready'|'loading'|'error';days:readonly string[];rows:ReadonlyMap<string,readonly CalendarOccurrence[]>;onAction:(a:CalendarMiniAction)=>void}){
  return <section className="tcm" aria-label="Быстрый выбор даты">
