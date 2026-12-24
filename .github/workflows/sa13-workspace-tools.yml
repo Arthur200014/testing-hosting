@@ -1,0 +1,69 @@
+name: SA-13 workspace tools
+on:
+  push:
+    branches: [main, 'codex/sa13-*']
+    paths:
+      - 'platform/src/Platform.Api/IdentityAccess/**'
+      - 'platform/src/Platform.Api/Students/PupilReportExport.cs'
+      - 'platform/src/Platform.Api/Lessons/RecordingEndpoints.cs'
+      - 'platform/src/Platform.Api/VideoConferencing/**'
+      - 'platform/src/Platform.Api/AI/**'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*TeacherReminderReads.cs'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*RecordingConsentFoundation.cs'
+      - 'platform/frontend/src/cabinet/teacher/**'
+      - 'platform/frontend/*reminder*'
+      - 'platform/frontend/*report-export*'
+      - 'platform/frontend/*recording-capability*'
+      - 'platform/frontend/*workspace-usage*'
+      - 'platform/tests/Platform.Api.IntegrationTests/*Sa13*'
+      - '.github/workflows/sa13-workspace-tools.yml'
+permissions:
+  contents: read
+concurrency:
+  group: sa13-workspace-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --env-file .env.example --profile test build tests
+      - name: Current scoped reminders, report export, recording capability and owner controls
+        run: >-
+          docker compose --env-file .env.example --profile test run --rm tests
+          dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--TestCaseFilter:FullyQualifiedName~Sa13|FullyQualifiedName~TeacherReminderPolicyTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~TeacherReadOpenApiMatchesRealRoutesDtoShapesAndHttpResponses_ProfilePatch|FullyQualifiedName~StudentProgressTests|FullyQualifiedName~Sa11AiGatewayAtomicReservationLeaseRecoveryAndZeroCost|FullyQualifiedName~Sa12GenerationGatewaySharedQuotaImmutableLeaseAndReceipt'
+          '--logger:console;verbosity=normal'
+      - if: always()
+        run: docker compose --env-file .env.example --profile test down -v
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix platform/frontend
+      - run: npm --prefix platform/frontend run typecheck
+      - name: Rebuild and compare committed React assets
+        run: |
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/sa13-committed-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          for file in "$RUNNER_TEMP/sa13-committed-dist"/*; do
+            cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
+          done
+      - name: UI contracts
+        working-directory: platform/frontend
+        run: node --test workspace-usage-api.test.mjs reminders-api.test.mjs report-export.test.mjs
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Reminders, scoped report export and recording capability browser
+        working-directory: platform/frontend
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node reminders-report-export-browser.mjs
+          node recording-capability-browser.mjs
+          node workspace-usage-controls-browser.mjs

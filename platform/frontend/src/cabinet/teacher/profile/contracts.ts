@@ -9,7 +9,7 @@ export type Invitation={id:string;email:string;expiresAt:string};
 export type NewInvitation=Invitation&{code:string};
 export type WorkspaceAccess={members:Member[];invitations:Invitation[]};
 export type Req=<T>(path:string,options?:{
-  method?:'GET'|'PATCH'|'POST';signal?:AbortSignal;body?:Record<string,string|boolean>;
+  method?:'GET'|'PATCH'|'POST';signal?:AbortSignal;body?:Record<string,string|boolean|number>;
 })=>Promise<T>;
 
 /** The host keeps the sole authenticated request, cache and navigation lifecycle. */

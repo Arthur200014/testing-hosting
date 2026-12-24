@@ -49,7 +49,9 @@ internal static class TuitionLedgerEndpoints
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
     private static IResult Conflict(string message) => Results.Conflict(new { title = message });
 
-    private static IQueryable<Invoice> Invoices(PlatformDbContext db, Guid workspace) =>
+    // The in-app reminder projection consumes this same paid-total query and
+    // overdue predicate under its own current finance scope.
+    internal static IQueryable<Invoice> Invoices(PlatformDbContext db, Guid workspace) =>
         db.Database.SqlQuery<Invoice>($"""
             SELECT i."Id", i."MembershipId", s."DisplayName" AS "StudentName", i."Description", i."Amount",
                 COALESCE(p."Total", 0) AS "Paid", i."DueOn", i."CreatedAt", i."CancelledAt"

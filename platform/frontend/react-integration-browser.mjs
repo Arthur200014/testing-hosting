@@ -214,7 +214,7 @@ async function teacherPass(page){
  await page.getByText('Имя сохранено.',{exact:true}).waitFor();
  assert.equal(n(r=>r.method==='PATCH'&&r.path==='teacher/profile'),beforeName+1);
  await page.getByRole('button',{name:'Уведомления',exact:true}).click();
- await page.getByRole('checkbox',{name:'Занятие начнётся в ближайший час'}).check();
+ await page.getByRole('checkbox',{name:'Занятие начнётся в ближайшие 30 минут'}).check();
  await page.getByRole('button',{name:'Сохранить напоминания'}).click();
  await page.getByText('Напоминания сохранены.',{exact:true}).waitFor();
  assert.equal(n(r=>r.method==='PATCH'&&r.path==='teacher/profile/settings/reminders'),1);

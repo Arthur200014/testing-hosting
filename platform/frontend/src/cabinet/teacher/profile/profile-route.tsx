@@ -1,3 +1,4 @@
+import {WorkspaceUsage} from '../usage/WorkspaceUsage';
 import {useSectionMotion} from '../../shared/motion';
 import {useReadReveal} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
@@ -7,7 +8,7 @@ import {PROFILE,SETTINGS,TEAM,isBankLink,isId,localExpiry,normalizeLabel,roleNam
   type NewInvitation,type TeacherProfileHost,type Settings,type TeacherProfile,type WorkspaceAccess} from './contracts';
 import './profile-route.css';
 
-type Tab='personal'|'reminders'|'payment'|'password'|'team';
+type Tab='personal'|'reminders'|'payment'|'password'|'team'|'usage';
 type Notice={text:string;error?:boolean};
 type Confirm={question:string;label:string;accept:()=>void};
 type Resource<T>={phase:'loading'|'ready'|'error';value?:T};
@@ -61,7 +62,7 @@ function Confirmation({item,close}:{item:Confirm;close:()=>void}){
 
 function ScopedProfile({controller,initialTab,shellNavigation}:{controller:TeacherProfileHost;initialTab:Tab;shellNavigation?:boolean}){
   const host=useRef(controller);host.current=controller;
-  const [tab,setTab]=useState<Tab>(initialTab==='team'&&controller.role!=='owner'?'personal':initialTab);
+  const [tab,setTab]=useState<Tab>((initialTab==='team'||initialTab==='usage')&&controller.role!=='owner'?'personal':initialTab);
   const mounted=useRef(true),operation=useRef(false),dirtyNow=useRef(false);
   const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false);
   const [notice,setNotice]=useState<Notice|null>(null),[confirm,setConfirm]=useState<Confirm|null>(null);
@@ -84,7 +85,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     return ()=>{mounted.current=false;unregister?.();};
   },[controller.registerDepartureGuard]);
   function leave(next:Tab){
-    if(tab===next||(next==='team'&&!canOwn)||operation.current)return;
+    if(tab===next||((next==='team'||next==='usage')&&!canOwn)||operation.current)return;
     const change=()=>{
       setNotice(null);setInvitation(null);touch(false);resetForm(k=>k+1);setTab(next);
       requestAnimationFrame(()=>heading.current?.focus());
@@ -187,7 +188,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
         <button type="button" disabled={!dirty} onClick={()=>{finishEditing();setNotice(null);}}>Отменить</button></div>
       </fieldset>
     </form>;
-  const listTabs=[['personal','Личные данные'],['reminders','Уведомления'],['payment','Реквизиты'],['password','Пароль'],...(canOwn&&!shellNavigation?[['team','Доступ команды']]:[])] as [Tab,string][];
+  const listTabs=[['personal','Личные данные'],['reminders','Уведомления'],['payment','Реквизиты'],['password','Пароль'],...(canOwn?[['usage','Использование и лимиты']]:[]),...(canOwn&&!shellNavigation?[['team','Доступ команды']]:[])] as [Tab,string][];
   function teamView(){
     if(!canOwn)return <Panel title="Доступ команды"><p>Управление доступно только владельцу рабочего пространства.</p><button onClick={()=>leave('personal')}>В профиль</button></Panel>;
     if(!team.value&&!invitation)return <Loading title="Доступ команды" error={team.phase==='error'} retry={readTeam}/>;
@@ -215,6 +216,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   let content:ReactNode;
   if(!account.value||(tab==='personal'&&!dirty&&account.phase==='loading'))content=<Loading title="Профиль" error={account.phase==='error'} retry={readAccount}/>;
   else if(tab==='team')content=teamView();
+  else if(tab==='usage')content=canOwn?<WorkspaceUsage host={controller} onBusy={value=>{operation.current=value;setBusy(value);}}/>:<Panel title="Использование и лимиты"><p>Доступно только владельцу рабочего пространства.</p></Panel>;
   else if(tab==='personal')content=<Panel title="Имя и почта">
     {editing(<label>Имя в кабинете<input name="displayName" required autoComplete="name" maxLength={120} defaultValue={account.value.displayName??''}/></label>,'Сохранить',account.phase==='ready')}
     {account.phase==='error'&&<div role="alert">Не удалось обновить профиль. <button onClick={readAccount}>Повторить загрузку</button></div>}
@@ -228,9 +230,9 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   </Panel>;
   else if(!s||(!dirty&&settings.phase==='loading'))content=<Loading title={tab==='reminders'?'Встроенные напоминания':'Реквизиты для оплаты'} error={settings.phase==='error'} retry={readSettings}/>;
   else if(tab==='reminders')content=<Panel title="Встроенные напоминания">
-    <p className="tap-muted">Напоминания показываются в календаре и разделе «Оплата». Почта, мессенджеры и уведомления браузера недоступны.</p>
+    <p className="tap-muted">Напоминания появляются на главной странице. Почта, мессенджеры и уведомления браузера недоступны.</p>
     {settings.phase==='error'&&<div role="alert">Не удалось обновить настройки. <button onClick={readSettings}>Повторить загрузку</button></div>}
-    {editing(<><label className="tap-choice"><input type="checkbox" name="lessonReminders" defaultChecked={s.lessonReminders}/>Занятие начнётся в ближайший час</label>
+    {editing(<><label className="tap-choice"><input type="checkbox" name="lessonReminders" defaultChecked={s.lessonReminders}/>Занятие начнётся в ближайшие 30 минут</label>
       <label className="tap-choice"><input type="checkbox" name="overdueInvoiceReminders" defaultChecked={s.overdueInvoiceReminders}/>Есть просроченные счета</label></>,'Сохранить напоминания',settings.phase==='ready')}
   </Panel>;
   else content=<Panel title="Реквизиты для оплаты">
@@ -245,7 +247,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     </div>}
   </Panel>;
   return <section className="tas-account-route" aria-label="Профиль преподавателя">
-    <header className="tap-heading"><h1 tabIndex={-1} ref={heading}>{tab==='team'?'Доступ команды':'Профиль'}</h1>
+    <header className="tap-heading"><h1 tabIndex={-1} ref={heading}>{tab==='team'?'Доступ команды':tab==='usage'?'Использование и лимиты':'Профиль'}</h1>
       {account.value&&<p>{roleName(account.value.role)} · {account.value.workspace}</p>}</header>
     {(!shellNavigation||initialTab!=='team')&&<nav className="tap-nav" aria-label="Разделы профиля">{listTabs.map(([id,text])=>
       <button key={id} disabled={busy} aria-current={tab===id?'page':undefined} onClick={()=>leave(id)}>{text}</button>)}</nav>}

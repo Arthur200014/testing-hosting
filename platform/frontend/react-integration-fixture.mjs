@@ -198,6 +198,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
      record.side=teacher.side;
      if(method==='GET'){
       const personalSettings=settings.get(teacher.side)||{lessonReminders:false,overdueInvoiceReminders:false,paymentRecipient:null,paymentBank:null,paymentUrl:null};
+      if(name==='teacher/reminders')return reply(res,200,{items:[],nextOffset:null,lessonReminders:personalSettings.lessonReminders,overdueInvoiceReminders:personalSettings.overdueInvoiceReminders,financeAvailable:true});
       if(name==='teacher/me')return reply(res,200,{teacherId:teacher.teacherId,workspaceId:teacher.workspaceId,
        membershipId:uuid(teacher.side==='north'?81:82),workspaceRole:teacher.role,restrictedPilot:false,financeRead:true,financeWrite:true});
       if(name==='teacher/profile')return reply(res,200,{role:teacher.role,workspace:teacher.side,displayName:profiles.get(teacher.side),email:teacher.side+'@example.invalid'});

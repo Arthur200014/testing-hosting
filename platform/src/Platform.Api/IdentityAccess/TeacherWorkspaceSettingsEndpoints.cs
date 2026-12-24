@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
 using TestingHosting.Platform.Persistence;
 
 namespace TestingHosting.Platform.IdentityAccess;
@@ -19,8 +20,8 @@ internal static class TeacherWorkspaceSettingsEndpoints
             context.HttpContext.Response.Headers.CacheControl = "no-store";
             return next(context);
         });
-        settings.MapGet("", ReadAsync);
-        settings.MapPatch("/reminders", SaveRemindersAsync);
+        settings.MapGet("", ReadAsync).WithMetadata(RestrictedAccessPilot.Covered);
+        settings.MapPatch("/reminders", SaveRemindersAsync).WithMetadata(RestrictedAccessPilot.Covered);
         settings.MapPatch("/payment-details", SavePaymentDetailsAsync);
         settings.MapPost("/payment-details/clear", ClearPaymentDetailsAsync);
     }
@@ -36,11 +37,18 @@ internal static class TeacherWorkspaceSettingsEndpoints
     }
 
     private static async Task<IResult> SaveRemindersAsync(RemindersRequest input, ClaimsPrincipal user,
-        PlatformDbContext db, CancellationToken ct)
+        PlatformDbContext db, IAuthorizationService authorization, TimeProvider clock, CancellationToken ct)
     {
         if (input.LessonReminders is not bool lessons || input.OverdueInvoiceReminders is not bool invoices)
             return Invalid("reminders", "Укажите настройки обоих напоминаний.");
 
+        // This preference is private to the authenticated teacher. Serialize
+        // reminder setting changes with the inbox read/mark operation and
+        // current membership/session revocation (including legacy workspaces).
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        if (!await HttpWriteAuthorization.TeacherAsync(user,db,authorization,ct,clock))
+            return Results.Forbid();
         var membership = Membership(user);
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO platform."TeacherWorkspaceSettings" ("MembershipId", "LessonReminders", "OverdueInvoiceReminders")
@@ -48,6 +56,7 @@ internal static class TeacherWorkspaceSettingsEndpoints
             ON CONFLICT ("MembershipId") DO UPDATE SET
                 "LessonReminders"=EXCLUDED."LessonReminders", "OverdueInvoiceReminders"=EXCLUDED."OverdueInvoiceReminders"
             """, ct);
+        await tx.CommitAsync(ct);
         return Results.NoContent();
     }
 

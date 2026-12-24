@@ -1,3 +1,4 @@
+import {usagePath,controlsPath} from './usage/usage-api';
 import {ActionIcon} from "../action-icon";
 import {useRef,useState,type ReactNode} from 'react';
 import {mountCabinet} from '../bootstrap';
@@ -33,6 +34,10 @@ function profileHost(controller:TeacherCabinetController):TeacherProfileHost|nul
  };
  const request:Req=async<T,>(path:string,options:Parameters<Req>[1]={})=>{
   const {method='GET',signal,body}=options;validate(signal);
+  if(path===usagePath&&method==='GET'||path===controlsPath&&(method==='GET'||method==='PATCH')){
+   if(role!=='owner')throw Error('Доступно только владельцу.');
+   const value=await controller.authorizedRequest<T>(path,{method,signal,body});validate(signal);return value;
+  }
   if(method==='GET'){
    const key=profileReads.get(path);
    if(!key||(key==='workspaceAccess'&&role!=='owner'))throw Error('Доступ недоступен.');

@@ -28,10 +28,12 @@ internal static class PupilHistoryEndpoints
     {
         services.AddScoped<PupilHistoryReader>();
         services.AddScoped<PupilFeedbackService>();
+        PupilReportExport.Register(services);
     }
 
     internal static void Map(WebApplication app)
     {
+        PupilReportExport.Map(app);
         app.MapGet("/api/v1/teacher/students/{membershipId:guid}/feedback", async (Guid membershipId, ClaimsPrincipal principal,
             PupilFeedbackService feedback, CancellationToken ct) =>
             await feedback.ReadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, ct) is { } value

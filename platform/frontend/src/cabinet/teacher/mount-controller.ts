@@ -1,3 +1,5 @@
+import {readReportExportResponse} from './report/report-export';
+import {createReminderApi} from './reminders/reminders-api';
 import type {HomeworkAttachmentReader} from '../shared/homework/attachments';
 import {readStudioMediaResponse,validStudioMediaId,validStudioMediaBlock} from '../shared/studio/media-binary';
 import type {StudioMediaType} from '../shared/studio/document';
@@ -209,6 +211,15 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  async function authorizedRequest<T>(path:string,opts:{method?:'GET'|'POST'|'PATCH'|'PUT';body?:object;signal?:AbortSignal}={}):Promise<T>{
   return await raw('teacher/'+normalizedPath(path),{method:opts.method,body:opts.body as Record<string,unknown>|undefined,signal:opts.signal}) as T;
  }
+ const reminderApi=createReminderApi(authorizedRequest);
+ const readReportExport=async(id:string,signal:AbortSignal)=>{
+  if(!validStudioMediaId(id))throw Error('Отчёт недоступен.');
+  const expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(20000)]);
+  ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
+  const response=await requestFetch(apiOrigin+boardApiPath('teacher/students/'+id+'/report-export'),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers:{Authorization:'Bearer '+token}});
+  ensureScope(expected);if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
+  const value=await readReportExportResponse(response,requestSignal);ensureScope(expected);requestSignal.throwIfAborted();return value;
+ };
  function initTypedClients(){
   const expected=epoch;
   const scopedFetch:typeof fetch=async(input,init)=>{
@@ -498,6 +509,6 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(intent.kind==='open'&&!intent.key)throw Error('Работа недоступна.');
   return showFeature({kind:'homework',action:intent.kind==='open'?'detail':'create',key:intent.key,memberId:intent.memberId,recipientKind:intent.recipientKind,recipientId:intent.recipientId,templateId:intent.templateId},'homework');
  }
- return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,write,savePlan,refresh,upload,download,readProtectedBlob,readStudioMedia,readHomeworkAttachment,homeworkAttachments,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
+ return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,write,savePlan,refresh,upload,download,readProtectedBlob,readStudioMedia,readHomeworkAttachment,homeworkAttachments,reminderApi,readReportExport,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
 }
 export type TeacherCabinetController=ReturnType<typeof createTeacherCabinetController>;

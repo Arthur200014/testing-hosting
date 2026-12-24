@@ -40,6 +40,7 @@ internal static class AiHomeworkAuthority
         }
         await using (var edit = new NpgsqlCommand("SELECT pg_advisory_xact_lock(8175201964312)", c, tx))
             await edit.ExecuteNonQueryAsync(ct);
+        if(!await WorkspaceAiFeatures.AllowedAsync(tx,lease.WorkspaceId,WorkspaceAiFeatures.Feature.Homework,ct))return false;
         await using (var native = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtextextended(@key,0))", c, tx))
         {
             native.Parameters.AddWithValue("key", "native-homework:"+lease.WorkspaceId.ToString("N")+":"+assignmentId.ToString("N"));

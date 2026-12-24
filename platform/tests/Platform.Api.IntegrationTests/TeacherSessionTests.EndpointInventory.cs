@@ -48,8 +48,6 @@ public sealed partial class TeacherSessionTests
         "GET /api/v1/teacher/mocks/tasks",
         "GET /api/v1/teacher/mocks/sessions",
         "GET /api/v1/teacher/interactive-lessons/practice-results",
-        "GET /api/v1/teacher/profile/settings",
-        "PATCH /api/v1/teacher/profile/settings/reminders",
         "PATCH /api/v1/teacher/profile/settings/payment-details",
         "POST /api/v1/teacher/profile/settings/payment-details/clear"
     ];
@@ -153,7 +151,7 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(publicPaths.OrderBy(x=>x).ToArray(),publicSeen.OrderBy(x=>x).ToArray());
         Assert.Equal(RestrictedDeniedRoutes.OrderBy(x=>x).ToArray(),denied.OrderBy(x=>x).ToArray());
-        Assert.Equal(13,ownerRoutes);
+        Assert.Equal(16,ownerRoutes);
         Assert.True(scopedRoutes>40);
         using var ownerResponse=await ownerClient.GetAsync("/api/v1/teacher/workspace-access");
         Assert.Equal(HttpStatusCode.OK,ownerResponse.StatusCode);

@@ -38,10 +38,10 @@ internal static class StudioGenerationEndpoints
             .RequireRateLimiting("sa10-studio-writes");
     }
 
-    private static IResult Capabilities(ClaimsPrincipal p,IConfiguration config,IWebHostEnvironment environment)
+    private static async Task<IResult> Capabilities(ClaimsPrincipal p,PlatformDbContext db,IConfiguration config,IWebHostEnvironment environment,CancellationToken ct)
     {
-        if(StudioTeacher.FromClaims(p) is null)return Results.Forbid();
-        return Results.Ok(new {available=AiGatewayModule.Enabled(config,environment),provider=StudioGenerationTemplate.Provider,
+        if(StudioTeacher.FromClaims(p) is not {} actor)return Results.Forbid();
+        return Results.Ok(new {available=AiGatewayModule.Enabled(config,environment)&&(await WorkspaceAiFeatures.ReadAsync(db,actor.Workspace,ct)).StudioEnabled,provider=StudioGenerationTemplate.Provider,
             schemaVersion=1,maxBytes=BodyLimit,templates=StudioGenerationTemplate.Choices});
     }
 

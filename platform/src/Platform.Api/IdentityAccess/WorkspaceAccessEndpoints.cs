@@ -20,6 +20,8 @@ internal static class WorkspaceAccessEndpoints
         var access = app.MapGroup("/api/v1/teacher/workspace-access").RequireAuthorization("workspace-owner");
         access.AddEndpointFilter(NoStore);
         access.MapGet("", ListAsync);
+        WorkspaceAiFeatureEndpoints.Map(access);
+        WorkspaceUsageEndpoints.Map(access);
         access.MapPost("/invitations", InviteAsync);
         access.MapPost("/invitations/{id:guid}/revoke", RevokeInvitationAsync);
         access.MapPost("/members/{id:guid}/revoke", RevokeMemberAsync);

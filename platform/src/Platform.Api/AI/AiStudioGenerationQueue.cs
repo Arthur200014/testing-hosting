@@ -68,6 +68,8 @@ internal static class AiStudioGenerationQueue
                 return saved.GetGuid(1)==actor.Membership&&saved.GetGuid(2)==teacherUserId&&saved.GetString(3)==input.Canonical&&
                     saved.GetString(4)==input.Hash&&Identity(saved,5)?new(200,saved.GetGuid(0),null):new(409,null,"generation_conflict");
         }
+        if(!await WorkspaceAiFeatures.AllowedAsync(tx,actor.Workspace,WorkspaceAiFeatures.Feature.Studio,ct))
+            return new(503,null,"generation_unavailable");
         await using(var count=Command(c,tx,actor.Workspace,"""
             SELECT count(*)::int,count(*) FILTER (WHERE kind='sa12.studio.generate.v1')::int
             FROM tas_background_sa11.jobs WHERE workspace_id=@w AND state IN ('queued','running')
@@ -210,6 +212,7 @@ internal static class AiStudioGenerationQueue
     {
         if(lease.Kind!=Kind)return false;
         await using(var edit=new NpgsqlCommand("SELECT pg_advisory_xact_lock(8175201964312)",c,tx))await edit.ExecuteNonQueryAsync(ct);
+        if(!await WorkspaceAiFeatures.AllowedAsync(tx,lease.WorkspaceId,WorkspaceAiFeatures.Feature.Studio,ct))return false;
         Guid member,teacher;string role;
         await using(var q=Command(c,tx,lease.WorkspaceId,"""
             SELECT r.author_membership_id,r.author_teacher_user_id,m."Role" FROM tas_background_sa11.studio_requests r

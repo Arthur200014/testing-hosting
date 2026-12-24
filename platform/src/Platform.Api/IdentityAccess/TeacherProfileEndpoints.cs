@@ -15,6 +15,7 @@ internal static class TeacherProfileEndpoints
     {
         var profile = app.MapGroup("/api/v1/teacher/profile").RequireAuthorization("teacher");
         TeacherWorkspaceSettingsEndpoints.Map(profile);
+        TeacherReminderEndpoints.Map(app);
         profile.MapGet("", async (ClaimsPrincipal principal, PlatformDbContext db, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";

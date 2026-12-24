@@ -39,6 +39,7 @@ internal static class RecordingEndpoints
 
     internal static void MapRemaining(WebApplication app)
     {
+        TestingHosting.Platform.VideoConferencing.RecordingConsentEndpoints.Map(app);
         app.MapPost("/api/v1/teacher/recordings",async(RecordingWriteRequest request,ClaimsPrincipal principal,LessonRecordingService recordings,PlatformDbContext db,
             Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,CancellationToken ct)=>
         {

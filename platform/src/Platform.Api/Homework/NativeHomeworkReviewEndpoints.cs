@@ -130,7 +130,7 @@ internal static class NativeHomeworkReviewEndpoints
         var status=row.GradedAt.HasValue?"graded":row.SubmissionId is null?"unsubmitted":pin is null||string.IsNullOrWhiteSpace(row.Answer)?"manual_only":
             request is null?"ready":request.State=="ready"?"evaluated":request.State;
         return Results.Ok(new { assignmentId=row.Id,submissionId=row.SubmissionId,rubricVersion=pin?.Version,
-            rubric=pin?.Rubric,status,available=AiGatewayModule.Enabled(config,environment),request,
+            rubric=pin?.Rubric,status,available=AiGatewayModule.Enabled(config,environment)&&(await WorkspaceAiFeatures.ReadAsync(db,w,ct)).HomeworkEnabled,request,
             decision=await NativeHomeworkReviewStore.Decision(db,w,row.Id,ct) });
     }
 

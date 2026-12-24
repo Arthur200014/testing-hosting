@@ -10,7 +10,8 @@ import {createInteractiveLibrary} from '../../../../interactive-library.mjs';
 import {mountLessonPresentation} from '../lesson/presentation';
 import {mountInteractiveCatalog} from '../lesson/interactive';
 import {mountInteractiveSessionPresentation} from '../lesson/interactive-session';
-import {mountLessonMediaPresentation} from '../lesson/media';
+import {mountLessonMediaPresentation,type MediaPresentationPorts,type MediaPresentationController} from '../lesson/media';
+import {recordingCapabilityPath} from '../lesson/recording-capability';
 import {StudioModuleGate} from '../shared/StudioModuleGate';
 import {studioSessionId} from '../shared/studio/location';
 import './mount.css';
@@ -32,7 +33,13 @@ export function mountStudentCabinet(root:HTMLElement,{appearanceAdapter}:{appear
  const workspace=createStudentWorkspaceMount({session:owner.session,enabled:videoEnabled&&(privateVideo||production),actions:{download:async(lesson,file)=>{assertLesson(lesson);await owner.downloadFile(file.fileId,file.fileName,()=>assertLesson(lesson));},submitAnswer:async(lesson,id,answer,attachmentIds)=>{assertLesson(lesson);await owner.writer.submit(id,answer,attachmentIds);assertLesson(lesson);owner.notifyWork();}}});
  function assertLesson(id:string){if(pageLeaving||owner.session.getSnapshot().phase!=='ready'||studentVideoLessonId(location.hash)!==id)throw Object.assign(Error('Занятие больше недоступно.'),{publicMessage:'Занятие больше недоступно.'});}
  const boards=createLessonBoard(location.origin,owner.getToken,'student',({id,classKind}:{id:string;classKind:string})=>classes.get(classKind+'/'+id)||null,workspace,mountLessonPresentation);
- const video=videoEnabled?createLessonVideoMount({role:'student',getToken:owner.getToken,openBoard:boards.callEnabled?boards.openCallBoard:undefined,mountPresentation:mountLessonMediaPresentation}):null;
+ const video=videoEnabled?createLessonVideoMount({role:'student',getToken:owner.getToken,openBoard:boards.callEnabled?boards.openCallBoard:undefined,mountPresentation:(ports:MediaPresentationPorts,controller:MediaPresentationController)=>{
+  const lessonId=videoId,expected=owner.session.getSnapshot().sessionVersion;
+  return mountLessonMediaPresentation(ports,controller,lessonId?async signal=>{
+   assertLesson(lessonId);if(!isScope(expected))throw Error('Занятие недоступно.');
+   const result=await owner.session.request(recordingCapabilityPath('student',lessonId),undefined,{signal});assertLesson(lessonId);if(!isScope(expected))throw Error('Занятие недоступно.');signal.throwIfAborted();return result;
+  }:undefined);
+ }}):null;
  const interactive=createInteractiveLibrary({origin:location.origin,role:'student',getToken:owner.getToken,getClasses:()=>[...classes.values()],fresh:owner.fresh,presenters:{mountCatalog:mountInteractiveCatalog,mountSession:mountInteractiveSessionPresentation}});const navigation=[...paths.slice(0,-1),...(boards.enabled?[{id:'boards',label:'Доски',icon:'boards'} as const]:[]),...(boards.enabled&&interactive.enabled?[{id:'interactives',label:'Интерактивы',icon:'classes'} as const]:[]),paths.at(-1)!] as readonly CabinetNavItem[];
  function makeSnapshot():StudentCabinetSnapshot{const s=owner.session.getSnapshot(),joined=owner.getJoined();const item=joined?classes.get(joined.kind+'/'+joined.classId):undefined;return {phase:s.phase,account:s.account?{accountId:`student/${s.account.workspaceId}/${s.account.id}`,role:'student',displayName:s.account.displayName,roleLabel:'Ученик'}:null,routeId:route,title:titles[route],navigation,notice:localNotice||owner.getNotice(),routeVersion:routeVersion+owner.getWorkVersion(),sessionVersion:s.sessionVersion,engineActive,joined:joined?{...joined,status:item?'approved':joined.status,title:item?.title||joined.title||'Класс'}:undefined};}
  function emit(){if(disposed)return;snapshot=makeSnapshot();for(const fn of listeners)fn();}

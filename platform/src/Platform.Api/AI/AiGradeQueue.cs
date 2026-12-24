@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using TestingHosting.Platform.BackgroundJobs;
 using TestingHosting.Platform.Homework;
+using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 
 namespace TestingHosting.Platform.AI;
@@ -89,6 +90,8 @@ internal static class AiGradeQueue
                 e.Model == AiGatewayContract.Model ? new(200, e.Id, null) : new(409, null, "ai_request_conflict");
         }
 
+        if(!await WorkspaceAiFeatures.AllowedAsync(tx,workspaceId,WorkspaceAiFeatures.Feature.Homework,ct))
+            return new(503,null,"evaluation_unavailable");
         DateOnly day;
         await using (var date = new NpgsqlCommand("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date", c, tx))
         {
