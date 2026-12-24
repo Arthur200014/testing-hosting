@@ -362,6 +362,11 @@ try {
   assert.equal(await page.locator('#classForm [name="title"]').locator('xpath=parent::label').locator('[data-char-count]').textContent(), title.length + ' / 50');
   assert.equal(await page.locator('#classForm [name="description"]').locator('xpath=parent::label').locator('[data-char-count]').textContent(), description.length + ' / 200');
   const form = page.locator('#classForm');
+  assert.equal(await form.locator('[name="studentMembershipId"]').inputValue(),'','invite-first default');
+  assert.equal(await form.locator('[name="studentName"],[name="studentMode"]').count(),0);
+  await form.locator('[name="studentMembershipId"]').selectOption(students[0].membershipId);
+  await form.locator('[data-choose-student]').click();
+
   assert.equal(await form.locator('[data-settings-group="duration"]').isVisible(), false);
   assert.equal(await form.locator('[name="durationMinutes"]').isDisabled(), true);
   await form.locator('[name="durationEnabled"]').check();
@@ -563,7 +568,7 @@ try {
       }
       const group = code === groupInviteCode;
       assert.ok(group || code === syntheticInviteCode);
-      return respond({kind:group ? 'group' : 'individual', title:group ? groups[0].title : 'Индивидуальный класс',
+      return respond({kind:group ? 'group' : 'individual', personal:!group, title:group ? groups[0].title : 'Индивидуальный класс',
         teacherDisplayName:'Преподаватель', expiresAt:(group ? groups : classes)[0].invitationExpiresAt,
         canRegister:true, autoApprove:!group, full:false});
     }
