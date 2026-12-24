@@ -29,7 +29,8 @@ internal static class InteractiveMaterialValidatorRegistry
             [("ege-task17-geometry-freehand-v2", 1)] = ValidateGeometry,
             [("ege-task17-planimetry-tasks-v1", 1)] = ValidateTasks,
             [("ege-task14-stereo-mini-v1", 1)] = ValidateStereo,
-            [("ege-task17-planimetry-kitchen-v1", 1)] = ValidateKitchen
+            [("ege-task17-planimetry-kitchen-v1", 1)] = ValidateKitchen,
+            [(TrigTheoryEventPolicy.MaterialId, 1)] = ValidateTrigTheory
         };
 
     internal static Task<WritePolicy> ValidateAsync(
@@ -48,6 +49,19 @@ internal static class InteractiveMaterialValidatorRegistry
             throw new HubException("INVALID_EVENT");
 
         return validator(new Context(session, role, member, stream, request, workspace, journal, cancellationToken));
+    }
+
+    private static async Task<WritePolicy> ValidateTrigTheory(Context context)
+    {
+        var seat=0;
+        if(context.Role=="student")
+        {
+            var roster=await context.Journal.ParticipantRoster(context.Workspace,context.Session.Id,context.CancellationToken);
+            seat=Array.IndexOf(roster,context.Member)+1;
+            if(roster.Length is <1 or >2 || seat is <1 or >2)throw new HubException("ACCESS_DENIED");
+        }
+        TrigTheoryEventPolicy.Validate(context.Session,context.Role,context.Member,context.Stream,seat,context.Request);
+        return new WritePolicy(0,false);
     }
 
     private static Task<WritePolicy> ValidateGeometry(Context context)

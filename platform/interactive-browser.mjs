@@ -11,6 +11,8 @@ const childOrigin='https://arthur200014.github.io';
 const childPath='/testing-hosting/EGA/14/stereo-mini.html';
 const planimetryPath='/testing-hosting/EGA/17/picture.html';
 const formulaPath='/testing-hosting/EGA/17/formula.html';
+const trigPath='/testing-hosting/EGA/6/триг-теория.html';
+const trigId='ege13-trig-diary-shared-guide-v1';
 const childModule='/testing-hosting/shared/interactive/v1/tas-lesson-channel.mjs';
 const cabinet=String.raw`<!doctype html><meta charset="utf-8"><title>Isolated SDK browser fixture</title><p id="state">Idle</p><main></main>
 <script type="module">
@@ -67,10 +69,11 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  assert.equal(process.env.JWT_SIGNING_KEY,undefined);
  const north=accounts.north,south=accounts.south;
  const catalog=await call('teacher/interactive-lessons/catalog',north.token);
- assert.equal(catalog.length,4);
+ assert.equal(catalog.length,5);
  const tasks=catalog.find(x=>x.id==='ege-task17-planimetry-tasks-v1');
  assert.equal(tasks.path,'EGA/17/tasks.html');assert.equal(tasks.version,1);assert.equal(tasks.launchReady,true);
  assert.equal(catalog.find(x=>x.id==='ege-task17-planimetry-kitchen-v1').launchReady,true);
+ const trigMaterial=catalog.find(x=>x.id===trigId);assert.equal(trigMaterial.path,'EGA/6/триг-теория.html');assert.equal(trigMaterial.launchReady,true);
  const session=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
   materialId:'ege-task14-stereo-mini-v1',materialVersion:1,mode:'shared',classKind:'group',classId:group.id});
  const students=await Promise.all(north.students.map(s=>call('student-sessions',null,{workspace:north.workspace,code:s.inviteCode})));
@@ -93,13 +96,18 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
  const container=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,
   '--filter','label=com.docker.compose.service=api','--format','{{.ID}}'],{encoding:'utf8'}).trim();
  assert.match(container,/^[a-f0-9]{12,64}$/);
- async function newFixture(realPage){
+ async function newFixture(realPage,trig=false){
   const c=await browser.newContext({viewport:{width:1100,height:800}});
   const forbidden=[];
   await c.route('**/*',async route=>{
    const u=new URL(route.request().url());
    if(u.origin===api&&u.pathname==='/rt04-fixture/')return route.fulfill({contentType:'text/html',body:cabinet});
    if(u.origin===childOrigin&&(u.pathname===childPath||realPage&&(u.pathname===planimetryPath||u.pathname===formulaPath)))return route.fulfill({contentType:'text/html',body:realPage?await readFile(new URL(u.pathname===formulaPath?'../EGA/17/formula.html':u.pathname===planimetryPath?'../EGA/17/picture.html':'../EGA/14/stereo-mini.html',import.meta.url),'utf8'):child});
+   if(realPage&&trig&&u.origin===childOrigin&&decodeURIComponent(u.pathname)===trigPath)
+    return route.fulfill({contentType:'text/html',body:await readFile(new URL('../EGA/6/триг-теория.html',import.meta.url),'utf8')});
+   // The original diary imports public font CSS; keep static typography separate
+   // from Firebase/GAS credentials/results. The CI itself never loads it.
+   if(trig&&u.hostname==='fonts.googleapis.com')return route.fulfill({contentType:'text/css',body:''});
    if(realPage&&u.origin===childOrigin&&u.pathname==='/testing-hosting/EGA/17/picture-consequences.js')return route.fulfill({contentType:'text/javascript',headers:{'Access-Control-Allow-Origin':'*'},body:await readFile(new URL('../EGA/17/picture-consequences.js',import.meta.url),'utf8')});
    if(realPage&&u.origin===childOrigin&&/^\/testing-hosting\/shared\/interactive\/v1\/[a-z0-9-]+\.(?:js|mjs)$/.test(u.pathname)){
     const name=u.pathname.split('/').pop();
@@ -116,7 +124,7 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   return {c,p,forbidden};
  }
  async function open(role,token,s=session,libraryClasses=null,realPage=false,inspection=null,lessonContext=false){
-  const {c,p,forbidden}=await newFixture(realPage);
+  const {c,p,forbidden}=await newFixture(realPage,s.materialId===trigId);
   await p.goto(api+'/rt04-fixture/');
   await p.waitForFunction(()=>typeof window.openFixture==='function');
   if(libraryClasses){await p.evaluate(args=>window.openLibrary(args),{token,role,classes:libraryClasses,lessonContext});return {c,p};}
@@ -480,6 +488,47 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await shortcut.p.getByRole('heading',{name:'Кухня формул · №17'}).waitFor();
   await shortcut.c.close();
   console.log('PASS: lesson-context formula launch and return without navigating away');
+  // SA-11 RT-05: actual ungraded circle diary, native TAS channel, real
+  // PostgreSQL/SignalR. It has no test-attempt/Sheets writer in either mode.
+  const trigAttemptsBefore=await call('teacher/tests/attempts',north.token);
+  const trig=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),
+   materialId:trigId,materialVersion:1,mode:'shared',classKind:'group',classId:group.id,
+   participantIds:north.students.slice(0,2).map(x=>x.membershipId)});
+  const trigTeacher=await open('teacher',north.token,trig,null,true);
+  const trigA=await open('student',students[0].accessToken,trig,null,true);
+  const trigB=await open('student',students[1].accessToken,trig,null,true);
+  await trigTeacher.f.getByRole('button',{name:'Практика (полный цикл)'}).click();
+  await Promise.all([trigTeacher,trigA,trigB].map(x=>x.f.locator('#game.active').waitFor()));
+  assert.match(await trigA.f.locator('#eq').textContent(),/sin x = 1\/2/);
+  await trigTeacher.f.locator('#btnHome').click();await Promise.all([trigA,trigB].map(x=>x.f.locator('#menu.active').waitFor()));
+  await trigA.f.getByRole('button',{name:'Таблица значений'}).click();await Promise.all([trigTeacher,trigB].map(x=>x.f.locator('#sort.active').waitFor()));
+  assert.equal(await trigB.f.locator('.sort-card').count(),9);
+  await ready(trigTeacher);
+  await trigTeacher.f.locator('#toolPen').click();const drawing=await trigTeacher.f.locator('#sort.active').boundingBox();
+  assert.ok(drawing&&drawing.width>200&&drawing.height>150);
+  await trigTeacher.p.mouse.move(drawing.x+70,drawing.y+85);await trigTeacher.p.mouse.down();
+  await trigTeacher.p.mouse.move(drawing.x+180,drawing.y+145,{steps:10});
+  await Promise.all([trigA,trigB].map(x=>x.f.locator('#globalInkSvg path[data-id]').first().waitFor({timeout:15000})));
+  await trigTeacher.p.mouse.up();await ready(trigTeacher);
+  await trigA.f.getByRole('button',{name:'Свой экран'}).click();await trigA.f.locator('#menu.active').waitFor();
+  assert.equal(await trigA.f.locator('#globalInkSvg path[data-id]').count(),0);
+  await trigA.f.getByRole('button',{name:'Практика (полный цикл)'}).click();await trigA.f.locator('#game.active').waitFor();await ready(trigA);
+  assert.equal(await trigB.f.locator('#sort.active').count(),1);
+  await trigA.c.close();const trigRestored=await open('student',students[0].accessToken,trig,null,true);
+  await trigRestored.f.getByRole('button',{name:'Свой экран'}).click();await trigRestored.f.locator('#game.active').waitFor();
+  await trigRestored.f.getByRole('button',{name:'Общий экран'}).click();await trigRestored.f.locator('#sort.active').waitFor();
+  assert.equal(await trigRestored.f.locator('#globalInkSvg path[data-id]').count(),1);
+  for(const x of [trigTeacher,trigB,trigRestored]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
+  const trigLed=await call('teacher/interactive-lessons/sessions',north.token,{requestId:randomUUID(),materialId:trigId,materialVersion:1,
+   mode:'teacher-led',classKind:'group',classId:group.id,participantIds:[north.students[0].membershipId]});
+  const guidedTeacher=await open('teacher',north.token,trigLed,null,true),guidedLearner=await open('student',students[0].accessToken,trigLed,null,true);
+  await guidedTeacher.f.getByRole('button',{name:'Таблица значений'}).click();await guidedLearner.f.locator('#sort.active[inert]').waitFor();
+  await guidedLearner.f.getByRole('button',{name:'Свой экран'}).click();await guidedLearner.f.locator('#menu.active:not([inert])').waitFor();
+  await guidedLearner.f.getByRole('button',{name:'Начать обучение'}).click();await guidedLearner.f.locator('#levels.active').waitFor();await ready(guidedLearner);
+  assert.equal(await guidedTeacher.f.locator('#sort.active').count(),1);
+  for(const x of [guidedTeacher,guidedLearner]){assert.deepEqual(x.forbidden,[]);await x.c.close();}
+  assert.deepEqual(await call('teacher/tests/attempts',north.token),trigAttemptsBefore);
+  console.log('PASS: RT05 trig diary real shared/guided actions, in-progress ink, private restore, no legacy result writer');
   await checkFormula17Entry({...await newFixture(true),api,north,group});
   await call('teacher/students/'+north.students[0].membershipId+'/archive',north.token,{},200);
   await reopened.p.locator('iframe').waitFor({state:'detached',timeout:45000});

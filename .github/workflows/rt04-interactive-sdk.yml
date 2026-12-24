@@ -1,5 +1,7 @@
 name: RT-04 interactive SDK
 on:
+  push:
+    branches: ['codex/rt05-*']
   pull_request:
     paths:
       - 'platform/src/Platform.Api/InteractiveLessons/**'
@@ -18,6 +20,9 @@ on:
       - 'shared/interactive/v1/planimetry-tas-adapter.mjs'
       - 'shared/interactive/v1/planimetry-tas-adapter.test.mjs'
       - 'EGA/17/picture.html'
+      - 'EGA/6/триг-теория.html'
+      - 'shared/interactive/v1/trig-theory-tas-adapter*.mjs'
+      - 'platform/trig-theory-browser.mjs'
       - 'shared/interactive/v1/interactive-lesson-broker.test.mjs'
       - 'platform/interactive-*.mjs'
       - 'platform/teacher-data.mjs'
@@ -44,7 +49,7 @@ jobs:
         with:
           node-version: '22'
       - name: SDK wire, retry, isolation and bounded outbox
-        run: node --test shared/interactive/v1/signalr-session-client.test.mjs shared/interactive/v1/interactive-lesson-broker.test.mjs platform/interactive-library.test.mjs shared/interactive/v1/stereo-tas-adapter.test.mjs shared/interactive/v1/planimetry-tas-adapter.test.mjs
+        run: node --test shared/interactive/v1/signalr-session-client.test.mjs shared/interactive/v1/interactive-lesson-broker.test.mjs platform/interactive-library.test.mjs shared/interactive/v1/stereo-tas-adapter.test.mjs shared/interactive/v1/planimetry-tas-adapter.test.mjs shared/interactive/v1/trig-theory-tas-adapter.test.mjs
       - name: Practice results journal and cached data loading
         run: node --test platform/teacher-result-journal.test.mjs platform/teacher-data.test.mjs
       - run: docker compose --env-file .env.example --profile test build tests
@@ -52,7 +57,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~InteractiveLessons|FullyQualifiedName~HostedBoardsAllowNewTeachersAndKeepOwnersIsolated'
+          '--TestCaseFilter:FullyQualifiedName~InteractiveLessons|FullyQualifiedName~HostedBoardsAllowNewTeachersAndKeepOwnersIsolated|FullyQualifiedName~TrigTheoryEventPolicyTests|FullyQualifiedName~Sa10StudioRealtime'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -67,6 +72,8 @@ jobs:
           node-version: '22'
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
+      - name: RT05 standalone and opaque-frame Chromium
+        run: node --test platform/trig-theory-browser.mjs
       - name: Real teacher, two pupils, sandbox channel and API restart
         env:
           TAS_INTERACTIVE_TEST_ONLY: '1'
