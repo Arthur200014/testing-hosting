@@ -182,9 +182,12 @@ try {
   console.log('PASS automatic font pair and strict sender/origin/ID/finish/version/fields');
 
   await dismiss.press('Escape');assert.ok(await files.evaluate(n=>n===document.activeElement));
-  for(const width of [320,390,520,760]){
+  const lockWidths=new Set();
+  for(const [index,width] of [320,390,320,520,760].entries()){
    await page.setViewportSize({width,height:844});
-   await editor.waitForFunction(w=>innerWidth===w,width);
+   await editor.waitForFunction(w=>innerWidth===w&&Math.abs(window.__BOARD_EDITOR.getAppState().width-innerWidth)<=2,width);
+   if(index>0&&width<=400)await editor.locator('label.ToolIcon__lock.is-mobile').waitFor({state:'visible'});
+   await editor.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    const targets=await editor.evaluate(()=>{
     const buttons=[...document.querySelectorAll(':is(.tas-board-top-left,.tas-board-top-right,.tas-pages,.tas-viewport) button')].filter(e=>e.getClientRects().length);
     return buttons.map(e=>{
@@ -194,7 +197,26 @@ try {
    });
    assert.ok(targets.length>=8,'board must retain usable navigation at '+width);
    for(const target of targets)assert.ok(target.width>=44&&target.height>=44&&target.inView&&target.reachable,'board touch target at '+width+': '+JSON.stringify(target));
+   // Native mode may change independently on resize near the tablet boundary.
+   const geometry=await editor.evaluate(()=>{
+     const lock=document.querySelector('label.ToolIcon__lock.is-mobile');if(!lock?.getClientRects().length)return null;
+     const r=lock.getBoundingClientRect(),at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+     const overlaps=(x,y)=>Math.min(x.right,y.right)>Math.max(x.left,y.left)&&Math.min(x.bottom,y.bottom)>Math.max(x.top,y.top);
+     const buttons=[...document.querySelectorAll('.tas-board-top-right button,.tas-board-top-left button')].filter(e=>e.getClientRects().length);
+     return {reachable:at===lock||lock.contains(at),collision:buttons.some(button=>overlaps(r,button.getBoundingClientRect()))};
+   });
+   if(geometry)assert.deepEqual(geometry,{reachable:true,collision:false},'Native mobile tool lock has an independent lane at '+width);
+   if(index>0&&width<=400){
+    const nativeLock=editor.locator('label.ToolIcon__lock.is-mobile');
+    const locked=await nativeLock.getByTestId('toolbar-lock').isChecked();
+    for(const expected of [!locked,locked]){
+     await nativeLock.click({timeout:3000});
+     await editor.waitForFunction(value=>window.__BOARD_EDITOR.getAppState().activeTool.locked===value,expected);
+    }
+    lockWidths.add(width);
+   }
   }
+  assert.ok(lockWidths.has(320)&&lockWidths.has(390),'Mobile lock was actually exercised on both phone widths');
   for (const width of [390,320]){
    await page.setViewportSize({width,height:844});
    const actual=await editor.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));
