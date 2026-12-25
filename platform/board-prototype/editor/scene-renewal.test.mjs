@@ -8,7 +8,7 @@ const realTimer=globalThis.setTimeout;
 
 // Real client, SignalR adapter, scheduled renewal, publication and cursor logic.
 // A deterministic loopback peer controls only delivery order. No real accounts.
-async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,scene,ink}={}){
+async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,scene,ink,onDurableScene}={}){
   const origin='http://127.0.0.1:18081',start=1800000000000;
   t.mock.timers.enable({apis:['Date','setTimeout','setInterval'],now:start});
   const old={workspace:'w',board:'b',role,token:'first',keyVersion:1,
@@ -78,7 +78,7 @@ async function fixture(t,{role='editor',patch={},holdIssue=false,planned=false,s
   const renewPermit=async()=>transferred?moved:holdIssue?new Promise(r=>issue=r):next;
   const binding=planned?bindRoomRoute(old,origin,true,renewPermit):{url:origin,renewPermit};
   client=connectScene({...binding,permit:old,sceneKey:old.sceneKey,api,transport:'signalr',
-    status:()=>{},CaptureUpdateAction:{NEVER:0},previewOverlay:{replaceChildren(){ink?.visible.clear();}},
+    status:()=>{},onDurableScene,CaptureUpdateAction:{NEVER:0},previewOverlay:{replaceChildren(){ink?.visible.clear();}},
     ...(ink?{getFreeDrawSvgPath:brush=>{ink.brush=brush;return 'M0 0 L1 1 Z';},
       flushInk:apply=>{apply();ink.events.push('flush');}}:{}),
     onRoleInvalidated:()=>invalid++,onHandoffPaused:paused=>pauses.push(paused)});
@@ -287,9 +287,9 @@ test('full preview window coalesces geometry and picks the next stroke without t
 
 // Exercise the actual encrypted reader, socket rotation, ordered replay and
 // original lease. Browser tests separately sample the visible canvas pixels.
-async function inkFixture(t){
+async function inkFixture(t,onDurableScene){
   const ink={visible:new Set(),events:[],replay:[]},scene={elements:[]};
-  const f=await fixture(t,{role:'viewer',ink,scene});
+  const f=await fixture(t,{role:'viewer',ink,scene,onDurableScene});
   const key=await crypto.subtle.importKey('raw',Buffer.from(f.old.sceneKey,'base64'),'AES-GCM',false,['encrypt']);
   const sourceId=crypto.randomUUID(),strokeId=crypto.randomUUID();
   const element={type:'freedraw',id:'native',x:10,y:15,simulatePressure:true,version:1,versionNonce:1,
@@ -353,4 +353,20 @@ for(const deleted of [false,true])test('projection clear waits only for matching
   f.ink.events.length=0;await f.replay(deleted);
   assert.deepEqual(f.ink.events.slice(0,3),['apply','flush','detach']);
   assert.equal(f.ink.visible.size,0);
+});
+
+// The gallery preview is offered only from ordered journal replay. The actual
+// live preview transport sees the stroke earlier, but doesn't enter that path.
+test('personal raster sees only durable replay, not an ephemeral stroke',async t=>{
+  const offers=[];
+  const f=await inkFixture(t,(revision,elements)=>offers.push({revision,elements}));
+  assert.deepEqual(offers,[]);
+  assert.equal(f.client.durablePreviewRevision,0);
+  await f.replay(false);
+  assert.equal(offers.length,1);
+  assert.equal(offers[0].revision,1);
+  assert.deepEqual(offers[0].elements.map(x=>x.id),[f.element.id]);
+  assert.equal(f.client.durablePreviewRevision,1);
+  await f.tick(151);
+  assert.equal(offers.length,1,'unchanged durable scene is never offered twice');
 });

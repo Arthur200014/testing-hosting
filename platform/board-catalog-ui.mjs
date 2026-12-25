@@ -1,22 +1,33 @@
 import {collectionPage,collectionPager} from './tas-collection.mjs';
-export function classBoardEntries({classes = [], groups = []}) {
-  return [
-    ...classes.filter(item => !item.isArchived).map(({id, title,studentName}) => ({classId:id, kind:'individual', title,studentName})),
-    ...groups.filter(item => !item.isArchived).map(({id, title,members}) => ({classId:id, kind:'group', title,count:(members||[]).length}))
-  ].sort((a, b) => a.title.localeCompare(b.title, 'ru-RU'));
+
+const boardId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const modifiedFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'long',timeStyle:'short'});
+
+export function personalBoardEntries(rows) {
+  if(!Array.isArray(rows)) return [];
+  return rows.filter(row=>row && typeof row.id==='string' && boardId.test(row.id) &&
+    row.id!=='00000000-0000-0000-0000-000000000000' &&
+    typeof row.title==='string' && row.title.trim() && row.individualClassId===null &&
+    row.groupClassId===null && row.lessonId===null)
+    .sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0)||a.id.localeCompare(b.id));
 }
 
 export function renderBoardCards(entries, filters, safe, pages={}) {
-  const search = filters.search.trim().toLocaleLowerCase('ru-RU');
-  const matches = entries.filter(item =>
-    (!filters.classId || item.classId === filters.classId) &&
-    (!search || item.title.toLocaleLowerCase('ru-RU').includes(search)));
-
-  if (!matches.length) return '<p class="empty">' + (entries.length ? 'Доски по этим условиям не найдены.' : 'Доска появится после создания класса.') + '</p>';
+  const search=filters.search.trim().toLocaleLowerCase('ru-RU');
+  const matches=entries.filter(item=>!search||item.title.toLocaleLowerCase('ru-RU').includes(search));
+  if(!matches.length)return '<p class="empty" role="status">'+(entries.length?'Доски не найдены.':'Личных досок пока нет. Создайте первую.')+'</p>';
   const page=collectionPage(matches,pages,'boards',6);
-  return page.items.map(item => `<article class="card work-board-card">
-    <div class="work-board-art ${item.kind==='group'?'lavender':'neutral'}" aria-hidden="true"><svg viewBox="0 0 96 64" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="9" width="68" height="43" rx="6"/><path d="M37 59h22M48 52v7M26 32l10-10 10 10m10 7h14M56 23h14"/></svg></div>
-    <div class="work-board-copy"><span class="work-tag">${item.kind==='group'?'Групповая':'Индивидуальная'} доска</span><h2>${safe(item.title)}</h2><p>${item.kind==='group'?safe(item.count??0)+' участников':safe(item.studentName||'Доска класса')}</p></div>
-    <button type="button" class="primary" data-open-class-board="${safe(item.classId)}" data-class-kind="${safe(item.kind)}" aria-label="Перейти на доску: ${safe(item.title)}">Открыть доску ↗</button>
-  </article>`).join('')+collectionPager(page);
+  return '<ul class="tas-personal-board-grid">'+page.items.map(item=>{
+    const time=Date.parse(item.updatedAt);
+    const modified=Number.isFinite(time)?`<time datetime="${safe(new Date(time).toISOString())}">Изменено ${safe(modifiedFormat.format(time))}</time>`:'';
+    const preview=item.hasPreview===true?`<img data-personal-board-preview="${safe(item.id)}" alt="" decoding="async" hidden>`:'';
+    return `<li><button class="tas-personal-board-card" type="button" data-open-independent-board="${safe(item.id)}" aria-label="Открыть доску: ${safe(item.title)}">
+      <span class="tas-personal-board-art">${preview}
+        <span class="tas-personal-board-empty" aria-hidden="true"><svg width="66" height="66" viewBox="0 0 66 66" fill="none">
+          <rect x="11" y="12" width="36" height="36" rx="8" fill="#dbd6fa"/><path d="M37 18 57 37 37 56 18 37Z" stroke="#7662bc" stroke-width="4" stroke-linejoin="round"/>
+        </svg></span>
+      </span>
+      <span class="tas-personal-board-info"><strong>${safe(item.title)}</strong>${modified}</span>
+    </button></li>`;
+  }).join('')+'</ul>'+collectionPager(page);
 }

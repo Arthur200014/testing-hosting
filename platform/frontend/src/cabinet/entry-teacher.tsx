@@ -19,6 +19,7 @@ export function mountTeacherCabinet(root:HTMLElement,options:TeacherEntryOptions
   const board={
     get enabled(){return engine?.board.enabled??false;},
     openClass(id:string,kind:'individual'|'group',returnLabel:string,sourceSelector:string){return engine?.board.openClass(id,kind,returnLabel,sourceSelector)??false;},
+    openPersonal(id:string,title:string,sourceSelector:string,onClosed:(maySaveLater:boolean)=>void){return engine?.board.openPersonal(id,title,sourceSelector,onClosed)??false;},
   };
   const atlas=atlasPresenters({formula17,board});
   const dimension=dimensionFeatures({openHomework:openWorkshopHomework,hasHomework:hasWorkshopHomework,openClassBoard:(id,kind,label)=>{if(!board.openClass(id,kind,label,'[data-cabinet-route="overview"]'))throw Error('Доска недоступна.');}});

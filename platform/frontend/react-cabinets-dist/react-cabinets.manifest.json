@@ -155,14 +155,14 @@
     },
     {
       "fileName": "teacher-react.css",
-      "bytes": 177966,
-      "sha256": "d94c8bfc4339776086e277c6f63c47b5abe69d25545adb14d48f93a1bb62bf46",
+      "bytes": 179331,
+      "sha256": "374e57ea166ed00c79c5dad9cac50b529e6e5028d6701ca07862b1422f5e6eff",
       "kind": "css"
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 960103,
-      "sha256": "d2bed2d22715be3fa383c7369fdcd78d91214dd6bdb5d7f80697cc612a7048ce",
+      "bytes": 964720,
+      "sha256": "0484996efeb8586663137af4416d5d92551d10477326aa8be22a366f7572c320",
       "kind": "script"
     },
     {
@@ -175,8 +175,8 @@
   "dependencies": [
     {
       "fileName": "lesson-board-ui.mjs",
-      "bytes": 23559,
-      "sha256": "4156c30b1f445cc3a605ddbeb525b7e713a167577491f121901d1b7a195bf6f9"
+      "bytes": 24661,
+      "sha256": "b12a4200bd7c760f6ea920f1242a154e3b5eac7780f6ad9b1956d3aee16206e0"
     },
     {
       "fileName": "lesson-video-call.css",

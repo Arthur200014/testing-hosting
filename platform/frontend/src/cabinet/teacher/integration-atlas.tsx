@@ -4,7 +4,7 @@ import {useRef,useState,type ReactNode} from 'react';
 import {mountCabinet} from '../bootstrap';
 import {TeacherAuthEntry,createTeacherAuthActions} from './auth-entry';
 import type {TeacherWorkspaceChoice} from './auth-entry/contracts';
-import {TeacherBoardsRoute,type TeacherBoardCatalogData,type ClassKind} from './boards';
+import {TeacherBoardsRoute,personalBoardEntry,personalBoardPath,type ClassKind} from './boards';
 import {TeacherProfileRoute,type Req,type TeacherProfileHost} from './profile';
 import type {TeacherRoutePresenter} from './mount';
 import type {TeacherCabinetController} from './mount-controller';
@@ -12,6 +12,7 @@ import './integration-atlas.css';
 
 export type AtlasBoardEngine=Readonly<{
  enabled:boolean;openClass(id:string,kind:ClassKind,returnLabel:string,sourceSelector:string):boolean;
+ openPersonal(id:string,title:string,sourceSelector:string,onClosed:(maySaveLater:boolean)=>void):boolean;
 }>;
 export type AtlasOptions=Readonly<{formula17?:boolean;board?:AtlasBoardEngine}>;
 
@@ -113,12 +114,23 @@ export function atlasPresenters(options:AtlasOptions={}){
  };
  const boards:TeacherRoutePresenter=(snapshot,controller)=>{
   const engine=options.board;
-  const {classes,groups}=snapshot.data as Partial<TeacherBoardCatalogData>;
+  const scopeKey=controller.scopeKey();
+  const admitted=()=>controller.scopeKey()===scopeKey&&controller.getSnapshot().routeId==='boards'&&!!engine?.enabled;
+  const data=snapshot.data.personalBoards;
   return <TeacherBoardsRoute host={{
-   scopeKey:controller.scopeKey(),enabled:!!engine?.enabled,status:snapshot.status,
-   data:classes&&groups?{classes,groups}:null,retry:()=>void controller.refresh(true),
-   openClasses:()=>void controller.navigate('overview'),
-   openClassBoard:(id,kind,label,selector)=>engine?.openClass(id,kind,label,selector)??false,
+   scopeKey,enabled:!!engine?.enabled,status:snapshot.status==='ready'&&!Array.isArray(data)?'error':snapshot.status,
+   data,reload:async()=>{if(admitted())await controller.featureRead('personalBoards',true);},
+   async create({id,title}){
+    if(!admitted())throw Error('Доски недоступны.');
+    const answer=await controller.authorizedRequest(personalBoardPath+'/'+id,{
+     method:'PUT',body:{title,individualClassId:null,groupClassId:null,lessonId:null},signal:AbortSignal.timeout(20000),
+    });
+    const row=personalBoardEntry(answer);
+    if(!admitted()||!row||row.id!==id||row.title!==title)throw Error('Создание доски не подтверждено.');
+    return row;
+   },
+   readPreview:controller.readBoardPreview,registerLeaveGuard:controller.registerLeaveGuard,
+   openBoard:(row,selector,onClosed)=>admitted()&&!!engine?.openPersonal(row.id,row.title,selector,onClosed),
   }}/>;
  };
  return {mountShell:mountCabinet,authEntry,features:{profile,workspaceAccess,boards}};

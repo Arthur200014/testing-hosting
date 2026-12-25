@@ -1,17 +1,18 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { Excalidraw, CaptureUpdateAction, convertToExcalidrawElements, getFreeDrawSvgPath } from '@excalidraw/excalidraw';
+import { Excalidraw, CaptureUpdateAction, convertToExcalidrawElements, getFreeDrawSvgPath, exportToCanvas } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import './board-shell.css';
 import {BoardChrome,BoardIcon,BoardStatus} from './board-shell.jsx';
 import { connectScene, lessonPermit } from './scene-client.mjs';
+import { createPersonalThumbnailPublisher } from './personal-board-thumbnail.mjs';
 import { bindRoomRoute } from './room-route.mjs';
 import { hostedBoardPrefix, boardDisplayContext } from '../../lesson-board-ui.mjs';
 import { applyBoardChromeAppearance } from './board-chrome-appearance';
 // Local fonts only; no vendor/CDN subscription or remote asset dependency.
 window.EXCALIDRAW_ASSET_PATH = new URL('./excalidraw-assets/', document.baseURI).href;
-let client, starting = false;
+let client, thumbnailPublisher, starting = false;
 let config = window.__BOARD_TEST_CONFIG;
 
 function App() {
@@ -35,7 +36,9 @@ function App() {
   React.useEffect(()=>{
     const pending=()=>Boolean(client?.hasPendingChanges());
     window.__TAS_BOARD_HAS_PENDING=pending;
-    return ()=>{delete window.__TAS_BOARD_HAS_PENDING;};
+    const closePreview=event=>{if(!event.persisted)thumbnailPublisher?.close();};
+    window.addEventListener('pagehide',closePreview);
+    return ()=>{delete window.__TAS_BOARD_HAS_PENDING;delete window.__TAS_BOARD_FLUSH_THUMBNAIL;window.removeEventListener('pagehide',closePreview);thumbnailPublisher?.close();};
   },[]);
   if (!config) return <p>Откройте доску через изолированный тестовый runner.</p>;
   return <div className={'tas-board'+(showSettings?' tas-tool-settings':'')}><Excalidraw langCode="ru-RU" theme="light" viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {
@@ -69,7 +72,9 @@ function App() {
       const sceneKey = config.session ? permit.sceneKey : config.sceneKey;
       const isolated=Boolean(config.session&&config.transport==='signalr'&&!hostedBoardPrefix()&&location.protocol==='http:'&&location.hostname==='127.0.0.1');
       const routeBinding=bindRoomRoute(permit,config.url,isolated,config.session?getPermit:undefined);
-      client = connectScene({ ...config, ...routeBinding, permit, sceneKey, api, CaptureUpdateAction, convertToExcalidrawElements, getFreeDrawSvgPath, flushInk:flushSync, status: setStatus, onHandoffPaused:paused=>flushSync(()=>setReadOnly(paused||permit.role==='viewer')), onRoleInvalidated:()=>flushSync(()=>setReadOnly(true)), onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
+      thumbnailPublisher = createPersonalThumbnailPublisher(config.session,exportToCanvas);
+      client = connectScene({ ...config, ...routeBinding, permit, sceneKey, api, onDurableScene:thumbnailPublisher?.offer, CaptureUpdateAction, convertToExcalidrawElements, getFreeDrawSvgPath, flushInk:flushSync, status: setStatus, onHandoffPaused:paused=>flushSync(()=>setReadOnly(paused||permit.role==='viewer')), onRoleInvalidated:()=>{thumbnailPublisher?.close();flushSync(()=>setReadOnly(true));}, onReady:()=>setLoaded(true), onAttachments:setAttachments, previewOverlay:previewOverlay.current,onPresence:setPresence, onApplied:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.applied.length<2000)m.applied.push(entry);else m.dropped++;}:undefined,onAcknowledged:config.metrics?entry=>{const m=window.__BOARD_METRICS;if(m.acks.length<2000)m.acks.push(entry);else m.dropped++;}:undefined });
+      if(thumbnailPublisher)window.__TAS_BOARD_FLUSH_THUMBNAIL=()=>thumbnailPublisher.flush(client.durablePreviewRevision);
       if(isolated&&client.prepareHandoff&&client.completeHandoff)window.__TAS_BOARD_HANDOFF=Object.freeze({prepare:()=>client.prepareHandoff(),complete:()=>client.completeHandoff()});
     };
     start().catch(() => setStatus('Нет доступа к занятию'));

@@ -171,6 +171,22 @@ internal sealed class SignalRLegacyBoardWriter(IConfiguration config, IWebHostEn
             update.Parameters.AddWithValue("size", request.Ciphertext.Length);
             await update.ExecuteNonQueryAsync(ct);
         }
+        // The date tracks a newly committed scene frame, never preview
+        // rendering, replay, permit issuance, or an idempotent retry.
+        if (permit.independentBoard is Guid independentId && Guid.TryParse(permit.workspace, out var workspaceId))
+        {
+            await using var updateMetadata = new NpgsqlCommand("""
+                UPDATE platform."IndependentBoards"
+                SET "SceneUpdatedAt"=@updated,"SceneRevision"=@revision
+                WHERE "WorkspaceId"=@workspace AND "Id"=@id
+                    AND "IndividualClassId" IS NULL AND "GroupClassId" IS NULL AND "LessonId" IS NULL
+                """, c, tx);
+            updateMetadata.Parameters.AddWithValue("updated", clock.GetUtcNow());
+            updateMetadata.Parameters.AddWithValue("revision", seq);
+            updateMetadata.Parameters.AddWithValue("workspace", workspaceId);
+            updateMetadata.Parameters.AddWithValue("id", independentId);
+            await updateMetadata.ExecuteNonQueryAsync(ct);
+        }
         await tx.CommitAsync(ct);
         return new(true, seq, request.MessageId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
     }

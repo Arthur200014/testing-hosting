@@ -66,7 +66,7 @@ assert.ok(gate.status===0 && /^ADMITTED: (?:COMMIT_AND_SOURCE|SOURCE_ONLY_COMMIT
 console.log(gateNote);
 const teacherEntry=await fetch(hosted + 'teacher.html',{signal:AbortSignal.timeout(15000),cache:'no-store',redirect:'error'});
 const teacherHtml=await teacherEntry.text();
-assert.ok(teacherEntry.ok && teacherEntry.headers.get('x-tas-source')===expectedSource && teacherHtml.includes('aria-label="Доски классов"') &&
+assert.ok(teacherEntry.ok && teacherEntry.headers.get('x-tas-source')===expectedSource && teacherHtml.includes('aria-label="Личные доски"') &&
   teacherHtml.includes('id="sessionStartup"') && teacherHtml.includes('name="tas-board-transport" content="signalr"') &&
   await hasInvitationRelease(hosted,teacherHtml),'BLOCKED before signup: hosted teacher and invitation assets disagree');
 const boardResponse = await fetch(origin + '/board-pilot/board/', {signal:AbortSignal.timeout(15000),cache:'no-store'});
@@ -169,10 +169,10 @@ try {
   await first.page.getByRole('button', {name:'Доски',exact:true}).click();
   const catalog = first.page.locator('[data-board-cards]');
   const teacherBoard = '[data-open-class-board="' + classroom.id + '"]';
-  await catalog.locator(teacherBoard).waitFor();
-  assert.equal(await catalog.locator('article').count(), 1);
-  assert.equal(await first.page.getByText('Доски прежних занятий', {exact:true}).count(), 0);
-  assert.equal(await first.page.getByRole('button', {name:'Новая доска',exact:true}).count(), 0);
+  await catalog.waitFor();
+  assert.equal(await catalog.locator(teacherBoard).count(), 0);
+  assert.equal(await catalog.locator('[data-open-independent-board]').count(), 0);
+  await first.page.getByRole('button', {name:'Создать доску',exact:true}).waitFor();
   await first.page.getByRole('button', {name:'Мои классы',exact:true}).click();
   await first.page.locator('[data-open-class="' + classroom.id + '"]').click();
   await first.page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
@@ -214,8 +214,7 @@ try {
   await count(pupilClassFrame, 2);
   await count(classFrame, 2);
   await first.page.getByRole('button', {name:'Назад к классу',exact:true}).click();
-  await first.page.getByRole('button', {name:'Доски',exact:true}).click();
-  await catalog.locator(teacherBoard).click();
+  await first.page.locator('.class-detail-banner').locator(teacherBoard).click();
   await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   await count(first.page.frame({url:origin + '/board-pilot/board/'}), 2);
   await watchSignInFlash(first.page, 'loginScreen');
@@ -224,7 +223,7 @@ try {
   await first.page.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   assert.equal(await first.page.locator('#loginForm').isVisible(), false);
   assert.equal(await first.page.evaluate(() => window.loginWasVisible), false);
-  assert.equal(await first.page.locator('[data-view="boards"]').getAttribute('aria-current'), 'page');
+  assert.equal(await first.page.locator('[data-view="overview"]').getAttribute('aria-current'), 'page');
   await count(first.page.frame({url:origin + '/board-pilot/board/'}), 2);
   await pupilPage.reload();
   await pupilPage.frameLocator('dialog iframe').locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});

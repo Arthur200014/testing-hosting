@@ -103,7 +103,7 @@ public static class BoardPrototypeEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 if (!await IndependentBoardEndpoints.OwnsAsync(principal, boardId, db, ct)) return Results.NotFound();
                 return await Issue(principal, "teacher", Guid.Empty, boardId, clock, db, ct);
-            });
+            }, sceneRoot, HostedSignalRBoard.Schema(app.Configuration, app.Environment));
         IndependentBoardSharing.Map(teacherRoutes, studentRoutes,
             async (Guid boardId, ClaimsPrincipal principal, PlatformDbContext db, TimeProvider clock, HttpContext http, CancellationToken ct) =>
             {

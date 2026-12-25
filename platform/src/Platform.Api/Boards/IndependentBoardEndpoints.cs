@@ -9,21 +9,25 @@ namespace TestingHosting.Platform.Boards;
 internal static class IndependentBoardEndpoints
 {
     public sealed record BoardInput(string? Title, Guid? IndividualClassId, Guid? GroupClassId, Guid? LessonId);
-    public sealed record BoardRow(Guid Id, string Title, Guid? IndividualClassId, Guid? GroupClassId, Guid? LessonId, DateTimeOffset UpdatedAt, Guid? FolderId, bool IsFavorite);
+    public sealed record BoardRow(Guid Id, string Title, Guid? IndividualClassId, Guid? GroupClassId, Guid? LessonId, DateTimeOffset UpdatedAt, Guid? FolderId, bool IsFavorite, bool HasPreview);
     public sealed record FolderRow(Guid Id, string Title);
     public sealed record FolderInput(string? Title);
     public sealed record MoveInput(Guid? FolderId);
     public sealed record FavoriteInput(bool IsFavorite);
 
-    public static void Map(RouteGroupBuilder teacherRoutes, Delegate permit)
+    public static void Map(RouteGroupBuilder teacherRoutes, Delegate permit, byte[] sceneRoot, string schema)
     {
         var routes = teacherRoutes.MapGroup("/boards");
+        IndependentBoardPreview.Map(routes, sceneRoot, schema);
 
-        routes.MapGet("", async (ClaimsPrincipal principal, PlatformDbContext db, HttpContext http, IAuthorizationService authorization, CancellationToken ct) =>
+        routes.MapGet("", async (bool? personal, ClaimsPrincipal principal, PlatformDbContext db, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
             if (!TryScope(principal, out var workspace, out var owner)) return Results.Unauthorized();
-            return Results.Ok(await (await VisibleAsync(principal, db, workspace, owner, ct)).OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).ToListAsync(ct));
+            var rows = await VisibleAsync(principal, db, workspace, owner, ct);
+            if (personal == true)
+                rows = rows.Where(x => !x.IndividualClassId.HasValue && !x.GroupClassId.HasValue && !x.LessonId.HasValue);
+            return Results.Ok(await rows.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).ToListAsync(ct));
         }).WithMetadata(RestrictedAccessPilot.Covered);
 
         routes.MapPut("/{boardId:guid}", async (Guid boardId, BoardInput input, ClaimsPrincipal principal,
@@ -34,7 +38,7 @@ internal static class IndependentBoardEndpoints
             var title = input.Title?.Trim() ?? "";
             if (boardId == Guid.Empty || title.Length is < 1 or > 120 || title.Any(char.IsControl)
                 || (input.IndividualClassId.HasValue && input.GroupClassId.HasValue))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["board"] = ["Укажите название до 120 символов и выберите один класс."] });
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["board"] = ["Укажите название до 120 символов. Можно выбрать не более одного класса."] });
 
             async Task<IResult> Apply()
             {
@@ -76,7 +80,16 @@ internal static class IndependentBoardEndpoints
                 VALUES ({boardId},{workspace},{owner},{title},CAST({individual} AS uuid),CAST({group} AS uuid),CAST({input.LessonId} AS uuid),{updated})
                 ON CONFLICT ("Id") DO UPDATE SET
                     "Title"=EXCLUDED."Title", "IndividualClassId"=EXCLUDED."IndividualClassId",
-                    "GroupClassId"=EXCLUDED."GroupClassId", "LessonId"=EXCLUDED."LessonId", "UpdatedAt"=EXCLUDED."UpdatedAt"
+                    "GroupClassId"=EXCLUDED."GroupClassId", "LessonId"=EXCLUDED."LessonId",
+                    "UpdatedAt"=CASE WHEN b."Title"=EXCLUDED."Title"
+                        AND b."IndividualClassId" IS NOT DISTINCT FROM EXCLUDED."IndividualClassId"
+                        AND b."GroupClassId" IS NOT DISTINCT FROM EXCLUDED."GroupClassId"
+                        AND b."LessonId" IS NOT DISTINCT FROM EXCLUDED."LessonId"
+                        THEN b."UpdatedAt" ELSE EXCLUDED."UpdatedAt" END,
+                    "PreviewRevision"=CASE WHEN EXCLUDED."IndividualClassId" IS NULL AND EXCLUDED."GroupClassId" IS NULL
+                        AND EXCLUDED."LessonId" IS NULL THEN b."PreviewRevision" END,
+                    "PreviewImage"=CASE WHEN EXCLUDED."IndividualClassId" IS NULL AND EXCLUDED."GroupClassId" IS NULL
+                        AND EXCLUDED."LessonId" IS NULL THEN b."PreviewImage" END
                 WHERE b."WorkspaceId"=EXCLUDED."WorkspaceId" AND b."OwnerId"=EXCLUDED."OwnerId"
                     AND (NOT {restricted} OR
                         (b."IndividualClassId" IS NOT DISTINCT FROM EXCLUDED."IndividualClassId"
@@ -183,7 +196,8 @@ internal static class IndependentBoardEndpoints
 
     private static IQueryable<BoardRow> Owned(PlatformDbContext db, Guid workspace, Guid owner) =>
         db.Database.SqlQuery<BoardRow>($"""
-            SELECT b."Id", b."Title", b."IndividualClassId", b."GroupClassId", b."LessonId", b."UpdatedAt", b."FolderId", b."IsFavorite"
+            SELECT b."Id", b."Title", b."IndividualClassId", b."GroupClassId", b."LessonId", GREATEST(b."UpdatedAt",b."SceneUpdatedAt") AS "UpdatedAt", b."FolderId", b."IsFavorite",
+                (b."PreviewRevision" IS NOT NULL AND b."PreviewRevision">=b."SceneRevision") AS "HasPreview"
             FROM platform."IndependentBoards" b JOIN platform."Workspaces" w ON w."Id"=b."WorkspaceId" AND w."IsActive"
             WHERE b."WorkspaceId"={workspace} AND b."OwnerId"={owner}
             """);
@@ -195,7 +209,7 @@ internal static class IndependentBoardEndpoints
             WHERE f."WorkspaceId"={workspace} AND f."OwnerId"={owner}
             """);
 
-    private static bool TryScope(ClaimsPrincipal principal, out Guid workspace, out Guid owner)
+    internal static bool TryScope(ClaimsPrincipal principal, out Guid workspace, out Guid owner)
     {
         var hasWorkspace = Guid.TryParse(principal.FindFirstValue("workspace_id"), out workspace);
         return Guid.TryParse(principal.FindFirstValue("sub"), out owner) && hasWorkspace;

@@ -486,6 +486,18 @@
     <div id="classRepresentativeRows" class="stack"></div>
   </dialog>
 
+  <dialog id="personalBoardDialog" class="tas-write-dialog tas-personal-board-dialog" aria-labelledby="personalBoardHeading">
+    <h2 id="personalBoardHeading">Создать доску</h2>
+    <form id="personalBoardForm">
+      <label>Название доски<input name="title" maxlength="120" required autofocus></label>
+      <p id="personalBoardError" role="alert" hidden></p>
+      <div class="tas-personal-board-dialog-actions">
+        <button type="button" class="secondary" id="cancelPersonalBoard">Отмена</button>
+        <button type="submit" class="primary">Создать</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="tasWriteDialog" class="tas-write-dialog" role="alertdialog"
     aria-labelledby="tasWriteTitle" aria-describedby="tasWriteText">
     <h2 id="tasWriteTitle"></h2><p id="tasWriteText"></p>
@@ -529,7 +541,7 @@
     import { createInteractiveLibrary, classChoices, lessonInteractiveClass } from './interactive-library.mjs';
     import { newFinanceState, renderFinance, shiftFinanceDate, billingFormModel, renderBillingFields, invoiceListModel, subscriptionListModel, renderBillingList, invoicePaymentsModel, renderInvoicePayments } from './teacher-finance.mjs';
     import { renderResultJournal } from './teacher-result-journal.mjs';
-    import { classBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
+    import { personalBoardEntries, renderBoardCards } from './board-catalog-ui.mjs';
     (async () => {
       'use strict';
       if (document.head.querySelector('meta[name="tas-react-teacher"][content="1"]') &&
@@ -706,7 +718,7 @@
       const interactiveLibrary=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>classChoices(state.data),directFormula17});
       let lessonInteractiveKey='',lessonInteractiveTarget=null;
       const lessonInteractives=createInteractiveLibrary({origin:API,role:'teacher',getToken:()=>state.token,fresh:()=>browserSession.fresh(),getClasses:()=>lessonInteractiveTarget?[lessonInteractiveTarget]:[],lessonContext:true});
-      const boardFilters = { search:'', classId:'' };
+      const boardFilters = { search:'' };
       const collectionPages={};
       const resetCollections=(...keys)=>keys.forEach(key=>{delete collectionPages[key];if(key==='library'&&state.library)resetLibraryCatalog(state.library);});
       const workspaceFilters={classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30};
@@ -736,7 +748,7 @@
       const invoicePaymentsKey = id => 'invoicePayments:' + id;
       const moscowToday = () => new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Moscow',
         year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
-      const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски','Доски классов'], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
+      const names = { home:['Главная',''], workspaceAccess:['Доступ','Преподаватели и приглашения рабочей области'], invoices:['Оплата','Счета и поступления за обучение'], profile: ['Профиль','Личные данные и доступ к кабинету'], boards: ['Доски',''], library: ['Библиотека','Шаблоны заданий и материалы'], overview: ['Мои классы', 'Обучения, расписание и быстрые действия'], students: ['Ученики', 'Список, программы и новые ученики'], lessons: ['Календарь', 'Парные уроки и отдельная посещаемость'], homework: ['Задания', 'Каталог и назначения'], subscriptions: ['Оплата', 'Пакеты и стоимость занятий'], results: ['Результаты', 'Доступная история тестов и пробников'], report: ['Аналитика и финансы', 'Занятия, поступления и отчёты учеников'] };
       const needs = teacherNeeds;
       const financeKeys = key => ['invoices','subscriptions','classPrices'].includes(key) || key.startsWith('invoicePayments:') || key.startsWith('homeDebts:');
       const mainCalendarKey = () => calendarMonthReadKey(state.calendarDate);
@@ -797,6 +809,7 @@
       }
       function logout(message = '') {
         if(writeDialog.open) writeDialog.close('cancel');
+        closePersonalBoardCreate(true);boardCreateDraft=null;boardOpening=false;setPersonalBoardBusy(false);clearBoardPreviews();
         homeworkPilot.clear(false);
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         cabinetPositionKey = "";
@@ -823,7 +836,7 @@
         quickInvite.close();
         $('classAnnouncementsDialog').close();
         $('classRepresentativesDialog').close();
-        resetCollections(...Object.keys(collectionPages));Object.assign(boardFilters, { search:'', classId:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
+        resetCollections(...Object.keys(collectionPages));Object.assign(boardFilters, { search:'' });Object.assign(workspaceFilters,{classKind:'all',classOrder:'next',resultKind:'all',resultLimit:30});
         state.library=newLibraryState();state.libraryStorageKey='';state.fileUpload=null;
         state.resultDraft=null;state.studentCard=null;state.studentSearch='';state.homeworkPanel='queue';state.homeworkFilter='review';state.hwDraft=null;state.finance=newFinanceState();state.financeLoading=false;state.financeError=false;state.rosterHintHidden=false;state.calendarAllHours=false;state.calendarMiniDate='';state.calendarSide='';state.calendarHintHidden=false;
         state.selectedLesson=null; state.lessonFilter='all';
@@ -896,6 +909,7 @@
       async function refresh(force = false) {
         if (!state.token) return;
         const view = state.view, loadId = ++state.viewLoadId;
+        if(view==='boards'&&force)clearBoardPreviews();
         $('refresh').disabled = true;
         if (state.restrictedPilot) {
           try {
@@ -967,7 +981,7 @@
       }
       function setView(view) {
         if (state.restrictedPilot && !state.financeRead && ['invoices','subscriptions','report'].includes(view)) view='home';
-        if(state.classCreationBusy)return Promise.resolve();
+        if(state.classCreationBusy||state.view!==view&&boardCreateBusy)return Promise.resolve();
         if(state.view!==view && $('content').querySelector('form[data-tas-form-busy]')) {
           showNotice('Дождитесь сохранения.',true);return Promise.resolve();
         }
@@ -983,6 +997,7 @@
         if(state.view==='library' && view!=='library' && state.library.recordingContext) state.library=leaveLessonRecordings(state.library);
         if(view!=='students') state.studentCard=null;
         if (view !== 'workspaceAccess') teacherInvitation = null;
+        if(state.view==='boards'&&view!=='boards'){closePersonalBoardCreate();clearBoardPreviews();}
         state.view = view;
         document.body.dataset.tasView=view;
         syncHomeChrome();
@@ -1395,24 +1410,148 @@
           if (announcementContext === context) announcementStatus.textContent = error.message;
         } finally { context.busy = button.disabled = false; }
       });
+      const personalBoardPath='teacher/board-prototype/boards';
+      const boardPreviews=new Map();
+      const boardCreateDialog=$('personalBoardDialog'),boardCreateForm=$('personalBoardForm');
+      let boardCreateDraft=null,boardCreateBusy=false,boardOpening=false,boardPreviewRefreshTimer;
+      const boardEntries=()=>personalBoardEntries(state.data.personalBoards);
       function boards() {
-        const entries = classBoardEntries(state.data);
-        if (!entries.some(item => item.classId === boardFilters.classId)) boardFilters.classId = '';
-        return `<section class="stack work-boards" aria-label="Доски классов"><header class="work-heading"><div><h1>Доски <span class="work-count">${entries.length}</span></h1><p>Продолжайте работу на сохранённой доске класса.</p></div><button class="secondary" type="button" data-class-section="overview">Мои классы ↗</button></header>
-          <div class="work-filter-row">
-            <label>Поиск<input type="search" data-board-search value="${safe(boardFilters.search)}" placeholder="Название класса"></label>
-            <label>Класс<select data-board-class><option value="">Все классы</option>${entries.map(item =>
-              `<option value="${safe(item.classId)}" ${item.classId === boardFilters.classId ? 'selected' : ''}>${safe(item.title)}</option>`).join('')}</select></label>
+        const entries=boardEntries();
+        return `<section class="stack tas-personal-boards" aria-label="Личные доски">
+          <div class="tas-personal-boards-toolbar">
+            ${entries.length?`<label class="tas-personal-board-search"><span>Поиск доски</span><input type="search" data-board-search value="${safe(boardFilters.search)}" placeholder="Название доски"></label>`:''}
+            <button type="button" class="primary" data-create-personal-board>Создать доску</button>
           </div>
-          <div data-board-cards class="work-board-grid">
-            ${renderBoardCards(entries, boardFilters, safe, collectionPages)}
-          </div>
+          <div data-board-cards>${renderBoardCards(entries,boardFilters,safe,collectionPages)}</div>
         </section>`;
       }
-      function updateBoardCards() {
-        const cards = document.querySelector('[data-board-cards]');
-        if (cards) cards.innerHTML = renderBoardCards(classBoardEntries(state.data), boardFilters, safe, collectionPages);
+      function releaseBoardPreview(id,entry=boardPreviews.get(id)) {
+        if(!entry)return;
+        entry.controller.abort();
+        if(entry.url)URL.revokeObjectURL(entry.url);
+        if(boardPreviews.get(id)===entry)boardPreviews.delete(id);
       }
+      function clearBoardPreviews() {
+        clearTimeout(boardPreviewRefreshTimer);
+        for(const [id,entry] of boardPreviews) releaseBoardPreview(id,entry);
+      }
+      function paintBoardPreviews() {
+        if(state.view!=='boards'||!state.token||!lessonBoard.enabled){clearBoardPreviews();return;}
+        const visible=new Map([...$('content').querySelectorAll('[data-personal-board-preview]')].map(img=>[img.dataset.personalBoardPreview,img]));
+        const current=new Map(boardEntries().filter(row=>row.hasPreview===true && visible.has(row.id)).map(row=>[row.id,row]));
+        for(const [id,entry] of boardPreviews)if(!current.has(id)||current.get(id).updatedAt!==entry.updatedAt)releaseBoardPreview(id,entry);
+        for(const [id,row] of current){
+          const image=visible.get(id),previous=boardPreviews.get(id);
+          if(previous?.url){image.src=previous.url;image.hidden=false;}
+          if(previous)continue;
+          const generation=state.generation,entry={updatedAt:row.updatedAt,controller:new AbortController(),url:''};
+          boardPreviews.set(id,entry);
+          const isCurrent=()=>state.generation===generation&&state.view==='boards'&&!!state.token&&
+            !entry.controller.signal.aborted&&boardPreviews.get(id)===entry;
+          void (async()=>{
+            try{
+              await browserSession.fresh();
+              if(!isCurrent())return;
+              const response=await fetch(API+boardApiPath(personalBoardPath+'/'+encodeURIComponent(id)+'/preview'),{
+                method:'GET',mode:'cors',cache:'no-store',redirect:'error',
+                signal:AbortSignal.any([entry.controller.signal,AbortSignal.timeout(10000)]),
+                headers:{Authorization:'Bearer '+state.token,Accept:'image/jpeg'}
+              });
+              if(!isCurrent()||!response.ok||response.headers.get('Content-Type')?.split(';')[0]!=='image/jpeg')return;
+              const imageBlob=await response.blob();
+              if(!isCurrent()||imageBlob.size<4||imageBlob.size>49152)return;
+              const target=$('content').querySelector('[data-personal-board-preview="'+CSS.escape(id)+'"]');
+              if(!target)return;
+              entry.url=URL.createObjectURL(imageBlob);
+              target.src=entry.url;target.hidden=false;
+            }catch{}
+          })();
+        }
+      }
+      function updateBoardCards() {
+        const cards=$('content').querySelector('[data-board-cards]');
+        if(cards){cards.innerHTML=renderBoardCards(boardEntries(),boardFilters,safe,collectionPages);paintBoardPreviews();}
+      }
+      function setPersonalBoardBusy(busy) {
+        boardCreateBusy=busy;
+        setBusy(boardCreateForm,busy);
+        boardCreateForm.elements.title.readOnly=busy;
+        $('cancelPersonalBoard').disabled=busy;
+      }
+      function closePersonalBoardCreate(force=false) {
+        if(boardCreateBusy&&!force)return;
+        boardCreateDialog.close();
+        if(!force){
+          if(!boardCreateDraft?.id)boardCreateDraft=null;
+          $('content').querySelector('[data-create-personal-board]')?.focus({preventScroll:true});
+        }
+      }
+      function openPersonalBoardCreate() {
+        if(state.view!=='boards'||!lessonBoard.enabled||!state.token||boardCreateDialog.open)return;
+        if(!boardCreateDraft)boardCreateDraft={id:null,title:''};
+        boardCreateForm.elements.title.value=boardCreateDraft.title;
+        $('personalBoardError').hidden=true;
+        boardCreateDialog.showModal();
+        boardCreateForm.elements.title.focus();
+      }
+      async function openPersonalBoard(id) {
+        if(boardOpening||state.view!=='boards'||!lessonBoard.enabled||!state.token)return;
+        const row=boardEntries().find(board=>board.id===id);
+        if(!row)return;
+        const generation=state.generation;
+        boardOpening=true;
+        try{
+          await browserSession.fresh();
+          if(generation!==state.generation||state.view!=='boards'||!boardEntries().some(board=>board.id===id))return;
+          const selector='[data-open-independent-board="'+CSS.escape(id)+'"]';
+          const opened=lessonBoard.openPersonal(id,row.title,selector,maySaveLater=>{
+            const reload=()=>{if(generation===state.generation&&state.view==='boards')void loadKey('personalBoards',true).catch(()=>{});};
+            reload();
+            clearTimeout(boardPreviewRefreshTimer);
+            if(maySaveLater)boardPreviewRefreshTimer=setTimeout(reload,900);
+          });
+          if(!opened)showNotice('Не удалось открыть доску. Попробуйте ещё раз.',true);
+        }catch{if(generation===state.generation&&state.view==='boards')showNotice('Не удалось открыть доску. Попробуйте ещё раз.',true);}
+        finally{boardOpening=false;}
+      }
+      window.addEventListener('pagehide',clearBoardPreviews);
+      window.addEventListener('pageshow',event=>{if(event.persisted&&state.view==='boards')paintBoardPreviews();});
+      boardCreateDialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation();});
+      boardCreateDialog.addEventListener('cancel',event=>{event.preventDefault();closePersonalBoardCreate();});
+      $('cancelPersonalBoard').addEventListener('click',()=>closePersonalBoardCreate());
+      boardCreateForm.addEventListener('submit',async event=>{
+        event.preventDefault();
+        if(boardCreateBusy||state.view!=='boards'||!state.token||!boardCreateDraft)return;
+        const input=boardCreateForm.elements.title,title=input.value.trim(),error=$('personalBoardError');
+        if(!title||title.length>120||/[\u0000-\u001f\u007f]/.test(title)){
+          error.textContent='Укажите название до 120 символов.';error.hidden=false;input.focus();return;
+        }
+        const generation=state.generation,draft=boardCreateDraft;
+        draft.id ||= crypto.randomUUID();draft.title=title;
+        setPersonalBoardBusy(true);error.hidden=true;
+        try{
+          const body={title,individualClassId:null,groupClassId:null,lessonId:null};
+          const saved=await api(personalBoardPath+'/'+encodeURIComponent(draft.id),{method:'PUT',body});
+          if(generation!==state.generation||state.view!=='boards'||boardCreateDraft!==draft)return;
+          if(saved?.id!==draft.id||!personalBoardEntries([saved]).length)throw new Error();
+          // Fence any older catalogue read before projecting the exact persisted row.
+          const preceding=Array.isArray(state.data.personalBoards)?state.data.personalBoards:[];
+          invalidate(['personalBoards']);
+          state.data.personalBoards=[saved,...preceding.filter(row=>row?.id!==saved.id)];
+          boardCreateDraft=null;boardFilters.search='';resetCollections('boards');
+          closePersonalBoardCreate(true);render();
+          document.querySelector('[data-open-independent-board="'+CSS.escape(saved.id)+'"]')?.focus({preventScroll:true});
+          await openPersonalBoard(saved.id);
+        }catch(e){
+          if(generation===state.generation&&boardCreateDraft===draft){
+            if(e.status===400)draft.id=null;
+            error.textContent=e.status===400?'Проверьте название доски.':'Доску не удалось создать. Попробуйте ещё раз.';
+            error.hidden=false;
+          }
+        }finally{
+          if(generation===state.generation)setPersonalBoardBusy(false);
+        }
+      });
       function representativesShortcut(item) {
         return !state.restrictedPilot && item.persistent && !item.isArchived
           ? '<button type="button" class="secondary" data-class-representatives>Представители</button>' : '';
@@ -2696,6 +2835,7 @@
 
 
         const focusedClassBoard = document.activeElement?.dataset.openClassBoard;
+        const focusedPersonalBoard = document.activeElement?.dataset.openIndependentBoard;
         const activeCreate=document.querySelector('.unified-class-create');const keepCreate=activeCreate&&state.view==='overview'&&(state.classCreate||state.groupCreate)&&activeCreate.querySelector('form')?.dataset.dirty==='1';const createFocus=keepCreate&&activeCreate.contains(document.activeElement)?document.activeElement:null;
         const oldDialog = document.querySelector('#calendarLessonDialog, .learning-modal:not(.count-plan-modal)');
         const focusIndex = oldDialog ? dialogFields(oldDialog).indexOf(document.activeElement) : -1;
@@ -2730,6 +2870,7 @@
         const homeData={students:state.data.homeStudents,lessons:state.data[homeLessonReadKey(homeDay)],dashboardDebts:state.data[homeDebtKey(homeDay)]};
         const homeStudentName=id=>homeData.students?.find(x=>x.membershipId===id)?.studentName||'Ученик';
         $('content').innerHTML = ({ home:()=>renderTeacherHome(homeData,homeStudentName,homeNow,!state.restrictedPilot||state.financeRead), overview, students, lessons, homework, library, subscriptions, invoices, results, report, boards, profile, workspaceAccess })[state.view]();
+        if(state.view==='boards')paintBoardPreviews();
         syncLessonVideo();
         if(sa06Bundle&&state.token&&!state.restrictedPilot){
           if(SA06_ACCOUNT_ENABLED&&['profile','workspaceAccess'].includes(state.view)&&sa06AccountModel){
@@ -2856,6 +2997,8 @@
           if(form?.dataset.classId===contextFocus.classId&&form?.dataset.lessonId===contextFocus.lessonId)[...form.querySelectorAll('input,textarea,select')].find(x=>x.name===contextFocus.name&&(contextFocus.value===null||x.value===contextFocus.value))?.focus({preventScroll:true});
         }
         if (focusedClassBoard) document.querySelector(`[data-open-class-board="${CSS.escape(focusedClassBoard)}"]`)?.focus();
+        if(focusedPersonalBoard&&state.view==='boards')
+          $('content').querySelector('[data-open-independent-board="'+CSS.escape(focusedPersonalBoard)+'"]')?.focus({preventScroll:true});
         if(homeworkOpen&&homeworkBundle&&!state.restrictedPilot){
           if(state.hwDraft.step==='detail')mountSa06HomeworkDetail();
           else if(SA06_HOMEWORK_ENABLED&&state.hwDraft.step==='audience')updateSa06Recipients();
@@ -3064,7 +3207,12 @@
           invalidate(keys);
           if (keys?.includes('nativeAssignments') || keys?.includes('assignments') || form.matches('[data-context-assign], [data-native-grade]'))
             invalidate([...new Set([...Object.keys(state.data),...Object.keys(state.inflight)])].filter(key => /^((group|class|lesson)Homework:|studentHomework:|studentHistory:)/.test(key)));
-          if(form.afterSave) await form.afterSave(); else await refresh();
+          if(form.afterSave) {
+            // The write is acknowledged. Let its own navigation proceed, while still
+            // keeping the submit button disabled until the refresh/return completes.
+            form.removeAttribute('data-tas-form-busy');
+            await form.afterSave();
+          } else await refresh();
         }
         catch (error) {
           if (error.retrySameRequest) {
@@ -3202,11 +3350,6 @@
           updateBoardCards();
         }
       });
-      $('content').addEventListener('change', event => {
-        if (!event.target.matches('[data-board-class]')) return;
-        resetCollections('boards');boardFilters.classId = event.target.value;
-        updateBoardCards();
-      });
       const mobileNavToggle = $('teacherNavToggle'), mobileMore = $('mobileMore');
       const mobileLayout=matchMedia('(max-width:760px)');
       let mobileMenuOrigin=mobileNavToggle;
@@ -3247,7 +3390,7 @@
           state.studentCard = null;
           render();
         } else {
-          if (view === 'boards') {resetCollections('boards');Object.assign(boardFilters, { search:'', classId:'' });}
+          if (view === 'boards') {resetCollections('boards');Object.assign(boardFilters, { search:'' });}
           setView(view);
           if (state.view !== view) return;
         }
@@ -3524,8 +3667,11 @@
         if (announcements) { showClassAnnouncements(announcements); return; }
         const representatives = event.target.closest('[data-class-representatives]');
         if (representatives) { showClassRepresentatives(representatives); return; }
+        if(event.target.closest('[data-create-personal-board]')){openPersonalBoardCreate();return;}
+        const personalBoard=event.target.closest('[data-open-independent-board]');
+        if(personalBoard){await openPersonalBoard(personalBoard.dataset.openIndependentBoard);return;}
         const classBoard = event.target.closest('[data-open-class-board]');
-        if (classBoard) { lessonBoard.openClass(classBoard.dataset.openClassBoard, classBoard.dataset.classKind, state.view === 'boards' ? 'Назад к доскам' : 'Назад к классу'); return; }
+        if (classBoard) { lessonBoard.openClass(classBoard.dataset.openClassBoard, classBoard.dataset.classKind, 'Назад к классу'); return; }
 
         if (event.target.closest('[data-retry-section]')) { await refresh(true); return; }
         const financeTab=event.target.closest('[data-finance-tab]');if(financeTab){state.finance.tab=financeTab.dataset.financeTab;render();focusCabinetReturn('[data-finance-tab="'+state.finance.tab+'"]');if(state.finance.tab!=='pupil'&&!state.financeLoading&&(state.data.invoices||[]).some(x=>Number(x.paid)>0&&!Array.isArray(state.data[invoicePaymentsKey(x.id)])))await loadFinancePayments();return;}
@@ -4310,7 +4456,7 @@
         }
       });
       document.addEventListener('keydown', event => {
-        if(writeDialog.open)return;
+        if(writeDialog.open||boardCreateDialog.open)return;
         const fin=$('financeDialog');if(fin){if(event.key==='Escape'){event.preventDefault();closeFinanceDialog();}else if(event.key==='Tab'){const fields=dialogFields(fin),first=fields[0],last=fields.at(-1);if(!fin.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         const hw=$('hwDrawer');if(hw){if(event.key==='Escape'){event.preventDefault();closeHomeworkDrawer();}else if(event.key==='Tab'){const fields=dialogFields(hw),first=fields[0],last=fields.at(-1);if(!hw.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         if (state.resultDraft) {
