@@ -17,7 +17,7 @@ export type TeacherClassesRouteProps=Readonly<{
   commands?:ClassCommands;navigation?:ClassNavigation;
   onRefresh:()=>void|Promise<void>;
   onRetry?:()=>void;
-  now?:number;position?:MutableRefObject<ClassCatalogPosition|null>;
+  now?:number;position?:MutableRefObject<ClassCatalogPosition|null>;choice?:{keys:readonly string[];onClear:()=>void};
 }>;
 const writtenKey=(x:SavedClass)=>('members' in x?'group:':'individual:')+x.id;
 const memberColors=['mint','lavender','sky','peach'] as const;
@@ -47,7 +47,7 @@ function ClassCardView({item,now,grades,open}:{item:ClassCard;now:number;grades:
 export function TeacherClassesRoute(props:TeacherClassesRouteProps){
   return <ClassesPage key={props.scopeKey} {...props}/>;
 }
-function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetry,now=Date.now(),position}:TeacherClassesRouteProps) {
+function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetry,now=Date.now(),position,choice}:TeacherClassesRouteProps) {
   const [filters,setFilters]=useState<ClassesFilters>(()=>position?.current?.filters??defaultFilters);
   const [visible,setVisible]=useState<Partial<Record<Format,number>>>(()=>position?.current?.visible??{});
   const [creating,setCreating]=useState(false),[notice,setNotice]=useState('');
@@ -69,7 +69,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     }
     return {...data,classes:[...classes.values()],groups:[...groups.values()]};
   },[data,writes]);
-  const cards=useMemo(()=>buildClasses(merged,now,false),[merged,now]);
+  const cards=useMemo(()=>buildClasses(merged,now,false).filter(x=>!choice?.keys.length||choice.keys.includes(x.key)),[merged,now,choice]);
   const filtered=filterClasses(cards,filters);
   const grades=useMemo(()=>new Map(merged.students.map(student=>[student.membershipId,student.grade])),[merged.students]);
   const programs=[...new Set(cards.filter(x=>!x.archived||filters.query.trim()).flatMap(x=>x.programs))].sort((a,b)=>a.localeCompare(b,'ru-RU'));
@@ -99,6 +99,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     <header className="tas-classes-hero" data-tas-surface=""><ChapterTitle icon="classes" tone="lesson">Мои классы</ChapterTitle>
       {canCreate?<button className="tas-class-primary" type="button" onClick={()=>setCreating(true)}>+ Создать класс</button>:null}
     </header>
+    {choice&&<p role="status" className="tcl-notice">{choice.keys.length?'У занятия несколько возможных классов. Выберите нужный.':'Занятие не связано с сохранённым классом. Выберите класс из списка.'} {choice.keys.length>0&&<button type="button" onClick={choice.onClear}>Все классы</button>}</p>}
     {notice?<p role="status" className="tcl-notice" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
     {status==='loading'?<p className="tas-classes-state" role="status" data-tas-surface="" data-tas-read-state="loading">Загружаем классы…</p>:null}
     {status==='error'?<div className="tas-classes-state" role="alert" data-tas-surface="" data-tas-read-state="error">Не удалось загрузить классы.

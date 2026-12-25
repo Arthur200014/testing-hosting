@@ -125,8 +125,8 @@ function makeNavigation(s:TeacherSnapshot,c:DimensionController,options:Dimensio
  const host:ClassHostNavigation={
   listClasses:()=>go(c.returnFromClass),
   backLabel:c.classBackLabel(),
-  classPage:target=>go(()=>c.showFeature({kind:'class',target},'overview')),
-  replaceClassTab:target=>go(()=>c.showFeature({kind:'class',target},'overview')),
+  classPage:target=>go(()=>c.openClassPage(target)),
+  replaceClassTab:target=>go(()=>c.openClassPage(target)),
   lesson:action=>go(()=>{
    const selected=c.getSnapshot(),lesson=rows<TeacherLessonView>(selected.data,'lessons')?.find(x=>x.id===action.id);
    const from=action.classOrigin?{route:'overview' as const,feature:{kind:'class' as const,target:action.classOrigin},studentCard:null}:undefined;
@@ -203,7 +203,9 @@ function ClassesPresenter({s,c,options}:{s:TeacherSnapshot;c:DimensionController
    const id=s.feature.target.classId;
    return <LegacyPupil key={key+':'+id} s={s} c={c} id={id}/>;
  }
- return <TeacherClassesRoute scopeKey={key} data={data} status={s.status} position={position} policy={{
+ const choice=s.feature?.kind==='class-choice'?s.feature.classKeys:null;
+ return <TeacherClassesRoute scopeKey={key+(choice?':choice':'')} data={data} status={s.status} position={choice?undefined:position}
+  choice={choice?{keys:choice,onClear:()=>void c.navigate('overview')}:undefined} policy={{
     create:optimisticOwner,invite:optimisticOwner,manage:optimisticOwner,board:Boolean(navigation.catalog.board),
  }} commands={current.commands} navigation={navigation.catalog} onRefresh={()=>c.refresh(true)} onRetry={()=>void c.refresh(true)}/>;
 }
