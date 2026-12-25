@@ -501,7 +501,35 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(epoch===expected&&homePlanSeed===plan&&route==='home')emit();
  }
  function finishHomePlan(saved=false){if(route==='home'&&homePlanSeed){homePlanSeed=null;homePlanSaved=saved;emit();}}
- async function homeAction(a:TeacherHomeAction){switch(a.kind){case 'class':{if(phase!=='ready'||disposed||!scope||!guard())return;const expected=epoch,navigation=++navSerial;await Promise.allSettled(['classes','groups','students'].map(k=>readKey(k)));if(expected!==epoch||navigation!==navSerial)return;const target=classTarget(a.classId,a.classKind);if(!target)throw Error('Класс недоступен.');if(a.membershipId){const matches=a.classKind==='individual'?(cache.data.classes as TeacherClassView[]|undefined)?.some(c=>c.id===a.classId&&c.studentMembershipId===a.membershipId&&!c.isArchived):(cache.data.groups as TeacherGroupClassView[]|undefined)?.some(g=>g.id===a.classId&&!g.isArchived&&g.members.some(m=>m.membershipId===a.membershipId&&m.isApproved));if(!matches)throw Error('Класс ученика недоступен.');}return void await showFeature({kind:'class',target:{...target,tab:'summary'},membershipId:a.membershipId},'overview');}case 'create-class':if(!scope||scope.restricted)throw Error('Нет разрешения.');return void await studentAction({kind:'create-class'});case 'subscriptions':if(!scope?.financeRead)throw Error('Нет разрешения.');return void await navigate('subscriptions',true);case 'lesson':calendarDate=miniDate=a.day;return openLesson(a.id,a.day,undefined,undefined,true);case 'calendar':seed=null;calendarDate=miniDate=a.day;calendarMode='day';return void await navigate('lessons',true);case 'add-lesson':
+ async function openHomeLessonClass(id:string,day:string){
+  if(route!=='home'||phase!=='ready'||disposed||!scope||!guard())return;
+  const expected=epoch,navigation=++navSerial;
+  const [lesson]=await Promise.all([readLesson(id,day,true),...['classes','groups','students'].map(k=>readKey(k,true))]);
+  if(expected!==epoch||navigation!==navSerial||route!=='home')return;
+  if(!lesson)throw Error('Занятие недоступно.');
+  const linked=lesson.groupClassId?classTarget(lesson.groupClassId,'group'):lesson.individualClassId?classTarget(lesson.individualClassId,'individual'):null;
+  if(lesson.groupClassId||lesson.individualClassId){
+   if(!linked)throw Error('Класс недоступен.');
+   return void await showFeature({kind:'class',target:{...linked,tab:'summary'}},'overview');
+  }
+  const members=[...new Set(lesson.participants.map(p=>p.membershipId))];
+  const classes=cache.data.classes as TeacherClassView[]|undefined,groups=cache.data.groups as TeacherGroupClassView[]|undefined;
+  if(!Array.isArray(classes)||!Array.isArray(groups))throw Error('Классы недоступны.');
+  const individual=members.length===1?classes.filter(c=>c.studentMembershipId===members[0]&&!c.isArchived):[];
+  const eligibleGroups=members.length?groups.filter(g=>!g.isArchived&&members.every(id=>g.members.some(m=>m.membershipId===id&&m.isApproved))):[];
+  const matches=[...individual.map(c=>({classId:c.id,classKind:'individual' as const})),...eligibleGroups.map(g=>({classId:g.id,classKind:'group' as const}))];
+  if(matches.length===1)return void await showFeature({kind:'class',target:{...matches[0],tab:'summary'}},'overview');
+  if(members.length===1&&(cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===members[0])){
+   // Existing individual history is a safe page even if no saved individual class exists.
+   // If several real classes could match, expose the pupil's actual classes instead of guessing.
+   if(!matches.length&&!scope.restricted&&!classes.some(c=>c.studentMembershipId===members[0]))
+    return void await showFeature({kind:'class',target:{classId:members[0],classKind:'individual',legacy:true,tab:'summary'}},'overview');
+   return void await studentAction({kind:'card',membershipId:members[0],tab:'classes'});
+  }
+  // An old lesson without a stored class or uniquely matching roster still opens its exact journal.
+  return void await openLesson(id,day);
+ }
+ async function homeAction(a:TeacherHomeAction){switch(a.kind){case 'lesson-class':return openHomeLessonClass(a.id,a.day);case 'class':{if(phase!=='ready'||disposed||!scope||!guard())return;const expected=epoch,navigation=++navSerial;await Promise.allSettled(['classes','groups','students'].map(k=>readKey(k)));if(expected!==epoch||navigation!==navSerial)return;const target=classTarget(a.classId,a.classKind);if(!target)throw Error('Класс недоступен.');if(a.membershipId){const matches=a.classKind==='individual'?(cache.data.classes as TeacherClassView[]|undefined)?.some(c=>c.id===a.classId&&c.studentMembershipId===a.membershipId&&!c.isArchived):(cache.data.groups as TeacherGroupClassView[]|undefined)?.some(g=>g.id===a.classId&&!g.isArchived&&g.members.some(m=>m.membershipId===a.membershipId&&m.isApproved));if(!matches)throw Error('Класс ученика недоступен.');}return void await showFeature({kind:'class',target:{...target,tab:'summary'},membershipId:a.membershipId},'overview');}case 'create-class':if(!scope||scope.restricted)throw Error('Нет разрешения.');return void await studentAction({kind:'create-class'});case 'subscriptions':if(!scope?.financeRead)throw Error('Нет разрешения.');return void await navigate('subscriptions',true);case 'lesson':calendarDate=miniDate=a.day;return openLesson(a.id,a.day,undefined,undefined,true);case 'calendar':seed=null;calendarDate=miniDate=a.day;calendarMode='day';return void await navigate('lessons',true);case 'add-lesson':
   if(route!=='home'||phase!=='ready'||disposed||homePlanSeed||!guard())return;
   homePlanSeed=calendarDefaultPlanSeed(a.day,now().getTime());homePlanSaved=false;void loadHomePlan();return;
  case 'add-material':

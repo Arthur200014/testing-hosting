@@ -13,6 +13,7 @@ import {nativeHomeworkDeadlineStatus} from '../../../../homework-deadline.mjs';
 export type TeacherHomeAction =
  | {kind:'calendar'|'add-lesson'; day:string}
  | {kind:'lesson'; id:string; day:string}
+ | {kind:'lesson-class'; id:string; day:string}
  | {kind:'class'; classId:string; classKind:'individual'|'group'; membershipId?:string}
  | {kind:'homework'|'add-homework'|'add-material'|'create-class'|'students'|'invoices'|'overdue'|'subscriptions'}
  | {kind:'review'; key:string; assignmentId:string};
