@@ -112,6 +112,16 @@ jobs:
         run: cd platform/board-prototype && npx playwright install --with-deps chromium
       - name: Actual Excalidraw browser persistence with PostgreSQL
         run: cd platform/board-prototype && npm run editor:browser
+      - name: Personal catalogue and durable private preview
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/platform/board-prototype/node_modules/playwright
+        run: |
+          npm ci --prefix platform/frontend --no-audit --no-fund
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/boards-committed-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          (cd platform/board-prototype && npm run editor:build -- --mode hosted && node personal-board-thumbnail-browser.mjs)
+          node platform/frontend/personal-boards-browser.mjs
+          node platform/frontend/native-personal-boards-browser.mjs
       - name: CI scope regression
         run: node --test scripts/tas-ci-scope.test.mjs
 

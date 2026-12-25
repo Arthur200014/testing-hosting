@@ -227,8 +227,9 @@ try {
   // A pre-existing pupil has a teacher-maintained card and an actual class board before claiming access.
   await teacher.reload();
   await teacher.locator('#app:not([hidden])').waitFor();
-  await teacher.locator('#teacherNav [data-view="boards"]').click();
-  await teacher.locator('[data-board-cards] [data-open-class-board="'+item.id+'"]').click();
+  await teacher.locator('#teacherNav [data-view="overview"]').click();
+  await teacher.locator('[data-open-class="'+item.id+'"]').click();
+  await teacher.locator('.class-detail-banner [data-open-class-board="'+item.id+'"]').click();
   const teacherBoard = teacher.frameLocator('dialog iframe');
   await teacherBoard.locator('#status').filter({hasText:/^Сохранено$/}).waitFor({state:'attached'});
   await teacherBoard.getByTitle(/^(Прямоугольник|Rectangle)/).first().click();

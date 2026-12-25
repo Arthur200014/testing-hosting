@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdir,readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import { resolve,sep } from 'node:path';
 import { makeIntegrationFixture,teacherRows,teacherPassword } from './react-integration-fixture.mjs';
 
 const require=createRequire(import.meta.url), {chromium}=require(process.env.TAS_PLAYWRIGHT);
 const host='http://127.0.0.1:18081', foreign='http://127.0.0.1:18082', boardPath='/board-pilot/board/';
-const cabinetPath='/board-pilot/cabinet/teacher.html', release=new URL('../board-prototype/editor/dist/',import.meta.url);
+const cabinetPath='/board-pilot/cabinet/teacher.html', release=process.env.TAS_BOARD_DIST?pathToFileURL(resolve(process.env.TAS_BOARD_DIST)+sep):new URL('../board-prototype/editor/dist/',import.meta.url);
 const modeMeta='<meta name="tas-board-hosted" content="'+host+'"><meta name="tas-board-transport" content="signalr-test">';
 const fixture=await makeIntegrationFixture(), failures=[], allowedFonts=new Set(), boardRequests=[], hubCalls=[], assigned=[];
 const workspace=teacherRows.north.workspaceId, classId=teacherRows.north.classId;
@@ -96,11 +98,12 @@ try {
   await chooseSelect(settings.getByRole('combobox',{name:'Шрифты'}), 'tall');
   await chooseSelect(settings.getByRole('combobox',{name:'Отделка'}), 'marble');
   await settings.getByRole('button',{name:'Готово'}).click();
-  await page.locator('[data-cabinet-nav="boards"]').click();
+  await page.locator('[data-cabinet-nav="overview"]').click();
+  await page.getByRole('button',{name:'Открыть: '+teacherRows.north.className,exact:true}).click();
   const boardHistory=await page.evaluate(()=>history.state?.tasTeacherNav);assert.ok(boardHistory&&boardHistory.v===1);
-  const openButton=page.getByRole('button',{name:'Открыть доску: '+teacherRows.north.className});
+  const openButton=page.locator('.tas-class-detail').getByRole('button',{name:'Доска ↗',exact:true});
   await openButton.click();
-  const modal=page.getByRole('dialog',{name:'Доска класса'}), iframe=modal.locator('iframe'), back=modal.getByRole('button',{name:'Назад к доскам'});
+  const modal=page.getByRole('dialog',{name:'Доска класса'}), iframe=modal.locator('iframe'), back=modal.getByRole('button',{name:'Назад к классу'});
   await modal.waitFor();assert.deepEqual(await page.evaluate(()=>history.state?.tasTeacherNav),boardHistory);assert.ok(new URL(page.url()).hash.startsWith('#class-board='));assert.ok(await back.evaluate(n=>n===document.activeElement));
   assert.equal(await iframe.count(),1);assert.equal(await iframe.getAttribute('src'),boardPath);
   const editor=await (await iframe.elementHandle()).contentFrame();assert.ok(editor);
@@ -232,6 +235,7 @@ try {
   await back.click();await modal.waitFor({state:'detached'});assert.deepEqual(await page.evaluate(()=>history.state?.tasTeacherNav),boardHistory);assert.equal(new URL(page.url()).hash,'');
   assert.ok(await openButton.evaluate(n=>n===document.activeElement));
   assert.equal(await page.locator('dialog iframe').count(),0);
+  await page.evaluate(()=>history.back());await page.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal(new URL(page.url()).searchParams.get('tas-view'),'overview');
   await page.evaluate(()=>history.back());await page.locator('[data-tas-react-shell][data-cabinet-route="home"]').waitFor();assert.equal(new URL(page.url()).searchParams.get('tas-view'),'home');
   assert.equal(allowedFonts.size>=8,true);
   assert.deepEqual(failures,[]);assert.deepEqual(fixture.failures,[]);

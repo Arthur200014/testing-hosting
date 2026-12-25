@@ -1,7 +1,7 @@
 import { calendarReadBounds, boundedCalendarRows } from './teacher-calendar.mjs';
 export const teacherPaths = {
   profile: 'profile', profileSettings: 'profile/settings', workspaceAccess: 'workspace-access', invoices: 'tuition-invoices', classPrices: 'finance/class-prices',
-  classes: 'classes', groups: 'groups', scheduleRules: 'schedule-rules', programs: 'programs', students: 'students', lessons: 'lessons',
+  personalBoards: 'board-prototype/boards?personal=true', classes: 'classes', groups: 'groups', scheduleRules: 'schedule-rules', programs: 'programs', students: 'students', lessons: 'lessons',
   catalog: 'homework/catalog', assignments: 'homework/assignments',
   submissions: 'homework/submissions', subscriptions: 'subscriptions',
   nativeTasks: 'homework/native/tasks', nativeAssignments: 'homework/native/assignments',
@@ -57,7 +57,7 @@ export const teacherNeeds = {
   home: ['students','lessons','invoices'],
   profile: ['profile'], workspaceAccess: ['profile','workspaceAccess'],
   invoices: ['students','invoices'],
-  boards: ['classes', 'groups'],
+  boards: ['personalBoards'],
   overview: ['classes', 'groups', 'students', 'lessons', 'scheduleRules'],
   students: ['students', 'programs','classes','groups','lessons','invoices','subscriptions'],
   lessons: ['classes', 'groups', 'scheduleRules', 'students', 'programs', 'lessons', 'catalog'],

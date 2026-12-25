@@ -134,8 +134,10 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await boardCall(boardPath+'classes/individual/'+assigned+'/permit',teacher,{},404);
     const classGrant=await grant('individual',assigned,identity.membershipId);
     await t.p.locator('#refresh').click();
-    await t.p.locator('[data-open-class-board="'+assigned+'"]').waitFor();
-    assert.equal(await t.p.locator('[data-open-class-board]').count(),1);
+    assert.equal(await t.p.locator('[data-board-cards] [data-open-class-board]').count(),0);
+    await openTeacherClass(t.p,assigned);
+    await t.p.locator('.class-detail-banner [data-open-class-board="'+assigned+'"]').waitFor();
+    assert.equal(await t.p.locator('.class-detail-banner [data-open-class-board]').count(),1);
     await boardCall(boardPath+'classes/group/'+group.id+'/permit',teacher,{},404);
     await boardCall(boardPath+'lessons/'+lesson+'/permit',teacher,{},200);
     await boardCall(boardPath+'classes/individual/'+south.item.id+'/permit',teacher,{},404);
@@ -153,7 +155,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     const reopened=await openClassBoard(a,'[data-open-class-board="individual/'+assigned+'"]');
     assert.deepEqual(await converge([tf,reopened],2),saved);
     await t.p.screenshot({path:output+'/01-two-editors.png'});
-    console.log('PASS: actual restricted class board catalog, exact class permits, two editor convergence and persisted replay');
+    console.log('PASS: actual restricted class-detail board, exact class permits, two editor convergence and persisted replay');
     // Independent board metadata/share scope is checked in the real hosted API.
     const personal=randomUUID(),linked=randomUUID(),folder=randomUUID();
     await boardCall(boardPath+'boards/'+personal,teacher,{title:'SA02 personal board'},200,'PUT');
@@ -176,6 +178,9 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await t.p.locator('#refresh').click();
     await t.p.locator('[data-open-class-board="'+assigned+'"]').waitFor({state:'detached'});
     assert.deepEqual((await boardCall(boardPath+'boards',teacher)).map(x=>x.id),[personal]);
+    await t.p.locator('.nav [data-view="boards"]').click();
+    await t.p.locator('[data-board-cards] [data-open-independent-board="'+personal+'"]').waitFor();
+    assert.equal(await t.p.locator('[data-board-cards] button[data-open-class-board],[data-board-cards] [data-open-independent-board="'+linked+'"]').count(),0);
     await boardCall(pupilBoardPath+'boards/'+linked+'/permit',pupilToken,{},404);
     await draw(a,reopened,260);await converge([reopened],3);
     await closeBoard(a);

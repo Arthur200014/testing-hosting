@@ -69,7 +69,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     }
   }
 
-  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null, mountCompanion = null) {
+  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null, mountCompanion = null, onClosed = null, personalPreview = false) {
     if (!(mountCompanion ? callEnabled : enabled) || dialog || !accessToken() || !lessonId) return false;
     const display=boardDisplayContext(displayOverride??getDisplayContext({id:lessonId,classKind:classTarget,independent}),role);
     const opener = document.activeElement;
@@ -89,12 +89,12 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       editor.addEventListener('keydown', exitByShortcut, true);
       frame.contentWindow.postMessage({
         type:'tas:open-lesson-board', relay, display,
-        session:{ apiBase, accessToken:accessToken(), role, ...(classTarget ? {classId:lessonId,classKind:classTarget} : independent ? {boardId:lessonId} : {lessonId}) }
+        session:{ apiBase, accessToken:accessToken(), role, ...(classTarget ? {classId:lessonId,classKind:classTarget} : independent ? {boardId:lessonId} : {lessonId}), ...(personalPreview ? {personalPreview:true} : {}) }
       }, location.origin);
     });
 
-    let pendingExit;
-    const finishClose = () => {
+    let pendingExit, flushingPreview = false;
+    const finishClose = (maySaveLater = false) => {
       close();
       if (classTarget) history.replaceState(history.state, '', location.pathname + location.search);
       const focusTargets = [opener?.matches(openerSelector) ? opener : null,
@@ -103,14 +103,28 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         document.querySelector('[data-tas-react-shell] main')];
       focusTargets.find(node => node instanceof HTMLElement && node !== document.body &&
         !node.matches(':disabled') && node.getClientRects().length)?.focus();
+      if (typeof onClosed === 'function') onClosed(maySaveLater);
       return true;
     };
     const requestClose = () => {
-      if (pendingExit?.open) return false;
+      if (pendingExit?.open || flushingPreview) return false;
       const status = frame.contentDocument?.getElementById('status')?.textContent;
       const pendingCheck=frame.contentWindow?.__TAS_BOARD_HAS_PENDING;
       const pending=typeof pendingCheck==='function'?pendingCheck():status&&!['Сохранено','Загрузка доски','Нет доступа к занятию'].includes(status);
-      if (!pending) return finishClose();
+      if (!pending) {
+        const flush = personalPreview && frame.contentWindow?.__TAS_BOARD_FLUSH_THUMBNAIL;
+        if (typeof flush !== 'function') return finishClose();
+        flushingPreview = true;
+        const owner = dialog;
+        let timer;
+        const deadline = new Promise(resolve => {timer = setTimeout(() => resolve(false), 900);});
+        const preview = Promise.resolve().then(() => flush()).then(ok => ok === true, () => false);
+        void Promise.race([preview,deadline]).then(completed => {
+          clearTimeout(timer);
+          if (dialog === owner) finishClose(!completed);
+        });
+        return false;
+      }
       // A synced board closes immediately. Protect only actual unacknowledged edits.
       const pane = document.createElement('dialog');
       pendingExit = pane;
@@ -319,6 +333,10 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     if (opened) history.replaceState(history.state, '', '#class-board=' + kind + '/' + id);
     return opened;
   }
+  function openPersonal(id, title, sourceSelector, onClosed = null) {
+    if (role !== 'teacher' || !boardIdPattern.test(id)) return false;
+    return open(id, 'Назад к доскам', true, null, sourceSelector, {title}, null, onClosed, true);
+  }
   function restoreClass() {
     const match = /^#class-board=(individual|group)\/([0-9a-f-]{36})$/i.exec(location.hash);
     if (match) openClass(match[2], match[1]);
@@ -330,5 +348,5 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
   function closeCallWorkspace() {
     if(dialog?.classList.contains('tas-board-with-companion'))close();
   }
-  return { enabled, callEnabled, open, openCallBoard, closeCallWorkspace, openClass, restoreClass, close, updateToken };
+  return { enabled, callEnabled, open, openCallBoard, closeCallWorkspace, openClass, openPersonal, restoreClass, close, updateToken };
 }

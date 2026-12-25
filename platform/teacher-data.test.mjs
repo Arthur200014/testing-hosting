@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { teacherNeeds, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey } from './teacher-data.mjs';
+import { teacherNeeds, teacherResourcePath, teacherMutationKeys, invalidateTeacherData, invalidateTeacherKeys, loadTeacherKey } from './teacher-data.mjs';
 
 const freshState = () => ({ data: {}, loadedAt: {}, inflight: {}, generation: 0 });
 
@@ -222,21 +222,29 @@ test('published cabinet entry keeps share links and uses the hosted same-origin 
   }
 });
 
-test('board catalog has one entry per class across multiple lessons', async () => {
-  const {classBoardEntries, renderBoardCards} = await import('./board-catalog-ui.mjs');
-  const entries = classBoardEntries({
-    classes:[{id:'class-a',title:'Class A'},{id:'closed',title:'Archived',isArchived:true}],
-    groups:[{id:'group-b',title:'Group B'}],
-    boardRecords:[{id:'standalone',title:'Standalone'},{id:'lesson-board',lessonId:'lesson-1',title:'Lesson board'}],
-    lessons:[{id:'lesson-1',individualClassId:'class-a'},{id:'lesson-2',individualClassId:'class-a'},
-      {id:'lesson-3',groupClassId:'group-b'}]
-  });
-  assert.equal(entries.length, 2);
-  assert.deepEqual(entries.map(x => [x.classId,x.kind]), [['class-a','individual'],['group-b','group']]);
-  const cards = renderBoardCards(entries, {search:''}, String);
-  assert.deepEqual(teacherNeeds.boards, ['classes','groups']);
-  assert.equal((cards.match(/data-open-class-board=/g) || []).length, 2);
-  assert.doesNotMatch(cards, /data-open-(?:independent|lesson)-board=|Archived|Standalone|Lesson board/);
+test('board catalog lists only standalone owner records with true preview and modification time', async () => {
+  const {personalBoardEntries,renderBoardCards}=await import('./board-catalog-ui.mjs');
+  const id=n=>`11111111-1111-4111-8111-11111111111${n}`;
+  const base={individualClassId:null,groupClassId:null,lessonId:null,hasPreview:false,updatedAt:'2026-12-25T10:00:00Z'};
+  const entries=personalBoardEntries([
+    {...base,id:id(1),title:'Ранние заметки',updatedAt:'2026-12-24T10:00:00Z'},
+    {...base,id:id(2),title:'Личная доска',hasPreview:true},
+    {...base,id:id(3),title:'Доска класса',individualClassId:id(7)},
+    {...base,id:id(4),title:'Доска группы',groupClassId:id(8)},
+    {...base,id:id(5),title:'Доска занятия',lessonId:id(9)},
+    {id:id(6),title:'Неясное назначение'},
+  ]);
+  assert.deepEqual(entries.map(row=>row.id),[id(2),id(1)]);
+  const cards=renderBoardCards(entries,{search:''},String);
+  assert.deepEqual(teacherNeeds.boards,['personalBoards']);
+  assert.equal(teacherResourcePath('personalBoards'),'board-prototype/boards?personal=true');
+  assert.equal((cards.match(/data-open-independent-board=/g)||[]).length,2);
+  assert.equal((cards.match(/data-personal-board-preview=/g)||[]).length,1);
+  assert.match(cards,/<time datetime="2026-12-25T10:00:00.000Z">Изменено /);
+  assert.doesNotMatch(cards,/data-open-(?:class|lesson)-board=|Доска класса|Доска группы|Доска занятия|Неясное назначение/);
+  const filtered=renderBoardCards(entries,{search:'ранние'},String);
+  assert.match(filtered,/Ранние заметки/);
+  assert.doesNotMatch(filtered,/Личная доска|data-personal-board-preview/);
 });
 
 test('browser session restores once and ignores a late response after logout', async () => {
