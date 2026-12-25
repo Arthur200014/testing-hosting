@@ -381,6 +381,31 @@ async function classCatalogPass(){
   report.push('Class Catalog: two filters, only class count, no legacy learners/stats/tabs, mobile widths, exact detail, no writes');
  }finally{await context?.close();await isolated.close();}
 }
+async function homeLegacyPass(){
+ const isolated=await makeIntegrationFixture({homeLegacy:true});let context;
+ try{
+  const t=await tab(isolated);context=t.context;const page=t.page;await enterOwner(page,isolated);
+  await goto(page,'home');const agenda=home(page).getByRole('region',{name:'Расписание',exact:true});
+  await agenda.getByRole('button',{name:'К классу',exact:true}).nth(3).waitFor();
+  const classRows=agenda.locator('.tas-home-lesson-row');
+  assert.equal(await classRows.count(),4);
+  assert.doesNotMatch(await agenda.innerText(),/Ученики: 1/);
+  const cta=i=>classRows.nth(i).getByRole('button',{name:'К классу',exact:true});
+  // First: old unlinked lesson for the learner with one approved group.
+  await cta(0).click();await page.locator('.tas-class-detail').getByRole('heading',{name:'Fixture Group',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Назад на главную',exact:true}).click();
+  await cta(1).waitFor();await cta(1).click();
+  // The learner belongs to two possible classes. Never open the wrong one.
+  await page.locator('[data-tas-react-students]').getByRole('heading',{name:teacherRows.north.pupil,exact:true}).waitFor();
+  await goto(page,'home');await cta(2).waitFor();await cta(2).click();
+  await page.locator('[data-tas-legacy-pupil]').getByRole('heading',{name:'Fixture Unlinked Pupil',exact:true}).waitFor();
+  await goto(page,'home');await cta(3).waitFor();await cta(3).click();
+  await page.locator('.tas-class-detail').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
+  assert.equal(isolated.requests.filter(r=>r.path==='teacher/classes'&&r.method==='POST').length,0);
+  assert.deepEqual(isolated.failures,[]);
+  report.push('Home: four light row buttons, classless group, ambiguous pupil class picker, original individual history and saved individual class; no writes');
+ }catch(error){console.error('Home legacy fixture diagnostics:',isolated.failures,isolated.requests.slice(-8).map(x=>[x.method,x.path]));throw error;}finally{await context?.close();await isolated.close();}
+}
 async function legacyPupilPass(){
  const isolated=await makeIntegrationFixture({legacyPupil:true});let context;
  try{
@@ -519,11 +544,12 @@ try{
  const scenarioFailures=[];
  const run=async(name,scenario)=>{try{await scenario();}catch(error){scenarioFailures.push(new Error(name+': '+String(error?.message||error)));}};
  const cases=new Set((process.env.TAS_QA_CASES||'teacher,student,invite-first,fallback').split(','));
- assert.ok(cases.size&&[...cases].every(k=>['teacher','teacher-remaining','student','fallback','legacy-pupil','library-assign','class-statistics','invite-first'].includes(k)));
+ assert.ok(cases.size&&[...cases].every(k=>['teacher','teacher-remaining','student','fallback','legacy-pupil','library-assign','class-statistics','invite-first','home-legacy'].includes(k)));
  if(cases.has('library-assign'))await run('Library native assignment targets',async()=>{const t=await tab();try{await libraryAssignPass(t.page);}finally{await t.context.close();}});
  if(cases.has('class-statistics'))await run('Class Catalog',classCatalogPass);
  if(cases.has('teacher'))await run('Teacher canonical',async()=>{const teacher=await tab();try{await teacherPass(teacher.page);}finally{await teacher.context.close();}});
  if(cases.has('teacher-remaining'))await run('Teacher classes/results and role boundary',async()=>{const teacher=await tab();try{await teacherRemaining(teacher.page);}finally{await teacher.context.close();}});
+ if(cases.has('home-legacy'))await run('Home class navigation for unlinked lessons',homeLegacyPass);
  if(cases.has('legacy-pupil'))await run('Legacy learner native actions',legacyPupilPass);
  if(cases.has('student'))await run('Student canonical',async()=>{const pupil=await tab();try{await pupilPass(pupil.page);}finally{await pupil.context.close();}});
  if(cases.has('invite-first'))await run('Unclaimed individual invitation',inviteFirstPupilPass);

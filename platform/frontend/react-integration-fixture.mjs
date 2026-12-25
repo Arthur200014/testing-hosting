@@ -85,7 +85,7 @@ async function requestBody(req){
  return chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};
 }
 function receipt(type){return {items:[],total:0,page:0,pageSize:20,...type};}
-export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null,interactiveLibrary=false,unclaimedIndividual=false}={}){
+export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null,interactiveLibrary=false,unclaimedIndividual=false,homeLegacy=false}={}){
  const manifest=JSON.parse(await readFile(join(dist,'react-cabinets.manifest.json'),'utf8'));
  const files=new Map(manifest.files.map(row=>[row.fileName,row]));
  assert.ok(files.has('teacher-react.mjs')&&files.has('student-react.mjs'));
@@ -106,6 +106,8 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
  let nextClass=200;
  const details=new Map(),savedLessons=new Map();
  const legacyLesson={...lessonFor({...north,memberId:groupMateId,lessonId:uuid(9991)},false,false),title:'Fixture legacy lesson',individualClassId:null,groupClassId:null,completedAt:dayText(day),lessonAt:dayText(shiftCalendarDay(day,-14))};
+ const orphanId=uuid(9981);
+ const homeLegacyRows=[{id:uuid(9982),memberId:groupMateId},{id:uuid(9983),memberId:north.memberId},{id:uuid(9984),memberId:orphanId}].map((r,i)=>({...lessonFor({...north,memberId:r.memberId,lessonId:r.id},false,false),individualClassId:null,groupClassId:null,lessonAt:day+'T0'+(i+6)+':00:00+03:00'}));
  const [year,month]=day.split('-').map(Number);
  const prior=new Date(Date.UTC(year,month-2,10,12)).toISOString().slice(0,10);
  const priorLesson={...lessonFor(north,false,false),id:uuid(9993),title:'Fixture group statistics',lessonAt:dayText(prior),individualClassId:null,
@@ -117,7 +119,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
   deadlineAt:dayText(shiftCalendarDay(prior,1)),submittedAt:i?null:dayText(prior),answer:i?null:'Fixture math response'}));
  const contextWork=[];
  const lessonsFor=teacher=>[lessonFor(teacher,false,updated),lessonFor(teacher,true,updated),
-  ...(legacyPupil&&teacher.side==='north'?[legacyLesson]:[]),...(classStatistics&&teacher.side==='north'?[priorLesson]:[])].map(row=>savedLessons.get(row.id)||row);
+  ...(homeLegacy&&teacher.side==='north'?homeLegacyRows:[]),...(legacyPupil&&teacher.side==='north'?[legacyLesson]:[]),...(classStatistics&&teacher.side==='north'?[priorLesson]:[])].map(row=>savedLessons.get(row.id)||row);
  const server=createServer(async(req,res)=>{
   let record;
   try{
@@ -209,7 +211,7 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
        assert.equal(teacher.role,'owner');return reply(res,200,{members:[{id:uuid(81),email:'owner@example.invalid',role:'owner',isActive:true}],invitations:[]});
       }
       if(name==='teacher/students'){
-       const rows=[pupilFor(teacher),...(teacher.side==='north'?[pupilFor({...teacher,memberId:groupMateId,pupil:'Fixture Group Pupil'})]:[])];
+       const rows=[pupilFor(teacher),...(teacher.side==='north'?[pupilFor({...teacher,memberId:groupMateId,pupil:'Fixture Group Pupil'}),...(homeLegacy?[pupilFor({...teacher,memberId:orphanId,pupil:'Fixture Unlinked Pupil'})]:[])]:[])];
        return reply(res,200,url.searchParams.get('summary')==='dashboard'?rows.map(({membershipId,studentName})=>({membershipId,studentName})):rows);
       }
       if(name==='teacher/subscriptions'&&url.searchParams.get('summary')==='dashboard')return reply(res,200,{total:teacher.side==='north'?1:0,unknown:0,items:teacher.side==='north'?[{membershipId:teacher.memberId,name:teacher.pupil,remaining:0,classId:teacher.classId,classKind:'individual'}]:[]});

@@ -50,7 +50,7 @@ try {
  const review=page.getByRole('region',{name:'Работы на проверку',exact:true});
  const table=page.getByRole('region',{name:'Кто сдал домашку',exact:true});
  const payment=page.getByRole('region',{name:'Кто должен оплатить',exact:true});await payment.getByText('Абонемент исчерпан',{exact:true}).waitFor();
- assert.match(await page.getByRole('heading',{level:1}).innerText(),/Добрый день, Учитель Тест!/);assert.doesNotMatch(await agenda.innerText(),/Ближайш|Запланирован|Ожидает завершения|По расписанию|Завершён/);assert.match(await agenda.innerText(),/Ученики: 1/);
+ assert.match(await page.getByRole('heading',{level:1}).innerText(),/Добрый день, Учитель Тест!/);assert.doesNotMatch(await agenda.innerText(),/Ближайш|Запланирован|Ожидает завершения|По расписанию|Завершён/);assert.doesNotMatch(await agenda.innerText(),/Ученики: 1/);
  assert.equal(await page.locator('img').count(),0);
  assert.equal(await page.getByText('Не показывать тему',{exact:true}).count(),0);
  assert.equal(await review.getByText('Не проверять оцененный ноль').count(),0,'graded zero must not enter the review queue');
@@ -61,9 +61,9 @@ try {
  assert.equal(await agenda.getByRole('region',{name:'Выбранное занятие'}).locator('[data-home-action=class][data-home-class=class-a]').count(),1);
  const classCTA=agenda.getByRole('region',{name:'Выбранное занятие'}).getByRole('button',{name:'К классу',exact:true});
  assert.equal(await classCTA.getAttribute('data-home-class'),'class-a');
- await agenda.locator('[data-home-select=missed]').locator('..').getByRole('button',{name:'К классу',exact:true}).waitFor();
- assert.equal(await agenda.getByRole('button',{name:'К классу',exact:true}).count(),4,'linked rows have an inline class control, one safe legacy fallback');
- assert.equal(await agenda.locator('[data-home-select=past]').locator('..').getByRole('button',{name:'К классу',exact:true}).count(),0,'ambiguous active class never guessed');
+ await agenda.locator('[data-home-select=missed]').locator('..').locator('[data-home-class=class-a]').waitFor();
+ assert.equal(await agenda.getByRole('button',{name:'К классу',exact:true}).count(),5,'every row has a class control');
+ assert.equal(await agenda.locator('[data-home-select=past]').locator('..').getByRole('button',{name:'К классу',exact:true}).count(),1,'ambiguous legacy row offers class navigation rather than hiding control');
  assert.equal(await agenda.getByRole('button',{name:/Открыть занятие|Открыть класс/}).count(),0);
  assert.equal(await agenda.locator('[data-home-action=lesson]').count(),0,'a classless lesson is reached through the mark lesson shortcut');
  const strip=page.locator('[data-home-action=add-homework],[data-home-action=mark-lesson],[data-home-action=add-lesson],[data-home-action=create-class]');
@@ -99,6 +99,7 @@ try {
  for(const width of [320,390,768,1440]){
    await page.setViewportSize({width,height:844});
    assert.equal(await agenda.locator('[data-home-select]').count(),5,'all lesson rows visible at '+width);
+   assert.ok(await agenda.locator('.tas-home-lesson-row').evaluateAll(rows=>rows.every(r=>{const b=r.querySelector('button.tas-home-primary'),s=r.querySelector('.tas-home-select');return b&&b.dataset.tasButton==='primary'&&b.getBoundingClientRect().left>=s.getBoundingClientRect().right-1&&b.getBoundingClientRect().height>=43.5})));
    assert.equal(await page.locator('[data-home-mobile-selected]').count(),0,'no duplicate mobile lesson strip');
    const geometry=await page.evaluate(()=>{
     const rect=sel=>document.querySelector(sel).getBoundingClientRect().toJSON();
@@ -128,7 +129,7 @@ try {
  await cta.click();assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'class',classId:'class-a',classKind:'individual'});
  const past=agenda.locator('[data-home-select=past]');await past.focus();await page.keyboard.press('Enter');
  assert.equal(await past.getAttribute('aria-pressed'),'true');assert.equal(await past.evaluate(el=>el===document.activeElement),true);
- assert.equal(await past.locator('..').getByRole('button',{name:'К классу',exact:true}).count(),0);
+ const legacyCTA=past.locator('..').getByRole('button',{name:'К классу',exact:true});assert.equal(await legacyCTA.count(),1);await legacyCTA.click();assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'lesson-class',id:'past',day:'2030-06-02'});
  await page.getByRole('button',{name:'Отметить урок',exact:true}).click();
  assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'lesson',id:'past',day:'2030-06-02'});
  await page.goto('http://127.0.0.1:'+server.address().port+'/?first-run');
