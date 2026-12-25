@@ -161,11 +161,11 @@ function cachedDetails(s:TeacherSnapshot,target:{classId:string;classKind:'group
   homework:homework?{key:target.classKind+':'+target.classId,rows:homework}:undefined};
 }
 function useCanonicalGuard(c:TeacherCabinetController){
- const busy=useRef(false),dirty=useRef(false);
+ const busy=useRef(false);
  useEffect(()=>{
-  return c.registerLeaveGuard(()=>!busy.current&&(!dirty.current||window.confirm('Выйти без сохранения изменений класса?')));
+  return c.registerLeaveGuard(()=>!busy.current);
  },[c]);
- return {onBusyChange:(value:boolean)=>{busy.current=value;},onDirtyChange:(value:boolean)=>{dirty.current=value;}};
+ return {onBusyChange:(value:boolean)=>{busy.current=value;}};
 }
 function ClassCreation({s,c,data,preselect,onSaved}:{s:TeacherSnapshot;c:TeacherCabinetController;data:ClassesData;preselect?:string;onSaved:(r:SavedClass)=>void}){
  const close=()=>void c.navigate('overview').catch(()=>{});

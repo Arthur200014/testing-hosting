@@ -42,11 +42,11 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const [tab,setTab]=useState<ClassDetailTab>(validTab(initialTab)),[opened,setOpened]=useState<Open>(null);
  const [overlay,setOverlay]=useState<SavedClass|null>(null),[notice,setNotice]=useState(''),[revision,setRevision]=useState(0);
  const busyRef=useRef(false),dirtyRef=useRef(false);
- useEffect(()=>{const next=validTab(initialTab);if(!dirtyRef.current&&!busyRef.current)setTab(next);},[initialTab]);
+ useEffect(()=>{if(!busyRef.current){setTab(validTab(initialTab));setOpened(null);}},[initialTab]);
  const form:FormControl={
   dirty(value){if(value!==dirtyRef.current){dirtyRef.current=value;onDirtyChange?.(value);}},
   busy(value){if(value!==busyRef.current){busyRef.current=value;onBusyChange?.(value);}},
-  discard(){if(busyRef.current)return false;if(dirtyRef.current&&!window.confirm('Выйти без сохранения изменений?'))return false;form.dirty(false);return true;},
+  discard(){if(busyRef.current)return false;form.dirty(false);return true;},
  };
  useEffect(()=>()=>{if(dirtyRef.current)onDirtyChange?.(false);if(busyRef.current)onBusyChange?.(false);},[]);
  const writer=useWrite(form.busy);

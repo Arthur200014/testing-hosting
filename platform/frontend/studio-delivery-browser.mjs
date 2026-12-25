@@ -23,8 +23,8 @@ const published={schemaVersion:1,title,pages:[{id:'p0',blocks:[
 const studentDocument={schemaVersion:1,title,pages:[{id:'p0',blocks:[
  ...published.pages[0].blocks.slice(0,2),{id:numericBlock,type:'numeric-question',version:1,config:{prompt:question}}
 ]}]};
-const assignments=new Map(),reads=[],writes=[],bad=[],errors=[];
-let revision=0,latest=1,attempt=null, browser;
+const assignments=new Map(),reads=[],writes=[],bad=[],errors=[],nativeDialogs=[];
+let revision=0,latest=1,attempt=null, browser, failDraft=false, previousDraft=null;
 const clone=x=>structuredClone(x);
 const lessonRoot='teacher/studio/lessons';
 const teacherRoot='teacher/studio/assignments';
@@ -83,6 +83,8 @@ async function dispatch(route){
     assert.equal(body.expectedRevision,revision);assert.equal(typeof body.submit,'boolean');
     assert.deepEqual(body.answers,[{blockId:numericBlock,value:1}]);
     assert.notEqual(attempt?.status,'submitted','client must never change finalized attempt');
+    if(failDraft){failDraft=false;previousDraft=body;return reply(503,{code:'temporary'});}
+    if(previousDraft){assert.deepEqual(body,previousDraft,'retry keeps operation ID, revision and identical answer after reopening');previousDraft=null;}
     attempt={id:attemptId,revision:++revision,status:body.submit?'submitted':'draft',answers:clone(body.answers),submittedAt:body.submit?date:null,points:body.submit?1:null,maxPoints:body.submit?1:null};
     writes.push({path,method,body});return reply(200,clone(attempt));
    }
@@ -97,7 +99,7 @@ async function makeContext(role,viewport){
  return browserContext;
 }
 async function sign(ctx,role){
- const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));
+ const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));p.on('dialog',d=>{nativeDialogs.push(d.type());void d.dismiss();});
  await p.goto(f.url+role+'.html');
  const retry=p.getByRole('button',{name:'Повторить',exact:true});const ready=p.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]');
  await ready.or(retry).first().waitFor();if(await retry.isVisible())await retry.click();await ready.waitFor();return p;
@@ -148,7 +150,18 @@ try{
  await detail.getByRole('alert').getByText(/Проверьте числовой ответ/).waitFor();
  assert.equal(writes.length,1,'malformed draft does not reach network');
  await answer.fill('1,0');
- const draft=await send(p,'POST',path=>path===pupilRoot+'/'+assignment.id+'/attempt',()=>button(detail,'Сохранить ответы').click());
+ await button(detail,'К списку уроков').click();
+ await button(p,'Открыть: '+title).click();
+ assert.equal(await answer.inputValue(),'1,0','unsent answer survives leaving without confirmation');
+ assert.equal(writes.length,1,'returning does not save an unsent answer');
+ failDraft=true;
+ const draftPath=pupilRoot+'/'+assignment.id+'/attempt';
+ const [failure]=await Promise.all([p.waitForResponse(r=>r.request().method()==='POST'&&relative(new URL(r.url()))===draftPath),button(detail,'Сохранить ответы').click()]);
+ assert.equal(failure.status(),503);
+ await detail.getByRole('alert').getByText(/Сервер не подтвердил сохранение/).waitFor();
+ await button(detail,'К списку уроков').click();await button(p,'Открыть: '+title).click();
+ assert.equal(await answer.inputValue(),'1,0','unconfirmed answer survives leaving and reopening');
+ const draft=await send(p,'POST',path=>path===draftPath,()=>button(detail,'Повторить сохранение').click());
  assert.equal(draft.status,'draft');assert.equal(draft.revision,1);assert.equal(draft.points,null);
  await detail.getByText('Ответы сохранены.',{exact:true}).waitFor();
  assert.equal(writes.length,2);
@@ -177,8 +190,8 @@ try{
  const sizes=await detail.evaluate(el=>({page:document.documentElement.clientWidth,body:document.body.scrollWidth,detail:el.scrollWidth}));
  assert(sizes.body<=sizes.page+1,JSON.stringify(sizes));
  assert.equal(reads.filter(r=>r.side==='student'&&r.path.startsWith('teacher/')).length,0);
- assert.equal(reads.filter(r=>r.side==='student'&&r.path.endsWith('/'+assignment.id)).length,3);
+ assert.equal(reads.filter(r=>r.side==='student'&&r.path.endsWith('/'+assignment.id)).length,5);
  assert.deepEqual(f.requests.filter(r=>!['GET','HEAD'].includes(r.method)&&!r.path.includes('sessions')),[],'no legacy/gradebook mutations');
- assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);
+ assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(nativeDialogs,[]);assert.deepEqual(f.failures,[]);
  console.log('PASS Studio personal delivery: explicit V1 teacher assignment; real learner graph; draft/reopen, submit and authoritative final score; newer publication does not change pinned lesson; no teacher scoring fields / no gradebook writes; 390px. HTTP fixture.');
 }finally{await browser?.close();await f.close();}

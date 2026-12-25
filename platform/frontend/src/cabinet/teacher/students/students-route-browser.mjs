@@ -34,15 +34,20 @@ const server=createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
- const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>{errors.push(String(e));console.error(e.stack)});
+ const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5000);const errors=[],dialogs=[];page.on('pageerror',e=>{errors.push(String(e));console.error(e.stack)});page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.getByLabel('Поиск учеников и групп').fill('Анна');
  await page.getByRole('button',{name:'Открыть карточку'}).first().click();
  await page.getByText('100% среди занятий',{exact:false}).waitFor();assert.equal(await page.getByText('Чужое занятие',{exact:true}).count(),0);
+ const archived=page.getByRole('dialog',{name:'Архивировать обучение?',exact:true});
+ await page.getByRole('button',{name:'В архив',exact:true}).click();await archived.waitFor();
+ assert(await archived.getByRole('button',{name:'Отмена',exact:true}).evaluate(el=>el===document.activeElement));
+ await archived.getByRole('button',{name:'Отмена',exact:true}).click();await archived.waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>window.actions.filter(a=>a.kind==='archive').length),0);
  await page.getByRole('button',{name:'Редактировать профиль'}).click();
  const modal=page.getByRole('dialog',{name:'Редактирование ученика'});
  await modal.getByLabel('Имя ученика').fill('Отмена');
- page.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'Отмена'}).click();await modal.waitFor({state:'hidden'});
+ await modal.getByRole('button',{name:'Отмена'}).click();await modal.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.calls.length),0);
  await page.getByRole('button',{name:'Редактировать профиль'}).click();
  await modal.getByLabel('Имя ученика').fill('Анна новая');
@@ -60,6 +65,6 @@ try{
  await page.evaluate(()=>window.restrict());await page.getByRole('button',{name:'Редактировать профиль'}).waitFor({state:'hidden'});
  assert.equal(await page.getByRole('button',{name:'Обратная связь',exact:true}).count(),0);
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- assert.deepEqual(errors,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);
  console.log('PASS: offline synthetic roster filter, scoped membership attendance with unknown excluded, profile cancel/optimistic retry same payload, native work scoped to selected membership, score 0, restricted profile/feedback gate, 320px layout. No Classes mutation or denied scenario.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

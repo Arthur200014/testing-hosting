@@ -66,7 +66,7 @@ function Confirmation({item,close}:{item:Confirm;close:()=>void}){
 function ScopedProfile({controller,initialTab,shellNavigation}:{controller:TeacherProfileHost;initialTab:Tab;shellNavigation?:boolean}){
   const host=useRef(controller);host.current=controller;
   const [tab,setTab]=useState<Tab>((initialTab==='team'||initialTab==='usage')&&controller.role!=='owner'?'personal':initialTab);
-  const mounted=useRef(true),operation=useRef(false),dirtyNow=useRef(false);
+  const mounted=useRef(true),operation=useRef(false);
   const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false);
   const [notice,setNotice]=useState<Notice|null>(null),[confirm,setConfirm]=useState<Confirm|null>(null);
   const [invitation,setInvitation]=useState<NewInvitation|null>(null),[formKey,resetForm]=useState(0);
@@ -78,11 +78,8 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   const [settings,readSettings]=useResource<Settings>(tab==='reminders'||tab==='payment',SETTINGS,host);
   const [team,readTeam]=useResource<WorkspaceAccess>(canOwn&&tab==='team',TEAM,host);
   const activeResource=tab==='team'?team:tab==='reminders'||tab==='payment'?settings:account;useReadReveal(activeResource.value?'ready':activeResource.phase,workRef,tab);
-  function touch(value:boolean){dirtyNow.current=value;setDirty(value);}
-  function guard(){
-    if(operation.current)return false;
-    return !dirtyNow.current||window.confirm('Отменить несохранённый ввод?');
-  }
+  function touch(value:boolean){setDirty(value);}
+  function guard(){return !operation.current;}
   useEffect(()=>{
     mounted.current=true;
     const unregister=host.current.registerDepartureGuard?.(guard);
@@ -90,12 +87,8 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   },[controller.registerDepartureGuard]);
   function leave(next:Tab){
     if(tab===next||((next==='team'||next==='usage')&&!canOwn)||operation.current)return;
-    const change=()=>{
-      setNotice(null);setInvitation(null);touch(false);resetForm(k=>k+1);setTab(next);
-      requestAnimationFrame(()=>heading.current?.focus());
-    };
-    if(dirtyNow.current)setConfirm({question:'Отменить несохранённый ввод?',label:'Перейти без сохранения',accept:change});
-    else change();
+    setNotice(null);setInvitation(null);touch(false);resetForm(k=>k+1);setTab(next);
+    requestAnimationFrame(()=>heading.current?.focus());
   }
   function finishEditing(){touch(false);resetForm(k=>k+1);}
   function showError(text:string){setNotice({error:true,text});}

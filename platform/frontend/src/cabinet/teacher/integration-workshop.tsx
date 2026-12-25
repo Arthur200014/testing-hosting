@@ -106,13 +106,18 @@ function LessonMaterials({record,host,scope}:{record:JournalRecord;host:TeacherC
  const [selected,setSelected]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
  const allowed=Boolean(record.context.classId&&!record.context.isArchived&&record.context.canEditResults);
  const life=useRef(false),pending=useRef(false),operation=useRef<string|null>(null);
- useLeaveGuard(host.registerLeaveGuard,()=>!pending.current&&(!selected||window.confirm(uncertain?'Прикрепление не подтверждено. Выйти и проверить материалы?':'Отменить прикрепление материала?')));
+ useLeaveGuard(host.registerLeaveGuard,()=>!pending.current);
  async function load(){
    try{
     ensureScope(host,scope);const [linked,available]=await Promise.all([host.featureRequest('lesson-materials'),allowed?host.featureRequest('materials'):Promise.resolve([])]);
     ensureScope(host,scope);
     if(!Array.isArray(linked)||!Array.isArray(available))throw Error('Некорректный список');
-    if(life.current){setRows(list<TeacherLessonMaterialView>(linked).filter(x=>x?.lessonId===lessonId));setCatalog(list<TeacherMaterialView>(available).filter(x=>x?.canReuse===true));setError('');}
+    if(life.current){
+     const latest=list<TeacherLessonMaterialView>(linked).filter(x=>x?.lessonId===lessonId);
+     setRows(latest);setCatalog(list<TeacherMaterialView>(available).filter(x=>x?.canReuse===true));
+     if(uncertain&&latest.some(row=>row.materialId===selected)){setSelected('');setUncertain(false);operation.current=null;setNotice('Материал прикреплён.');}
+     setError('');
+    }
    }catch{if(life.current)setError('Не удалось загрузить материалы.')};
  }
  useEffect(()=>{life.current=true;void load();return()=>{life.current=false;};},[host,scope,lessonId,allowed]);
@@ -127,7 +132,7 @@ function LessonMaterials({record,host,scope}:{record:JournalRecord;host:TeacherC
    ensureScope(host,scope);
    host.invalidate(['lessonMaterialLinks']);
    if(life.current){setSelected('');setUncertain(false);operation.current=null;setNotice('Материал прикреплён.');await load();}
-  }catch(cause){if(life.current){const retry=(cause as {retrySameRequest?:boolean}).retrySameRequest===true;setUncertain(retry);setError(retry?'Не удалось подтвердить прикрепление. Повторите с тем же материалом.':'Не удалось прикрепить материал.');}}
+  }catch(cause){if(life.current){const retry=(cause as {retrySameRequest?:boolean}).retrySameRequest===true;setUncertain(retry);setError(retry?'Не удалось подтвердить прикрепление. Обновите список или повторите с тем же материалом.':'Не удалось прикрепить материал.');}}
   finally{pending.current=false;if(life.current)setBusy(false);}
  }
  function safeLink(raw:string){try{const url=new URL(raw);return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password?url.href:null;}catch{return null;}}

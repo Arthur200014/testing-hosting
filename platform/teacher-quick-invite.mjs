@@ -1,5 +1,5 @@
 // A link is a one-time display, not part of the class model, URL query or browser storage.
-export function createQuickInvite({ api, state, motion, changed }) {
+export function createQuickInvite({ api, state, motion, approveWrite, changed }) {
   const $ = id => document.getElementById(id);
   const dialog = $('quickInviteDialog');
   const url = $('quickInviteUrl');
@@ -126,7 +126,8 @@ export function createQuickInvite({ api, state, motion, changed }) {
   revoke.addEventListener('click', async () => {
     const current = active;
     if (writing || !current?.membershipId || current.generation !== state.generation || state.restrictedPilot) return;
-    if (!confirm('Отозвать личную ссылку этого ученика? Общая ссылка группы останется прежней.')) return;
+    if (!await approveWrite(revoke,'Отозвать личную ссылку?','Общая ссылка группы останется прежней.','Отозвать') ||
+        writing || current !== active || !dialog.open || current.generation !== state.generation || state.restrictedPilot) return;
     writing = true;
     revoke.disabled = copy.disabled = replace.disabled = true;
     try {

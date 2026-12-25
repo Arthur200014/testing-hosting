@@ -202,7 +202,7 @@ try{
  ready(d);await refresh().click();await use().waitFor();await use().click();assert.equal(await score().inputValue(),'100');
  staleD=true;const denied=await grade(d);assert.equal(denied.status(),409);assert.equal((await denied.json()).title,'{ code = evaluation_not_ready }');await drawer.getByRole('alert').waitFor();
  assert.equal(d.scorePercent,null);assert.equal(gradeRequests.size,2);expectReport(38,46);
- p.once('dialog',dialog=>dialog.accept());await close();
+ await close();
  // An unpinned legacy native submission remains manually gradable; no AI request.
  await open(manual);await drawer.getByText(/нет закреплённых критериев/i).waitFor();assert.equal(await request().count(),0);await score().fill('40');const gm=await grade(manual);assert.ok(gm.ok());await drawer.getByText('Оценка сохранена.',{exact:true}).waitFor();
  assert.equal(gradeRequests.size,3);assert.equal(evaluationWrites(manual).length,0);expectReport(39,47);await close();

@@ -517,3 +517,22 @@ body:is(.teacher-cabinet,.student-cabinet) :is(input,select,textarea):where(:not
 .teacher-cabinet #content :is(.class-text-link,.text-button,.link){color:#7957d5}
 .teacher-cabinet #content .card:not(.class-card) {padding:24px}
 @media(max-width:760px){.teacher-cabinet #content .card:not(.class-card){padding:16px}}
+
+.tas-write-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: clamp(18px, 5vw, 26px);
+  border: 1px solid var(--tas-line);
+  border-radius: var(--tas-radius-panel);
+  color: var(--tas-ink);
+  background: var(--tas-surface);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.tas-write-dialog::backdrop { background: rgb(16 19 31 / .55); }
+.tas-write-dialog h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.tas-write-dialog p { margin: 0 0 20px; color: var(--tas-muted); }
+.tas-write-dialog form { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.tas-write-dialog button { min-height: 44px; }

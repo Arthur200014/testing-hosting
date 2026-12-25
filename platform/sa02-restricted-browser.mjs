@@ -353,11 +353,11 @@ try{
   const fileLink=(await call('teacher/class-materials',teacher.accessToken)).find(x=>x.materialId===uploaded.id);
   await page.locator('[data-material-menu] summary').click();
   assert.equal(await page.locator('#libraryDeleteForm button').isDisabled(),true);
-  page.once('dialog',d=>d.accept());
   await page.locator('[data-library-unlink="class:'+fileLink.id+'"]').click();
+  await page.locator('#tasWriteDialog[open] [data-tas-write-apply]').click();
   await page.locator('[data-material-binding="class:'+fileLink.id+'"]').waitFor({state:'detached'});
-  page.once('dialog',d=>d.accept());
   await page.locator('#libraryDeleteForm button').click();
+  await page.locator('#tasWriteDialog[open] [data-tas-write-apply]').click();
   await page.locator('[data-library-entry="material:'+uploaded.id+'"]').waitFor({state:'detached'});
   assert.equal((await fetch(api+'/api/v1/teacher/files/'+uploaded.fileId+'/content',{headers:{Authorization:'Bearer '+teacher.accessToken}})).status,404);
   await page.screenshot({path:output+'/10-library-ownership.png'});

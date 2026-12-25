@@ -33,6 +33,14 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const page = await browser.newPage({ viewport: { width: 1348, height: 926 }, deviceScaleFactor: 1, timezoneId:'America/Los_Angeles' });
 await page.clock.install({time:new Date()});
 page.on('pageerror', error => console.error('UI PAGE ERROR:', error.stack));
+const nativeDialogs=[];
+page.on('dialog',async dialog=>{nativeDialogs.push(dialog.type());await dialog.dismiss();});
+const decideWrite=async approve=>{
+  const pane=page.locator('#tasWriteDialog[open]');
+  await pane.waitFor();
+  await pane.locator(approve?'[data-tas-write-apply]':'[data-tas-write-cancel]').click();
+  await pane.waitFor({state:'hidden'});
+};
 let unexpectedWrites = 0;
 let classWrites = 0;
 let classEdits = 0;
@@ -433,12 +441,9 @@ try {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: output + '/31_class_edit.png' });
   await edit.locator('[name="title"]').fill('Не сохранять');
-  page.once('dialog', dialog => dialog.dismiss());
   await page.locator('[data-cancel-class-edit]').click();
-  await edit.waitFor();
-  assert.equal(await edit.locator('[name="title"]').inputValue(), 'Не сохранять');
-  page.once('dialog', dialog => dialog.accept());
-  await page.locator('[data-cancel-class-edit]').click();
+  await edit.waitFor({state:'detached'});
+  assert.equal(await page.locator('#tasWriteDialog[open]').count(),0);
   assert.equal(classEdits, 0);
 
   await page.locator('.class-detail-menu summary').click();
@@ -464,11 +469,11 @@ try {
   assert.equal(classes[0].allowPrivateMessages, true);
 
   await page.locator('.class-detail-menu summary').click();
-  page.once('dialog', dialog => dialog.dismiss());
   await page.locator('[data-archive-class]').click();
+  await decideWrite(false);
   assert.equal(archiveWrites, 0, 'dismissed archive confirmation must not write');
-  page.once('dialog', dialog => dialog.accept());
   await page.locator('[data-archive-class]').click();
+  await decideWrite(true);
   await page.locator('[data-class-tab="archive"].active').waitFor();
   await page.locator('[data-restore-class]').waitFor();
   assert.equal(archiveWrites, 1);
@@ -477,11 +482,11 @@ try {
   assert.equal(await page.getByRole('button',{name:'Восстановить: '+classes[0].title,exact:true}).count(),1);
   await page.screenshot({ path: output + '/33_class_archive.png' });
 
-  page.once('dialog', dialog => dialog.dismiss());
   await page.locator('[data-restore-class]').click();
+  await decideWrite(false);
   assert.equal(restoreWrites, 0);
-  page.once('dialog', dialog => dialog.accept());
   await page.locator('[data-restore-class]').click();
+  await decideWrite(true);
   await page.locator('[data-class-tab="classes"].active').waitFor();
   await page.locator(`[data-open-class="${createdClassId}"]`).waitFor();
   assert.equal(restoreWrites, 1);
@@ -535,8 +540,8 @@ try {
   assert.equal(await page.locator('[data-invite-code]').count(), 0);
   assert.equal(await linkField.inputValue(), '', 'no link on reload');
   assert.ok(!(await page.locator('body').innerText()).includes(revokedInviteCode));
-  page.once('dialog', dialog => dialog.accept());
   await page.locator('[data-revoke-class-invite]').click();
+  await decideWrite(true);
   await page.getByText('Отозвано', { exact: true }).waitFor();
   assert.equal(revokeWrites, 1);
   assert.equal(unexpectedWrites, 0);
@@ -673,18 +678,18 @@ try {
   assert.deepEqual(groups[0].members.map(x=>x.membershipId),
     [students[0].membershipId,students[2].membershipId]);
   await page.locator('.class-detail-menu summary').click();
-  page.once('dialog', d=>d.dismiss());
   await page.locator('[data-archive-class]').click();
+  await decideWrite(false);
   assert.equal(groupArchives,0,'cancelled group archive must not write');
-  page.once('dialog', d=>d.accept());
   await page.locator('[data-archive-class]').click();
+  await decideWrite(true);
   await page.locator('[data-class-tab="archive"].active').waitFor();
   assert.equal(groupArchives,1);
-  page.once('dialog',d=>d.dismiss());
   await page.locator('[data-restore-class="'+createdGroupId+'"]').click();
+  await decideWrite(false);
   assert.equal(groupRestores,0,'cancelled group restore must not write');
-  page.once('dialog',d=>d.accept());
   await page.locator('[data-restore-class="'+createdGroupId+'"]').click();
+  await decideWrite(true);
   await page.locator('[data-class-tab="classes"].active').waitFor();
   assert.equal(groupRestores,1);
   await page.locator('[data-open-class="'+createdGroupId+'"]').click();
@@ -716,8 +721,8 @@ try {
   assert.equal(memberInvites, 1);
   await openInvitation(personalLink, groups[0].title);
   assert.equal(await studentPage.locator('#inviteName').isVisible(), false, 'a pupil in the roster already has a name');
-  page.once('dialog', d=>d.accept());
   await page.locator('#quickInviteRevoke').click();
+  await decideWrite(true);
   await page.locator('#quickInviteStatus').filter({hasText:'Личная ссылка отозвана.'}).waitFor();
   assert.equal(await linkField.inputValue(), '');
   await page.locator('#quickInviteClose').click();
@@ -748,12 +753,10 @@ try {
   assert.equal(await linkedPlan.getAttribute('data-class-kind'),'individual');
   assert.equal(await linkedPlan.locator('[name="planMember"]:checked').count(),1);
   await linkedPlan.locator('[name="title"]').fill('Синтетическая планиметрия');
-  page.once('dialog',d=>d.dismiss());
   await linkedPlan.locator('[data-cancel-lesson-plan]').click();
-  assert.equal(plannedLessonWrites,0,'cancelled planning never writes');
-  page.once('dialog',d=>d.accept());
-  await linkedPlan.locator('[data-cancel-lesson-plan]').click();
-  assert.equal(plannedLessonWrites,0);
+  await linkedPlan.waitFor({state:'detached'});
+  assert.equal(plannedLessonWrites,0,'cancelling the draft never writes');
+  assert.equal(await page.locator('#tasWriteDialog[open]').count(),0);
   await page.locator('[data-create-one-time]').click();
   await page.locator('#lessonPlannerForm [name="title"]').fill('Синтетическое разовое');
   await page.locator('#lessonPlannerForm [name="planMember"][value="'+students[0].membershipId+'"]').check();
@@ -796,11 +799,8 @@ try {
   await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
   await page.locator('[data-new-schedule-rule]').click();
   await page.locator('#classScheduleRuleForm [name="startTime"]').fill('15:30');
-  page.once('dialog',d=>d.dismiss());
   await page.locator('[data-cancel-schedule-rule]').click();
-  await page.locator('#classScheduleRuleForm').waitFor();
-  page.once('dialog',d=>d.accept());
-  await page.locator('[data-cancel-schedule-rule]').click();
+  await page.locator('#classScheduleRuleForm').waitFor({state:'detached'});
   assert.equal(scheduleWrites,0,'cancelled schedule never writes');
   await page.locator('[data-new-schedule-rule]').click();
   await page.locator('#classScheduleRuleForm [name="scheduleDay"][value="1"]').check();
@@ -818,7 +818,6 @@ try {
   await page.locator('#classScheduleRuleForm button[type="submit"]').click();
   await page.locator('#notice').filter({hasText:'Конфликт'}).waitFor();
   assert.equal(scheduleWrites,1,'overlapping active slot rejected');
-  page.once('dialog',d=>d.accept());
   await page.locator('[data-cancel-schedule-rule]').click();
   await page.locator('[data-edit-schedule-rule]').first().click();
   await page.locator('#classScheduleRuleForm [name="startTime"]').fill('16:00');
@@ -834,8 +833,8 @@ try {
   await page.locator('[data-open-class="'+createdClassId+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
   await page.locator('.class-rule-row').getByText(/16:00/).waitFor();
-  page.once('dialog',d=>d.accept());
   await page.locator('[data-disable-schedule-rule]').first().click();
+  await decideWrite(true);
   await page.locator('.class-rule-row.is-disabled').waitFor();
   assert.equal(scheduleDisables,1);
   await page.locator('[data-edit-schedule-rule]').first().click();
@@ -1001,6 +1000,7 @@ try {
   console.log('PASS: Meleto 15 recurring schedule (create/edit/disable, no phantom lessons)');
   console.log('PASS: Meleto 07/12/13 lesson planning and linked individual/group classes');
   console.log('PASS: group creation/edit/enrollment/archive/restore/invitation at Meleto 1348×926');
+  assert.deepEqual(nativeDialogs,[],'no browser dialogs in the native cabinet');
 } finally {
   await browser.close();
 }

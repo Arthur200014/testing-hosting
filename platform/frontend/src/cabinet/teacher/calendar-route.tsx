@@ -80,14 +80,14 @@ export function TeacherCalendarDay({model,onAction,save,refresh,seed,onSeedConsu
 }
 export function CalendarPlanner({model,seed,save,onSaved,onCancel,onRetry,registerLeaveGuard}:{model:CalendarModel;seed:CalendarPlanSeed;save:(command:PlanCommand)=>Promise<void>;onSaved:()=>void|Promise<void>;onCancel:()=>void;onRetry?:()=>void;registerLeaveGuard?:RegisterLeaveGuard}){
  const [draft,setDraft]=useState<PlanDraft>(()=>newPlan(seed,model));
- const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[error,setError]=useState('');
+ const [busy,setBusy]=useState(false),[locked,setLocked]=useState(false),[error,setError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null);
  const pending=useRef<PlanCommand|null>(null);
- useLeaveGuard(registerLeaveGuard,()=>!busy&&!locked&&(!dirty||window.confirm('Отменить несохранённое занятие?')));
+ useLeaveGuard(registerLeaveGuard,()=>!busy&&!locked);
  useNativeDialog(dialog);
- const change=(next:PlanDraft)=>{if(!locked&&!busy){setDraft(next);setDirty(true);setError('');}};
+ const change=(next:PlanDraft)=>{if(!locked&&!busy){setDraft(next);setError('');}};
  const patch=(x:Partial<PlanDraft>)=>change({...draft,...x});
- const cancel=()=>{if(busy)return;if(locked){setError('Не удалось подтвердить предыдущую запись. Повторите сохранение с прежними данными.');return;}if(!dirty||window.confirm('Отменить несохранённое занятие?'))onCancel();};
+ const cancel=()=>{if(busy)return;if(locked){setError('Не удалось подтвердить предыдущую запись. Повторите сохранение с прежними данными.');return;}onCancel();};
  const submit=async(e:FormEvent)=>{e.preventDefault();if(busy||model.status!=='ready')return;setError('');
   let command:PlanCommand;
   try{command=pending.current??planCommand(draft,model);}catch(err){setError(err instanceof Error?err.message:'Проверьте поля.');return;}

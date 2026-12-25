@@ -53,24 +53,15 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return ()=>clearInterval(timer);},[]);
   const [editor,setEditor]=useState<Editor|null>(null);
-  const [dirty,setDirty]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   const [failure,setFailure]=useState<Feedback|null>(null),[refreshing,setRefreshing]=useState(false);
   const lock=useRef(false),opening=useRef(false),mounted=useRef(false),root=useRef<HTMLDivElement>(null);
   const tabRef=useRef<HTMLElement|null>(null);useSectionMotion(active,tabRef,{kind:'panel'});useReadReveal(state.record?'ready':state.status,root);
   useEffect(()=>{mounted.current=true;controller.start();return()=>{mounted.current=false;};},[controller]);
-  const approveLeave=()=>{
-    if(lock.current||refreshing)return false;
-    if(failure?.kind==='unknown')return window.confirm('Сохранение не подтверждено. Выйти и проверить занятие перед новым изменением?');
-    return !dirty||window.confirm('Отменить несохранённые изменения занятия?');
-  };
+  const approveLeave=()=>!lock.current&&!refreshing&&failure?.kind!=='unknown';
   const guard=useRef<()=>boolean>(()=>true);
   guard.current=approveLeave;
   useEffect(()=>registerLeaveGuard?.(()=>guard.current()),[registerLeaveGuard]);
-  useEffect(()=>{
-    if(!dirty&&!busy&&failure?.kind!=='unknown')return;
-    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
-    window.addEventListener('beforeunload',warn);return ()=>window.removeEventListener('beforeunload',warn);
-  },[dirty,busy,failure?.kind]);
   const presentation=state.record;
   const title=presentation?titleFor(presentation):'Журнал занятия';
   const restoreFocus=(form:Editor)=>{
@@ -83,7 +74,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
   const close=(form:Editor)=>{
     if(failure?.kind==='unknown'){setFailure({message:'Чтобы закрыть черновик, сначала проверьте состояние сохранения.',kind:'unknown'});return;}
     if(!approveLeave())return;
-    setEditor(null);setDirty(false);setFailure(null);restoreFocus(form);
+    setEditor(null);setFailure(null);restoreFocus(form);
   };
   const attempt=async(form:Editor,replay=false)=>{
     if(lock.current||refreshing)return;
@@ -91,7 +82,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
     try{
       const answer=form.kind==='correction'?await controller.saveCorrection(form.draft,replay):await controller.saveResult(form.draft,replay);
       if(!mounted.current)return;
-      setEditor(null);setDirty(false);setFailure(null);
+      setEditor(null);setFailure(null);
       const message=form.kind==='result'?'Результат сохранён.':form.draft.complete&&answer.saved.completedAt
         ?'Занятие завершено.':'Исправления сохранены.';
       setNotice(answer.invalidated?message:message+' Обновите расписание, чтобы увидеть изменения.');
@@ -100,7 +91,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
       if(!mounted.current)return;
       const error=cause as JournalWriteFailure;
       setFailure({message:error?.message||'Не удалось сохранить.',kind:error?.kind});
-      if(error?.kind==='denied'){setEditor(null);setDirty(false);setNotice('Занятие или доступ к нему больше недоступны.');}
+      if(error?.kind==='denied'){setEditor(null);setNotice('Занятие или доступ к нему больше недоступны.');}
     }finally{
       lock.current=false;if(mounted.current)setBusy(false);
     }
@@ -110,24 +101,22 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
     setRefreshing(true);
     try{
       if(beforeReplay){
-        if(!window.confirm('Проверить состояние записи и закрыть этот черновик? Новых изменений отправлено не будет.'))return;
         if(!await controller.refreshAfterUnknown()){setFailure({message:'Не удалось проверить сохранение. Повторите проверку позже.',kind:'unknown'});return;}
         if(!mounted.current)return;
         if(editor)restoreFocus(editor);
-        setEditor(null);setDirty(false);setFailure(null);setNotice('Журнал обновлён. Проверьте текущее состояние занятия.');
+        setEditor(null);setFailure(null);setNotice('Журнал обновлён. Проверьте текущее состояние занятия.');
       }else await controller.refresh();
     } finally {if(mounted.current)setRefreshing(false);}
   };
   const syncEditor=()=>{
     if(!editor||state.status!=='ready'||state.stale||!presentation||lock.current)return;
-    if(!window.confirm('Заменить черновик данными из обновлённого занятия?'))return;
     if(editor.kind==='correction')setEditor({kind:'correction',draft:newCorrection(presentation.lesson)});
     else{
       const row=presentation.lesson.participants.find(p=>p.membershipId===editor.draft.membershipId);
       if(!row){setEditor(null);setNotice('Участник больше недоступен.');return;}
       setEditor({kind:'result',draft:newResult(presentation.lesson,row)});
     }
-    setFailure(null);setDirty(false);
+    setFailure(null);
   };
   const navigate=async(action:LessonNavigation)=>{
     if(opening.current||!approveLeave())return;
@@ -145,17 +134,17 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
   const blockWrite=state.status!=='ready'||state.stale||busy||refreshing;
   const openCorrection=()=>{
     if(!presentation?.context.canEditAttendance||blockWrite)return;
-    setFailure(null);setDirty(false);setEditor({kind:'correction',draft:newCorrection(presentation.lesson)});
+    setFailure(null);setEditor({kind:'correction',draft:newCorrection(presentation.lesson)});
   };
   const openResult=(id:string)=>{
     const row=presentation?.lesson.participants.find(p=>p.membershipId===id);
     if(!row||!presentation?.context.canEditResults||blockWrite)return;
-    setFailure(null);setDirty(false);setEditor({kind:'result',draft:newResult(presentation.lesson,row)});
+    setFailure(null);setEditor({kind:'result',draft:newResult(presentation.lesson,row)});
   };
   const resultOrConflict=editor&&presentation&&editor.draft.expectedRevision!==presentation.lesson.revision;
   const editorError=failure?.message || (resultOrConflict?'Открыта более свежая версия. Черновик сохранён, но отправить его поверх новой записи нельзя.':'');
   const editBlocked=busy||refreshing||failure?.kind==='unknown'||failure?.kind==='conflict'||Boolean(resultOrConflict);
-  const editAll=(next:Editor)=>{if(!editBlocked){setEditor(next);setDirty(true);setFailure(null);}};
+  const editAll=(next:Editor)=>{if(!editBlocked){setEditor(next);setFailure(null);}};
   const submit=(event:FormEvent)=>{event.preventDefault();if(editor&&!resultOrConflict&&(!editBlocked||failure?.kind==='unknown'))void attempt(editor,failure?.kind==='unknown');};
   const goBack=()=>void navigate({kind:'back',lessonId:controller.lessonId});
   const getSections=Object.keys(sectionNames) as Section[];

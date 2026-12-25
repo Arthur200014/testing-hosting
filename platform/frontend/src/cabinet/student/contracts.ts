@@ -1,5 +1,6 @@
 import type {HomeworkAttachmentTransport} from '../shared/homework/attachments';
 import type {StudioMediaType} from '../shared/studio/document';
+import type {SaveStudioAttempt} from './studio/student-studio-api';
 // Student role boundary. The cabinet controller owns bearer/session renewal;
 // routes never read or persist a token, infer access, or create a second session.
 export type StudentAccount=Readonly<{id:string;workspaceId:string;displayName:string}>;
@@ -27,3 +28,19 @@ export type StudentWorks=Readonly<{pending:readonly StudentWork[];submitted:read
 export const dateLabel=(value:string)=>{const date=new Date(value);return Number.isFinite(date.getTime())?new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'}).format(date):'Срок неизвестен';};
 export const statusOf=(error:unknown)=>typeof error==='object'&&error!==null&&'status' in error&&typeof error.status==='number'?error.status:undefined;
 export const errorText=(error:unknown,fallback:string)=>error instanceof Error&&error.message?error.message:fallback;
+
+// This is only transient editor state for switching sections, never disk/browser storage.
+type LocalStudioAttempt={revision:number;values:Record<string,string>;operation:SaveStudioAttempt|null};
+export type StudioAttemptDrafts=Map<string,LocalStudioAttempt>;
+const attemptDrafts=new WeakMap<StudentSessionAdapter,{scope:string;drafts:StudioAttemptDrafts}>();
+export function studioDraftsFor(session:StudentSessionAdapter){
+ const state=session.getSnapshot(),scope=state.phase==='ready'&&state.account?[state.account.workspaceId,state.account.id,state.sessionVersion].join('/'):'';
+ if(!scope)return new Map<string,LocalStudioAttempt>();
+ const prior=attemptDrafts.get(session);
+ if(prior?.scope===scope)return prior.drafts;
+ prior?.drafts.clear();
+ const drafts:StudioAttemptDrafts=new Map();attemptDrafts.set(session,{scope,drafts});return drafts;
+}
+export function clearStudioAttemptDrafts(session:StudentSessionAdapter){
+ attemptDrafts.get(session)?.drafts.clear();attemptDrafts.delete(session);
+}

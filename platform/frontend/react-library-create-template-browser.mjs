@@ -45,7 +45,7 @@ try{
   return route.continue();
  });
  const page=await context.newPage();page.setDefaultTimeout(10000);
- const errors=[];page.on('pageerror',error=>errors.push(String(error)));
+ const errors=[],dialogs=[];page.on('pageerror',error=>errors.push(String(error)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  const ready=page.locator('[data-tas-react-shell][data-cabinet-role="teacher"]');
  const go=async name=>{
   await page.locator('[data-cabinet-nav="'+name+'"]').click();
@@ -83,9 +83,7 @@ try{
  await page.waitForTimeout(100);const address=page.url();
  await open();assert.equal(createBodies.length,0);
  await form.getByLabel('Название',{exact:true}).fill('Несохранённый синтетический черновик');
- page.once('dialog',d=>d.dismiss());await form.getByRole('button',{name:'Закрыть',exact:true}).click();
- assert.equal(await form.getByLabel('Название',{exact:true}).inputValue(),'Несохранённый синтетический черновик');
- page.once('dialog',d=>d.accept());await form.getByRole('button',{name:'Закрыть',exact:true}).click();await form.waitFor({state:'hidden'});
+ await form.getByRole('button',{name:'Закрыть',exact:true}).click();await form.waitFor({state:'hidden'});
  assert.equal(createBodies.length,0);assert.deepEqual(writeRequests(),[]);
  assert.equal(page.url(),address);assert.equal(await lib.getByRole('searchbox',{name:'Поиск',exact:true}).inputValue(),'Fixture');
  await lib.getByRole('heading',{name:'Fixture Library Template',exact:true}).waitFor();
@@ -110,14 +108,14 @@ try{
  const invoice=page.getByRole('dialog',{name:'Новый счёт',exact:true});
  const due=invoice.getByLabel('Оплатить до',{exact:true});
  await due.fill('2026-12-29');assert.equal(await due.inputValue(),'2026-12-29');await invoice.getByText('29.12.2026',{exact:true}).waitFor();
- page.once('dialog',d=>d.accept());await invoice.getByRole('button',{name:'Отмена',exact:true}).click();
+ await invoice.getByRole('button',{name:'Отмена',exact:true}).click();
  await page.getByRole('button',{name:'Выйти',exact:true}).click();
  await sign('south');await go('library');
- await lib.getByRole('heading',{name:'Каталог материалов',exact:true}).waitFor();
+ await lib.getByRole('region',{name:'Каталог материалов',exact:true}).waitFor();
  assert.equal(await button.count(),0,'existing limited-cabinet template eligibility must remain unchanged');
  assert.equal(createBodies.length,1);assert.deepEqual(writeRequests(),[]);
- assert.deepEqual(fixture.failures,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
- console.log('PASS overlay Library keeps URL, filters, selected material, discarded draft requires confirmation, exactly one template created, no assignment; empty filter action, invoice date ISO/readout, restricted visibility.');
+ assert.deepEqual(dialogs,[]);assert.deepEqual(fixture.failures,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
+ console.log('PASS overlay Library keeps URL, filters, selected material, discarded draft closes without a browser prompt, exactly one template created, no assignment; empty filter action, invoice date ISO/readout, restricted visibility.');
 }finally{
  await context?.close();await browser?.close();await fixture.close();
 }

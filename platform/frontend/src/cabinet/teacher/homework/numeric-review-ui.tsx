@@ -27,7 +27,7 @@ export function NumericRubricChoice({api,taskId,value,onChange}:{api:NumericRevi
  </div>;
 }
 
-export function NumericRubricEditor({api,taskId,title,onDirty,onBusy,onUnconfirmed}:{api:NumericReviewApi;taskId:string;title:string;onDirty:(value:boolean)=>void;onBusy:(value:boolean)=>void;onUnconfirmed:(value:boolean)=>void}){
+export function NumericRubricEditor({api,taskId,title,onBusy,onUnconfirmed}:{api:NumericReviewApi;taskId:string;title:string;onBusy:(value:boolean)=>void;onUnconfirmed:(value:boolean)=>void}){
  const [index,setIndex]=useState<RubricIndex|null>(null),[detail,setDetail]=useState<RubricDetail|null>(null),[selected,setSelected]=useState(0);
  const [answer,setAnswer]=useState(''),[tolerance,setTolerance]=useState('0'),[retry,setRetry]=useState(0),[error,setError]=useState(''),[detailError,setDetailError]=useState(''),[notice,setNotice]=useState('');
  const [busy,setBusy]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
@@ -52,7 +52,7 @@ export function NumericRubricEditor({api,taskId,title,onDirty,onBusy,onUnconfirm
   return()=>controller.abort();
  },[api,taskId,selected,canPublish,retry]);
  useEffect(()=>()=>operation.current?.abort(),[]);
- function edit(set:(value:string)=>void,value:string){set(value);setNotice('');onDirty(true);}
+ function edit(set:(value:string)=>void,value:string){set(value);setNotice('');}
  async function publish(event:FormEvent){
   event.preventDefault();
   if(!index?.canPublish||operation.current||!answer.trim()||!tolerance.trim())return;
@@ -62,7 +62,7 @@ export function NumericRubricEditor({api,taskId,title,onDirty,onBusy,onUnconfirm
    const saved=await api.publish(taskId,body,controller.signal);
    if(controller.signal.aborted)return;
    pending.current=null;setUnconfirmed(false);onUnconfirmed(false);
-   setNotice('Версия '+saved.version+' сохранена.');setAnswer('');setTolerance('0');onDirty(false);
+   setNotice('Версия '+saved.version+' сохранена.');setAnswer('');setTolerance('0');
    setIndex(old=>old?{...old,latestVersion:saved.version,items:[{version:saved.version,createdAt:saved.createdAt,kind:'numeric'},...old.items.filter(row=>row.version!==saved.version)]}:old);
    setSelected(saved.version);setDetail(saved);
   }catch(caught){

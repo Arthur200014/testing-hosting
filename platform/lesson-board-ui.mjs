@@ -93,11 +93,8 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       }, location.origin);
     });
 
-    const requestClose = () => {
-      const status = frame.contentDocument?.getElementById('status')?.textContent;
-      const pendingCheck=frame.contentWindow?.__TAS_BOARD_HAS_PENDING;
-      const pending=typeof pendingCheck==='function'?pendingCheck():status&&!['Сохранено','Загрузка доски','Нет доступа к занятию'].includes(status);
-      if (pending && !window.confirm('На доске могут быть несохранённые правки. Закрыть доску?')) return false;
+    let pendingExit;
+    const finishClose = () => {
       close();
       if (classTarget) history.replaceState(history.state, '', location.pathname + location.search);
       const focusTargets = [opener?.matches(openerSelector) ? opener : null,
@@ -108,8 +105,43 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
         !node.matches(':disabled') && node.getClientRects().length)?.focus();
       return true;
     };
+    const requestClose = () => {
+      if (pendingExit?.open) return false;
+      const status = frame.contentDocument?.getElementById('status')?.textContent;
+      const pendingCheck=frame.contentWindow?.__TAS_BOARD_HAS_PENDING;
+      const pending=typeof pendingCheck==='function'?pendingCheck():status&&!['Сохранено','Загрузка доски','Нет доступа к занятию'].includes(status);
+      if (!pending) return finishClose();
+      // A synced board closes immediately. Protect only actual unacknowledged edits.
+      const pane = document.createElement('dialog');
+      pendingExit = pane;
+      pane.className = 'tas-write-dialog';
+      pane.dataset.boardPendingExit = '';
+      pane.setAttribute('role','alertdialog');
+      pane.setAttribute('aria-labelledby','tasBoardPendingTitle');
+      pane.setAttribute('aria-describedby','tasBoardPendingText');
+      const heading = document.createElement('h2');
+      heading.id = 'tasBoardPendingTitle'; heading.textContent = 'Правки ещё не сохранены';
+      const text = document.createElement('p');
+      text.id = 'tasBoardPendingText'; text.textContent = 'Дождитесь сохранения или выйдите без последних правок.';
+      const buttons = document.createElement('form');
+      buttons.method = 'dialog';
+      const stay = document.createElement('button'), exit = document.createElement('button');
+      stay.className = 'secondary'; stay.type = 'submit'; stay.value = 'stay'; stay.autofocus = true; stay.textContent = 'Остаться на доске';
+      exit.className = 'primary'; exit.type = 'submit'; exit.value = 'leave'; exit.textContent = 'Выйти без сохранения';
+      buttons.append(stay,exit); pane.append(heading,text,buttons);
+      pane.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation();});
+      pane.addEventListener('cancel',event=>event.stopPropagation());
+      const owner = dialog;
+      pane.addEventListener('close', () => {
+        pendingExit = undefined;
+        pane.remove();
+        if (pane.returnValue === 'leave' && dialog === owner) finishClose();
+      }, {once:true});
+      dialog.append(pane);pane.showModal();
+      return false;
+    };
     function exitByShortcut(event) {
-      if (event.key !== 'ArrowUp' || !event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) return;
+      if (pendingExit?.open || event.key !== 'ArrowUp' || !event.shiftKey || !event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) requestClose();

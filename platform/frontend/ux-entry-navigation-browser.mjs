@@ -6,7 +6,7 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const fixture=await makeIntegrationFixture(),north=teacherRows.north;
 const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const page=await browser.newPage({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1440,height:900},reducedMotion:'reduce'});
-const errors=[];page.on('pageerror',e=>errors.push(e.message));
+const errors=[],dialogs=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
 await page.route('**/*',r=>new URL(r.request().url()).origin===fixture.origin?r.continue():r.abort());
 const nav=id=>page.locator('[data-cabinet-nav="'+id+'"]');
 const journal=page.locator('[data-tas-react-lesson-journal]');
@@ -28,8 +28,7 @@ try{
  const feedback={current:{membershipId:north.memberId,studentName:north.pupil,programName:'Fixture Program',generatedAt:new Date().toISOString(),data:{lessons:[lesson],nativeAssignments:[],assignments:[],tests:[],liveTests:[],mocks:[]}},draft:null};
  await page.route(fixture.origin+'/api/v1/teacher/students/'+north.memberId+'/feedback',r=>r.fulfill({json:feedback}));
  await students.getByRole('button',{name:'Обратная связь',exact:true}).click();await students.getByRole('button',{name:'Сформировать обратную связь'}).click();await students.getByLabel('Текст отчёта').fill('Синтетический несохранённый черновик');
- page.once('dialog',d=>d.dismiss());await nav('students').click();assert.equal(await students.getByLabel('Текст отчёта').inputValue(),'Синтетический несохранённый черновик');
- page.once('dialog',d=>d.accept());await nav('students').click();await students.getByRole('heading',{name:'Ученики',exact:true}).waitFor();assert.equal(await students.getByLabel('Текст отчёта').count(),0);
+ await nav('students').click();await students.getByRole('heading',{name:'Ученики',exact:true}).waitFor();assert.equal(await students.getByLabel('Текст отчёта').count(),0);
  await students.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Открыть меню',exact:true}).click();await nav('students').click();await students.getByRole('heading',{name:'Ученики',exact:true}).waitFor();
  await page.setViewportSize({width:1440,height:900});await nav('students').click();assert.equal(await students.getByRole('heading',{name:'Ученики',exact:true}).count(),1);
@@ -37,7 +36,7 @@ try{
  await page.route(fixture.origin+'/api/v1/teacher/profile',r=>r.fulfill({status:401,body:''}));
  await nav('profile').click();await page.getByRole('button',{name:'Обновить данные',exact:true}).click().catch(()=>{});
  await page.getByText('Сессия завершилась. Войдите ещё раз.',{exact:true}).waitFor();
- assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);
  assert.equal(fixture.requests.filter(r=>r.path.startsWith('teacher/')&&r.method!=='GET').length,0);
- console.log('PASS: identical bad/unknown credential message; valid workspace login; repeat Classes/Students nav + discard/reject feedback draft and mobile; authenticated 401 uses distinct expired-session notice.');
+ console.log('PASS: identical bad/unknown credential message; valid workspace login; repeat Classes/Students nav + discard feedback draft without a browser prompt and mobile; authenticated 401 uses distinct expired-session notice.');
 }finally{await browser.close();await fixture.close();}

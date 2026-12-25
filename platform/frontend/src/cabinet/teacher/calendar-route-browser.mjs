@@ -33,7 +33,7 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
  const page=await browser.newPage({viewport:{width:1440,height:900}});
- const errs=[];page.on('pageerror',e=>errs.push(String(e)));
+ const errs=[],dialogs=[];page.on('pageerror',e=>errs.push(String(e)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  await page.clock.setFixedTime(new Date('2030-06-02T09:30:00+03:00'));
  await page.goto('http://127.0.0.1:'+server.address().port);
  const scroll=page.locator('.tas-day-scroll');await scroll.waitFor();
@@ -76,7 +76,7 @@ try{
  assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-06-02');assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
  assert.equal(await dialog.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom),true);
  await dialog.getByLabel('Название').fill('Отмена');
- page.once('dialog',d=>d.accept());await dialog.getByRole('button',{name:'Отменить'}).click();
+ await dialog.getByRole('button',{name:'Отменить'}).click();
  await dialog.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.sends.length),0);
  const quarter=page.locator('[data-slot-minute="60"]');
@@ -128,6 +128,6 @@ try{
   await planner.getByRole('button',{name:'Отменить'}).tap();await planner.waitFor({state:'hidden'});
   assert.equal(await touch.evaluate(()=>window.sends.length),0);await touch.close();
  }
- assert.deepEqual(errs,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errs,[]);
  console.log('PASS: initial ready-load scroll and manual position preservation, visible planner footer, canonical 24h readout, continuous 15-min calendar click 01:15/15:45, existing lesson delegate, cancel without mutation, real mini-calendar counts and navigation, occupied keyboard skip, actual existing performTeacherMutation request-ID retry, authoritative refresh once, 320px layout, 320/390/768 synthetic touch: 44px quarters, precise event alignment and 01:15 tap.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

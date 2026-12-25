@@ -65,18 +65,17 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const mobileFilterId=useId(),floatingFilters=useFloatingFilters(mobileFilters,setMobileFilters,500);
   const [dialog,setDialog]=useState<DialogChoice|null>(null);
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
-  const [dirty,setDirty]=useState(false),[locked,setLocked]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
+  const [locked,setLocked]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
   const [memberId,setMemberId]=useState(''),[gradeScore,setGradeScore]=useState(''),[feedback,setFeedback]=useState(''),[gradeReview,setGradeReview]=useState<GradeReviewContext|null>(null);
   const handledIntent=useRef(''),busyRef=useRef(false),mounted=useRef(false);
   const nested=controller.lesson,readonly=Boolean(nested&&!nested.writable);
   const leaveRef=useRef<()=>boolean>(()=>true);
-  leaveRef.current=()=>!busyRef.current&&(unconfirmed?window.confirm('Запись не подтверждена. Выйти и проверить назначения перед новой отправкой?'):
-    !dirty||window.confirm('Отменить несохранённые изменения домашнего задания?'));
+  leaveRef.current=()=>!busyRef.current&&!unconfirmed;
   useEffect(()=>registerLeaveGuard?.(()=>leaveRef.current()),[registerLeaveGuard]);
   useEffect(()=>{controller.start();mounted.current=true;return ()=>{mounted.current=false;};},[controller]);
   useEffect(()=>{onBusyChange?.(busy);return ()=>onBusyChange?.(false);},[busy,onBusyChange]);
   const start=(next:DialogChoice)=>{
-    setDialog(next);setError('');setDirty(false);setLocked(false);setUnconfirmed(false);
+    setDialog(next);setError('');setLocked(false);setUnconfirmed(false);
     setGradeScore('');setFeedback('');setGradeReview(null);setNotice('');
   };
   useEffect(()=>{
@@ -112,13 +111,11 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     start({kind:'admin',draft});
   }
   const mainAction=useRef<HTMLButtonElement>(null), root=useRef<HTMLDivElement>(null);
-  const close=()=>{
-    if(busyRef.current)return;
-    if(unconfirmed&&!window.confirm('Статус записи неизвестен. Перед новой попыткой обновите список и проверьте работу. Закрыть форму?'))return;
-    if(dirty&&!unconfirmed&&!window.confirm(locked?'Шаблон уже сохранён. Закрыть без назначения?':'Отменить несохранённые изменения?'))return;
-    if(dialog?.kind==='compose'&&!controller.abandon(dialog.draft.id,unconfirmed))return;
+  const finishClose=(reconciled=false)=>{
+    if(dialog?.kind==='compose'&&!controller.abandon(dialog.draft.id,reconciled))return;
+    if(reconciled){setUnconfirmed(false);setLocked(false);setNotice('Список обновлён. Проверьте, сохранилась ли запись.');}
     const key=dialog?.kind==='detail'?dialog.key:null;
-    setDialog(null);setError('');setDirty(false);
+    setDialog(null);setError('');
     if(templateOnly){onTemplateDone?.(false);return;}
     if(key){
       const refreshed=cards.find(card=>card.key===key);
@@ -129,13 +126,35 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
       });
     }
   };
+  const close=()=>{
+    if(busyRef.current)return;
+    if(!unconfirmed){finishClose();return;}
+    // An ambiguous write is not replayed or discarded by closing. Refresh its
+    // authoritative list first; the existing retry remains available on failure.
+    if(!dialog||dialog.kind==='rubric')return;
+    const required=dialog.kind==='detail'?['nativeAssignments']:
+      dialog.kind==='compose'?dialog.draft.mode==='external'?['assignments']:
+        dialog.draft.mode==='new'?['nativeAssignments','nativeTasks']:['nativeAssignments']:
+      dialog.draft.kind==='catalog'?['catalog']:dialog.draft.kind==='template'?['nativeTasks']:
+        dialog.draft.kind==='native-bulk'?['nativeAssignments']:['assignments'];
+    busyRef.current=true;setBusy(true);
+    void (async()=>{
+      try{
+        await controller.refresh();
+        const latest=controller.getSnapshot();
+        if(latest.status!=='ready'||required.some(key=>latest.unavailable.includes(key)))throw Error();
+        if(mounted.current)finishClose(true);
+      }catch{if(mounted.current)setError('Не удалось проверить сохранение. Повторите запись с прежними данными или попробуйте закрыть позже.');}
+      finally{busyRef.current=false;if(mounted.current)setBusy(false);}
+    })();
+  };
   const write=async(task:()=>Promise<void>,success:string,after:()=>void)=>{
     if(busyRef.current)return;
     setError('');busyRef.current=true;setBusy(true);
     try{
       await task();
       if(!mounted.current)return;
-      setNotice(success);setLocked(false);setUnconfirmed(false);setDirty(false);after();
+      setNotice(success);setLocked(false);setUnconfirmed(false);after();
     }catch(cause){
       if(!mounted.current)return;
       const err=cause as Error & {locked?:boolean;retrySameRequest?:boolean;canAbandon?:boolean};
@@ -166,7 +185,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const selected=detail?.rows.find(r=>r.id===memberId)||detail?.rows.find(r=>r.status==='review')||detail?.rows[0];
   const editDraft=(changes:Partial<Draft>)=>{
     if(dialog?.kind!=='compose'||busyRef.current||locked)return;
-    setDialog({...dialog,draft:{...dialog.draft,...changes}});setDirty(true);setError('');
+    setDialog({...dialog,draft:{...dialog.draft,...changes}});setError('');
   };
   const pageOf=<T,>(items:T[],key:string)=>items.slice(Math.min(pages[key]||0,Math.max(0,Math.ceil(items.length/limit)-1))*limit,
     (Math.min(pages[key]||0,Math.max(0,Math.ceil(items.length/limit)-1))+1)*limit);
@@ -260,7 +279,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
       {notice&&<p role="status" className="tdz-msg" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
       {selected&&detail?<><h3>{detail.title}</h3>
         {detail.rows.length>1?<label><span>Ученик</span><TasSelect value={selected.id} disabled={busy||locked}
-          onChange={e=>{if(!dirty||window.confirm('Отменить несохранённую оценку?')){setMemberId(e.currentTarget.value);setGradeScore('');setFeedback('');setGradeReview(null);setDirty(false);setError('');}}}>
+          onChange={e=>{setMemberId(e.currentTarget.value);setGradeScore('');setFeedback('');setGradeReview(null);setError('');}}>
           {detail.rows.map(r=><option key={r.id} value={r.id}>{r.name} · {rowStates[r.status]}</option>)}</TasSelect></label>:<p>{selected.name}</p>}
         <p><strong>{rowStates[selected.status]}</strong>{selected.completedLate?' · Сдано с опозданием':''}</p>
         <p className="tdz-dim">Срок: {date(selected.deadlineAt)} (МСК)</p>
@@ -272,15 +291,14 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
            onUse={job=>{
             const evidence=job.evidence;
             if(!evidence||evidence.suggestedScorePercent===null)return;
-            if(dirty&&(gradeScore||feedback)&&!window.confirm('Заменить текущую оценку и комментарий рекомендацией?'))return;
-            setGradeScore(String(evidence.suggestedScorePercent));setFeedback(reviewFeedback(evidence));setGradeReview({assignmentId:selected.id,evaluationId:job.id,proposedScore:evidence.suggestedScorePercent,use:'applied'});setDirty(true);setError('');
+            setGradeScore(String(evidence.suggestedScorePercent));setFeedback(reviewFeedback(evidence));setGradeReview({assignmentId:selected.id,evaluationId:job.id,proposedScore:evidence.suggestedScorePercent,use:'applied'});setError('');
            }}
            onReject={job=>{
             if(!job.evidence)return;
             if(gradeReview?.evaluationId===job.id&&gradeReview.use==='applied'&&gradeScore===String(job.evidence.suggestedScorePercent)&&feedback===reviewFeedback(job.evidence)){
              setGradeScore('');setFeedback('');
             }
-            setGradeReview({assignmentId:selected.id,evaluationId:job.id,proposedScore:job.evidence.suggestedScorePercent,use:'rejected'});setDirty(true);setError('');
+            setGradeReview({assignmentId:selected.id,evaluationId:job.id,proposedScore:job.evidence.suggestedScorePercent,use:'rejected'});setError('');
            }}/>}
           {selected.status==='review'&&!readonly&&<form className="tas-dz-form" onSubmit={(e)=>{
             e.preventDefault();try{gradeValue(gradeScore,feedback);}catch(cause){setError((cause as Error).message);return;}
@@ -288,18 +306,18 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
             void write(()=>controller.grade(selected.id,gradeScore,feedback,review),'Оценка сохранена.',()=>{setGradeScore('');setFeedback('');setGradeReview(null);setMemberId(selected.id);});
           }}>
             <label><span>Оценка, %</span><input required type="number" inputMode="numeric" min="0" max="100" step="1" value={gradeScore}
-              disabled={busy||locked} onChange={e=>{setGradeScore(e.currentTarget.value);setDirty(true);}}/></label>
-            <label><span>Комментарий</span><textarea rows={3} maxLength={2000} value={feedback} disabled={busy||locked} onChange={e=>{setFeedback(e.currentTarget.value);setDirty(true);}}/></label>
-            <div className="tas-dz-form-actions tdz-grade-actions"><button type="button" disabled={busy||locked} onClick={()=>{setGradeScore('');setFeedback('');setGradeReview(null);setDirty(false);setError('');}}>Сбросить</button>
+              disabled={busy||locked} onChange={e=>{setGradeScore(e.currentTarget.value);}}/></label>
+            <label><span>Комментарий</span><textarea rows={3} maxLength={2000} value={feedback} disabled={busy||locked} onChange={e=>{setFeedback(e.currentTarget.value);}}/></label>
+            <div className="tas-dz-form-actions tdz-grade-actions"><button type="button" disabled={busy||locked} onClick={()=>{setGradeScore('');setFeedback('');setGradeReview(null);setError('');}}>Сбросить</button>
               <button type="submit" className="tdz-primary" disabled={busy}>{busy?'Сохраняем…':locked?'Повторить проверку':'Сохранить оценку'}</button></div>
           </form>}
           {selected.scorePercent!=null&&<div className="tdz-grade"><strong>{selected.scorePercent}%</strong>{selected.teacherFeedback&&<p className={workTextClass}>{selected.teacherFeedback}</p>}</div>}
         </>:<p>Внешняя работа. Её результат доступен в истории, ручная проверка не нужна. {safeExternal(selected.url)&&<a href={safeExternal(selected.url)} target="_blank" rel="noopener noreferrer">Открыть материал ↗</a>}</p>}
       </>:<p role="status" data-tas-read-state={status==='loading'?'loading':undefined}>{status==='loading'?'Обновляем ответ…':'Ответ недоступен. Проверьте последние назначения.'}</p>}
     </Drawer>}
-    {dialog?.kind==='rubric'&&controller.assistant&&<Drawer close={close} busy={busy} label="Критерии проверки">
+    {dialog?.kind==='rubric'&&controller.assistant&&<Drawer close={close} busy={busy||unconfirmed} label="Критерии проверки">
      <NumericRubricEditor key={dialog.taskId} api={controller.assistant} taskId={dialog.taskId} title={data.nativeTasks.find(row=>row.id===dialog.taskId)?.title??'Шаблон'}
-      onDirty={setDirty} onBusy={value=>{busyRef.current=value;setBusy(value);}} onUnconfirmed={setUnconfirmed}/>
+      onBusy={value=>{busyRef.current=value;setBusy(value);}} onUnconfirmed={setUnconfirmed}/>
     </Drawer>}
     {dialog?.kind==='compose'&&<Drawer close={close} busy={busy} label="Назначить ДЗ">
       {error&&<p role="alert" className="tdz-msg">{error}</p>}
@@ -310,7 +328,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     {dialog?.kind==='admin'&&!controller.restricted&&<Drawer close={close} busy={busy} label={adminTitles[dialog.draft.kind]}>
       {error&&<p role="alert" className="tdz-msg">{error}</p>}
       <AdminForm draft={dialog.draft} data={data} assistant={controller.assistant} busy={busy} locked={locked}
-        update={draft=>{setDialog({kind:'admin',draft});setDirty(true);setError('');}}
+        update={draft=>{setDialog({kind:'admin',draft});setError('');}}
         submit={e=>{
           e.preventDefault();
           const draft=dialog.draft;

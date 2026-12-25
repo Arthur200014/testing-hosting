@@ -7,8 +7,8 @@ const fixture=await makeIntegrationFixture({interactiveLibrary:true});
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||process.env.TAS_CHROMIUM||undefined,headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1440,height:900},reducedMotion:'reduce'});
 page.setDefaultTimeout(7500);
-const errors=[],unexpected=[];
-page.on('pageerror',e=>errors.push(String(e)));
+const errors=[],dialogs=[],unexpected=[];
+page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
 await page.route('**/*',r=>{if(new URL(r.request().url()).origin===fixture.origin)return r.continue();unexpected.push(r.request().url());return r.abort();});
 const library=page.locator('[data-tas-react-library]');
 const tabs=library.getByRole('tablist',{name:'Раздел библиотеки'});
@@ -48,17 +48,16 @@ try{
  await action(page,'Повторить').click();
  await page.getByLabel('Почта преподавателя',{exact:true}).fill('north@example.invalid');await page.getByLabel('Пароль',{exact:true}).fill(teacherPassword);
  await action(page,'Войти').click();await chooseSelect(page.getByRole('combobox',{name:'Выберите кабинет'}),'north');await action(page,'Войти').click();
- // A Home quick action enters the existing authenticated Library, not an upload API or fake dialog.
- await nav('home').click();
- await page.getByRole('button',{name:'Добавить материал',exact:true}).click();
- await active('Материалы',null);
+ // Open the existing authenticated library and its real upload form.
+ await nav('home').click();await nav('library').click();await active('Материалы',null);
+ await library.getByRole('button',{name:'Загрузить файл',exact:true}).click();
  const quickUpload=library.getByRole('dialog',{name:'Загрузить файл'});
  await quickUpload.waitFor();
  assert.equal(await quickUpload.getByLabel('Файл',{exact:true}).inputValue(),'');
  assert.equal(await quickUpload.getByLabel('Название',{exact:true}).inputValue(),'');
  await page.keyboard.press('Escape');await quickUpload.waitFor({state:'hidden'});
  assert.ok(await library.getByRole('button',{name:'Загрузить файл',exact:true}).evaluate(e=>e===document.activeElement));
- await page.goBack();await page.getByRole('button',{name:'Добавить материал',exact:true}).waitFor();
+ await page.goBack();await page.locator('[data-tas-react-teacher-home]').waitFor();
  await page.goForward();await active('Материалы',null);
  assert.equal(await quickUpload.count(),0,'history cannot replay an upload form intent');
  await page.reload();await active('Материалы',null);assert.equal(await quickUpload.count(),0,'reload cannot replay an upload form intent');
@@ -88,9 +87,10 @@ try{
  assert.ok(await upload.evaluate(e=>document.activeElement===e));
  await search.fill('Fixture');await library.getByRole('button',{name:/Fixture Library Template/}).waitFor();
  await tab('Интерактивы').click();await active('Интерактивы','interactives');
- await nav('home').click();await page.getByRole('button',{name:'Добавить материал',exact:true}).click();
- await active('Материалы',null);await quickUpload.waitFor();
- assert.equal(await search.inputValue(),'Fixture','Home quick action preserves existing material filter');
+ await nav('home').click();await nav('library').click();await active('Интерактивы','interactives');
+ await tab('Материалы').click();await active('Материалы',null);
+ assert.equal(await search.inputValue(),'Fixture','re-entering Library preserves the material filter');
+ await upload.click();await quickUpload.waitFor();
  await page.keyboard.press('Escape');await quickUpload.waitFor({state:'hidden'});
  await page.setViewportSize({width:320,height:780});await overflow();
  await tab('Интерактивы').click();await active('Интерактивы','interactives');await overflow();
@@ -110,9 +110,9 @@ try{
  await action(compose,'Далее: задание').click();
  await compose.getByRole('combobox',{name:'Источник задания',exact:true}).waitFor();
  await page.setViewportSize({width:320,height:780});await overflow();
- page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});
+ await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});
  assert.ok(await launch.evaluate(e=>document.activeElement===e));
- assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(fixture.failures,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(fixture.failures,[]);
  assert.equal(fixture.requests.filter(r=>r.path.startsWith('teacher/')&&r.method!=='GET').length,0);
- console.log('PASS: exact canonical authenticated Library route; tab/panel controls and keyboard without premature activation; live host; back/forward/reload; preserved filters; repeat sidebar; 320/390/768; upload Escape focus; homework tabs, single recipient picker, step navigation and Escape focus; Home material quick action opens the real blank upload form, preserves filters, one-shot history and Escape focus; zero domain writes.');
+ console.log('PASS: exact canonical authenticated Library route; tab/panel controls and keyboard without premature activation; live host; back/forward/reload; preserved filters; repeat sidebar; 320/390/768; upload Escape focus; homework tabs, single recipient picker, step navigation and Escape focus; real blank upload form preserves filters and closes with Escape; history does not replay it; zero domain writes.');
 }finally{await browser.close();await fixture.close();}

@@ -526,8 +526,16 @@ try{
         assert.equal(await panelInBoard.locator('video').count(),1);
         if(repeat===0){
           await editor.locator('textarea').evaluate(node=>{node.value='Незаконченная правка';node.ownerDocument.defaultView.pendingDraw=true;});
-          combined.once('dialog',prompt=>void prompt.dismiss());
+          const systemDialogs=[];
+          const onSystemDialog=async prompt=>{systemDialogs.push(prompt.type());await prompt.dismiss();};
+          combined.on('dialog',onSystemDialog);
           await combined.keyboard.press('Escape');
+          const pendingExit=modal.locator('[data-board-pending-exit][open]');
+          await pendingExit.waitFor();
+          await pendingExit.getByRole('button',{name:'Остаться на доске'}).click();
+          await pendingExit.waitFor({state:'detached'});
+          assert.deepEqual(systemDialogs,[],'pending board changes never use a browser dialog');
+          combined.off('dialog',onSystemDialog);
           assert.equal(await editor.getByRole('textbox').inputValue(),'Незаконченная правка');
           assert.equal(await panelInBoard.count(),1);
           await editor.locator('body').evaluate(node=>{node.ownerDocument.defaultView.pendingDraw=false;});
