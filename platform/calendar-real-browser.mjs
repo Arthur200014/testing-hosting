@@ -520,10 +520,19 @@ try {
   await page.locator('#lessonTopicSetForm input[value="'+pairTopic.id+'"]').uncheck();
   const attachedMaterial=page.waitForResponse(r=>r.url().endsWith('/teacher/lesson-materials') && r.request().method()==='POST');
   await page.locator('#lessonMaterialAttachForm button[type="submit"]').click();
-  assert.equal((await attachedMaterial).status(),201);
+  const pairMaterialResponse=await attachedMaterial;
+  assert.equal(pairMaterialResponse.status(),201);
+  const pairMaterialLink=await pairMaterialResponse.json();
   await page.locator('#notice').waitFor({state:'hidden'});
   assert.equal(await page.locator('#lessonTopicSetForm input[value="'+pairTopic.id+'"]').isChecked(),false,'saving a material preserves an unrelated topic draft');
-  assert.equal((await call('teacher/lesson-materials',north.token)).length,2);
+  const assertIndividualAndPairMaterialLinks=async()=>{
+    assert.deepEqual((await call('teacher/lesson-materials',north.token))
+      .map(x=>[x.id,x.lessonId,x.materialId]).sort((a,b)=>a[0].localeCompare(b[0])),[
+      [lessonLinkRecords[0].id,linkedLessonId,createdMaterial[0].id],
+      [pairMaterialLink.id,pairLesson.id,createdMaterial[0].id]
+    ].sort((a,b)=>a[0].localeCompare(b[0])));
+  };
+  await assertIndividualAndPairMaterialLinks();
   await page.locator('#lessonTopicSetForm [data-lesson-topics-cancel]').click();
   await page.locator('#lessonTopicSetForm input[value="'+pairTopic.id+'"]').uncheck();
   await page.locator('#lessonTopicSetForm button[type="submit"]').click();
@@ -534,7 +543,7 @@ try {
   await page.locator('[data-lesson-topic="'+pairTopic.id+'"]').scrollIntoViewIfNeeded();
   await page.screenshot({path:output+'/25_group_program_real.png'});
   assert.deepEqual(await call('teacher/homework/native/assignments',north.token),assigned);
-  assert.equal((await call('teacher/lesson-materials',north.token)).length,2);
+  await assertIndividualAndPairMaterialLinks();
   assert.equal((await call('teacher/homework/native/tasks',north.token)).length,created.length);
   assert.deepEqual(await call('teacher/lessons',north.token),beforeLessons);
   assert.equal((await call('teacher/lesson-topics',south.token)).some(x=>x.lessonId===linkedLessonId),false);
@@ -608,7 +617,7 @@ try {
   await page.locator('[data-lesson-topic="'+firstTopic+'"]').getByText('UI-04 проверка задания',{exact:true}).waitFor();
   assert.equal((await call('teacher/lesson-topics',north.token)).find(x=>x.lessonId===linkedLessonId).topicIds.length,2);
 
-  assert.equal((await call('teacher/lesson-materials',north.token)).length,1);
+  await assertIndividualAndPairMaterialLinks();
   await page.locator('[data-back-class-lessons]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="materials"]').click();
   await page.locator('[data-class-materials] a[href="https://example.org/study-notes"]').waitFor();

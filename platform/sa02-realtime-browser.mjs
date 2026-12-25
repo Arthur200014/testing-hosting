@@ -36,7 +36,13 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     assert.equal(response.status,expected,method+' '+path);const value=await response.text();return value?JSON.parse(value):null;
   }
   const browser=await chromium.launch({headless:true});
-  const errors=[],sockets=[];
+  const errors=[],sockets=[],nativeDialogs=[];
+  async function decideWrite(page,approve){
+    const pane=page.locator('#tasWriteDialog[open]');
+    await pane.waitFor();
+    await pane.locator(approve?'[data-tas-write-apply]':'[data-tas-write-cancel]').click();
+    await pane.waitFor({state:'hidden'});
+  }
   async function newPage(){
     const c=await browser.newContext({viewport:{width:1348,height:926},locale:'ru-RU'});
     // Only the checked-out, real lesson assets are served locally under the
@@ -51,7 +57,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
       }
       return route.abort();
     });
-    const p=await c.newPage();p.on('dialog',d=>d.accept());p.on('pageerror',e=>errors.push(e.message));p.on('websocket',ws=>sockets.push(new URL(ws.url()).pathname));
+    const p=await c.newPage();p.on('dialog',async d=>{nativeDialogs.push(d.type());await d.dismiss();});p.on('pageerror',e=>errors.push(e.message));p.on('websocket',ws=>sockets.push(new URL(ws.url()).pathname));
     return {c,p};
   }
   async function teacherLogin(x,email){
@@ -193,7 +199,10 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await a.p.locator('#studentAnnouncements summary').click();
     await a.p.getByText('Synthetic class notice',{exact:true}).waitFor();
     assert.deepEqual(await call('class-announcements',otherToken),[]);
-    await announcements.getByRole('button',{name:'Снять с публикации'}).click();
+    const withdraw=announcements.getByRole('button',{name:'Снять с публикации'});
+    await withdraw.click();await decideWrite(t.p,false);
+    assert.ok((await call('class-announcements',pupilToken)).some(row=>row.title==='SA02 assigned announcement'),'declining keeps the published notice');
+    await withdraw.click();await decideWrite(t.p,true);
     await announcements.getByText('Объявление снято с публикации.',{exact:true}).waitFor();
     await announcements.getByRole('button',{name:'Закрыть',exact:true}).click();
     await a.p.locator('#refreshStudent').click();
@@ -264,7 +273,10 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await parentCabinet.getByText('Тест north ученик 1',{exact:true}).waitFor();
     await o.p.locator('[data-class-representatives]').click();
     await reps.getByText('Доступ открыт',{exact:false}).waitFor();
-    await reps.locator('[data-revoke-representative="'+invitation.id+'"]').click();
+    const revokeRepresentative=reps.locator('[data-revoke-representative="'+invitation.id+'"]');
+    await revokeRepresentative.click();await decideWrite(o.p,false);
+    assert.equal((await call('teacher/class-representatives/individual/'+assigned,ownerToken)).find(row=>row.id===invitation.id).status,'active','declining keeps the representative access');
+    await revokeRepresentative.click();await decideWrite(o.p,true);
     await reps.getByText('Доступ закрыт.',{exact:true}).waitFor();
     await parent.p.locator('#refreshRepresentative').click();
     await parent.p.getByText('Доступ закрыт или срок истёк.',{exact:true}).waitFor();
@@ -274,6 +286,7 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     assert.ok(sockets.includes('/hubs/interactives'));
     assert.ok(sockets.every(x=>!x.includes('socket.io')));
     assert.deepEqual(errors,[]);
+    assert.deepEqual(nativeDialogs,[],'no browser dialogs in scoped announcement and representative workflows');
     console.log('PASS: owner representative invitation, exact pupil history, reload, independence from teacher class grant and explicit revoke');
     // Boundary 7: real hub and PostgreSQL lock observation, not timing guesses.
     const connection=process.env.BOARD_TEST_DATABASE_URL;
