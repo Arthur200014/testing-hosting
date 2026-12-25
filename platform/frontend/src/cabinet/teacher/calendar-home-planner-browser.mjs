@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {makeIntegrationFixture} from '../../../react-integration-fixture.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
-const fixture=await makeIntegrationFixture(),errors=[];
+const fixture=await makeIntegrationFixture(),errors=[],dialogs=[];
 const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
 const title='Синтетическое занятие для проверки формы';
 try{
@@ -28,7 +28,7 @@ try{
    return r.continue();
   });
   await context.addCookies([{name:'qa_teacher',value:'north',url:fixture.origin,httpOnly:true}]);
-  const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(String(e)));
+  const page=await context.newPage();page.setDefaultTimeout(15000);page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
   const home=page.locator('[data-tas-react-teacher-home]'),open=home.locator('[data-home-action="add-lesson"]');
   const plan=page.getByRole('dialog',{name:'Добавить занятие'});
   const route=()=>page.evaluate(()=>({url:location.href,index:history.state,length:history.length}));
@@ -57,9 +57,7 @@ try{
   await plan.getByLabel('Название',{exact:true}).waitFor();
   assert.equal(await plan.getByLabel('Дата',{exact:true}).inputValue(),fixture.tomorrow,'home day selection must not reset');
   await plan.getByLabel('Название',{exact:true}).fill(title);
-  page.once('dialog',d=>d.dismiss());await page.keyboard.press('Escape');
-  assert.equal(await plan.getByLabel('Название',{exact:true}).inputValue(),title,'rejected discard preserves the draft');
-  page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await backOnHome(before);assert.equal(writes.length,0);
   if(width===1440){
    // Synthetic receipt only: no production changes and no claim of persistence.
@@ -73,7 +71,7 @@ try{
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   await context.close();
  }
- assert.deepEqual(errors,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);
  assert.deepEqual(fixture.failures,[]);
- console.log('PASS: canonical Home planner at 320/390/768/1440, cancel while loading, read retry, dirty reject/confirm, active day + URL/history + opener focus preserved, no cancel writes, one synthetic confirmed save.');
+ console.log('PASS: canonical Home planner at 320/390/768/1440, cancel while loading, read retry, dirty cancel without a browser prompt, active day + URL/history + opener focus preserved, no cancel writes, one synthetic confirmed save.');
 }finally{await browser.close();await fixture.close();}

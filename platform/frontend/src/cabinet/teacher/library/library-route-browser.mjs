@@ -31,7 +31,7 @@ const server=createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
- const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[],dialogs=[];page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.getByRole('button',{name:/Контрольная/}).click();
  await page.getByRole('button',{name:'Скачать файл'}).click();
@@ -40,7 +40,7 @@ try{
  await aside.getByRole('button',{name:'Переименовать'}).click();
  const modal=page.getByRole('dialog',{name:'Переименовать материал'});
  await modal.getByLabel('Название').fill('Отмена');
- page.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'Отмена'}).click();
+ await modal.getByRole('button',{name:'Отмена'}).click();
  assert.equal(await page.evaluate(()=>window.calls.length),1);
  await aside.getByRole('button',{name:'Переименовать'}).click();
  await modal.getByLabel('Название').fill('Новая контрольная');
@@ -69,6 +69,6 @@ try{
  await page.getByRole('tab',{name:'Записи занятий'}).click();
  await page.getByText('Записей занятий пока нет.').waitFor();
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- assert.deepEqual(errors,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);
  console.log('PASS: protected download delegation, read-only permissions, cancel, rename idempotent retry with expected revision, real attach endpoint selector, upload fixture, recordings tab, 320px layout.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -30,7 +30,7 @@ const server=createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
- const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(5000);const errors=[],dialogs=[];page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.getByText('Запись текущая',{exact:true}).waitFor();assert.equal(await page.getByText('Чужая запись контекста',{exact:true}).count(),0);
  await page.getByRole('button',{name:'Получить ссылку'}).click();assert.equal(await page.getByRole('link',{name:/Открыть источник/}).getAttribute('href'),'https://example.com/recording');
@@ -52,7 +52,13 @@ try{
  await page.getByRole('tab',{name:'Материалы',exact:true}).click();await page.getByRole('button',{name:/Материал ·/}).count();
  await page.locator('.tas-lib-item').first().click();await page.getByText('Управление материалом').click();
  assert.equal(await page.getByRole('button',{name:'Удалить: Материал',exact:true}).isDisabled(),true);
- page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Снять привязку'}).click();
+ const closeBinding=page.getByRole('button',{name:'Снять привязку',exact:true});
+ const binding=page.getByRole('dialog',{name:'Снять привязку?',exact:true});
+ const beforeUnlink=await page.evaluate(()=>window.calls.length);
+ await closeBinding.click();await binding.waitFor();assert(await binding.getByRole('button',{name:'Отмена'}).evaluate(el=>el===document.activeElement));
+ await page.keyboard.press('Escape');await binding.waitFor({state:'hidden'});assert.equal(await page.evaluate(()=>window.calls.length),beforeUnlink);
+ await closeBinding.click();await binding.getByRole('button',{name:'Снять привязку',exact:true}).click();await binding.waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>window.calls.filter(row=>row.path?.endsWith('/unlink')).length),1);
  await page.getByRole('button',{name:'Переместить'}).click();const move=page.getByRole('dialog',{name:'Переместить материал'});
  await chooseSelect(move.getByRole('combobox'), 'f');await move.getByRole('button',{name:'Сохранить'}).click();await move.waitFor({state:'hidden'});
  assert.equal((await page.evaluate(()=>window.calls.at(-1))).payload.folderId,'f');
@@ -70,6 +76,6 @@ try{
  await del.getByRole('button',{name:'Повторить'}).click();await del.waitFor({state:'hidden'});
  const deletes=await page.evaluate(()=>window.calls.filter(c=>c.path?.endsWith('/delete')));assert.equal(deletes.length,2);assert.deepEqual(deletes[0],deletes[1]);assert.equal(deletes[0].path,'materials/m/delete');assert.equal(deletes[0].payload.expectedRevision,8);
  await page.getByRole('heading',{name:'Библиотека',exact:true}).waitFor();await page.waitForFunction(()=>document.activeElement?.textContent==='Библиотека');
- assert.deepEqual(errors,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);
  console.log('PASS: assigned lesson recording isolation, ACL source callback, locked lesson create/edit revision, return/all context, material unlink protection, move/folder create, single delete confirmation, Cancel/Escape zero writes and scoped same-request retry; synthetic memory only.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

@@ -8,7 +8,7 @@ const ctx=await b.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport
 await ctx.route('**/*',r=>new URL(r.request().url()).origin===f.origin?r.continue():r.abort());
 await ctx.addCookies([{name:'qa_teacher',value:'north',url:f.origin,httpOnly:true}]);
 const p=await ctx.newPage();p.setDefaultTimeout(7500);
-const faults=[];p.on('pageerror',err=>faults.push(err.message));
+const faults=[],dialogs=[];p.on('pageerror',err=>faults.push(err.message));p.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
 const nextFrame=()=>p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>r())));
 const openApp=async()=>{
  await p.getByRole('button',{name:'Оформление',exact:true}).click();
@@ -101,11 +101,11 @@ try{
  await p.locator('[data-cabinet-nav=profile]').click();
  await p.getByLabel('Имя в кабинете',{exact:true}).fill('Синтетический черновик');
  await p.getByRole('button',{name:'Уведомления',exact:true}).click();
- detail=p.locator('dialog[open].tap-dialog');await detail.waitFor();
- assert.equal(await detail.evaluate(e=>getComputedStyle(e).animationName),'tas-overlay-enter');
- await detail.getByRole('button',{name:'Перейти без сохранения',exact:true}).click();await detail.waitFor({state:'detached'});
- console.log('PASS all transient native dialog families: classes, students, calendar, homework, library, finance, results, journal, profile');
- assert.deepEqual(faults,[]);assert.deepEqual(f.failures,[]);
+ await p.getByRole('heading',{name:'Встроенные напоминания',exact:true}).waitFor();assert.equal(await p.locator('dialog[open]').count(),0);
+ await p.getByRole('button',{name:'Личные данные',exact:true}).click();
+ await p.getByLabel('Имя в кабинете',{exact:true}).waitFor();assert.notEqual(await p.getByLabel('Имя в кабинете',{exact:true}).inputValue(),'Синтетический черновик');
+ console.log('PASS transient TAS dialog families and profile navigation without a browser prompt');
+ assert.deepEqual(dialogs,[]);assert.deepEqual(faults,[]);assert.deepEqual(f.failures,[]);
  assert.equal(f.requests.filter(r=>r.path.startsWith('teacher/homework')&&r.method==='POST').length,0);
  console.log('PASS reduced motion, native drawer entry and immediate close/focus, no homework writes');
 }finally{await ctx.close();await b.close();await f.close();}

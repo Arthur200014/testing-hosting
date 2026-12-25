@@ -99,6 +99,14 @@ try {
   });
   const page=await context.newPage();
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+  const nativeDialogs=[];
+  page.on('dialog',async dialog=>{nativeDialogs.push(dialog.type());await dialog.dismiss();});
+  const decideWrite=async approve=>{
+    const pane=page.locator('#tasWriteDialog[open]');
+    await pane.waitFor();
+    await pane.locator(approve?'[data-tas-write-apply]':'[data-tas-write-cancel]').click();
+    await pane.waitFor({state:'hidden'});
+  };
   async function login(account, target = page, credential = password, expected = 200) {
     await target.goto(site+'/platform/teacher.html');
     assert.deepEqual(errors,[],'Teacher page modules must initialize before login');
@@ -287,8 +295,8 @@ try {
   await page.locator('#refresh').click();
   await page.locator('[data-invoice-filter="status"]').selectOption('open');
   await page.locator('[data-open-invoice="'+cancelled.id+'"]').click();
-  page.once('dialog',dialog=>dialog.accept());
   await invoiceDetail.getByRole('button',{name:'Отменить счёт'}).click();
+  await decideWrite(true);
   await invoiceDetail.getByText(/ · Отменён$/).waitFor();
   await call('teacher/tuition-invoices/'+cancelled.id+'/payments',north.token,{...payment,amount:1},409);
   await page.locator('#openTeacherProfile').click();
@@ -299,11 +307,11 @@ try {
   await paymentDetailsForm.locator('[name="recipient"]').fill('Несохранённый получатель');
   await paymentDetailsForm.getByRole('button',{name:'Отменить'}).click();
   assert.equal(await paymentDetailsForm.locator('[name="recipient"]').inputValue(),details.recipient);
-  page.once('dialog',dialog=>dialog.dismiss());
   await paymentDetailsForm.getByRole('button',{name:'Очистить реквизиты'}).click();
+  await decideWrite(false);
   assert.deepEqual(await call(settingsPath,north.token),expectedSettings);
-  page.once('dialog',dialog=>dialog.accept());
   await paymentDetailsForm.getByRole('button',{name:'Очистить реквизиты'}).click();
+  await decideWrite(true);
   await paymentDetailsForm.getByRole('button',{name:'Очистить реквизиты'}).waitFor({state:'hidden'});
   assert.deepEqual(await call(settingsPath,north.token),{...settingsDefaults,...reminders});
   assert.equal((await call('teacher/subscriptions', north.token)).find(item => item.membershipId === pupil).lessonPrice, 1250);
@@ -461,11 +469,9 @@ try {
   await page.locator('#topicLessonAttachForm button[type="submit"]').click();
   await page.locator('[data-topic-lessons="'+firstTopic+'"] [data-open-class-lesson="'+linkedLessonId+'"]').waitFor();
   await page.locator('#classTopicForm [name="title"]').fill('Несохранённый план');
-  page.once('dialog',dialog=>dialog.dismiss());
   await page.locator('[data-topic-lessons="'+firstTopic+'"] [data-open-class-lesson="'+linkedLessonId+'"]').click();
-  assert.equal(await page.locator('#classTopicForm [name="title"]').inputValue(),'Несохранённый план');
-  await page.locator('#classTopicForm [data-topic-form-cancel]').click();
-  await page.locator('[data-topic-lessons="'+firstTopic+'"] [data-open-class-lesson="'+linkedLessonId+'"]').click();
+  await page.locator('#classTopicForm').waitFor({state:'detached'});
+  assert.equal((await call('teacher/class-topics',north.token)).some(x=>x.title==='Несохранённый план'),false);
   await page.locator('[data-lesson-topic="'+firstTopic+'"] a[href="https://example.org/study-notes"]').waitFor();
   await page.locator('[data-lesson-topic="'+firstTopic+'"]').getByText('UI-04 проверка задания',{exact:true}).waitFor();
   await page.locator('#lessonTopicSetForm input[value="'+secondTopic+'"]').check();
@@ -512,13 +518,12 @@ try {
   assert.equal(await page.locator('[data-lesson-participant]').count(),2);
   await page.locator('#lessonMaterialAttachForm [name="materialId"]').selectOption(createdMaterial[0].id);
   await page.locator('#lessonTopicSetForm input[value="'+pairTopic.id+'"]').uncheck();
-  await Promise.all([
-    page.waitForEvent('dialog').then(dialog=>dialog.dismiss()),
-    page.locator('#lessonMaterialAttachForm button[type="submit"]').click()
-  ]);
-  assert.equal(await page.locator('#lessonTopicSetForm input[value="'+pairTopic.id+'"]').isChecked(),false);
-  assert.equal((await call('teacher/lesson-materials',north.token)).length,1);
-  await page.locator('#lessonMaterialAttachForm [data-lesson-material-cancel]').click();
+  const attachedMaterial=page.waitForResponse(r=>r.url().endsWith('/teacher/lesson-materials') && r.request().method()==='POST');
+  await page.locator('#lessonMaterialAttachForm button[type="submit"]').click();
+  assert.equal((await attachedMaterial).status(),201);
+  await page.locator('#notice').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#lessonTopicSetForm input[value="'+pairTopic.id+'"]').isChecked(),false,'saving a material preserves an unrelated topic draft');
+  assert.equal((await call('teacher/lesson-materials',north.token)).length,2);
   await page.locator('#lessonTopicSetForm [data-lesson-topics-cancel]').click();
   await page.locator('#lessonTopicSetForm input[value="'+pairTopic.id+'"]').uncheck();
   await page.locator('#lessonTopicSetForm button[type="submit"]').click();
@@ -529,7 +534,7 @@ try {
   await page.locator('[data-lesson-topic="'+pairTopic.id+'"]').scrollIntoViewIfNeeded();
   await page.screenshot({path:output+'/25_group_program_real.png'});
   assert.deepEqual(await call('teacher/homework/native/assignments',north.token),assigned);
-  assert.equal((await call('teacher/lesson-materials',north.token)).length,1);
+  assert.equal((await call('teacher/lesson-materials',north.token)).length,2);
   assert.equal((await call('teacher/homework/native/tasks',north.token)).length,created.length);
   assert.deepEqual(await call('teacher/lessons',north.token),beforeLessons);
   assert.equal((await call('teacher/lesson-topics',south.token)).some(x=>x.lessonId===linkedLessonId),false);
@@ -633,10 +638,13 @@ try {
   assert.equal(await page.locator('#lessonPlannerForm [name="lessonEnd"]').inputValue(),'10:30');
   assert.equal(await page.locator('#lessonPlannerForm [name="planMember"]:checked').count(),1);
   await page.locator('#lessonPlannerForm [name="title"]').fill('Индивидуальное из календаря');
-  page.once('dialog',d=>d.dismiss());
   await page.keyboard.press('Escape');
-  await page.locator('#calendarLessonDialog').waitFor();
-  assert.equal((await call('teacher/lessons',north.token)).length,4);
+  await page.locator('#calendarLessonDialog').waitFor({state:'detached'});
+  assert.equal((await call('teacher/lessons',north.token)).length,4,'discarding a planner draft does not write');
+  await page.locator('[data-calendar-new]').click();
+  await page.locator('[data-calendar-plan-kind="class"]').click();
+  await page.locator('#calendarPlanClass').selectOption('individual:'+north.item.id);
+  await page.locator('#lessonPlannerForm [name="title"]').fill('Индивидуальное из календаря');
   await page.locator('#lessonPlannerForm button[type="submit"]').click();
   await page.locator('#calendarLessonDialog').waitFor({state:'hidden'});
   const individual= (await call('teacher/lessons',north.token)).find(l=>l.title==='Индивидуальное из календаря');
@@ -735,12 +743,12 @@ try {
   await page.locator('#classPeriodPreviewForm [name="endDate"]').fill('2026-11-30');
   await page.locator('#classPeriodPreviewForm button[type="submit"]').click();
   await page.locator('[data-save-period]').waitFor();
-  page.once('dialog',dialog=>dialog.dismiss());
   await page.locator('[data-save-period]').click();
+  await decideWrite(false);
   assert.deepEqual(await call('teacher/lessons',north.token),beforePreview);
-  page.once('dialog',dialog=>dialog.accept());
   const planned=page.waitForResponse(r=>r.url().endsWith('/teacher/schedule-rules/period-plan') && r.request().method()==='POST');
   await page.locator('[data-save-period]').click();
+  await decideWrite(true);
   const planResponse=await planned;
   assert.equal(planResponse.status(),200);
   const planResult=await planResponse.json();
@@ -767,9 +775,9 @@ try {
   const expectedCountCreated=countCandidates.filter(row=>!row.existingLessonIds.length).length,expectedCountSkipped=5-expectedCountCreated;
   await page.locator('[data-period-count]').waitFor();
   assert.equal(await page.locator('[data-period-count]').innerText(),'5');
-  page.once('dialog',dialog=>dialog.accept());
   const countSaved=page.waitForResponse(r=>r.url().endsWith('/teacher/schedule-rules/period-plan') && r.request().method()==='POST');
   await page.locator('[data-save-period]').click();
+  await decideWrite(true);
   const countResult=await countSaved;
   assert.equal(countResult.status(),200);
   const countBody=await countResult.json();assert.equal(countBody.createdLessonIds.length,expectedCountCreated);assert.equal(countBody.skippedCount,expectedCountSkipped);
@@ -1128,23 +1136,23 @@ try {
   const ownFileLink=(await call('teacher/class-materials',north.token)).find(l=>l.materialId===uploaded.id && l.individualClassId===north.item.id);
   const fileLessonLink=(await call('teacher/lesson-materials',north.token)).find(l=>l.materialId===uploaded.id && l.lessonId===grouped.id);
   const unlinkClass=page.locator('[data-library-unlink="class:'+ownFileLink.id+'"]');
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),unlinkClass.click()]);
+  await unlinkClass.click();await decideWrite(false);
   assert.ok((await call('teacher/class-materials',north.token)).some(l=>l.id===ownFileLink.id));
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),unlinkClass.click()]);
+  await unlinkClass.click();await decideWrite(true);
   await page.locator('[data-material-binding="class:'+ownFileLink.id+'"]').waitFor({state:'detached'});
   assert.equal((await fetch(api+'/api/v1/files/'+uploaded.fileId+'/content',{headers:{Authorization:'Bearer '+fileLearner.accessToken}})).status,200,'remaining lesson retains access');
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),page.locator('[data-library-unlink="lesson:'+fileLessonLink.id+'"]').click()]);
+  await page.locator('[data-library-unlink="lesson:'+fileLessonLink.id+'"]').click();await decideWrite(true);
   await page.locator('[data-material-binding="lesson:'+fileLessonLink.id+'"]').waitFor({state:'detached'});
   await managementStudent.locator('[data-refresh-files]').click();
   await managementStudent.locator('#studentFiles [data-file-download]').waitFor({state:'detached'});
   assert.equal((await fetch(api+'/api/v1/files/'+uploaded.fileId+'/content',{headers:{Authorization:'Bearer '+fileLearner.accessToken}})).status,404,'last detach revokes current student token');
   raw=await fetch(api+'/api/v1/'+downloadPath,{headers:{Authorization:'Bearer '+north.token}});assert.deepEqual(Buffer.from(await raw.arrayBuffer()),fileBytes,'detach keeps teacher bytes');
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),page.locator('#libraryDeleteForm button').click()]);
+  await page.locator('#libraryDeleteForm button').click();await decideWrite(false);
   assert.equal((await fetch(api+'/api/v1/'+downloadPath,{headers:{Authorization:'Bearer '+north.token}})).status,200);
   await page.screenshot({path:output+'/49_file_management_real.png'});
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'file management fits mobile');
   await page.setViewportSize({width:1348,height:926});
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),page.locator('#libraryDeleteForm button').click()]);
+  await page.locator('#libraryDeleteForm button').click();await decideWrite(true);
   await page.locator('[data-library-entry="material:'+uploaded.id+'"]').waitFor({state:'detached'});
   assert.equal((await fetch(api+'/api/v1/'+downloadPath,{headers:{Authorization:'Bearer '+north.token}})).status,404);
   assert.equal(await page.locator('[data-library-used-bytes]').getAttribute('data-library-used-bytes'),'0');
@@ -1306,8 +1314,8 @@ try {
   await page.locator('#recordingForm').waitFor();assert.equal(await page.locator('#recordingForm [name="lessonId"]').inputValue(),recordLesson.id);assert.equal(await page.locator('#recordingForm [name="lessonId"]').isDisabled(),true);
   await page.locator('#recordingForm [name="title"]').fill('Несохранённая запись карточки');
   await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});assert.equal(await page.locator('#recordingForm [name="title"]').inputValue(),'Несохранённая запись карточки');
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),page.locator('[data-recording-return]').click()]);assert.equal(await page.locator('#recordingForm').count(),1,'declined navigation keeps recording draft');
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),page.locator('[data-recording-return]').click()]);await individualCard.waitFor();
+  await page.locator('[data-recording-return]').click();await individualCard.waitFor();
+  await page.locator('#recordingForm').waitFor({state:'detached'});
   assert.equal((await call('teacher/recordings',north.token)).length,countBeforeContext);
   await individualCard.locator('[data-lesson-recording-new]').click();await page.locator('#recordingForm [name="title"]').fill('Отмена из карточки');await page.locator('[data-recording-cancel]').click();await individualCard.waitFor();assert.equal((await call('teacher/recordings',north.token)).length,countBeforeContext);
   await individualCard.locator('[data-lesson-recording-library]').click();await page.locator('[data-recording-context="'+recordLesson.id+'"]').waitFor();assert.equal(await page.locator('[data-recording-row]').count(),1,'lesson-filtered library excludes same/other class lessons');await page.locator('[data-recording-return]').click();await individualCard.waitFor();
@@ -1388,8 +1396,7 @@ try {
   await contextStudent.getByText(announcementBody,{exact:true}).waitFor();
   await contextStudent.getByText('Для одного ученика',{exact:true}).waitFor();
 
-  await Promise.all([page.waitForEvent('dialog').then(dialog => dialog.accept()),
-    groupAnnouncements.getByRole('button',{name:'Снять с публикации'}).click()]);
+  await groupAnnouncements.getByRole('button',{name:'Снять с публикации'}).click();await decideWrite(true);
   await groupAnnouncements.getByText('Объявление снято с публикации.',{exact:true}).waitFor();
   await groupAnnouncements.getByRole('button',{name:'Закрыть',exact:true}).press('Enter');
   await contextStudent.locator('#refreshStudent').click();
@@ -1450,8 +1457,7 @@ try {
   await representativesButton.press('Enter');
   await representatives.getByText('Доступ открыт',{exact:false}).waitFor();
   await call(representativePath + '/' + invitation.id + '/revoke', south.token, {}, 404);
-  await Promise.all([page.waitForEvent('dialog').then(dialog => dialog.accept()),
-    representatives.getByRole('button',{name:'Закрыть доступ'}).click()]);
+  await representatives.getByRole('button',{name:'Закрыть доступ'}).click();await decideWrite(true);
   await representatives.getByText('Доступ закрыт.',{exact:true}).waitFor();
   await representativePage.getByRole('button',{name:'Обновить данные'}).click();
   await representativePage.getByText('Доступ закрыт или срок истёк.',{exact:true}).waitFor();
@@ -1478,8 +1484,9 @@ try {
   await page.locator('[data-edit-student="'+pupilCardId+'"]').click();await page.locator('#studentEditForm [name="studentName"]').fill('Не сохранять имя');await page.locator('#studentEditForm [name="notes"]').fill('Несохранённый профиль');
   await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});assert.equal(await page.locator('#studentEditForm [name="notes"]').inputValue(),'Несохранённый профиль','profile draft survives refresh');
   await page.locator('[data-student-card-info]').click();await page.locator('[data-student-info-dialog]').waitFor();await page.keyboard.press('Escape');await page.locator('[data-student-info-dialog]').waitFor({state:'detached'});assert.equal(await page.locator('#studentEditForm [name="studentName"]').inputValue(),'Не сохранять имя');
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),page.locator('[data-student-card-return]').click()]);assert.equal(await page.locator('#studentEditForm').count(),1,'declined origin navigation preserves profile');
-  await page.locator('[data-cancel-edit]').click();assert.deepEqual((await call('teacher/students',north.token)).find(s=>s.membershipId===pupilCardId),pupilOne,'cancel leaves persisted pupil unchanged');
+  await page.locator('[data-student-card-return]').click();await page.locator('#studentEditForm').waitFor({state:'detached'});
+  assert.deepEqual((await call('teacher/students',north.token)).find(s=>s.membershipId===pupilCardId),pupilOne,'leaving discards only unsaved pupil edits');
+  await page.locator('[data-open-student="'+pupilCardId+'"]').click();await page.locator('[data-student-card="'+pupilCardId+'"]').waitFor();
   await page.locator('[data-edit-student="'+pupilCardId+'"]').click();await page.locator('#studentEditForm [name="notes"]').fill('Черновик старого окна');
   await call('teacher/students/'+pupilCardId+'/edit',north.token,{studentName:pupilOne.studentName,profile:{...profileOf(pupilOne),notes:'Другое окно сохранило профиль'},expectedStudentName:pupilOne.studentName,expectedProfile:profileOf(pupilOne)});
   await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});assert.equal(await page.locator('#studentEditForm [name="notes"]').inputValue(),'Черновик старого окна');
@@ -1539,8 +1546,9 @@ try {
   const workForm=page.locator('[data-student-grade][data-native-grade="'+workId+'"]');await workForm.waitFor();
   await page.getByText('Ответ ученика: 5 < 6',{exact:true}).waitFor();await workForm.locator('[name="scorePercent"]').fill('55');await workForm.locator('[name="feedback"]').fill('Несохранённый комментарий');
   await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});assert.equal(await workForm.locator('[name="feedback"]').inputValue(),'Несохранённый комментарий','grade draft survives refresh');
-  page.once('dialog',d=>d.dismiss());await page.locator('[data-student-card-tab="results"]').click();await workForm.waitFor();
-  await workForm.locator('button[type="reset"]').click();assert.equal(await workForm.locator('[name="feedback"]').inputValue(),'');
+  await page.locator('[data-student-card-tab="results"]').click();await workForm.waitFor({state:'detached'});
+  await page.locator('[data-student-card-tab="tasks"]').click();await page.locator('[data-student-work-open="'+workId+'"]').click();
+  await workForm.waitFor();assert.equal(await workForm.locator('[name="feedback"]').inputValue(),'');
   assert.equal((await call(workPath,north.token)).items.find(x=>x.id===workId).scorePercent,null,'cancel/reset does not grade');
   await workForm.locator('[name="scorePercent"]').fill('0');await workForm.locator('[name="feedback"]').fill('Проверено из карточки ученика');
   const gradedReply=page.waitForResponse(r=>r.url().endsWith('/teacher/homework/native/grades') && r.request().method()==='POST');await workForm.locator('button[type="submit"]').click();assert.equal((await gradedReply).status(),201);await workForm.waitFor({state:'detached'});
@@ -1588,14 +1596,19 @@ try {
   await page.locator('[data-student-card-tab="feedback"]').click();await page.locator('[data-pupil-feedback]').waitFor();
   await page.locator('[data-feedback-generate]').click();await page.locator('#pupilFeedbackForm').waitFor();
   await page.locator('#pupilFeedbackForm [name="body"]').fill('Не сохранять этот черновик');
-  page.once('dialog',d=>d.accept());await page.locator('[data-feedback-cancel]').click();
+  await page.locator('[data-feedback-cancel]').click();
   assert.equal((await call(feedbackPath,north.token)).draft,null,'cancel writes no feedback');
   await page.locator('[data-feedback-generate]').click();await page.locator('#pupilFeedbackForm').waitFor();
   const feedbackForm=page.locator('#pupilFeedbackForm'),generatedBody=await feedbackForm.locator('[name="body"]').inputValue();
   assert.ok(generatedBody.includes('Период:'));await feedbackForm.locator('[name="title"]').fill('Обратная связь: тестовый ученик');
   await feedbackForm.locator('[name="body"]').fill(generatedBody+'\nПроверка сохранения черновика');
   await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});assert.equal(await feedbackForm.locator('[name="body"]').inputValue(),generatedBody+'\nПроверка сохранения черновика','feedback refresh retains text and original revision');
-  page.once('dialog',d=>d.dismiss());await page.locator('[data-student-card-tab="classes"]').click();await feedbackForm.waitFor();
+  await page.locator('[data-student-card-tab="classes"]').click();await feedbackForm.waitFor({state:'detached'});
+  assert.equal((await call(feedbackPath,north.token)).draft,null,'leaving a feedback draft never writes');
+  await page.locator('[data-student-card-tab="feedback"]').click();
+  await page.locator('[data-feedback-generate]').click();await feedbackForm.waitFor();
+  await feedbackForm.locator('[name="title"]').fill('Обратная связь: тестовый ученик');
+  await feedbackForm.locator('[name="body"]').fill(generatedBody+'\nПроверка сохранения черновика');
   await feedbackForm.locator('button[data-feedback-preview]').click();await page.locator('section[data-feedback-preview]').waitFor();
   const feedbackSaved=page.waitForResponse(r=>r.url().endsWith('/'+feedbackPath) && r.request().method()==='POST');
   await feedbackForm.locator('button[type="submit"]').click();assert.equal((await feedbackSaved).status(),201);const savedFeedback=await (await feedbackSaved).json();
@@ -1609,7 +1622,7 @@ try {
   await feedbackForm.locator('button[type="submit"]').click();assert.equal((await staleFeedback).status(),409);await feedbackForm.waitFor();
   assert.equal(await feedbackForm.locator('[name="body"]').inputValue(),savedFeedback.body+'\nЛокальная правка','conflict retains local text');
   assert.equal((await call(feedbackPath,north.token)).draft.body,externalFeedback.body,'stale write does not overwrite another window');
-  page.once('dialog',d=>d.accept());await page.locator('[data-feedback-cancel]').click();await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});
+  await page.locator('[data-feedback-cancel]').click();await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});
   await page.locator('[data-feedback-edit]').click();await feedbackForm.locator('[name="body"]').fill(externalFeedback.body+'\nИтоговый сохранённый комментарий');
   const finalFeedback=page.waitForResponse(r=>r.url().endsWith('/'+feedbackPath) && r.request().method()==='POST');await feedbackForm.locator('button[type="submit"]').click();assert.equal((await finalFeedback).status(),201);await page.locator('[data-feedback-saved]').waitFor();
   assert.equal((await call(feedbackPath,north.token)).draft.revision,3);
@@ -1679,11 +1692,11 @@ try {
     const member=(await call(accessPath,south.token)).members.find(m=>m.email===teacher.email);
     assert.equal(member.isActive,true);
     const revoke=page.locator('[data-revoke-workspace-member="'+member.id+'"]');
-    page.once('dialog',d=>d.dismiss());
     await revoke.click();
+    await decideWrite(false);
     assert.equal((await call(accessPath,south.token)).members.find(m=>m.id===member.id).isActive,true);
-    page.once('dialog',d=>d.accept());
     await revoke.click();
+    await decideWrite(true);
     await page.getByText('Преподаватель · Доступ закрыт',{exact:true}).waitFor();
     await call('teacher/me',invitedSession.accessToken,undefined,403);
     await page.screenshot({path:output+'/60_workspace_access_real.png'});
@@ -1756,6 +1769,7 @@ try {
     await otherTab.close();
     await invitedPage.close();
   }
+  assert.deepEqual(nativeDialogs,[],'no browser dialogs in native teacher workflows');
   assert.deepEqual(errors,[]);
   console.log('PASS: TWO persisted test teachers, students/classes/group/rules/lessons; REAL API+PostgreSQL browser save/reload, month, idempotency and tenant boundaries. No production accounts used.');
 } finally { await browser.close(); }

@@ -486,6 +486,15 @@
     <div id="classRepresentativeRows" class="stack"></div>
   </dialog>
 
+  <dialog id="tasWriteDialog" class="tas-write-dialog" role="alertdialog"
+    aria-labelledby="tasWriteTitle" aria-describedby="tasWriteText">
+    <h2 id="tasWriteTitle"></h2><p id="tasWriteText"></p>
+    <form method="dialog" class="row">
+      <button type="submit" class="secondary" value="cancel" data-tas-write-cancel autofocus>Не менять</button>
+      <button type="submit" class="primary" value="apply" data-tas-write-apply></button>
+    </form>
+  </dialog>
+
   <script type="module">
     import {collectionPage,collectionPager,restorePagerFocus} from "./tas-collection.mjs";
     import {accountFormModel,renderAccountFields,accountRowsModel,renderAccountRows} from './teacher-account-view.mjs';
@@ -765,7 +774,29 @@
         if(error || !message) uiMotion.cancel(element);
         else if(changed) uiMotion.feedback(element);
       }
+      const writeDialog = $('tasWriteDialog');
+      let writeDialogActive = false;
+      writeDialog.addEventListener('keydown', event => { if (event.key === 'Escape') event.stopPropagation(); });
+      // Only for consequential changes to persisted records; ordinary form dismissal never calls this.
+      function approveWrite(source, title, detail, action) {
+        if (writeDialogActive || !source?.isConnected || source.matches(':disabled')) return Promise.resolve(false);
+        writeDialogActive = true;
+        const generation = state.generation;
+        writeDialog.returnValue = '';
+        $('tasWriteTitle').textContent = title;
+        $('tasWriteText').textContent = detail;
+        writeDialog.querySelector('[data-tas-write-apply]').textContent = action;
+        return new Promise(resolve => {
+          writeDialog.addEventListener('close', () => {
+            writeDialogActive = false;
+            resolve(writeDialog.returnValue === 'apply' && generation === state.generation &&
+              source.isConnected && !source.matches(':disabled'));
+          }, {once:true});
+          writeDialog.showModal();
+        });
+      }
       function logout(message = '') {
+        if(writeDialog.open) writeDialog.close('cancel');
         homeworkPilot.clear(false);
         disposeSa06Agenda();disposeSa06Students();disposeSa06Section();
         cabinetPositionKey = "";
@@ -937,33 +968,18 @@
       function setView(view) {
         if (state.restrictedPilot && !state.financeRead && ['invoices','subscriptions','report'].includes(view)) view='home';
         if(state.classCreationBusy)return Promise.resolve();
+        if(state.view!==view && $('content').querySelector('form[data-tas-form-busy]')) {
+          showNotice('Дождитесь сохранения.',true);return Promise.resolve();
+        }
         if(state.view==='report'&&view!=='report'&&state.finance.dialog){state.finance.dialog='';uiMotion.cancel($('financeDialog'));}
         if(state.view==='homework'&&view!=='homework'&&state.hwDraft&&!closeHomeworkDrawer())return Promise.resolve();
-        if(state.view==='homework'&&view!=='homework'&&document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённое задание?'))return Promise.resolve();
-        if (state.view !== view && document.querySelector('#teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]') &&
-            !confirm('Отменить несохранённые изменения?')) return Promise.resolve();
         if (view === 'boards' && !lessonBoard.enabled) return Promise.resolve();
         if(state.view!==view && !canLeaveStudentEdit()) return Promise.resolve();
         if(state.view==='library' && state.view!==view && state.fileUpload?.file) {
           if(state.fileUpload.busy) {showNotice('Дождитесь завершения загрузки.',true);return Promise.resolve();}
-          if(!confirm('Отменить выбранную загрузку файла?')) return Promise.resolve();
           state.fileUpload=newFileUploadState();
         }
         if(state.view!==view && !canLeaveLibraryDraft()) return Promise.resolve();
-        if (state.view !== view && document.querySelector('#classEditForm[data-dirty="1"]') &&
-            !confirm('Есть несохранённые изменения класса. Покинуть редактор без сохранения?')) return Promise.resolve();
-        if (state.view !== view && document.querySelector('#classScheduleRuleForm[data-dirty="1"]') &&
-            !confirm('Отменить несохранённое расписание?')) return Promise.resolve();
-        if (state.view !== view && document.querySelector('#lessonPlannerForm[data-dirty="1"]') &&
-            !confirm('Отменить планирование занятия без сохранения?')) return Promise.resolve();
-        if (state.view !== view && document.querySelector('#classNativeTaskForm[data-dirty="1"], #classNativeAssignForm[data-dirty="1"], #groupNativeAssignForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"]') &&
-            !confirm('Отменить несохранённое задание?')) return Promise.resolve();
-        if (state.view !== view && document.querySelector('#classMaterialLinkForm[data-dirty="1"], #classMaterialAttachForm[data-dirty="1"]') &&
-            !confirm('Отменить несохранённый материал?')) return Promise.resolve();
-        if (state.view !== view && document.querySelector('#lessonMaterialAttachForm[data-dirty="1"]') &&
-            !confirm('Отменить несохранённое прикрепление материала?')) return Promise.resolve();
-        if (state.view !== view && document.querySelector('#classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #lessonTopicSetForm[data-dirty="1"]') &&
-            !confirm('Отменить несохранённую тему или материал программы?')) return Promise.resolve();
         if(state.view==='library' && view!=='library' && state.library.recordingContext) state.library=leaveLessonRecordings(state.library);
         if(view!=='students') state.studentCard=null;
         if (view !== 'workspaceAccess') teacherInvitation = null;
@@ -1059,7 +1075,7 @@
           `<label class="class-cover-choice"><span class="class-cover-preview cover-${value}" aria-hidden="true"></span><span>${label}</span><input type="radio" name="coverStyle" value="${value}" ${selected === value ? 'checked' : ''}></label>`).join('');
       }
       const quickInvite = createQuickInvite({
-        api, state, motion: uiMotion,
+        api, state, motion: uiMotion, approveWrite,
         changed(root, id, revision, result) {
           // Don't redraw the whole cabinet and discard an unsaved class form.
           const rows = state.data[root];
@@ -1365,7 +1381,7 @@
       announcementRows.addEventListener('click', async event => {
         const button = event.target.closest('[data-withdraw-announcement]');
         const context = announcementContext;
-        if (!button || !context || context.busy || !confirm('Снять объявление с публикации?')) return;
+        if (!button || !context || context.busy || !await approveWrite(button,'Снять объявление с публикации?','Ученики больше не увидят это объявление.','Снять с публикации') || context !== announcementContext) return;
         const id = button.dataset.withdrawAnnouncement;
         context.busy = button.disabled = true;
         try {
@@ -1500,7 +1516,7 @@
       representativeRows.addEventListener('click', async event => {
         const button = event.target.closest('[data-revoke-representative]');
         const context = representativeContext;
-        if (!button || !context || context.busy || !confirm('Закрыть доступ представителю?')) return;
+        if (!button || !context || context.busy || !await approveWrite(button,'Закрыть доступ представителю?','Представитель потеряет доступ к информации об ученике.','Закрыть доступ') || context !== representativeContext) return;
         const id = button.dataset.revokeRepresentative;
         context.busy = button.disabled = true;
         try {
@@ -2113,8 +2129,9 @@
         return [...dialog.querySelectorAll('button,input,select:not(.tas-native-select),textarea,summary,[data-tas-select-trigger][tabindex="0"]')].filter(el => !el.matches(':disabled') && el.offsetParent !== null);
       }
       function cancelLessonPlan() {
-        if (document.querySelector('#lessonPlannerForm[data-dirty="1"]') &&
-            !confirm('Отменить несохранённое занятие?')) return;
+        if ($('lessonPlannerForm')?.hasAttribute('data-tas-form-busy')) {
+          showNotice('Занятие сохраняется. Дождитесь окончания.',true);return;
+        }
         const returnTo = state.lessonPlan?.returnTo;
         state.lessonPlan=null; render();
         if (returnTo) focusCabinetReturn(returnTo);
@@ -2368,10 +2385,10 @@
           </section>
           </details><p class="hw-aux">Кабинет ученика: <a class="link" href="./student.html" target="_blank" rel="noopener noreferrer">открыть</a>. Статус «В работе» используется только при наличии данных о начале работы или частичной сдаче.</p></div>${renderHomeworkDrawer(d,state.hwDraft,nativeGradeControls)}`;
       }
-      function closeHomeworkDrawer(force=false){
+      function closeHomeworkDrawer(){
         const draft=state.hwDraft;if(!draft)return true;
         if(draft.busy||draft.gradeBusy)return false;
-        if(!force&&(draft.dirty||draft.createdTaskId||draft.retryLocked)&&!confirm(draft.createdTaskId?'Шаблон уже сохранён. Закрыть без назначения?':'Отменить несохранённое домашнее задание?'))return false;
+        if(draft.retryLocked && (state.pending['hwTask:'+draft.id] || state.pending['hwAssign:'+draft.id])) {render();$('hwError')?.scrollIntoView({block:'nearest'});return false;}
         const target=draft.returnTo||'[data-hw-add]';uiMotion.cancel($('hwDrawer'));state.hwDraft=null;render();focusCabinetReturn(target);return true;
       }
       function openHomeworkDrawer(draft){state.hwDraft=draft;render();}
@@ -2651,7 +2668,7 @@
         // Capture the active drawer controls before unmounting its React roots.
         const oldHw=$('hwDrawer');const hwScroll=oldHw?.querySelector('.hw-drawer-scroll')?.scrollTop||0;const hwFocus=oldHw?dialogFields(oldHw).indexOf(document.activeElement):-1;const hwStep=oldHw?.dataset.step; if(oldHw)uiMotion.cancel(oldHw);
         // Related reads may finish while the teacher is already typing in a lesson form.
-        const drafts=[...document.querySelectorAll(' #nativeTaskForm[data-dirty="1"], #nativeAssignForm[data-dirty="1"], #homeworkForm[data-dirty="1"], #catalogForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
+        const drafts=[...document.querySelectorAll(' #nativeTaskForm[data-dirty="1"], #nativeAssignForm[data-dirty="1"], #homeworkForm[data-dirty="1"], #catalogForm[data-dirty="1"], #teacherInviteForm[data-dirty="1"], #teacherProfileForm[data-dirty="1"], #teacherRemindersForm[data-dirty="1"], #teacherPaymentDetailsForm[data-dirty="1"], #subscriptionForm[data-dirty="1"], #invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"], #classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"], #studentEditForm[data-dirty="1"], [data-student-grade][data-dirty="1"], #pupilFeedbackForm[data-dirty="1"]')].map(form=>({
           id:form.id, classId:form.dataset.classId, lessonId:form.dataset.lessonId, libraryItem:form.dataset.libraryItem, studentId:form.dataset.studentId, revision:form.dataset.revision,
           fields:[...form.querySelectorAll('input[name],textarea[name],select[name]')].map(input=>({
             name:input.name,type:input.type,value:input.value,checked:input.checked
@@ -2878,7 +2895,10 @@
         if (programs.length !== 1) throw new Error('В одном занятии или назначении должна быть одна программа.');
         return programs[0];
       }
-      function setBusy(form, value) { form.querySelector('button[type="submit"]').disabled = value; }
+      function setBusy(form, value) {
+        form.toggleAttribute('data-tas-form-busy',value);
+        form.querySelector('button[type="submit"]').disabled = value;
+      }
       async function enterFormula17() {
         const generation = state.generation;
         const root = $('formula17Library');
@@ -2978,7 +2998,6 @@
         const form=document.querySelector('#studentEditForm, [data-student-grade], #pupilFeedbackForm');
         if(state.studentCard && state.pending['pupilFeedback:'+state.studentCard.membershipId]) {showNotice('Дождитесь сохранения отчёта.',true);return false;}
         if(form?.querySelector('button[type="submit"]')?.disabled) {showNotice('Дождитесь сохранения.',true);return false;}
-        if(form?.dataset.dirty==='1' && !confirm('Отменить несохранённые изменения ученика?')) return false;
         if(form) delete form.dataset.dirty;if(state.studentCard) state.studentCard.feedbackEditor=null;state.editStudent='';state.editSnapshot=null;
         return true;
       }
@@ -2992,9 +3011,8 @@
       function canLeaveProgramDrafts(exceptForm = null) {
         const selectors='[data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"], #classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #lessonTopicSetForm[data-dirty="1"], #lessonMaterialAttachForm[data-dirty="1"]';
         const dirty=[...document.querySelectorAll(selectors)].filter(form=>form!==exceptForm);
-        if(!dirty.length) return true;
-        if(!confirm('Отменить несохранённые изменения программы или материалов?')) return false;
-        for(const form of dirty) { form.reset(); delete form.dataset.dirty; }
+        if(dirty.some(form=>form.hasAttribute('data-tas-form-busy'))) {showNotice('Дождитесь сохранения.',true);return false;}
+        if(!exceptForm) for(const form of dirty) { form.reset(); delete form.dataset.dirty; }
         return true;
       }
       function homeworkContext(form) {
@@ -3007,9 +3025,8 @@
       }
       function canLeaveLibraryDraft(exceptForm=null) {
         const forms=[...document.querySelectorAll('#libraryAttachForm[data-dirty="1"], #libraryRenameForm[data-dirty="1"], #libraryMoveForm[data-dirty="1"], #libraryFolderForm[data-dirty="1"], #recordingForm[data-dirty="1"]')].filter(x=>x!==exceptForm);
-        if(!forms.length) return true;
-        if(!confirm('Отменить несохранённые изменения библиотеки?')) return false;
-        for(const form of forms) {form.reset();delete form.dataset.dirty;}
+        if(forms.some(form=>form.hasAttribute('data-tas-form-busy'))) {showNotice('Дождитесь сохранения.',true);return false;}
+        if(!exceptForm) for(const form of forms) {form.reset();delete form.dataset.dirty;}
         return true;
       }
       async function updateLibraryResults() {
@@ -3484,7 +3501,7 @@
         const rosterHomework=event.target.closest('[data-roster-homework]');
         if(rosterHomework){try{const card=beginStudentCard(state.data,rosterHomework.dataset.rosterHomework,null,state.restrictedPilot);card.tab='tasks';state.studentCard=card;await refresh();}catch(error){showNotice(error.message,true);}return;}
         const homeworkTab=event.target.closest('[data-homework-panel]');
-        if(homeworkTab){if(document.querySelector('.reference-homework form[data-dirty="1"]')&&!confirm('Отменить несохранённые изменения задания?'))return;for(const form of document.querySelectorAll('.reference-homework form[data-dirty="1"]'))delete form.dataset.dirty;state.homeworkPanel=homeworkTab.dataset.homeworkPanel;render();document.querySelector('[data-homework-panel="'+state.homeworkPanel+'"]')?.focus();return;}
+        if(homeworkTab){for(const form of document.querySelectorAll('.reference-homework form[data-dirty="1"]'))delete form.dataset.dirty;state.homeworkPanel=homeworkTab.dataset.homeworkPanel;render();document.querySelector('[data-homework-panel="'+state.homeworkPanel+'"]')?.focus();return;}
         const hwAdd=event.target.closest('[data-hw-add],[data-hw-use-template]');
         if(hwAdd){const draft=newHomeworkDraft();if(state.restrictedPilot){draft.restricted=true;draft.kind='individual';}if(hwAdd.dataset.hwUseTemplate){draft.mode='template';draft.taskId=hwAdd.dataset.hwUseTemplate;draft.returnTo='[data-hw-use-template="'+CSS.escape(draft.taskId)+'"]';}openHomeworkDrawer(draft);return;}
         const hwOpen=event.target.closest('[data-hw-open]');
@@ -3542,16 +3559,20 @@
           } catch { showNotice('Не удалось скопировать. Скопируйте данные из полей вручную.', true); }
           return;
         }
-        if (event.target.closest('[data-clear-payment-details]')) {
+        const clearPayment = event.target.closest('[data-clear-payment-details]');
+        if (clearPayment) {
           const form = $('teacherPaymentDetailsForm');
-          if (!form || form.querySelector('button[type="submit"]').disabled || !confirm('Очистить сохранённые реквизиты?')) return;
+          if (!form || form.querySelector('button[type="submit"]').disabled ||
+              !await approveWrite(clearPayment,'Очистить реквизиты?','Сохранённые платёжные данные будут удалены.','Очистить')) return;
           await onForm(form, () => api('teacher/profile/settings/payment-details/clear', {method:'POST'}));
           return;
         }
         const revokeAccess = event.target.closest('[data-revoke-workspace-member], [data-revoke-teacher-invitation]');
         if (revokeAccess) {
           const member = revokeAccess.dataset.revokeWorkspaceMember;
-          if (!confirm(member ? 'Закрыть доступ преподавателю к этому пространству?' : 'Отменить приглашение?')) return;
+          if (!await approveWrite(revokeAccess,member?'Закрыть доступ преподавателю?':'Отозвать приглашение?',
+            member?'Преподаватель потеряет доступ к этому пространству.':'По этой ссылке больше нельзя будет войти.',
+            member?'Закрыть доступ':'Отозвать')) return;
           const generation = state.generation;
           revokeAccess.disabled = true;
           try {
@@ -3571,7 +3592,6 @@
           if(invoiceTarget.hasAttribute('data-new-invoice')&&!canWriteFinance())return;
           const draft = document.querySelector('#invoiceForm[data-dirty="1"], #invoicePaymentForm[data-dirty="1"]');
           if (draft?.querySelector('button[type="submit"]').disabled) return;
-          if (draft && !confirm('Отменить несохранённый ввод?')) return;
           if (draft) delete draft.dataset.dirty;
           if (invoiceTarget.dataset.invoicesFor) {
             ledger = {...blankLedger(), membership:invoiceTarget.dataset.invoicesFor};
@@ -3657,8 +3677,8 @@
         }
         const unlink=event.target.closest('[data-library-unlink]');
         if(unlink) {
-          if(!canLeaveLibraryDraft()) return;
-          if(!confirm('Снять эту привязку? Доступ через неё будет закрыт.')) return;
+          if(!await approveWrite(unlink,'Снять привязку к материалу?','Доступ к материалу через эту привязку будет закрыт.','Снять привязку') ||
+            !canLeaveLibraryDraft()) return;
           unlink.disabled=true;
           try {
             const entry=libraryEntries(state.data).find(x=>x.kind==='material' && x.id===unlink.dataset.materialId && x.key===state.library.selected);
@@ -3705,10 +3725,6 @@
         if (lessonFilter) { state.lessonFilter=lessonFilter.dataset.classLessonsFilter; render(); return; }
         if (event.target.closest('[data-back-class-lessons]')) {
           if (!canLeaveProgramDrafts()) return;
-          if (document.querySelector('#lessonTopicSetForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённые темы занятия?')) return;
-          if (document.querySelector('#lessonMaterialAttachForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённое прикрепление материала?')) return;
           state.selectedLesson=null; state.editLesson=null; render(); return;
         }
         const lessonLink=event.target.closest('[data-open-class-lesson]');
@@ -3728,10 +3744,12 @@
           state.periodPreview={classId:p.classId,classKind:p.classKind,modal:true,mode:planMode.dataset.planMode,count:''};
           render(); document.querySelector('.count-plan-modal input')?.focus(); return;
         }
-        if (event.target.closest('[data-save-period]')) {
+        const savePeriod = event.target.closest('[data-save-period]');
+        if (savePeriod) {
           const preview=state.periodPreview, token=state.token;
           if (!preview || preview.saving || preview.saved || !preview.candidates) return;
-          if (!confirm('Создать занятия для всех новых слотов показанного периода?')) return;
+          if (!await approveWrite(savePeriod,'Создать занятия?','Будут созданы занятия для всех новых слотов в выбранном периоде.','Создать занятия') ||
+              preview!==state.periodPreview) return;
           preview.saving=true; preview.saveError=''; render();
           try {
             const result=await api('teacher/schedule-rules/period-plan',{method:'POST',body:{requestId:preview.requestId,
@@ -3785,8 +3803,6 @@
         }
         if (event.target.closest('[data-cancel-class],[data-back-class-create]')) { if(state.classCreationBusy)return; state.classCreate = false; state.groupCreate = false; render(); focusCabinetReturn('[data-open-learning]'); return; }
         if (event.target.closest('[data-cancel-group-edit]')) {
-          if (document.querySelector('#groupEditForm[data-dirty="1"]') &&
-              !confirm('Отменить изменения группового класса без сохранения?')) return;
           state.groupEdit = ''; render(); return;
         }
         const addGroupMember = event.target.closest('[data-add-group-member]');
@@ -3814,8 +3830,6 @@
           return;
         }
         if (event.target.closest('[data-cancel-class-edit]')) {
-          if (document.querySelector('#classEditForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённые изменения класса?')) return;
           state.classEdit = ''; render(); return;
         }
         const cancelClassTask = event.target.closest('[data-class-task-cancel]');
@@ -3842,8 +3856,6 @@
         const topicFilter = event.target.closest('[data-topic-filter]');
         const completeTopic = event.target.closest('[data-complete-topic]');
         if (topicFilter || completeTopic) {
-          if (document.querySelector('#classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #lessonTopicSetForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённые изменения программы?')) return;
           if (topicFilter) { state.topicFilter=topicFilter.dataset.topicFilter; render(); return; }
           const item=teacherClasses().find(x=>x.id===state.selectedClass && x.persistent && !x.isArchived);
           if (!item || !topicsForClass(item,state.data).some(x=>x.id===completeTopic.dataset.completeTopic)) return;
@@ -3882,8 +3894,6 @@
           const item=teacherClasses().find(x=>x.id===state.selectedClass && x.persistent && !x.isArchived);
           const order=item ? topicsForClass(item,state.data).map(x=>x.id) : [];
           if (!item || !order.includes(moveTopic.dataset.moveTopic)) return;
-          if (document.querySelector('#classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #lessonTopicSetForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённые изменения перед перестановкой?')) return;
           moveTopic.disabled=true;
           try {
             await api('teacher/class-topics/move',{method:'POST',body:{
@@ -3901,14 +3911,6 @@
         }
         const detailTab = event.target.closest('[data-class-detail-tab]');
         if (detailTab) {
-          if (document.querySelector('#classScheduleRuleForm[data-dirty="1"]') &&
-              !confirm('Отменить изменения расписания без сохранения?')) return;
-          if (document.querySelector('#classNativeTaskForm[data-dirty="1"], #classNativeAssignForm[data-dirty="1"], #groupNativeAssignForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"]') &&
-              !confirm('Отменить несохранённое задание?')) return;
-          if (document.querySelector('#classMaterialLinkForm[data-dirty="1"], #classMaterialAttachForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённый материал?')) return;
-          if (document.querySelector('#classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #lessonTopicSetForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённые изменения программы?')) return;
           state.scheduleEdit = null; state.classDetailTab = detailTab.dataset.classDetailTab;
           if (state.classDetailTab === 'homework' || state.classDetailTab === 'materials' || state.classDetailTab === 'program') await refresh(); else render();
           return;
@@ -4008,14 +4010,6 @@
         const openClass = event.target.closest('[data-open-class]');
         if (openClass) { state.selectedLesson=null; state.editLesson=null; state.lessonFilter='all'; state.scheduleEdit = null; state.selectedClass = openClass.dataset.openClass; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; render(); focusCabinetReturn('[data-back-classes]'); return; }
         if (event.target.closest('[data-back-classes]')) {
-          if (document.querySelector('#classNativeTaskForm[data-dirty="1"], #classNativeAssignForm[data-dirty="1"], #groupNativeAssignForm[data-dirty="1"], [data-context-task][data-dirty="1"], [data-context-assign][data-dirty="1"]') &&
-              !confirm('Отменить несохранённое задание?')) return;
-          if (document.querySelector('#classMaterialLinkForm[data-dirty="1"], #classMaterialAttachForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённый материал?')) return;
-          if (document.querySelector('#classTopicForm[data-dirty="1"], #topicMaterialAttachForm[data-dirty="1"], #topicTaskAttachForm[data-dirty="1"], #topicLessonAttachForm[data-dirty="1"], #lessonTopicSetForm[data-dirty="1"]') &&
-              !confirm('Отменить несохранённые изменения программы?')) return;
-          if (document.querySelector('#classScheduleRuleForm[data-dirty="1"]') &&
-              !confirm('Отменить изменения расписания без сохранения?')) return;
           const previous = state.selectedClass;
           state.scheduleEdit = null; state.selectedClass = ''; state.classEdit = ''; state.groupEdit = ''; state.classDetailTab = 'summary'; render();
           focusCabinetReturn(previous ? `[data-open-class="${CSS.escape(previous)}"]` : '[data-open-learning]');
@@ -4055,7 +4049,7 @@
           const item = teacherClasses().find(row => row.id === id);
           if (!item?.persistent || item.isArchived || state.restrictedPilot) return;
           const root = item.kind === 'group' ? 'groups' : 'classes';
-          if (!confirm('Отозвать приглашение? Ссылка перестанет действовать.')) return;
+          if (!await approveWrite(revokeInvite,'Отозвать приглашение?','Ссылка перестанет действовать.','Отозвать')) return;
           revokeInvite.disabled = true;
           const generation = state.generation;
           try {
@@ -4079,9 +4073,10 @@
           const item = individual || groupItem;
           const root = groupItem ? 'groups' : 'classes';
           if (!item || item.isArchived === archived) return;
-          if (!confirm(archived
-            ? `Перенести класс «${item.title}» в архив? Ученик и история занятий останутся без изменений.`
-            : `Восстановить класс «${item.title}» в активный список?`)) return;
+          if (!await approveWrite(statusButton,
+            archived?`Перенести класс «${item.title}» в архив?`:`Восстановить класс «${item.title}»?`,
+            archived?'Ученики и история занятий сохранятся.':'Класс вернётся в список активных.',
+            archived?'В архив':'Восстановить')) return;
           statusButton.disabled = true;
           try {
             await api('teacher/' + root + '/' + encodeURIComponent(id) + (archived ? '/archive' : '/restore'), {
@@ -4109,8 +4104,6 @@
           state.scheduleEdit = {classId:item.id,ruleId:rule.id}; render(); return;
         }
         if (event.target.closest('[data-cancel-schedule-rule]')) {
-          if (document.querySelector('#classScheduleRuleForm[data-dirty="1"]') &&
-              !confirm('Отменить изменения слота без сохранения?')) return;
           state.scheduleEdit = null; render(); return;
         }
         const disableRule = event.target.closest('[data-disable-schedule-rule]');
@@ -4118,7 +4111,7 @@
           const rule = state.data.scheduleRules?.find(x=>x.id===disableRule.dataset.disableScheduleRule);
           const item = rule && teacherClasses().find(x=>x.id===rule.classId);
           if (!item || item.isArchived || !rule.isActive ||
-              !confirm('Отключить регулярный слот? Уже созданные уроки останутся без изменений.')) return;
+              !await approveWrite(disableRule,'Отключить регулярный слот?','Уже созданные уроки останутся без изменений.','Отключить')) return;
           disableRule.disabled = true;
           try {
             await api('teacher/schedule-rules/'+encodeURIComponent(rule.id)+'/disable',
@@ -4310,13 +4303,14 @@
         const archive = event.target.closest('[data-archive]');
         if (archive) {
           const student = state.data.students.find(x => x.membershipId === archive.dataset.archive);
-          if (!student || !confirm(`Перенести «${student.studentName}» в архив? История сохранится, доступ к занятиям закроется.`)) return;
+          if (!student || !await approveWrite(archive,`Перенести «${student.studentName}» в архив?`,'История сохранится, доступ к занятиям закроется.','В архив')) return;
           archive.disabled = true;
           try { await api('teacher/students/' + encodeURIComponent(student.membershipId) + '/archive', { method: 'POST' }); if(state.studentCard?.membershipId===student.membershipId) state.studentCard=null; invalidate(['students']); await refresh(); focusCabinetReturn('#studentSearch'); }
           catch (error) { showNotice(error.message, true); archive.disabled = false; }
         }
       });
       document.addEventListener('keydown', event => {
+        if(writeDialog.open)return;
         const fin=$('financeDialog');if(fin){if(event.key==='Escape'){event.preventDefault();closeFinanceDialog();}else if(event.key==='Tab'){const fields=dialogFields(fin),first=fields[0],last=fields.at(-1);if(!fin.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         const hw=$('hwDrawer');if(hw){if(event.key==='Escape'){event.preventDefault();closeHomeworkDrawer();}else if(event.key==='Tab'){const fields=dialogFields(hw),first=fields[0],last=fields.at(-1);if(!hw.contains(document.activeElement)||document.activeElement===(event.shiftKey?first:last)){event.preventDefault();(event.shiftKey?last:first)?.focus();}}return;}
         if (state.resultDraft) {
@@ -4445,11 +4439,14 @@
           });return;
         }
         if(form.id==='libraryRenameForm' || form.id==='libraryDeleteForm' || form.id==='libraryMoveForm') {
-          if(!canLeaveLibraryDraft(form)) return;
           const deleting=form.id==='libraryDeleteForm',moving=form.id==='libraryMoveForm';
           const entry=libraryEntries(state.data).find(x=>x.key===form.dataset.libraryItem && x.key===state.library.selected);
           if(!entry) {showNotice('Повторно выберите материал.',true);return;}
-          if(deleting && !confirm(entry.fileId?'Удалить неиспользуемый файл? Содержимое будет удалено без возможности восстановления.':'Удалить неиспользуемую ссылку из библиотеки?')) return;
+          if(deleting && !await approveWrite(event.submitter || form,
+            entry.fileId?'Удалить файл?':'Удалить ссылку?',
+            entry.fileId?'Неиспользуемый файл будет удалён без возможности восстановления.':'Неиспользуемая ссылка исчезнет из библиотеки.',
+            'Удалить')) return;
+          if(!canLeaveLibraryDraft(form)) return;
           onForm(form,async()=>{
             const action=materialManagementAction(entry,deleting?'delete':moving?'move':'rename',state.data,{title:formValue(form,'title'),revision:form.dataset.revision,folderId:formValue(form,'folderId')});
             form.libraryKeys=action.keys;
@@ -4858,9 +4855,11 @@
             note: formValue(form,'note') || null
           }));
         });
-        if (form.id === 'invoiceCancelForm' && confirm('Отменить этот счёт?')) onForm(form, async () => {
-          await api('teacher/tuition-invoices/' + form.dataset.studentId + '/cancel', {method:'POST'});
-        });
+        if (form.id === 'invoiceCancelForm') {
+          if(await approveWrite(event.submitter || form,'Отменить выставленный счёт?','Оплатить этот счёт больше не получится.','Отменить счёт'))
+            await onForm(form,()=>api('teacher/tuition-invoices/' + form.dataset.studentId + '/cancel', {method:'POST'}));
+          return;
+        }
         if (form.id === 'teacherInviteForm') onForm(form, async () => {
           const generation = state.generation;
           const invitation = await api('teacher/workspace-access/invitations',{method:'POST',body:{email:formValue(form,'email')}});

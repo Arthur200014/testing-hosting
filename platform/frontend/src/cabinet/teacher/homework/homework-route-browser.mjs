@@ -64,11 +64,11 @@ createRoot(document.getElementById('root')).render(<TeacherHomeworkRoute control
 const js=compil.outputFiles.find(x=>x.path.endsWith('.js')).text;
 const css=compil.outputFiles.find(x=>x.path.endsWith('.css')).text;
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
-const errors=[];
+const errors=[],dialogs=[];
 const offline=await mkdtemp(join(tmpdir(),'tas-dz-offline-'));
 try {
   const page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
-  page.on('pageerror',error=>errors.push(String(error)));
+  page.on('pageerror',error=>errors.push(String(error)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
   await page.route(/^https?:/,route=>route.abort());
   const file=join(offline,'index.html');
   await writeFile(file,'<!doctype html><html lang="ru" data-tas-appearance data-theme-id="mirror"><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><body style="background:#0d1624;margin:0;padding:16px"><main id="root"></main>');
@@ -171,7 +171,7 @@ try {
   assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),'template');
   await backStep.click();await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'three');await nextTask.click();assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),'');await nextDeadline.click();await assertStep(2);assert.equal(await writesCount(),4);
   await backStep.click();await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'one');await nextTask.click();assert.equal(await selectValue(compose.getByLabel('Шаблон',{exact:true})),'template');await nextDeadline.click();await assertStep(3);
-  page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});assert.equal(await writesCount(),4);
+  await page.keyboard.press('Escape');await compose.waitFor({state:'hidden'});assert.equal(await writesCount(),4);
   await page.evaluate(async()=>{window.failRead=true;await window.refresh();});
   await page.getByRole('alert').filter({hasText:/Не удалось загрузить задания/}).waitFor();
   await page.evaluate(()=>{window.failRead=false;});
@@ -242,6 +242,6 @@ try {
   }
   await page.setViewportSize({width:390,height:844});
   if(process.env.TAS_BROWSER_ARTIFACTS)await page.screenshot({path:process.env.TAS_BROWSER_ARTIFACTS+'/mobile.png'});
-  assert.deepEqual(errors,[]);
+  assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);
   console.log('PASS: offline Chromium, 1440/768/390/320; filter, scoped modal, 0% grade, idempotent retry, templates, Escape/focus, read recovery; create-only, catalogue and two bulk modes.');
 } finally { await browser.close(); await rm(offline,{recursive:true}); }

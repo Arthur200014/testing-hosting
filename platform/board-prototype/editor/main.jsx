@@ -35,9 +35,7 @@ function App() {
   React.useEffect(()=>{
     const pending=()=>Boolean(client?.hasPendingChanges());
     window.__TAS_BOARD_HAS_PENDING=pending;
-    const warn=event=>{if(pending()){event.preventDefault();event.returnValue='';}};
-    window.addEventListener('beforeunload',warn);
-    return ()=>{window.removeEventListener('beforeunload',warn);delete window.__TAS_BOARD_HAS_PENDING;};
+    return ()=>{delete window.__TAS_BOARD_HAS_PENDING;};
   },[]);
   if (!config) return <p>Откройте доску через изолированный тестовый runner.</p>;
   return <div className={'tas-board'+(showSettings?' tas-tool-settings':'')}><Excalidraw langCode="ru-RU" theme="light" viewModeEnabled={!loaded||readOnly} excalidrawAPI={api => {

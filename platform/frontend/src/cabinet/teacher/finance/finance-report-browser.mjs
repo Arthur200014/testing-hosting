@@ -35,7 +35,7 @@ const server=createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
- const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[],dialogs=[];page.on('pageerror',e=>errors.push(String(e)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('[data-finance-income]').waitFor();assert.equal(await page.locator('[data-finance-income]').innerText(),'—');
  await page.getByRole('button',{name:'Обновить',exact:true}).click();
@@ -45,7 +45,7 @@ try{
  await page.getByRole('button',{name:'Записать полученную оплату'}).click();
  const modal=page.getByRole('dialog',{name:'Записать полученную оплату'});
  await modal.getByLabel('Сумма, ₽').fill('100');
- page.once('dialog',d=>d.accept());await modal.getByRole('button',{name:'Отмена'}).click();await modal.waitFor({state:'hidden'});
+ await modal.getByRole('button',{name:'Отмена'}).click();await modal.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.calls.length),0);
  await page.getByRole('button',{name:'Записать полученную оплату'}).click();
  await modal.getByLabel('Сумма, ₽').fill('100');await modal.getByRole('button',{name:'Записать оплату'}).click();
@@ -62,6 +62,6 @@ try{
  await chooseSelect(page.getByRole('combobox'), 'b');await page.getByText('Занятий пока нет.',{exact:false}).waitFor();assert.equal(await page.getByRole('button',{name:'Печать / PDF'}).isDisabled(),true);
  await chooseSelect(page.getByRole('combobox'), 'a');await page.evaluate(()=>window.restrictReport());await page.getByText('итог 80/20 не рассчитывается.',{exact:false}).waitFor();assert.equal(await page.getByText('20%',{exact:true}).count(),0);
  await page.setViewportSize({width:320,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- assert.deepEqual(errors,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);
  console.log('PASS: incomplete-to-complete analytics, real invoice detail, cancel zero sends, synthetic received-payment ambiguous retry same request ID, read-only finance, report 0% and 80/20, empty pupil, restricted report hides global tests, print delegation, mobile.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

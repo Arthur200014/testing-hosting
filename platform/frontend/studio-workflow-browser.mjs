@@ -8,7 +8,7 @@ import {makeIntegrationFixture,teacherPassword} from './react-integration-fixtur
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const f=await makeIntegrationFixture();
 const stamp='2026-12-24T00:00:00Z';
-const documents=new Map(), studioRequests=[], mutating=[], failures=[], unexpected=[], pageErrors=[];
+const documents=new Map(), studioRequests=[], mutating=[], failures=[], unexpected=[], pageErrors=[], nativeDialogs=[];
 const studioPrefix='teacher/studio/lessons';
 const guid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const clone=value=>structuredClone(value);
@@ -69,7 +69,7 @@ async function context(side,viewport={width:1440,height:900}){
  return ctx;
 }
 async function openCabinet(ctx,role='teacher'){
- const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',error=>pageErrors.push(String(error)));
+ const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',error=>pageErrors.push(String(error)));p.on('dialog',dialog=>{nativeDialogs.push(dialog.type());void dialog.dismiss();});
  await p.goto(f.url+role+'.html');
  const retry=p.getByRole('button',{name:'Повторить',exact:true});
  const ready=p.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]');
@@ -94,9 +94,13 @@ try{
  let root=await openStudio(p);
  assert.equal(new URL(p.url()).searchParams.get('tas-view'),'studio');
  await button(root,'Урок с параметром').click();
- const name=field(root,'Название урока');await name.fill(title);
+ const name=field(root,'Название урока');await name.fill('Незавершённый локальный урок');
  const reloadAllowed=()=>p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
- assert.equal(await reloadAllowed(),false,'dirty Studio draft must ask before closing or reloading the browser');
+ assert.equal(await reloadAllowed(),true,'dirty Studio draft must not trigger a system prompt');
+ await button(root,'К списку уроков').click();
+ await root.getByRole('heading',{name:'Ваши уроки',exact:true}).waitFor();
+ noWrites(0,'leaving a local draft does not publish or save it');
+ await button(root,'Урок с параметром').click();await name.fill(title);
  const theory=field(root,'Текст объяснения');const originalExplanation=await theory.inputValue();
  await theory.fill('<em>QA текст без исполнения</em>');
  await button(root,'Предпросмотр').click();
@@ -104,6 +108,15 @@ try{
  assert.equal(await p.getByRole('dialog',{name:'Предпросмотр урока',exact:true}).count(),0);
  noWrites(0,'invalid section must not save or preview');
  await theory.fill(originalExplanation);
+ // Page deletion has a TAS action, not a blocking browser prompt.
+ await button(root,'Добавить страницу').click();
+ await button(root,'Удалить страницу 2').click();
+ const removePage=p.getByRole('dialog',{name:'Удалить страницу?',exact:true});
+ await button(removePage,'Отмена').click();
+ await button(root,'Удалить страницу 2').click();
+ await button(removePage,'Удалить страницу').click();
+ assert.equal(await button(root,'Удалить страницу 2').count(),0);
+ noWrites(0,'page editing remains local');
  // Add and remove an extra theory block without replacing IDs of the three starter blocks.
  await button(root,'Добавить блок').click();
  await root.getByRole('heading',{name:'4. Теория',exact:true}).waitFor();
@@ -133,7 +146,7 @@ try{
  assert.equal(documents.size,1);
  await root.getByText('Черновик сохранён.',{exact:true}).waitFor();
  noWrites(1,'first save once');
- assert.equal(await reloadAllowed(),true,'confirmed save removes the browser reload warning');
+ assert.equal(await reloadAllowed(),true,'Studio never installs a browser reload warning');
  // Reload the actual same canonical URL and reopen via list, not a test-only API.
  await p.reload();root=studio(p);await root.waitFor();
  if(!await field(root,'Название урока').isVisible())await button(root,new RegExp(title)).click();
@@ -162,6 +175,8 @@ try{
  await button(staleRoot,'Загрузить с сервера').waitFor();
  assert.equal(await field(staleRoot,'Название урока').inputValue(),'QA попытка устаревшей вкладки','409 keeps unsaved local edits');
  assert.equal(documents.get(id).document.title,updated,'stale tab cannot overwrite');
+ await button(staleRoot,'Загрузить с сервера').click();await staleRoot.getByText('Загружен сохранённый черновик.',{exact:true}).waitFor();
+ assert.equal(await field(staleRoot,'Название урока').inputValue(),updated);noWrites(4,'loading the confirmed revision does not save again');
  const next=await publish();assert.ok(next.ok());
  assert.equal((await next.json()).version,2);
  await root.getByText('Опубликована версия 2.',{exact:true}).waitFor();
@@ -204,7 +219,7 @@ try{
  assert.equal(await studio(pp).count(),0,'no owner preview/student data mix');
  assert.equal(studioRequests.length,beforePupil,'student entry does not fetch teacher payload/rubric');
  await pupil.close();await north.close();
- assert.deepEqual(failures,[]);assert.deepEqual(f.failures,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(pageErrors,[]);
+ assert.deepEqual(failures,[]);assert.deepEqual(f.failures,[]);assert.deepEqual(unexpected,[]);assert.deepEqual(pageErrors,[]);assert.deepEqual(nativeDialogs,[]);
  assert.deepEqual(f.requests.filter(r=>!['GET','HEAD'].includes(r.method)&&!r.path.includes('sessions')),[],'no legacy/gradebook mutations');
  console.log('PASS Studio canonical React workflow: dry preview, draft and full reload, V1→V2 old snapshot, 409 local draft preserved, mobile, workspace UI and student boundaries. HTTP fixture, not server RBAC.');
 }finally{await browser?.close();await f.close();}

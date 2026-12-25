@@ -8,7 +8,7 @@ const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||un
 const context=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1440,height:900},reducedMotion:'reduce'});
 await context.route('**/*',r=>new URL(r.request().url()).origin===fixture.origin?r.continue():r.abort());
 const page=await context.newPage();page.setDefaultTimeout(8000);
-const errors=[];page.on('pageerror',e=>errors.push(e.message));
+const errors=[],dialogs=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
 const nav=id=>page.locator('[data-cabinet-nav="'+id+'"]');
 const journal=page.locator('[data-tas-react-lesson-journal]');
 const students=page.locator('[data-tas-react-students]');
@@ -40,12 +40,11 @@ try{
  const feedback={current:{membershipId:north.memberId,studentName:north.pupil,programName:'Fixture Program',generatedAt:new Date().toISOString(),data:{lessons:[lesson],nativeAssignments:[],assignments:[],tests:[],liveTests:[],mocks:[]}},draft:null};
  await page.route(fixture.origin+'/api/v1/teacher/students/'+north.memberId+'/feedback',r=>r.fulfill({json:feedback}));
  await students.getByRole('button',{name:'Обратная связь',exact:true}).click();await students.getByRole('button',{name:'Сформировать обратную связь'}).click();await students.getByLabel('Текст отчёта').fill('Синтетический несохранённый черновик');
- const currentUrl=page.url(),count=await historySize(),index=await historyIndex();
- const rejected=page.waitForEvent('dialog');page.once('dialog',d=>d.dismiss());await back();await rejected;await page.waitForFunction(i=>history.state?.tasTeacherNav?.index===i,index);assert.equal(page.url(),currentUrl);assert.equal(await students.getByLabel('Текст отчёта').inputValue(),'Синтетический несохранённый черновик');assert.equal(await historySize(),count);
- page.once('dialog',d=>d.accept());await back();await students.getByRole('heading',{name:'Ученики',exact:true}).waitFor();await forward();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();assert.equal(await historySize(),count);assert.equal(await students.getByLabel('Текст отчёта').count(),0);
+ const count=await historySize();
+ await back();await students.getByRole('heading',{name:'Ученики',exact:true}).waitFor();await forward();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();assert.equal(await historySize(),count);assert.equal(await students.getByLabel('Текст отчёта').count(),0);
  await nav('library').click();await view('library');await back();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();await students.getByRole('button',{name:'Сформировать обратную связь'}).click();await students.getByLabel('Текст отчёта').fill('Новый черновик перед Forward');
- const forwardIndex=await historyIndex(),forwardUrl=page.url(),forwardLength=await historySize();const rejectedForward=page.waitForEvent('dialog');page.once('dialog',d=>d.dismiss());await forward();await rejectedForward;await page.waitForFunction(i=>history.state?.tasTeacherNav?.index===i,forwardIndex);assert.equal(page.url(),forwardUrl);assert.equal(await students.getByLabel('Текст отчёта').inputValue(),'Новый черновик перед Forward');assert.equal(await historySize(),forwardLength);
- page.once('dialog',d=>d.accept());await forward();await view('library');assert.equal(await historySize(),forwardLength);
+ const forwardLength=await historySize();
+ await forward();await view('library');assert.equal(await historySize(),forwardLength);
  await page.goto(lessonUrl);await journal.waitFor();assert.equal(query().get('tas-lesson'),north.lessonId);
  await page.reload();await journal.waitFor();assert.equal(query().get('tas-lesson'),north.lessonId);
  await page.goto(cardUrl);await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();
@@ -57,7 +56,7 @@ try{
  const directClass=new URL(fixture.url+'teacher.html?tas-view=overview&tas-class='+north.classId+'&tas-kind=individual&tas-class-tab=summary');await page.goto(directClass.href);await page.getByRole('heading',{name:north.className,exact:true}).waitFor();assert.equal(query().get('tas-class'),north.classId);
  await nav('home').click();await view('home');await nav('students').click();await students.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();
  await page.getByRole('button',{name:'Выйти',exact:true}).click();await page.getByLabel('Почта преподавателя',{exact:true}).waitFor();assert.equal(query().get('tas-member'),null);await login('south');await view('home');assert.equal(await page.getByText(north.className,{exact:true}).count(),0);const southIndex=await historyIndex();await back();await page.waitForTimeout(300);assert.equal(await historyIndex(),southIndex);await view('home');assert.equal(await page.getByText(north.pupil,{exact:true}).count(),0);
- assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);
  assert.equal(fixture.requests.filter(r=>r.path.startsWith('teacher/')&&r.method!=='GET').length,0);
- console.log('PASS: view + exact lesson/student/class deep links, Back/Forward, dirty cancellation preserves URL/draft/history length, reload/direct and wrong-scope learner, logout isolation, 320 viewport.');
+ console.log('PASS: view + exact lesson/student/class deep links, Back/Forward, dirty cancellation discards without a prompt and preserves history length, reload/direct and wrong-scope learner, logout isolation, 320 viewport.');
 }finally{await browser.close();await fixture.close();}

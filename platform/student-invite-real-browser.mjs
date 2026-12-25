@@ -291,8 +291,8 @@ try {
   await teacher.locator('#quickInviteReplace').click();
   await teacher.locator('#quickInviteCopy').waitFor();
   const replaced = await teacher.locator('#quickInviteUrl').inputValue();
-  teacher.once('dialog',dialog=>dialog.accept());
   await teacher.locator('#quickInviteRevoke').click();
+  await teacher.locator('#tasWriteDialog[open] [data-tas-write-apply]').click();
   await teacher.locator('#quickInviteStatus').filter({hasText:'отозвана'}).waitFor();
   const personalStudent=await openPage(390);
   const old=response(personalStudent,'student-invitations/preview');

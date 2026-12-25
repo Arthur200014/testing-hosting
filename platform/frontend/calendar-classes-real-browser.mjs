@@ -36,8 +36,14 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   await rules.locator('[data-edit-schedule-rule="'+rule+'"]').press('Enter');
   const ruleForm=page.locator('#classScheduleRuleForm');await ruleForm.waitFor();
   await ruleForm.locator('[name="durationMinutes"]').fill('65');
-  await Promise.all([page.waitForEvent('dialog').then(d=>d.dismiss()),tabs.locator('[data-class-detail-tab="summary"]').click()]);
-  assert.equal(await ruleForm.locator('[name="durationMinutes"]').inputValue(),'65');
+  const beforeDiscard=(await call('teacher/schedule-rules',accounts.north.token)).find(row=>row.id===rule);
+  await tabs.locator('[data-class-detail-tab="summary"]').click();
+  await ruleForm.waitFor({state:'detached'});
+  assert.equal(await page.locator('#tasWriteDialog[open]').count(),0);
+  assert.deepEqual((await call('teacher/schedule-rules',accounts.north.token)).find(row=>row.id===rule),beforeDiscard);
+  await tabs.locator('[data-class-detail-tab="schedule"]').click();
+  await rules.locator('[data-edit-schedule-rule="'+rule+'"]').press('Enter');
+  await ruleForm.locator('[name="durationMinutes"]').fill('65');
   const patchRule=page.waitForResponse(r=>r.url().endsWith('/schedule-rules/'+rule)&&r.request().method()==='PATCH');
   await ruleForm.locator('button[type="submit"]').click();assert.equal((await patchRule).status(),200);
   await rules.getByText('65 мин · Europe/Moscow · Действует',{exact:true}).waitFor();
@@ -162,7 +168,7 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   const liveGroup=(await call('teacher/groups',accounts.north.token)).find(g=>g.id===group.id);const archived=await call('teacher/groups/'+group.id+'/archive',accounts.north.token,{expectedRevision:liveGroup.revision});
   await page.locator('#refresh').click();await page.locator('#notice').waitFor({state:'hidden'});await page.locator('[data-class-tab="archive"]').click();const archive=page.locator('[data-sa06-archive]');await archive.locator('[data-open-class="'+group.id+'"]').waitFor();
   await page.locator('#classSearch').fill('not found');await page.getByText('По запросу ничего не найдено.',{exact:true}).waitFor();await page.locator('#classSearch').fill('');await archive.locator('[data-restore-class="'+group.id+'"]').waitFor();
-  const restored=page.waitForResponse(r=>r.url().endsWith('/groups/'+group.id+'/restore')&&r.request().method()==='POST');await Promise.all([page.waitForEvent('dialog').then(d=>d.accept()),archive.locator('[data-restore-class="'+group.id+'"]').click()]);assert.equal((await restored).status(),200);await cards.locator('[data-open-class="'+group.id+'"]').waitFor();assert.equal((await call('teacher/groups',accounts.north.token)).find(g=>g.id===group.id).isArchived,false);
+  const restored=page.waitForResponse(r=>r.url().endsWith('/groups/'+group.id+'/restore')&&r.request().method()==='POST');await archive.locator('[data-restore-class="'+group.id+'"]').click();await page.locator('#tasWriteDialog[open] [data-tas-write-apply]').click();assert.equal((await restored).status(),200);await cards.locator('[data-open-class="'+group.id+'"]').waitFor();assert.equal((await call('teacher/groups',accounts.north.token)).find(g=>g.id===group.id).isArchived,false);
   assert.equal((await call('teacher/lessons',accounts.north.token)).some(l=>l.id===paired.id),true);console.log('PASS SA06 real class stats filters/mobile and archive restoration with lesson history');
   await month('north');
   // The November fixture has multiple events on one date with distinct times.

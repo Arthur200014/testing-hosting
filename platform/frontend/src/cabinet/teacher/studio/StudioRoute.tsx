@@ -103,7 +103,7 @@ function OpenStudioDraft({api,lessonId,onBack,host}:{api:StudioApi;lessonId:stri
  </>;
 }
 
-type Modal='preview'|'publish'|'assign'|'shared'|'history'|{version:number};
+type Modal='preview'|'publish'|'assign'|'shared'|'history'|{version:number}|{removePage:string};
 function previewReader(host:TeacherCabinetController,document:StudioDocument):StudioMediaReader{
  return (id,type,signal)=>{
   const block=document.pages.flatMap(page=>page.blocks).find(b=>b.id===id);
@@ -156,13 +156,8 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
  const inFlight=useRef(false),alive=useRef(false),heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{alive.current=true;heading.current?.focus({preventScroll:true});return ()=>{alive.current=false;};},[]);
  const dirty=saved.draftRevision===0||JSON.stringify(doc)!==JSON.stringify(saved.document);
- const mayLeave=()=>!inFlight.current&&!mediaPending.current.size&&!assignBusy&&!sharedBusy&&(!dirty||window.confirm('Покинуть редактор без сохранения изменений?'));
+ const mayLeave=()=>!inFlight.current&&!mediaPending.current.size&&!assignBusy&&!sharedBusy;
  useLeaveGuard(host.registerLeaveGuard,mayLeave);
- useEffect(()=>{
-  if(!dirty&&!busy&&!mediaBusy&&!assignBusy&&!sharedBusy)return;
-  const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};
-  window.addEventListener('beforeunload',warn);return ()=>window.removeEventListener('beforeunload',warn);
- },[dirty,busy,mediaBusy,assignBusy,sharedBusy]);
  const pageIndex=Math.max(0,doc.pages.findIndex(p=>p.id===pageId)),page=doc.pages[pageIndex]!;
  const count=doc.pages.reduce((total,p)=>total+p.blocks.length,0);
  const mayAdd=page.blocks.length<24&&count<128;
@@ -180,7 +175,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
   blocks.splice(from,1);blocks.splice(to,0,block);setBlocks(blocks);
  }
  async function write(kind:'save'|'publish'|'reload'){
-  if(inFlight.current||mediaPending.current.size||kind==='reload'&&dirty&&!window.confirm('Заменить изменения сохранённым на сервере черновиком?'))return;
+  if(inFlight.current||mediaPending.current.size)return;
   if(kind==='save'&&(!valid()||conflict))return;
   if(kind==='publish'&&(dirty||conflict||saved.draftRevision===0))return;
   inFlight.current=true;setBusy(kind);setError('');setNotice('');
@@ -215,7 +210,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
     <Button disabled={!!busy||mediaBusy||dirty||conflict||saved.draftRevision===0} onClick={()=>{setError('');setModal('publish');}}>Опубликовать</Button>
    </div>
   </header>
-  {error&&<ErrorState>{error} {conflict&&<Button disabled={!!busy||mediaBusy} onClick={()=>void write('reload')}>Загрузить с сервера</Button>}</ErrorState>}
+  {error&&<ErrorState>{error} {conflict&&<>{dirty&&<p>Загрузка с сервера заменит изменения в редакторе.</p>}<Button disabled={!!busy||mediaBusy} onClick={()=>void write('reload')}>Загрузить с сервера</Button></>}</ErrorState>}
   {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
   {issues.length>0&&<ErrorState><strong>Урок пока не готов.</strong><ul>{[...new Set(issues.map(x=>issueLabel(x.path)+': '+issueText(x.code)))].slice(0,8).map(x=><li key={x}>{x}</li>)}</ul></ErrorState>}
   <section data-tas-surface aria-label="Содержание урока" className="tas-studio-panel">
@@ -228,10 +223,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
        const next={id:id(),blocks:[createStudioBlock('theory',id())]};
        update({...doc,pages:[...doc.pages,next]});setPageId(next.id);
       }}>Добавить страницу</Button>
-      <IconButton icon="trash" tone="danger" label={'Удалить страницу '+(pageIndex+1)} disabled={doc.pages.length===1} onClick={()=>{
-       if(!window.confirm('Удалить страницу со всеми её блоками?'))return;
-       const next=doc.pages.filter(p=>p.id!==page.id);update({...doc,pages:next});setPageId(next[Math.max(0,pageIndex-1)]!.id);
-      }}/>
+      <IconButton icon="trash" tone="danger" label={'Удалить страницу '+(pageIndex+1)} disabled={doc.pages.length===1} onClick={()=>setModal({removePage:page.id})}/>
      </div>
     </div>
     {page.blocks.map((block,i)=><section key={block.id} className="tas-studio-block" aria-label={blockLabels[block.type]+' · блок '+(i+1)}>
@@ -279,7 +271,14 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
   {modal==='shared'&&latest>0&&<StudioDialog title="Совместный урок Studio" busy={sharedBusy} onClose={()=>setModal(null)}>
    <StudioSharedTeacherLauncher host={host} studioLessonId={saved.id} latestVersion={latest} onBusy={setSharedBusy}/>
   </StudioDialog>}
-  {modal&&typeof modal==='object'&&<StudioDialog title={'Опубликованная версия '+modal.version} onClose={()=>setModal(null)}>
+  {modal&&typeof modal==='object'&&'removePage' in modal&&<StudioDialog title="Удалить страницу?" onClose={()=>setModal(null)}>
+   <p>Страница и её блоки будут убраны из черновика. Опубликованные версии не изменятся.</p>
+   <footer><Button onClick={()=>setModal(null)}>Отмена</Button>
+    <Button variant="primary" onClick={()=>{const next=doc.pages.filter(p=>p.id!==modal.removePage);if(next.length&&next.length!==doc.pages.length){
+     update({...doc,pages:next});setPageId(next[Math.max(0,pageIndex-1)]!.id);
+    }setModal(null);}}>Удалить страницу</Button></footer>
+  </StudioDialog>}
+  {modal&&typeof modal==='object'&&'version' in modal&&<StudioDialog title={'Опубликованная версия '+modal.version} onClose={()=>setModal(null)}>
    <PublishedPreview api={api} host={host} lessonId={saved.id} number={modal.version}/>
   </StudioDialog>}
  </div>;

@@ -13,7 +13,7 @@ const launch=process.env.TAS_CHROMIUM||undefined;
 const report=[];
 const fixture=await makeIntegrationFixture();
 const browser=await chromium.launch({executablePath:launch,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const errors=[],unexpected=[],blockedFonts=[];
+const errors=[],unexpected=[],blockedFonts=[],dialogs=[];
 function n(match){return fixture.requests.filter(match).length;}
 function posts(path){return n(r=>r.path===path&&r.method==='POST');}
 async function tab(app=fixture){
@@ -25,7 +25,7 @@ async function tab(app=fixture){
   else unexpected.push(u.hostname);
   return route.abort('blockedbyclient');
  });
- const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));
+ const page=await context.newPage();page.setDefaultTimeout(10000);page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  return {context,page};
 }
 const shell=(page,role)=>page.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]');
@@ -190,7 +190,7 @@ async function teacherPass(page){
  await assertTheme(planner,teacherTheme);
  await planner.getByLabel('Название',{exact:true}).fill('Синтетический несохранённый урок');
  assert.equal(await planner.getByLabel('Дата',{exact:true}).inputValue(),fixture.tomorrow);
- const beforeCancel=posts('teacher/lessons');page.once('dialog',d=>d.accept());await page.keyboard.press('Escape');
+ const beforeCancel=posts('teacher/lessons');await page.keyboard.press('Escape');
  await planner.waitFor({state:'hidden'});
  assert.equal(posts('teacher/lessons'),beforeCancel);
  await goto(page,'home');
@@ -208,7 +208,6 @@ async function teacherPass(page){
  await savedEditor.waitFor();await assertTheme(savedEditor,teacherTheme);
  assert.ok((await savedEditor.getByLabel('Дата и время (МСК)',{exact:true}).inputValue()).startsWith(fixture.tomorrow+'T14:30'),'journal must edit the selected saved lesson');
  await chooseSelect(savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}), 'Absent');
- page.once('dialog',d=>d.accept());
  await savedEditor.getByRole('button',{name:'Отмена',exact:true}).click();
  await savedEditor.waitFor({state:'hidden'});
  assert.equal(n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET'),beforeEdit);
@@ -370,9 +369,8 @@ async function libraryAssignPass(page){
  await compose.getByRole('heading',{name:'2. Задание',exact:true}).waitFor();await compose.getByLabel('Название задания').fill('Новый черновик класса');
  await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);
  await compose.getByRole('button',{name:'Далее: задание',exact:true}).click();assert.equal(await compose.getByLabel('Название задания').inputValue(),'Новый черновик класса');
- page.once('dialog',d=>d.dismiss());await compose.getByRole('button',{name:'Закрыть',exact:true}).click();assert.equal(await compose.getByLabel('Название задания').inputValue(),'Новый черновик класса');
- page.once('dialog',d=>d.accept());await compose.getByRole('button',{name:'Закрыть',exact:true}).click();await compose.waitFor({state:'hidden'});assert.equal(writes().length,2);
- report.push('Library: template review starts with exact class/lesson recipient, one scoped POST each, cancels zero; class-only intent starts task step and preserves draft/guard');
+ await compose.getByRole('button',{name:'Закрыть',exact:true}).click();await compose.waitFor({state:'hidden'});assert.equal(writes().length,2);
+ report.push('Library: template review starts with exact class/lesson recipient, one scoped POST each, cancels zero; class-only intent starts task step and preserves draft while stepping, discards on close without a prompt');
 }
 async function classCatalogPass(){
  const isolated=await makeIntegrationFixture({classStatistics:true,legacyPupil:true});let context;
@@ -532,7 +530,7 @@ try{
  if(cases.has('fallback'))await run('Canonical native fallback',fallback);
  for(const row of report)console.log('PASS '+row);
  if(scenarioFailures.length)throw new AggregateError(scenarioFailures,'Candidate scenarios failed');
- assert.deepEqual(errors,[]);
+ assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);
  assert.deepEqual(unexpected,[]);
  assert.deepEqual(fixture.failures,[]);
 }catch(error){
