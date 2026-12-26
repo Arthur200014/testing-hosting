@@ -71,19 +71,19 @@ export async function checkDimension(page,env){
  assert.deepEqual(await sections.getByRole('button').allTextContents(),['Обзор','Материалы','Программа','Задания','Оплата']);
  assert.equal(await btn(sections,'Обзор').getAttribute('aria-current'),'page');
  const overview=classPage(page).getByRole('region',{name:'Обзор класса',exact:true});
- await overview.getByRole('heading',{name:'Регулярное расписание',exact:true}).waitFor(options);
+ await overview.getByRole('heading',{name:'Расписание',exact:true}).waitFor(options);
  await overview.getByText('Нет регулярных слотов',{exact:true}).waitFor(options);
  await overview.getByRole('region',{name:'Ученик',exact:true}).getByRole('button',{name:pupilName+' ↗',exact:true}).waitFor(options);
  const lessons=overview.getByRole('region',{name:'Занятия класса',exact:true});
  await lessons.getByRole('heading',{name:'Ближайшее занятие',exact:true}).waitFor(options);
- await lessons.getByText('Fixture Next Lesson',{exact:true}).waitFor(options);
- assert.equal(await lessons.getByText('Fixture Next Lesson',{exact:true}).count(),1,'next lesson is not duplicated');
- const history=lessons.locator('details').filter({hasText:'История занятий'});
+ const next=overview.locator('button[title="Fixture Next Lesson"]');
+ await next.waitFor(options);assert.equal(await next.count(),1,'next lesson is not duplicated');
+ const history=overview.locator('details.tcd-wide');
  // The fixture uses today's noon for its other incomplete lesson. It moves to
  // history after that instant, so this assertion is valid before and after noon.
  if(await history.count()){
   const summary=history.locator('summary');assert.equal(await history.getAttribute('open'),null);
-  assert.equal(await lessons.getByText('Fixture Earlier Lesson',{exact:true}).count(),0,'past incomplete lesson hidden by default');
+  assert.equal(await overview.locator('button[title="Fixture Earlier Lesson"]').count(),0,'past incomplete lesson hidden by default');
   await summary.focus();await page.keyboard.press('Enter');
   const unfinished=history.getByRole('button',{name:'Без отметки завершения (1)',exact:true});
   await unfinished.waitFor(options);assert.equal(await unfinished.getAttribute('aria-pressed'),'true');
@@ -92,7 +92,7 @@ export async function checkDimension(page,env){
   await completed.click();assert.equal(await completed.getAttribute('aria-pressed'),'true');
   await history.getByText('Завершённых занятий нет.',{exact:true}).waitFor(options);
   await summary.click();await history.getByText('Завершённых занятий нет.',{exact:true}).waitFor({state:'detached'});
- }else await lessons.getByText('Fixture Earlier Lesson',{exact:true}).waitFor(options);
+ }else await overview.locator('button[title="Fixture Earlier Lesson"]').waitFor(options);
  await btn(sections,'Материалы').click();
  await page.getByRole('heading',{name:'Материалы класса',exact:true}).waitFor(options);
  await btn(sections,'Программа').click();
@@ -102,7 +102,7 @@ export async function checkDimension(page,env){
  await btn(sections,'Оплата').click();
  await page.getByRole('heading',{name:'Оплата',exact:true}).waitFor(options);
  await btn(sections,'Обзор').click();
- await classPage(page).getByRole('region',{name:'Обзор класса',exact:true}).getByText('Индивидуальный класс',{exact:true}).waitFor(options);
+ await classPage(page).locator('.tcd-hero').getByText('Индивидуальный класс · 60 мин',{exact:true}).waitFor(options);
  assert.equal(await background.count(),1);
  assert.equal(await background.evaluate(el=>el===window.__tasDimensionEdges.canvas),true);
  await listBack(page);
@@ -176,7 +176,7 @@ export async function checkDimension(page,env){
  await page.keyboard.press('Escape');
  await waitGone(dialog(page));
  await classPage(page).getByRole('heading',{name:createdTitle,exact:true}).waitFor(options);
- await classPage(page).getByText('Действия с классом',{exact:true}).click();
+ await classPage(page).locator('summary[aria-label="Действия с классом"]').click();
  await btn(classPage(page),'В архив').click();
  await btn(dialog(page),'В архив').click();
  await page.getByText('Класс перемещён в архив.',{exact:true}).waitFor(options);
@@ -188,7 +188,7 @@ export async function checkDimension(page,env){
  await openClass(page,createdTitle);
  await classPage(page).getByRole('heading',{name:createdTitle,exact:true}).waitFor(options);
  assert.equal(await btn(classPage(page),'Пригласить ученика').count(),0);
- await classPage(page).getByText('Действия с классом',{exact:true}).click();
+ await classPage(page).locator('summary[aria-label="Действия с классом"]').click();
  await btn(classPage(page),'Восстановить').click();
  await btn(dialog(page),'Восстановить').click();
  await page.getByText('Класс восстановлен.',{exact:true}).waitFor(options);
@@ -242,7 +242,7 @@ export async function checkDimensionRestricted(page,env){
  await openClass(page,className);
  await classPage(page).getByRole('heading',{name:className,exact:true}).waitFor(options);
  for(const name of ['Пригласить ученика','Редактировать','В архив','Восстановить'])assert.equal(await btn(classPage(page),name).count(),0);
- assert.equal(await classPage(page).getByText('Действия с классом',{exact:true}).count(),0);
+ assert.equal(await classPage(page).locator('summary[aria-label="Действия с классом"]').count(),0);
  await listBack(page);
  const start=env.requests.length;
  await go(page,'results');

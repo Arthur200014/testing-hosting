@@ -31,6 +31,7 @@ export type ClassDetailData=Readonly<{
 export type DetailNavigation=Pick<ClassNavigation,'student'|'lesson'|'schedule'|'board'>&Readonly<{
  back():void;
  backLabel?:string;
+ studentProfile?(membershipId:string,target:ClassTarget):void;
  studentLearning?(membershipId:string,target:ClassTarget,tab:'tasks'|'results',originTab:ClassDetailTab):void;
  tabChanged?(target:ClassTarget,tab:ClassDetailTab):void;
  invoices?(membershipId?:string):void;

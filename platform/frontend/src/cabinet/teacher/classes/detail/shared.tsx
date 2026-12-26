@@ -25,12 +25,12 @@ export function useScoped<T>({key,cached,load,version=0}:{key:string;cached?:T;l
 }
 export function LoadState({loading,error,available,retry}:{loading:boolean;error?:string;available:boolean;retry:()=>void}) {
  if(loading)return <p role="status" data-tas-read-state="loading">Загружаем данные…</p>;
- if(error)return <div className="tas-class-detail-notice" role="alert"><p>{error}</p><button type="button" onClick={retry}>Повторить</button></div>;
+ if(error)return <div className="tas-class-detail-notice tcNo" role="alert"><p>{error}</p><button type="button" onClick={retry}>Повторить</button></div>;
  if(!available)return <p>Раздел недоступен для текущего кабинета.</p>;
  return null;
 }
 export function DetailPanel({title,action,children}:{title:string;action?:ReactNode;children:ReactNode}) {
- return <section className="tas-class-detail-panel tcd-panel" data-tas-surface=""><header><h2>{title}</h2>{action}</header>{children}</section>;
+ return <section className="tas-class-detail-panel tcd-panel tcP" data-tas-surface=""><header><h2>{title}</h2>{action}</header>{children}</section>;
 }
 export function useWrite(onBusyChange?:(busy:boolean)=>void) {
  const active=useRef(false), lock=useRef(false);

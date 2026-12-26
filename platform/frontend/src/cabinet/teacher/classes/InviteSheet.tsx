@@ -61,7 +61,7 @@ export function InviteSheet({item,commands,data,membershipId,onClose,onChanged}:
     {confirm?<p role="alert">Старая ссылка перестанет работать. Отозвать её?</p>:null}
     <div className="tas-classes-actions">
       {canRevoke?<button type="button" disabled={busy} onClick={()=>confirm?void change('revoke'):setConfirm(true)}>{confirm?'Подтвердить отзыв':'Отозвать ссылку'}</button>:null}
-      <button type="button" className="tas-class-primary" disabled={busy||chooseProgram&&!!data.programs.length&&!programId} onClick={()=>void change('create')}>
+      <button type="button" className="tas-class-primary tcB" disabled={busy||chooseProgram&&!!data.programs.length&&!programId} onClick={()=>void change('create')}>
         {busy?'Подождите…':invite||existing?'Создать новую ссылку':'Создать ссылку'}
       </button>
     </div>
