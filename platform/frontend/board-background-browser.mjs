@@ -108,7 +108,7 @@ try {
   await page.waitForTimeout(800);console.log('BACKDROP DEBUG',await page.evaluate(()=>[...document.querySelectorAll('[data-tas-liquid],.tas-liquid-anchor,[data-tas-appearance]')].map(e=>[e.outerHTML.slice(0,200),getComputedStyle(e).display,[e.getBoundingClientRect().width,e.getBoundingClientRect().height]])));
   await page.waitForSelector('[data-tas-liquid][data-engine=fallback]');
   await page.evaluate(()=>window.qaLiquid=document.querySelector('[data-tas-liquid]'));
-  const openButton=page.locator('.tas-class-detail').getByRole('button',{name:'Доска ↗',exact:true});
+  const openButton=page.locator('.tas-class-detail').getByRole('button',{name:'Доска',exact:true});
   await openButton.click();
   const modal=page.getByRole('dialog',{name:'Доска класса'}), iframe=modal.locator('iframe'), back=modal.getByRole('button',{name:'Назад к классу'});
   await modal.waitFor();assert.ok(await back.evaluate(n=>n===document.activeElement));
