@@ -30,7 +30,7 @@ export function LoadState({loading,error,available,retry}:{loading:boolean;error
  return null;
 }
 export function DetailPanel({title,action,children}:{title:string;action?:ReactNode;children:ReactNode}) {
- return <section className="tas-class-detail-panel" data-tas-surface=""><header><h2>{title}</h2>{action}</header>{children}</section>;
+ return <section className="tas-class-detail-panel tcd-panel" data-tas-surface=""><header><h2>{title}</h2>{action}</header>{children}</section>;
 }
 export function useWrite(onBusyChange?:(busy:boolean)=>void) {
  const active=useRef(false), lock=useRef(false);

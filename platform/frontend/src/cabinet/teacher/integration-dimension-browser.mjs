@@ -75,13 +75,24 @@ export async function checkDimension(page,env){
  await overview.getByText('Нет регулярных слотов',{exact:true}).waitFor(options);
  await overview.getByRole('region',{name:'Ученик',exact:true}).getByRole('button',{name:pupilName+' ↗',exact:true}).waitFor(options);
  const lessons=overview.getByRole('region',{name:'Занятия класса',exact:true});
- assert.equal(await btn(lessons,'Запланированные').getAttribute('aria-pressed'),'true');
- const planned=await btn(lessons,'Открыть занятие').count();
- await btn(lessons,'Завершённые').click();
- assert.equal(await btn(lessons,'Завершённые').getAttribute('aria-pressed'),'true');
- const completed=await btn(lessons,'Открыть занятие').count();
- assert(planned+completed>=1,'real class lessons remain available across completion filters');
- await btn(lessons,'Запланированные').click();
+ await lessons.getByRole('heading',{name:'Ближайшее занятие',exact:true}).waitFor(options);
+ await lessons.getByText('Fixture Next Lesson',{exact:true}).waitFor(options);
+ assert.equal(await lessons.getByText('Fixture Next Lesson',{exact:true}).count(),1,'next lesson is not duplicated');
+ const history=lessons.locator('details').filter({hasText:'История занятий'});
+ // The fixture uses today's noon for its other incomplete lesson. It moves to
+ // history after that instant, so this assertion is valid before and after noon.
+ if(await history.count()){
+  const summary=history.locator('summary');assert.equal(await history.getAttribute('open'),null);
+  assert.equal(await lessons.getByText('Fixture Earlier Lesson',{exact:true}).count(),0,'past incomplete lesson hidden by default');
+  await summary.focus();await page.keyboard.press('Enter');
+  const unfinished=history.getByRole('button',{name:'Без отметки завершения (1)',exact:true});
+  await unfinished.waitFor(options);assert.equal(await unfinished.getAttribute('aria-pressed'),'true');
+  await history.getByText('Fixture Earlier Lesson',{exact:true}).waitFor(options);
+  const completed=history.getByRole('button',{name:'Завершённые (0)',exact:true});
+  await completed.click();assert.equal(await completed.getAttribute('aria-pressed'),'true');
+  await history.getByText('Завершённых занятий нет.',{exact:true}).waitFor(options);
+  await summary.click();await history.getByText('Завершённых занятий нет.',{exact:true}).waitFor({state:'detached'});
+ }else await lessons.getByText('Fixture Earlier Lesson',{exact:true}).waitFor(options);
  await btn(sections,'Материалы').click();
  await page.getByRole('heading',{name:'Материалы класса',exact:true}).waitFor(options);
  await btn(sections,'Программа').click();
