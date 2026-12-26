@@ -155,6 +155,27 @@
   .screenshot-mode .task-card{min-height:160px;box-shadow:none;border:1px solid #d5ddd9;background:#fff;break-inside:avoid}
   @media(max-width:850px){.screenshot-mode .task-grid{grid-template-columns:1fr}}
 
+  /* Complete readable, dimensioned diagrams and larger mobile work area. */
+  .task-card{grid-template-columns:182px minmax(0,1fr)}
+  .sketch{min-width:0;padding:2px}
+  .sketch svg.geometry-diagram{display:block;width:100%;height:auto;max-width:210px}
+  .geometry-diagram .edge,.geometry-diagram .given,.geometry-diagram .hidden-edge,.geometry-diagram .cut,.geometry-diagram .cut-hidden,.geometry-diagram .thin,.geometry-diagram .level-old{fill:none;stroke:#24566d;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+  .geometry-diagram .hidden-edge{stroke:#607b84;stroke-width:1.15;stroke-dasharray:4 3}
+  .geometry-diagram .given{stroke:#196953;stroke-width:2}
+  .geometry-diagram .thin{stroke-width:1.1}
+  .geometry-diagram .cut,.geometry-diagram .cut-hidden{stroke:#c84f28;stroke-width:1.8}
+  .geometry-diagram .cut-hidden{stroke-dasharray:4 3}
+  .geometry-diagram .level-old{stroke:#235b80;stroke-width:1.4;stroke-dasharray:4 3}
+  .geometry-diagram .base-face,.geometry-diagram .cone-face{fill:#4b8b7614;stroke:none}
+  .geometry-diagram .cut-face{fill:#f4a54b47;stroke:#c84f28;stroke-width:1;stroke-linejoin:round}
+  .geometry-diagram .rim{fill:#e4f0e2;fill-opacity:.6;stroke:#24566d;stroke-width:1.5}
+  .geometry-diagram .water-face{fill:#80cad0;fill-opacity:.55;stroke:none}
+  .geometry-diagram .part{fill:#e5a165;stroke:#8c543a;stroke-width:1.3}
+  .geometry-diagram .point{fill:#194b5c}
+  .sketch .geometry-diagram text{font:650 10.5px system-ui,sans-serif;fill:#173042;stroke:#fff9e8;stroke-width:2px;stroke-linejoin:round;paint-order:stroke}
+  .sketch .geometry-diagram text.note{font-size:9.5px}
+  @media(max-width:640px){.task-card{grid-template-columns:minmax(0,1fr)}.sketch svg.geometry-diagram{width:min(100%,210px);height:auto}.sketch{min-height:0}}
+
 </style>
 
   <script>
@@ -284,7 +305,7 @@
   const homeworkApi=createHomeworkTransport();
   const API_URL = HOMEWORK_GAS_URL;
   const HOMEWORK_META={"part":3,"taskNumber":3,"topicId":"task-03","topicName":"Стереометрия","documentTitle":"ЕГЭ №3 — Драконья домашняя работа 3 из 5","assignmentId":"HW-EGE03-PART3-MONTHLY-DRAGON26","sections":"Разделы III–IV · Пирамида и начало темы «Конус»","focus":"Высоты, сечения, части пирамиды и осевое сечение конуса","guide":"Громгильда","generatorKeys":["pyramid4","pyramid4","pyramidSection","pyramidSection","pyramidCut","pyramidCut","pyramid3","pyramid3","pyramid6","pyramid6","cone","coneSection"]};
-  const TASKS=[{"id":"pyramid4","section":"III","prototype":"Высота четырёхугольной пирамиды","prompt":"В правильной четырёхугольной пирамиде боковое ребро равно 10, диагональ основания равна 12. Найдите высоту пирамиды.","answer":8,"answerText":"8","recall":"Высота опускается в центр квадрата. Расстояние от центра до вершины основания равно половине диагонали.","formula":"h = √(l² − (d/2)²)","hack":"Ищите прямоугольный треугольник из высоты, половины диагонали и бокового ребра.","steps":["OA = 12 / 2 = 6.","h = √(10² − 6²) = √64 = 8."],"kind":"pyramid4","data":{"half":6,"h":8,"l":10,"diag":12}},{"id":"pyramid4","section":"III","prototype":"Высота четырёхугольной пирамиды","prompt":"В правильной четырёхугольной пирамиде боковое ребро равно 25, диагональ основания равна 30. Найдите высоту пирамиды.","answer":20,"answerText":"20","recall":"Высота опускается в центр квадрата. Расстояние от центра до вершины основания равно половине диагонали.","formula":"h = √(l² − (d/2)²)","hack":"Ищите прямоугольный треугольник из высоты, половины диагонали и бокового ребра.","steps":["OA = 30 / 2 = 15.","h = √(25² − 15²) = √400 = 20."],"kind":"pyramid4","data":{"half":15,"h":20,"l":25,"diag":30}},{"id":"pyramidSection","section":"III","prototype":"Сечение пирамиды","prompt":"В правильной четырёхугольной пирамиде сторона основания равна 22. Плоскость проходит через середины всех боковых рёбер. Найдите площадь сечения.","answer":121,"answerText":"121","recall":"Сечение параллельно основанию и подобно ему с коэффициентом 1/2.","formula":"Sсеч = Sосн·(1/2)²","hack":"Линейный масштаб 1/2 превращается в масштаб площади 1/4.","steps":["Sосн = 22² = 484.","Sсеч = 484 / 4 = 121."],"kind":"pyramidSection","data":{"side":22}},{"id":"pyramidSection","section":"III","prototype":"Сечение пирамиды","prompt":"В правильной четырёхугольной пирамиде сторона основания равна 18. Плоскость проходит через середины всех боковых рёбер. Найдите площадь сечения.","answer":81,"answerText":"81","recall":"Сечение параллельно основанию и подобно ему с коэффициентом 1/2.","formula":"Sсеч = Sосн·(1/2)²","hack":"Линейный масштаб 1/2 превращается в масштаб площади 1/4.","steps":["Sосн = 18² = 324.","Sсеч = 324 / 4 = 81."],"kind":"pyramidSection","data":{"side":18}},{"id":"pyramidCut","section":"III","prototype":"Часть пирамиды","prompt":"Объём треугольной пирамиды равен 24. Через вершину и среднюю линию основания проведена плоскость. Найдите объём отсечённой меньшей треугольной пирамиды.","answer":6,"answerText":"6","recall":"Средняя линия отсекает в основании треугольник площадью 1/4 исходного. Высота обеих пирамид одинакова.","formula":"Vмал / V = Sмал / S = 1/4","hack":"При общей вершине отношение объёмов равно отношению площадей оснований.","steps":["Площадь малого основания составляет 1/4 исходного.","Vмал = 24 / 4 = 6."],"kind":"pyramidCut","data":{"v":24}},{"id":"pyramidCut","section":"III","prototype":"Часть пирамиды","prompt":"Объём треугольной пирамиды равен 68. Через вершину и среднюю линию основания проведена плоскость. Найдите объём отсечённой меньшей треугольной пирамиды.","answer":17,"answerText":"17","recall":"Средняя линия отсекает в основании треугольник площадью 1/4 исходного. Высота обеих пирамид одинакова.","formula":"Vмал / V = Sмал / S = 1/4","hack":"При общей вершине отношение объёмов равно отношению площадей оснований.","steps":["Площадь малого основания составляет 1/4 исходного.","Vмал = 68 / 4 = 17."],"kind":"pyramidCut","data":{"v":68}},{"id":"pyramid3","section":"III","prototype":"Высота треугольной пирамиды","prompt":"В правильной треугольной пирамиде сторона основания равна 6√3, боковое ребро равно 10. Найдите высоту пирамиды.","answer":8,"answerText":"8","recall":"Для равностороннего треугольника радиус описанной окружности R = a/√3. Высота пирамиды, R и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − R²), R = a/√3","hack":"Если a = k√3, то R = k.","steps":["R = 6√3 / √3 = 6.","h = √(10² − 6²) = √64 = 8."],"kind":"pyramid3","data":{"r":6,"h":8,"l":10}},{"id":"pyramid3","section":"III","prototype":"Высота треугольной пирамиды","prompt":"В правильной треугольной пирамиде сторона основания равна 9√3, боковое ребро равно 15. Найдите высоту пирамиды.","answer":12,"answerText":"12","recall":"Для равностороннего треугольника радиус описанной окружности R = a/√3. Высота пирамиды, R и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − R²), R = a/√3","hack":"Если a = k√3, то R = k.","steps":["R = 9√3 / √3 = 9.","h = √(15² − 9²) = √144 = 12."],"kind":"pyramid3","data":{"r":9,"h":12,"l":15}},{"id":"pyramid6","section":"III","prototype":"Высота шестиугольной пирамиды","prompt":"В правильной шестиугольной пирамиде сторона основания равна 6, боковое ребро равно 10. Найдите высоту пирамиды.","answer":8,"answerText":"8","recall":"В правильном шестиугольнике радиус описанной окружности равен стороне. Высота, сторона основания и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − a²)","hack":"В шестиугольнике от центра до вершины — ровно одна сторона.","steps":["OA = 6.","h = √(10² − 6²) = √64 = 8."],"kind":"pyramid6","data":{"a":6,"h":8,"l":10}},{"id":"pyramid6","section":"III","prototype":"Высота шестиугольной пирамиды","prompt":"В правильной шестиугольной пирамиде сторона основания равна 15, боковое ребро равно 25. Найдите высоту пирамиды.","answer":20,"answerText":"20","recall":"В правильном шестиугольнике радиус описанной окружности равен стороне. Высота, сторона основания и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − a²)","hack":"В шестиугольнике от центра до вершины — ровно одна сторона.","steps":["OA = 15.","h = √(25² − 15²) = √400 = 20."],"kind":"pyramid6","data":{"a":15,"h":20,"l":25}},{"id":"cone","section":"IV","prototype":"Образующая конуса","prompt":"Радиус основания конуса равен 9, высота равна 12. Найдите образующую.","answer":15,"answerText":"15","recall":"Радиус, высота и образующая конуса образуют прямоугольный треугольник.","formula":"l = √(r² + h²)","hack":"Используйте теорему Пифагора в осевом сечении.","steps":["l = √(9² + 12²) = √225 = 15."],"kind":"cone","data":{"r":9,"h":12}},{"id":"coneSection","section":"IV","prototype":"Осевое сечение конуса","prompt":"Радиус основания конуса равен 13, высота равна 18. Найдите площадь осевого сечения.","answer":234,"answerText":"234","recall":"Осевое сечение конуса — равнобедренный треугольник с основанием 2r и высотой h.","formula":"S = 1/2·2r·h = rh","hack":"Двойка от диаметра сокращается с половиной в формуле площади.","steps":["Диаметр основания равен 2·13 = 26.","S = 26·18 / 2 = 234."],"kind":"coneSection","data":{"r":13,"h":18}}];
+  const TASKS=[{"id":"pyramid4","section":"III","prototype":"Высота четырёхугольной пирамиды","prompt":"В правильной четырёхугольной пирамиде боковое ребро равно 10, диагональ основания равна 12. Найдите высоту пирамиды.","answer":8,"answerText":"8","recall":"Высота опускается в центр квадрата. Расстояние от центра до вершины основания равно половине диагонали.","formula":"h = √(l² − (d/2)²)","hack":"Ищите прямоугольный треугольник из высоты, половины диагонали и бокового ребра.","steps":["OA = 12 / 2 = 6.","h = √(10² − 6²) = √64 = 8."],"kind":"pyramid4","data":{"half":6,"h":8,"l":10,"diag":12}},{"id":"pyramid4","section":"III","prototype":"Высота четырёхугольной пирамиды","prompt":"В правильной четырёхугольной пирамиде боковое ребро равно 25, диагональ основания равна 30. Найдите высоту пирамиды.","answer":20,"answerText":"20","recall":"Высота опускается в центр квадрата. Расстояние от центра до вершины основания равно половине диагонали.","formula":"h = √(l² − (d/2)²)","hack":"Ищите прямоугольный треугольник из высоты, половины диагонали и бокового ребра.","steps":["OA = 30 / 2 = 15.","h = √(25² − 15²) = √400 = 20."],"kind":"pyramid4","data":{"half":15,"h":20,"l":25,"diag":30}},{"id":"pyramidSection","section":"III","prototype":"Сечение пирамиды","prompt":"В правильной четырёхугольной пирамиде сторона основания равна 22. Плоскость проходит через середины всех боковых рёбер. Найдите площадь сечения.","answer":121,"answerText":"121","recall":"Сечение параллельно основанию и подобно ему с коэффициентом 1/2.","formula":"Sсеч = Sосн·(1/2)²","hack":"Линейный масштаб 1/2 превращается в масштаб площади 1/4.","steps":["Sосн = 22² = 484.","Sсеч = 484 / 4 = 121."],"kind":"pyramidSection","data":{"side":22}},{"id":"pyramidSection","section":"III","prototype":"Сечение пирамиды","prompt":"В правильной четырёхугольной пирамиде сторона основания равна 18. Плоскость проходит через середины всех боковых рёбер. Найдите площадь сечения.","answer":81,"answerText":"81","recall":"Сечение параллельно основанию и подобно ему с коэффициентом 1/2.","formula":"Sсеч = Sосн·(1/2)²","hack":"Линейный масштаб 1/2 превращается в масштаб площади 1/4.","steps":["Sосн = 18² = 324.","Sсеч = 324 / 4 = 81."],"kind":"pyramidSection","data":{"side":18}},{"id":"pyramidCut","section":"III","prototype":"Часть пирамиды","prompt":"Объём треугольной пирамиды равен 24. Через вершину, не лежащую в основании, и среднюю линию треугольника основания проведена плоскость. Найдите объём отсечённой меньшей треугольной пирамиды.","answer":6,"answerText":"6","recall":"Средняя линия отсекает в основании треугольник площадью 1/4 исходного. Высота обеих пирамид одинакова.","formula":"Vмал / V = Sмал / S = 1/4","hack":"При общей вершине отношение объёмов равно отношению площадей оснований.","steps":["Площадь малого основания составляет 1/4 исходного.","Vмал = 24 / 4 = 6."],"kind":"pyramidCut","data":{"v":24}},{"id":"pyramidCut","section":"III","prototype":"Часть пирамиды","prompt":"Объём треугольной пирамиды равен 68. Через вершину, не лежащую в основании, и среднюю линию треугольника основания проведена плоскость. Найдите объём отсечённой меньшей треугольной пирамиды.","answer":17,"answerText":"17","recall":"Средняя линия отсекает в основании треугольник площадью 1/4 исходного. Высота обеих пирамид одинакова.","formula":"Vмал / V = Sмал / S = 1/4","hack":"При общей вершине отношение объёмов равно отношению площадей оснований.","steps":["Площадь малого основания составляет 1/4 исходного.","Vмал = 68 / 4 = 17."],"kind":"pyramidCut","data":{"v":68}},{"id":"pyramid3","section":"III","prototype":"Высота треугольной пирамиды","prompt":"В правильной треугольной пирамиде сторона основания равна 6√3, боковое ребро равно 10. Найдите высоту пирамиды.","answer":8,"answerText":"8","recall":"Для равностороннего треугольника радиус описанной окружности R = a/√3. Высота пирамиды, R и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − R²), R = a/√3","hack":"Если a = k√3, то R = k.","steps":["R = 6√3 / √3 = 6.","h = √(10² − 6²) = √64 = 8."],"kind":"pyramid3","data":{"r":6,"h":8,"l":10}},{"id":"pyramid3","section":"III","prototype":"Высота треугольной пирамиды","prompt":"В правильной треугольной пирамиде сторона основания равна 9√3, боковое ребро равно 15. Найдите высоту пирамиды.","answer":12,"answerText":"12","recall":"Для равностороннего треугольника радиус описанной окружности R = a/√3. Высота пирамиды, R и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − R²), R = a/√3","hack":"Если a = k√3, то R = k.","steps":["R = 9√3 / √3 = 9.","h = √(15² − 9²) = √144 = 12."],"kind":"pyramid3","data":{"r":9,"h":12,"l":15}},{"id":"pyramid6","section":"III","prototype":"Высота шестиугольной пирамиды","prompt":"В правильной шестиугольной пирамиде сторона основания равна 6, боковое ребро равно 10. Найдите высоту пирамиды.","answer":8,"answerText":"8","recall":"В правильном шестиугольнике радиус описанной окружности равен стороне. Высота, радиус описанной окружности основания и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − a²)","hack":"В шестиугольнике от центра до вершины — ровно одна сторона.","steps":["OA = 6.","h = √(10² − 6²) = √64 = 8."],"kind":"pyramid6","data":{"a":6,"h":8,"l":10}},{"id":"pyramid6","section":"III","prototype":"Высота шестиугольной пирамиды","prompt":"В правильной шестиугольной пирамиде сторона основания равна 15, боковое ребро равно 25. Найдите высоту пирамиды.","answer":20,"answerText":"20","recall":"В правильном шестиугольнике радиус описанной окружности равен стороне. Высота, радиус описанной окружности основания и боковое ребро образуют прямоугольный треугольник.","formula":"h = √(l² − a²)","hack":"В шестиугольнике от центра до вершины — ровно одна сторона.","steps":["OA = 15.","h = √(25² − 15²) = √400 = 20."],"kind":"pyramid6","data":{"a":15,"h":20,"l":25}},{"id":"cone","section":"IV","prototype":"Образующая конуса","prompt":"Радиус основания конуса равен 9, высота равна 12. Найдите образующую.","answer":15,"answerText":"15","recall":"Радиус, высота и образующая конуса образуют прямоугольный треугольник.","formula":"l = √(r² + h²)","hack":"Используйте теорему Пифагора в осевом сечении.","steps":["l = √(9² + 12²) = √225 = 15."],"kind":"cone","data":{"r":9,"h":12}},{"id":"coneSection","section":"IV","prototype":"Осевое сечение конуса","prompt":"Радиус основания конуса равен 13, высота равна 18. Найдите площадь осевого сечения конуса.","answer":234,"answerText":"234","recall":"Осевое сечение конуса — равнобедренный треугольник с основанием 2r и высотой h.","formula":"S = 1/2·2r·h = rh","hack":"Двойка от диаметра сокращается с половиной в формуле площади.","steps":["Диаметр основания равен 2·13 = 26.","S = 26·18 / 2 = 234."],"kind":"coneSection","data":{"r":13,"h":18}}];
 
   const parseNumber=value=>{const s=String(value).trim().replace(/\s+/g,"").replace(",", ".");return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)?Number(s):NaN;};
   const equalAnswer=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<1e-7;
@@ -307,6 +328,142 @@ const audit=t=>{
   };
   const byId=id=>document.getElementById(id);
   const svgFor=(kind,task)=>{
+    // Schematic drawings preserve all incidences and visibly mark the values from the task.
+    // Unknowns are not labelled with answers; sections and relative levels use the real ratios.
+    const d=task.data;
+    const P=(x,y)=>[x,y], xy=p=>p.map(n=>Math.round(n*100)/100).join(" ");
+    const mid=(p,q)=>P((p[0]+q[0])/2,(p[1]+q[1])/2);
+    const seg=(p,q,cls="edge")=>'<path class="'+cls+'" d="M'+xy(p)+'L'+xy(q)+'"/>';
+    const poly=(pts,cls="face")=>'<path class="'+cls+'" d="M'+pts.map(xy).join("L")+'Z"/>';
+    const dot=p=>'<circle class="point" cx="'+p[0]+'" cy="'+p[1]+'" r="2"/>';
+    const txt=(x,y,value,anchor="middle")=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+value+'</text>';
+    const small=(x,y,value,anchor="middle")=>'<text class="note" x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+value+'</text>';
+    const right=(o,dir=1)=>'<path class="thin" d="M'+(o[0]+dir*6)+' '+o[1]+'v-6h'+(-dir*6)+'"/>';
+    const dim=(x,y1,y2,value,side=1)=>seg(P(x,y1),P(x,y2),"thin")+seg(P(x-3,y1),P(x+3,y1),"thin")+seg(P(x-3,y2),P(x+3,y2),"thin")+small(x+side*5,(y1+y2)/2+4,value,side>0?"start":"end");
+    const arc=(x,y,r,ry,front,cls="edge")=>'<path class="'+cls+'" d="M'+(x-r)+' '+y+'a'+r+' '+ry+' 0 0 '+(front?"0":"1")+' '+(2*r)+' 0"/>';
+    const ellipt=(x,y,r,ry,cls)=>'<ellipse class="'+cls+'" cx="'+x+'" cy="'+y+'" rx="'+r+'" ry="'+ry+'"/>';
+    let exact="",description=task.prototype;
+    if(["pyramid4","pyramidSection","pyramidCut","pyramid3","pyramid6"].includes(kind)){
+      const tri=kind==="pyramid3"||kind==="pyramidCut", hexBase=kind==="pyramid6";
+      const base=hexBase?[[43,130],[98,130],[145,111],[138,92],[83,92],[36,111]]:
+        tri?[[28,129],[145,129],[111,89]]:[[21,131],[103,131],[159,99],[77,99]];
+      const o=P(base.reduce((n,p)=>n+p[0],0)/base.length,base.reduce((n,p)=>n+p[1],0)/base.length),s=P(o[0],17);
+      const letters="ABCDEF";
+      const back=hexBase?new Set([3,4]):tri?new Set([2]):new Set([3]);
+      const nameOffset=hexBase?[[-5,12],[0,12],[9,4],[8,-3],[0,-7],[-10,1]]:
+        tri?[[-7,12],[6,12],[7,-5]]:[[-6,12],[4,12],[9,3],[0,-6]];
+      const hiddenBaseEdge=i=>hexBase?(i===2||i===3||i===4):tri?(i!==0):(i===2||i===3);
+      exact+=poly(base,"base-face");
+      base.forEach((v,i)=>{exact+=seg(v,base[(i+1)%base.length],hiddenBaseEdge(i)?"hidden-edge":"edge");});
+      base.forEach((v,i)=>{if(back.has(i))exact+=seg(s,v,"hidden-edge");});
+      base.forEach((v,i)=>{if(!back.has(i))exact+=seg(s,v);});
+      if(kind==="pyramidSection"){
+        const m=base.map(v=>mid(s,v));
+        exact+=poly(m,"cut-face");
+        m.forEach((v,i)=>{exact+=seg(v,m[(i+1)%m.length],hiddenBaseEdge(i)?"cut-hidden":"cut")+dot(v);});
+        exact+=txt(90,156,"AB = "+d.side);
+        description="Четырёхугольная пирамида; цветное сечение соединяет середины всех четырёх боковых рёбер.";
+      }else if(kind==="pyramidCut"){
+        const m=mid(base[0],base[1]),n=mid(base[0],base[2]);
+        exact+=poly([base[0],m,n],"cut-face")+poly([s,m,n],"cut-face")+seg(s,m,"cut")+seg(s,n,"cut")+seg(m,n,"cut-hidden");
+        exact+=dot(m)+dot(n)+txt(m[0]+4,m[1]+12,"M")+txt(n[0]-9,n[1]-4,"N")+txt(90,156,"V = "+d.v);
+        description="Треугольная пирамида SABC; M и N — середины AB и AC, сечение SMN.";
+      }else{
+        exact+=seg(s,base[0],"given")+seg(s,o,"hidden-edge")+seg(o,base[0],"hidden-edge")+dot(o)+right(o,-1);
+        // Diagonal joins two opposite vertices, not a side of the projected square.
+        if(kind==="pyramid4")exact+=seg(base[0],base[2],"hidden-edge");
+        exact+=txt(22,52,"SA = "+d.l,"start")+txt(o[0]+9,68,"h","start")+txt(o[0]+4,o[1]+13,"O","start");
+        exact+=txt(90,156,kind==="pyramid4"?"AC = "+d.diag:kind==="pyramid3"?"AB = "+d.r+"√3":"AB = "+d.a);
+        description=(tri?"Правильная треугольная":hexBase?"Правильная шестиугольная":"Правильная четырёхугольная")+" пирамида, SO — высота, O — центр основания.";
+      }
+      exact+=dot(s)+txt(s[0]+9,s[1]+3,"S","start");
+      base.forEach((v,i)=>{exact+=dot(v)+txt(v[0]+nameOffset[i][0],v[1]+nameOffset[i][1],letters[i]);});
+    }else{
+      const coneDrawing=(x,apexY,baseY,r,ry,{section=null,filled=false}={})=>{
+        const top=baseY<apexY;
+        let z=poly([P(x,apexY),P(x-r,baseY),P(x+r,baseY)],"cone-face");
+        if(filled&&section){
+          const sy=apexY+(baseY-apexY)*section,rr=r*section,ey=ry*section;
+          z+=poly([P(x,apexY),P(x-rr,sy),P(x+rr,sy)],"water-face")+ellipt(x,sy,rr,ey,"water-face");
+        }
+        z+=seg(P(x,apexY),P(x-r,baseY))+seg(P(x,apexY),P(x+r,baseY));
+        if(top){z+=ellipt(x,baseY,r,ry,"rim");}
+        else {z+=arc(x,baseY,r,ry,false,"hidden-edge")+arc(x,baseY,r,ry,true);}
+        if(section!==null){
+          const y=apexY+(baseY-apexY)*section,rr=r*section,ey=ry*section;
+          if(!filled)z+=ellipt(x,y,rr,ey,"cut-face");
+          z+=arc(x,y,rr,ey,false,"cut-hidden")+arc(x,y,rr,ey,true,"cut");
+        }
+        return z;
+      };
+      const cylinderDrawing=(x,yt,yb,r,ry,{water=null,oldWater=null,detail=false}={})=>{
+        let z=poly([P(x-r,yt),P(x+r,yt),P(x+r,yb),P(x-r,yb)],"cone-face");
+        if(water!==null){
+          z+=poly([P(x-r,water),P(x+r,water),P(x+r,yb),P(x-r,yb)],"water-face");
+          z+=ellipt(x,yb,r,ry,"water-face")+ellipt(x,water,r,ry,"water-face");
+        }
+        if(detail&&water!==null){
+          const v=(water+yb)/2;
+          z+=poly([P(x-8,v-8),P(x+10,v-8),P(x+13,v+8),P(x-10,v+10)],"part");
+        }
+        z+=seg(P(x-r,yt),P(x-r,yb))+seg(P(x+r,yt),P(x+r,yb))+ellipt(x,yt,r,ry,"rim");
+        z+=arc(x,yb,r,ry,false,"hidden-edge")+arc(x,yb,r,ry,true);
+        if(water!==null)z+=arc(x,water,r,ry,false,"cut-hidden")+arc(x,water,r,ry,true,"cut");
+        if(oldWater!==null)z+=ellipt(x,oldWater,r,ry,"level-old");
+        return z;
+      };
+      if(kind==="cone"||kind==="coneSection"){
+        const x=90,yb=127,scale=Math.min(62/d.r,105/d.h),r=scale*d.r,yt=yb-d.h*scale,ry=Math.max(7,r*.22);
+        exact+=coneDrawing(x,yt,yb,r,ry);
+        if(kind==="coneSection")exact+=poly([P(x,yt),P(x-r,yb),P(x+r,yb)],"cut-face")+seg(P(x-r,yb),P(x+r,yb),"cut");
+        exact+=seg(P(x,yt),P(x,yb),"hidden-edge")+seg(P(x,yb),P(x+r,yb),"given")+right(P(x,yb))+dot(P(x,yb));
+        if(kind==="cone")exact+=seg(P(x,yt),P(x-r,yb),"cut")+small(36,(yt+yb)/2-5,"l");
+        exact+=txt(x+7,(yt+yb)/2+3,"h = "+d.h,"start")+txt(x+10,yb+27,"r = "+d.r);
+        description=kind==="cone"?"Конус, его высота и радиус образуют прямоугольный треугольник с образующей.":"Конус; цветной треугольник — осевое сечение.";
+      }else if(kind==="coneScale"){
+        const y=131,t=24,r2=47,r1=r2/d.k;
+        exact+=coneDrawing(30,t,y,r1,Math.max(1.6,r1*.20))+coneDrawing(124,t,y,r2,11);
+        exact+=seg(P(30,t),P(30,y),"hidden-edge")+seg(P(124,t),P(124,y),"hidden-edge");
+        exact+=txt(11,(t+y)/2,"h","start")+txt(133,(t+y)/2,"h","start")+txt(30,156,"r")+txt(124,156,d.k+"r");
+        exact+=seg(P(56,83),P(72,83),"given")+seg(P(72,83),P(67,79),"given")+seg(P(72,83),P(67,87),"given");
+        description="Два конуса одинаковой высоты h; радиусы оснований относятся как 1 к "+d.k+".";
+      }else if(kind==="coneCut"){
+        const x=99,t=18,y=132,r=59,frac=1/d.k,sy=t+(y-t)*frac;
+        exact+=coneDrawing(x,t,y,r,13,{section:frac});
+        exact+=seg(P(x,t),P(x,y),"hidden-edge")+dim(14,t,y,"h",1)+dim(35,t,sy,"h/"+d.k,1);
+        exact+=txt(x,156,"Sосн = "+d.full);
+        description="Конус и параллельное основанию сечение на высоте h/"+d.k+" от вершины.";
+      }else if(kind==="coneLiquid"){
+        const x=99,t=22,y=139,r=59,frac=d.num/d.den,sy=y+(t-y)*frac;
+        exact+=coneDrawing(x,y,t,r,13,{section:frac,filled:true});
+        exact+=seg(P(x,t),P(x,y),"hidden-edge")+dim(14,t,y,"h",1)+dim(35,sy,y,"h/"+d.den,1);
+        exact+=txt(x,sy+22,d.small+" мл");
+        description="Конический сосуд вершиной вниз; жидкость занимает малый конус высотой h/"+d.den+".";
+      }else if(kind==="cylinder"){
+        const x=90,t=32,y=126,r=54;
+        exact+=cylinderDrawing(x,t,y,r,13)+seg(P(x-r,t),P(x+r,t),"given")+txt(x,t-5,"d = "+(2*d.r))+dim(160,t,y,"h",-1);
+        exact+=txt(x,155,"Sбок = "+d.lateral+"π");
+        description="Цилиндр с обозначенным диаметром основания, высотой и данной площадью боковой поверхности.";
+      }else if(kind==="cylinderLiquid"){
+        const x=91,t=21,y=132,r=49,fin=40,old=y-(y-fin)*d.h/(d.h+d.rise);
+        exact+=cylinderDrawing(x,t,y,r,10,{water:fin,oldWater:old,detail:true})+dim(15,old,y,d.h+" см",1)+dim(164,fin,old,d.rise+" см",-1);
+        exact+=txt(x,156,"Vводы = "+d.water+" см³");
+        description="Цилиндрический сосуд: штриховая линия — прежний уровень воды, цветная линия — уровень после погружения детали.";
+      }else if(kind==="cylinderTransfer"){
+        const t=22,y=126,r2=43,r1=r2/d.k,x1=39,x2=128;
+        exact+=cylinderDrawing(x1,t,y,r1,2.4,{water:39})+cylinderDrawing(x2,t,y,r2,11,{water:119});
+        exact+=dim(12,39,y,""+d.first,1)+txt(x1,145,"d")+txt(x2,145,d.k+"d")+small(90,159,"Схема не в масштабе");
+        exact+=seg(P(52,70),P(78,70),"given")+seg(P(78,70),P(72,65),"given")+seg(P(78,70),P(72,75),"given");
+        description="Переливание жидкости из узкого сосуда в широкий. Диаметр второго в "+d.k+" раз больше.";
+      }else if(kind==="cylinderScale"){
+        const y=122,t1=22,t2=y-(y-t1)/d.kh,r2=45,r1=r2/d.kr;
+        exact+=cylinderDrawing(31,t1,y,r1,2)+cylinderDrawing(123,t2,y,r2,10);
+        exact+=dim(13,t1,y,"h",1)+dim(172,t2,y,"h/"+d.kh,-1);
+        exact+=txt(31,143,"r")+txt(123,143,d.kr+"r")+small(90,159,"V₁ = "+d.base);
+        description="Два цилиндра: у второго радиус "+d.kr+"r, высота h/"+d.kh+".";
+      }
+    }
+    if(exact)return '<svg class="geometry-diagram" viewBox="0 0 180 166" aria-label="'+description+'" role="img">'+exact+'</svg>';
     const L=(x,y,t)=>'<text x="'+x+'" y="'+y+'">'+t+'</text>';
     const box='<path class="shape" d="M15 93L78 93L104 73L41 73ZM15 93V40L78 40L104 20L41 20L15 40M78 40V93M104 20V73M41 20V73"/><path class="dash" d="M15 40L41 20M41 73L41 20"/>';
     const prism='<path class="shape" d="M18 94L96 94L55 74ZM18 39L96 39L55 19ZM18 94V39M96 94V39M55 74V19"/>';

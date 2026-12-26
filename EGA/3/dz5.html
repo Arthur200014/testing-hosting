@@ -155,6 +155,23 @@
   .screenshot-mode .task-card{min-height:160px;box-shadow:none;border:1px solid #d5ddd9;background:#fff;break-inside:avoid}
   @media(max-width:850px){.screenshot-mode .task-grid{grid-template-columns:1fr}}
 
+  /* Geometry figures are task-specific and remain legible on a phone. */
+  .task-card{grid-template-columns:216px minmax(0,1fr)}
+  .sketch{min-width:0;padding:5px;background:linear-gradient(150deg,#dcefeb,#fff0c8)}
+  .sketch svg{display:block;width:100%;height:auto;max-width:310px;overflow:hidden}
+  .sketch .outline,.sketch .hidden-edge,.sketch .accent,.sketch .accent-hidden,.sketch .dim{fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+  .sketch .outline{stroke:#24566d}
+  .sketch .hidden-edge{stroke:#627d85;stroke-width:1.25;stroke-dasharray:4 3}
+  .sketch .accent,.sketch .accent-hidden{stroke:#cf482d}
+  .sketch .accent-hidden{stroke-dasharray:4 3;stroke-width:1.25}
+  .sketch .dim{stroke:#346d63;stroke-width:1.2}
+  .sketch .diagram-point{fill:#346d63}
+  .sketch .diagram-label{fill:#173042;font:700 12px Georgia,serif;paint-order:stroke;stroke:#fff9e8;stroke-width:2.5;stroke-linejoin:round}
+  .sketch .diagram-note{fill:#355361;font:700 11px Georgia,serif;paint-order:stroke;stroke:#fff9e8;stroke-width:2.5;stroke-linejoin:round}
+  .condition{overflow-wrap:anywhere}
+  @media(max-width:640px){.task-card{grid-template-columns:minmax(0,1fr)}.sketch{min-height:0}}
+  @media print{.task-card{grid-template-columns:180px minmax(0,1fr)}.sketch svg{max-width:100%}}
+
 </style>
 
   <script>
@@ -284,7 +301,7 @@
   const homeworkApi=createHomeworkTransport();
   const API_URL = HOMEWORK_GAS_URL;
   const HOMEWORK_META={"part":5,"taskNumber":3,"topicId":"task-03","topicName":"Стереометрия","documentTitle":"ЕГЭ №3 — Драконья домашняя работа 5 из 5","assignmentId":"HW-EGE03-PART5-MONTHLY-DRAGON26","sections":"Разделы VI–VIII · Шар и комбинации тел","focus":"Шары, вписанные и описанные цилиндры, конусы и сферы","guide":"Вся драконья стая","generatorKeys":["spheres","spheres","coneCylinder","coneCylinder","cylinderBox","cylinderBox","cylinderPrism","cylinderPrism","cubeSphere","cubeSphere","sphereCylinder","coneSphere"]};
-  const TASKS=[{"id":"spheres","section":"VI","prototype":"Сумма площадей шаров","prompt":"Радиусы двух шаров равны 28 и 96. Найдите радиус шара, площадь поверхности которого равна сумме площадей поверхностей данных шаров.","answer":100,"answerText":"100","recall":"Площадь поверхности шара равна 4πr². Общий множитель 4π сокращается.","formula":"R² = r₁² + r₂²","hack":"Получается обычная теорема Пифагора для радиусов.","steps":["R² = 28² + 96² = 10000.","R = √10000 = 100."],"kind":"spheres","data":{"r1":28,"r2":96}},{"id":"spheres","section":"VI","prototype":"Сумма площадей шаров","prompt":"Радиусы двух шаров равны 21 и 72. Найдите радиус шара, площадь поверхности которого равна сумме площадей поверхностей данных шаров.","answer":75,"answerText":"75","recall":"Площадь поверхности шара равна 4πr². Общий множитель 4π сокращается.","formula":"R² = r₁² + r₂²","hack":"Получается обычная теорема Пифагора для радиусов.","steps":["R² = 21² + 72² = 5625.","R = √5625 = 75."],"kind":"spheres","data":{"r1":21,"r2":72}},{"id":"coneCylinder","section":"VII","prototype":"Конус и цилиндр","prompt":"Конус и цилиндр имеют общее основание и общую высоту. Объём цилиндра равен 144. Найдите объём конуса.","answer":48,"answerText":"48","recall":"При общем основании и высоте объём конуса втрое меньше объёма цилиндра.","formula":"Vкон = Vцил/3","hack":"Проверьте направление: от цилиндра к конусу делим на 3, обратно умножаем.","steps":["Vкон = 144 / 3 = 48."],"kind":"coneCylinder","data":{"cone":48,"cyl":144,"ask":"cone"}},{"id":"coneCylinder","section":"VII","prototype":"Конус и цилиндр","prompt":"Конус и цилиндр имеют общее основание и общую высоту. Объём конуса равен 25. Найдите объём цилиндра.","answer":75,"answerText":"75","recall":"При общем основании и высоте объём конуса втрое меньше объёма цилиндра.","formula":"Vкон = Vцил/3","hack":"Проверьте направление: от цилиндра к конусу делим на 3, обратно умножаем.","steps":["Vцил = 3·25 = 75."],"kind":"coneCylinder","data":{"cone":25,"cyl":75,"ask":"cyl"}},{"id":"cylinderBox","section":"VII","prototype":"Параллелепипед около цилиндра","prompt":"Прямоугольный параллелепипед описан около цилиндра радиуса 3 и высоты 3. Найдите объём параллелепипеда.","answer":108,"answerText":"108","recall":"Основание описанного параллелепипеда — квадрат со стороной, равной диаметру цилиндра. Высоты тел равны.","formula":"V = (2r)²h = 4r²h","hack":"Сразу замените сторону квадратного основания на диаметр 2r.","steps":["Сторона основания: 2r = 6.","V = 6²·3 = 108."],"kind":"cylinderBox","data":{"r":3,"h":3}},{"id":"cylinderBox","section":"VII","prototype":"Параллелепипед около цилиндра","prompt":"Прямоугольный параллелепипед описан около цилиндра радиуса 6 и высоты 9. Найдите объём параллелепипеда.","answer":1296,"answerText":"1296","recall":"Основание описанного параллелепипеда — квадрат со стороной, равной диаметру цилиндра. Высоты тел равны.","formula":"V = (2r)²h = 4r²h","hack":"Сразу замените сторону квадратного основания на диаметр 2r.","steps":["Сторона основания: 2r = 12.","V = 12²·9 = 1296."],"kind":"cylinderBox","data":{"r":6,"h":9}},{"id":"cylinderPrism","section":"VII","prototype":"Цилиндр около призмы","prompt":"В основании прямой призмы лежит прямоугольный треугольник с катетами 15 и 36. Боковое ребро призмы равно 8/π. Найдите объём цилиндра, описанного около призмы.","answer":3042,"answerText":"3042","recall":"Окружность вокруг прямоугольного треугольника имеет радиус, равный половине гипотенузы. Высота цилиндра равна боковому ребру призмы.","formula":"R = c/2; V = πR²h","hack":"π сократится с π в знаменателе высоты.","steps":["Гипотенуза c = √(15² + 36²) = 39.","R = 39/2.","V = π·(39/2)²·(8/π) = 3042."],"kind":"cylinderPrism","data":{"a":15,"b":36,"c":39,"k":2,"edge":8}},{"id":"cylinderPrism","section":"VII","prototype":"Цилиндр около призмы","prompt":"В основании прямой призмы лежит прямоугольный треугольник с катетами 15 и 36. Боковое ребро призмы равно 12/π. Найдите объём цилиндра, описанного около призмы.","answer":4563,"answerText":"4563","recall":"Окружность вокруг прямоугольного треугольника имеет радиус, равный половине гипотенузы. Высота цилиндра равна боковому ребру призмы.","formula":"R = c/2; V = πR²h","hack":"π сократится с π в знаменателе высоты.","steps":["Гипотенуза c = √(15² + 36²) = 39.","R = 39/2.","V = π·(39/2)²·(12/π) = 4563."],"kind":"cylinderPrism","data":{"a":15,"b":36,"c":39,"k":3,"edge":12}},{"id":"cubeSphere","section":"VIII","prototype":"Шар в кубе","prompt":"В куб с ребром 30 вписан шар. Найдите объём шара, делённый на π.","answer":4500,"answerText":"4500","recall":"Диаметр вписанного шара равен ребру куба. Объём шара V = 4πr³/3.","formula":"V/π = 4r³/3, r = a/2","hack":"Сначала поделите ребро куба пополам.","steps":["r = 30 / 2 = 15.","V/π = 4·15³ / 3 = 4500."],"kind":"cubeSphere","data":{"r":15,"edge":30}},{"id":"cubeSphere","section":"VIII","prototype":"Шар в кубе","prompt":"В куб с ребром 18 вписан шар. Найдите объём шара, делённый на π.","answer":972,"answerText":"972","recall":"Диаметр вписанного шара равен ребру куба. Объём шара V = 4πr³/3.","formula":"V/π = 4r³/3, r = a/2","hack":"Сначала поделите ребро куба пополам.","steps":["r = 18 / 2 = 9.","V/π = 4·9³ / 3 = 972."],"kind":"cubeSphere","data":{"r":9,"edge":18}},{"id":"sphereCylinder","section":"VIII","prototype":"Шар в цилиндре","prompt":"Шар объёмом 80 вписан в цилиндр. Найдите объём цилиндра.","answer":120,"answerText":"120","recall":"У описанного около шара цилиндра радиус равен R, высота равна 2R. Поэтому Vцил = 2πR³, а Vшара = 4πR³/3.","formula":"Vцил / Vшара = 3/2","hack":"Объём цилиндра в полтора раза больше объёма вписанного шара.","steps":["Vцил = 80·3/2.","Vцил = 120."],"kind":"sphereCylinder","data":{"sphere":80}},{"id":"coneSphere","section":"VIII","prototype":"Конус в шаре","prompt":"Конус вписан в шар так, что радиус основания конуса равен радиусу шара. Объём конуса равен 20. Найдите объём шара.","answer":80,"answerText":"80","recall":"Основание конуса — большой круг шара, а высота конуса равна радиусу шара. Vкон = πR³/3, Vшара = 4πR³/3.","formula":"Vшара = 4Vкон","hack":"В этой специальной конфигурации шар ровно в четыре раза объёмнее конуса.","steps":["Vшара / Vкон = 4.","Vшара = 4·20 = 80."],"kind":"coneSphere","data":{"cone":20}}];
+  const TASKS=[{"id":"spheres","section":"VI","prototype":"Сумма площадей шаров","prompt":"Радиусы двух шаров равны 28 и 96. Найдите радиус шара, площадь поверхности которого равна сумме площадей поверхностей данных шаров.","answer":100,"answerText":"100","recall":"Площадь поверхности шара равна 4πr². Общий множитель 4π сокращается.","formula":"R² = r₁² + r₂²","hack":"Получается обычная теорема Пифагора для радиусов.","steps":["R² = 28² + 96² = 10000.","R = √10000 = 100."],"kind":"spheres","data":{"r1":28,"r2":96}},{"id":"spheres","section":"VI","prototype":"Сумма площадей шаров","prompt":"Радиусы двух шаров равны 21 и 72. Найдите радиус шара, площадь поверхности которого равна сумме площадей поверхностей данных шаров.","answer":75,"answerText":"75","recall":"Площадь поверхности шара равна 4πr². Общий множитель 4π сокращается.","formula":"R² = r₁² + r₂²","hack":"Получается обычная теорема Пифагора для радиусов.","steps":["R² = 21² + 72² = 5625.","R = √5625 = 75."],"kind":"spheres","data":{"r1":21,"r2":72}},{"id":"coneCylinder","section":"VII","prototype":"Конус и цилиндр","prompt":"Конус и цилиндр имеют общее основание и равные высоты. Объём цилиндра равен 144. Найдите объём конуса.","answer":48,"answerText":"48","recall":"При общем основании и высоте объём конуса втрое меньше объёма цилиндра.","formula":"Vкон = Vцил/3","hack":"Проверьте направление: от цилиндра к конусу делим на 3, обратно умножаем.","steps":["Vкон = 144 / 3 = 48."],"kind":"coneCylinder","data":{"cone":48,"cyl":144,"ask":"cone"}},{"id":"coneCylinder","section":"VII","prototype":"Конус и цилиндр","prompt":"Конус и цилиндр имеют общее основание и равные высоты. Объём конуса равен 25. Найдите объём цилиндра.","answer":75,"answerText":"75","recall":"При общем основании и высоте объём конуса втрое меньше объёма цилиндра.","formula":"Vкон = Vцил/3","hack":"Проверьте направление: от цилиндра к конусу делим на 3, обратно умножаем.","steps":["Vцил = 3·25 = 75."],"kind":"coneCylinder","data":{"cone":25,"cyl":75,"ask":"cyl"}},{"id":"cylinderBox","section":"VII","prototype":"Параллелепипед около цилиндра","prompt":"Прямоугольный параллелепипед описан около цилиндра радиуса 3 и высоты 3. Найдите объём параллелепипеда.","answer":108,"answerText":"108","recall":"Основание описанного параллелепипеда — квадрат со стороной, равной диаметру цилиндра. Высоты тел равны.","formula":"V = (2r)²h = 4r²h","hack":"Сразу замените сторону квадратного основания на диаметр 2r.","steps":["Сторона основания: 2r = 6.","V = 6²·3 = 108."],"kind":"cylinderBox","data":{"r":3,"h":3}},{"id":"cylinderBox","section":"VII","prototype":"Параллелепипед около цилиндра","prompt":"Прямоугольный параллелепипед описан около цилиндра радиуса 6 и высоты 9. Найдите объём параллелепипеда.","answer":1296,"answerText":"1296","recall":"Основание описанного параллелепипеда — квадрат со стороной, равной диаметру цилиндра. Высоты тел равны.","formula":"V = (2r)²h = 4r²h","hack":"Сразу замените сторону квадратного основания на диаметр 2r.","steps":["Сторона основания: 2r = 12.","V = 12²·9 = 1296."],"kind":"cylinderBox","data":{"r":6,"h":9}},{"id":"cylinderPrism","section":"VII","prototype":"Цилиндр около призмы","prompt":"В основании прямой призмы лежит прямоугольный треугольник с катетами 15 и 36. Боковое ребро призмы равно 8/π. Найдите объём цилиндра, описанного около призмы.","answer":3042,"answerText":"3042","recall":"Окружность вокруг прямоугольного треугольника имеет радиус, равный половине гипотенузы. Высота цилиндра равна боковому ребру призмы.","formula":"R = c/2; V = πR²h","hack":"π сократится с π в знаменателе высоты.","steps":["Гипотенуза c = √(15² + 36²) = 39.","R = 39/2.","V = π·(39/2)²·(8/π) = 3042."],"kind":"cylinderPrism","data":{"a":15,"b":36,"c":39,"k":2,"edge":8}},{"id":"cylinderPrism","section":"VII","prototype":"Цилиндр около призмы","prompt":"В основании прямой призмы лежит прямоугольный треугольник с катетами 15 и 36. Боковое ребро призмы равно 12/π. Найдите объём цилиндра, описанного около призмы.","answer":4563,"answerText":"4563","recall":"Окружность вокруг прямоугольного треугольника имеет радиус, равный половине гипотенузы. Высота цилиндра равна боковому ребру призмы.","formula":"R = c/2; V = πR²h","hack":"π сократится с π в знаменателе высоты.","steps":["Гипотенуза c = √(15² + 36²) = 39.","R = 39/2.","V = π·(39/2)²·(12/π) = 4563."],"kind":"cylinderPrism","data":{"a":15,"b":36,"c":39,"k":3,"edge":12}},{"id":"cubeSphere","section":"VIII","prototype":"Шар в кубе","prompt":"В куб с ребром 30 вписан шар. Найдите объём шара, делённый на π.","answer":4500,"answerText":"4500","recall":"Диаметр вписанного шара равен ребру куба. Объём шара V = 4πr³/3.","formula":"V/π = 4r³/3, r = a/2","hack":"Сначала поделите ребро куба пополам.","steps":["r = 30 / 2 = 15.","V/π = 4·15³ / 3 = 4500."],"kind":"cubeSphere","data":{"r":15,"edge":30}},{"id":"cubeSphere","section":"VIII","prototype":"Шар в кубе","prompt":"В куб с ребром 18 вписан шар. Найдите объём шара, делённый на π.","answer":972,"answerText":"972","recall":"Диаметр вписанного шара равен ребру куба. Объём шара V = 4πr³/3.","formula":"V/π = 4r³/3, r = a/2","hack":"Сначала поделите ребро куба пополам.","steps":["r = 18 / 2 = 9.","V/π = 4·9³ / 3 = 972."],"kind":"cubeSphere","data":{"r":9,"edge":18}},{"id":"sphereCylinder","section":"VIII","prototype":"Шар в цилиндре","prompt":"Шар объёмом 80 вписан в цилиндр. Найдите объём цилиндра.","answer":120,"answerText":"120","recall":"У описанного около шара цилиндра радиус равен R, высота равна 2R. Поэтому Vцил = 2πR³, а Vшара = 4πR³/3.","formula":"Vцил / Vшара = 3/2","hack":"Объём цилиндра в полтора раза больше объёма вписанного шара.","steps":["Vцил = 80·3/2.","Vцил = 120."],"kind":"sphereCylinder","data":{"sphere":80}},{"id":"coneSphere","section":"VIII","prototype":"Конус в шаре","prompt":"Конус вписан в шар так, что радиус основания конуса равен радиусу шара. Объём конуса равен 20. Найдите объём шара.","answer":80,"answerText":"80","recall":"Основание конуса — большой круг шара, а высота конуса равна радиусу шара. Vкон = πR³/3, Vшара = 4πR³/3.","formula":"Vшара = 4Vкон","hack":"В этой специальной конфигурации шар ровно в четыре раза объёмнее конуса.","steps":["Vшара / Vкон = 4.","Vшара = 4·20 = 80."],"kind":"coneSphere","data":{"cone":20}}];
 
   const parseNumber=value=>{const s=String(value).trim().replace(/\s+/g,"").replace(",", ".");return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)?Number(s):NaN;};
   const equalAnswer=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<1e-7;
@@ -307,32 +324,104 @@ const audit=t=>{
   };
   const byId=id=>document.getElementById(id);
   const svgFor=(kind,task)=>{
-    const L=(x,y,t)=>'<text x="'+x+'" y="'+y+'">'+t+'</text>';
-    const box='<path class="shape" d="M15 93L78 93L104 73L41 73ZM15 93V40L78 40L104 20L41 20L15 40M78 40V93M104 20V73M41 20V73"/><path class="dash" d="M15 40L41 20M41 73L41 20"/>';
-    const prism='<path class="shape" d="M18 94L96 94L55 74ZM18 39L96 39L55 19ZM18 94V39M96 94V39M55 74V19"/>';
-    const hex='<path class="shape" d="M17 88L38 101L76 101L103 87L81 74L43 74ZM17 35L38 48L76 48L103 34L81 21L43 21ZM17 88V35M38 101V48M76 101V48M103 87V34M81 74V21M43 74V21"/>';
-    const pyr='<path class="shape" d="M16 94L78 102L104 82L43 74ZM60 15L16 94M60 15L78 102M60 15L104 82M60 15L43 74"/><path class="dash" d="M60 15V86"/>';
-    const cone='<ellipse class="shape" cx="60" cy="92" rx="40" ry="12"/><path class="shape" d="M20 92L60 16L100 92"/><path class="dash" d="M60 16V92M20 92Q60 78 100 92"/>';
-    const cyl='<ellipse class="shape" cx="60" cy="27" rx="39" ry="11"/><ellipse class="shape" cx="60" cy="93" rx="39" ry="11"/><path class="shape" d="M21 27V93M99 27V93"/><path class="dash" d="M21 93Q60 79 99 93"/>';
-    const sphere='<circle class="shape" cx="60" cy="59" r="42"/><ellipse class="dash" cx="60" cy="59" rx="42" ry="13"/>';
-    let body=box;
-    if(kind==="boxSection")body=box+'<path class="aux" d="M15 93L78 93L104 20L41 20Z"/>';
-    else if(kind==="boxCut"||kind==="cubeCut")body=box+'<path class="aux" d="M15 93L78 40L104 73"/>';
-    else if(kind==="boxDiagonals")body=box+'<path class="aux" d="M15 93L104 20M41 73L78 40"/>';
-    else if(kind==="compositeSurface"||kind==="compositeVolume")body='<path class="shape" d="M15 96V53H49V22H92V53H106V96ZM49 53H92M49 22L61 12H104L92 22M92 53L104 43V12M106 96L116 86V45L104 43M15 53L26 43H49"/>';
-    else if(["triPrism","triPrismAngle","triPrismCut","triPrismPoly"].includes(kind))body=prism+(kind==="triPrismCut"?'<path class="aux" d="M36 84L76 84M36 29L76 29"/>':'');
-    else if(kind==="hexPrismAngle"||kind==="hexPrismPoly")body=hex+'<path class="aux" d="M17 88L81 74M17 35L81 21"/>';
-    else if(["pyramid4","pyramidSection","pyramidCut","pyramid3","pyramid6"].includes(kind))body=pyr+(kind==="pyramidSection"||kind==="pyramidCut"?'<path class="aux" d="M38 56L69 60L83 49L52 45Z"/>':'');
-    else if(["cone","coneSection","coneScale","coneCut","coneLiquid"].includes(kind))body=cone+(kind==="coneCut"||kind==="coneLiquid"?'<ellipse class="aux" cx="60" cy="57" rx="21" ry="7"/>':'<path class="aux" d="M20 92L100 92"/>');
-    else if(["cylinder","cylinderLiquid","cylinderTransfer","cylinderScale"].includes(kind))body=cyl+(kind==="cylinderLiquid"?'<path class="aux" d="M21 62Q60 49 99 62"/>':'');
-    else if(kind==="spheres")body='<circle class="shape" cx="40" cy="61" r="30"/><circle class="shape" cx="94" cy="69" r="16"/><ellipse class="dash" cx="40" cy="61" rx="30" ry="8"/><ellipse class="dash" cx="94" cy="69" rx="16" ry="5"/>';
-    else if(kind==="coneCylinder")body=cyl+'<path class="aux" d="M21 93L60 27L99 93M60 27V93"/>';
-    else if(kind==="cylinderBox")body=box+'<ellipse class="aux" cx="62" cy="42" rx="28" ry="8"/><ellipse class="aux" cx="62" cy="82" rx="28" ry="8"/>';
-    else if(kind==="cylinderPrism")body=cyl+'<path class="aux" d="M25 88L94 88L58 73Z"/>';
-    else if(kind==="cubeSphere")body=box+'<circle class="aux" cx="61" cy="59" r="32"/><ellipse class="dash" cx="61" cy="59" rx="32" ry="9"/>';
-    else if(kind==="sphereCylinder")body=cyl+'<circle class="aux" cx="60" cy="60" r="32"/>';
-    else if(kind==="coneSphere")body=sphere+'<path class="aux" d="M18 60L60 17L102 60M60 17V60"/>';
-    return '<svg viewBox="0 0 120 120" aria-hidden="true">'+body+L(5,114,task.prototype.slice(0,15))+'</svg>';
+    const d=task.data, fmt=n=>Number(n.toFixed(2));
+    const point=p=>p.map(fmt).join(' ');
+    const path=(p,cls='outline')=>'<path class="'+cls+'" d="'+p+'"/>';
+    const poly=(ps,cls='outline',close=false)=>path('M'+ps.map(point).join('L')+(close?'Z':''),cls);
+    const line=(x1,y1,x2,y2,cls='outline')=>poly([[x1,y1],[x2,y2]],cls);
+    const label=(x,y,t,cls='diagram-label',anchor='middle')=>'<text class="'+cls+'" x="'+fmt(x)+'" y="'+fmt(y)+'" text-anchor="'+anchor+'">'+t+'</text>';
+    const oval=(x,y,rx,ry,cls='outline')=>'<ellipse class="'+cls+'" cx="'+fmt(x)+'" cy="'+fmt(y)+'" rx="'+fmt(rx)+'" ry="'+fmt(ry)+'"/>';
+    const halfOval=(x,y,rx,ry,back,cls='outline')=>path('M'+fmt(x-rx)+' '+fmt(y)+'A'+fmt(rx)+' '+fmt(ry)+' 0 0 '+(back?1:0)+' '+fmt(x+rx)+' '+fmt(y),cls);
+    const circle=(x,y,r,cls='outline')=>'<circle class="'+cls+'" cx="'+fmt(x)+'" cy="'+fmt(y)+'" r="'+fmt(r)+'"/>';
+    const dot=(x,y)=>'<circle class="diagram-point" cx="'+fmt(x)+'" cy="'+fmt(y)+'" r="2"/>';
+    const cylinder=(cx,top,bottom,r,ry)=>{
+      return halfOval(cx,bottom,r,ry,true,'hidden-edge')+
+        line(cx-r,top,cx-r,bottom)+line(cx+r,top,cx+r,bottom)+
+        oval(cx,top,r,ry)+halfOval(cx,bottom,r,ry,false);
+    };
+    const solidSphere=(cx,cy,r,cls='accent')=>circle(cx,cy,r,cls)+oval(cx,cy,r,r*.28,'hidden-edge');
+    let body='',W=224,H=164, description='';
+    if(kind==='spheres'){
+      // Real relative radii: the first ball is smaller, and neither is cut off.
+      const r2=53,r1=r2*d.r1/d.r2,x1=38,x2=151,y=76;
+      body=solidSphere(x1,y,r1,'outline')+solidSphere(x2,y,r2,'outline')+
+        line(x1,y,x1+r1,y,'accent')+dot(x1,y)+line(x2,y,x2+r2,y,'accent')+dot(x2,y)+
+        label(x1,148,'r₁ = '+d.r1)+label(x2,148,'r₂ = '+d.r2);
+      description='Два шара радиусов '+d.r1+' и '+d.r2+'.';
+    }else if(kind==='coneCylinder'){
+      const x=112,y1=25,y2=123,r=57,ry=15;
+      body=cylinder(x,y1,y2,r,ry)+
+        poly([[x-r,y2],[x,y1],[x+r,y2]],'accent')+line(x,y1,x,y2,'hidden-edge')+
+        halfOval(x,y2,r,ry,true,'accent-hidden')+halfOval(x,y2,r,ry,false,'accent')+dot(x,y1)+
+        label(x,154,d.ask==='cone'?'V цилиндра = '+d.cyl:'V конуса = '+d.cone);
+      description='Конус внутри цилиндра с общим нижним основанием и одинаковой высотой.';
+    }else if(kind==='cylinderBox'){
+      // Affine projection of a square and its inscribed circle: four tangencies
+      // at edge midpoints are preserved, and all 12 cuboid edges are present.
+      const x=103,top=39,bottom=113,ax=49,bx=24,by=-17;
+      const square=y=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>[x+ax*u+bx*v,y+by*v]);
+      const a=square(top),b=square(bottom),ext=Math.hypot(ax,bx),offset=by*bx/ext;
+      const ring=(y,front)=>'<g transform="matrix('+ax+' 0 '+bx+' '+by+' '+x+' '+y+')">'+
+        '<path class="'+(front?'accent':'accent-hidden')+'" vector-effect="non-scaling-stroke" d="M-1 0 A1 1 0 0 '+(front?1:0)+' 1 0"/></g>';
+      body=poly([b[2],b[3],b[0]],'hidden-edge')+poly([a[3],b[3]],'hidden-edge')+
+        ring(bottom,false)+line(x-ext,top-offset,x-ext,bottom-offset,'accent')+line(x+ext,top+offset,x+ext,bottom+offset,'accent')+
+        ring(bottom,true)+ring(top,false)+ring(top,true)+
+        poly(a,'outline',true)+poly([b[0],b[1],b[2]])+poly([a[0],b[0]])+
+        poly([a[1],b[1]])+poly([a[2],b[2]])+
+        line(x,top,x+ax,top,'dim')+dot(x,top)+label(124,33,'r='+d.r)+
+        line(192,top,192,bottom,'dim')+line(187,top,197,top,'dim')+line(187,bottom,197,bottom,'dim')+
+        label(207,80,'h='+d.h);
+      description='Полный прямоугольный параллелепипед, внутри круговой цилиндр; радиус '+d.r+', высота '+d.h+'.';
+    }else if(kind==='cylinderPrism'){
+      W=258;H=164;
+      // C lies on a circle with diameter AB, with AC : BC = a : b.
+      // Show both triangular bases and all lateral edges, plus a true plane view.
+      const ux=2*(d.a/d.c)**2-1,uy=Math.sqrt(Math.max(0,1-ux*ux));
+      const unit=[[-1,0],[1,0],[ux,uy]];
+      const x=67,y1=26,y2=114,r=46,ry=13;
+      const projected=y=>unit.map(([u,v])=>[x+r*u,y+ry*v]);
+      const a=projected(y1),b=projected(y2);
+      body=cylinder(x,y1,y2,r,ry)+poly([b[0],b[1]],'accent-hidden')+
+        poly([b[1],b[2],b[0]],'accent')+
+        a.map((p,i)=>poly([p,b[i]],'accent')).join('')+
+        poly(a,'accent',true)+label(x,153,'h='+d.edge+'/π');
+      const cx=194,cy=67,rad=42;
+      const [A,B,C]=unit.map(([u,v])=>[cx+rad*u,cy+rad*v]);
+      const dir=(p,q)=>{const dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy);return [dx/l,dy/l];};
+      const u=dir(C,A),v=dir(C,B),q=6;
+      body+=circle(cx,cy,rad,'outline')+poly([A,B,C],'accent',true)+dot(cx,cy)+
+        poly([[C[0]+u[0]*q,C[1]+u[1]*q],[C[0]+(u[0]+v[0])*q,C[1]+(u[1]+v[1])*q],[C[0]+v[0]*q,C[1]+v[1]*q]],'dim')+
+        label((A[0]+C[0])/2-12,(A[1]+C[1])/2+7,String(d.a))+
+        label((B[0]+C[0])/2+4,(B[1]+C[1])/2+15,String(d.b))+
+        label(cx,153,'Вид сверху','diagram-note');
+      description='Призма с двумя прямоугольными треугольными основаниями и тремя боковыми рёбрами вписана в цилиндр. Вид основания сверху: катеты '+d.a+' и '+d.b+'.';
+    }else if(kind==='cubeSphere'){
+      W=258;H=164;
+      const a=[[14,48],[94,48],[118,24],[38,24]],b=a.map(([x,y])=>[x,y+80]);
+      body=poly([b[2],b[3],b[0]],'hidden-edge')+poly([a[3],b[3]],'hidden-edge')+
+        solidSphere(66,76,39)+poly(a,'outline',true)+poly([a[0],b[0],b[1],b[2],a[2]])+
+        poly([a[1],b[1]])+
+        poly([[150,43],[224,43],[224,117],[150,117]],'outline',true)+circle(187,80,37,'accent')+
+        label(187,34,'a = '+d.edge)+label(187,143,'Сечение ∥ грани','diagram-note')+
+        label(187,155,'через центр','diagram-note');
+      description='Шар внутри куба; справа сечение через центр шара, параллельное грани, где окружность вписана в квадрат со стороной '+d.edge+'.';
+    }else if(kind==='sphereCylinder'){
+      const x=112,y=76,r=47,ry=14;
+      body=halfOval(x,y+r,r,ry,true,'hidden-edge')+line(x-r,y-r,x-r,y+r)+line(x+r,y-r,x+r,y+r)+
+        solidSphere(x,y,r)+oval(x,y-r,r,ry)+halfOval(x,y+r,r,ry,false)+
+        line(x,y-r,x,y+r,'hidden-edge')+dot(x,y-r)+dot(x,y+r)+
+        label(x,155,'V шара = '+d.sphere);
+      description='Шар, вписанный в цилиндр, касается обеих плоскостей основания и боковой поверхности.';
+    }else if(kind==='coneSphere'){
+      const x=112,y=76,r=56;
+      body=circle(x,y,r)+halfOval(x,y,r,16,true,'accent-hidden')+
+        poly([[x-r,y],[x,y-r],[x+r,y]],'accent')+halfOval(x,y,r,16,false,'accent')+
+        line(x,y-r,x,y,'hidden-edge')+dot(x,y)+dot(x,y-r)+label(x,154,'V конуса = '+d.cone);
+      description='Конус внутри шара: вершина на сфере, основание совпадает с большим кругом.';
+    }else{
+      throw new Error('Неизвестный тип геометрического чертежа: '+kind);
+    }
+    return '<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="xMidYMid meet" role="img" aria-label="'+description+'">'+body+'</svg>';
   };
   const tinyDragon=()=>'<svg viewBox="0 0 48 30" aria-hidden="true"><path d="M4 17q8-14 17-3 8-10 22 0-10 1-15 8-11 8-20 0Z" fill="#0b2530"/><circle cx="29" cy="14" r="1.4" fill="#8ce99a"/></svg>';
 
