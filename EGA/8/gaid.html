@@ -3600,7 +3600,7 @@ if(codeFromUrl&&!student){
       const own=owns(current);
       const practice=current.ownerSavesResult===false;
       const status=document.createElement('span');
-      if(current.teacherAssisting)status.textContent=`Учитель отвечает за ${who}${part}`;
+      if(current.teacherAssisting)status.textContent=`Учитель отвечает за ${who}${part} · до возврата хода ученикам`;
       else if(practice)status.textContent=`Тренировка без сохранения · отвечает ${current.actorName||who}${part}`;
       else if(own&&!teacher())status.textContent=`Ваш ход · ${who}${part}`;
       else status.textContent=`Сейчас отвечает ${who}${part}`;
@@ -3609,7 +3609,7 @@ if(codeFromUrl&&!student){
       b.append(status);
       if(teacher()&&current.ownerClient&&current.ownerClient!==localClient()){
         const btn=document.createElement('button');btn.type='button';btn.className='iconbtn';btn.dataset.controlAuthority='true';btn.style.marginLeft='10px';
-        btn.textContent=current.teacherAssisting?`Вернуть ход: ${who}`:`Ответить за ${who}`;
+        btn.textContent=current.teacherAssisting?`Вернуть ход: ${who}`:`Ответить за ${(current.controlPlayers||[]).length>1?'учеников':'ученика'} до конца игры`;
         btn.disabled=turnBusy||viewLag;
         btn.onclick=()=>commitControl(current.teacherAssisting?'return':'takeover');
         b.append(btn);
@@ -3634,13 +3634,14 @@ if(codeFromUrl&&!student){
       name:String(x.name||'Ученик'),slot:+x.slot||0
     }));
   }
-  function launchSharedGame(id,key,forcedPlayers=null,practiceOnly=false){
+  function launchSharedGame(id,key,forcedPlayers=null,practiceOnly=false,teacherAssists=false){
     window.__PVZ_ACTIVE_GAME__?.dispose?.();turnBusy=false;controlError='';
     const isB=key==='B',isShared=shared(),run=makeId(),startedAt=Date.now();
     window.__PVZ_SHARED_GAME_STARTED_AT=startedAt;
     let players=normalizeControlPlayers(forcedPlayers);
     if(isShared&&!players.length)players=[{clientId:localClient(),participantId:window.PVZSharedAPI?.getParticipantId?.()||'',name:localName()||'Учитель',slot:1}];
     const owner=players[0],ownerClient=owner?.clientId||'',ownerName=owner?.name||'';
+    const assisting=teacherAssists===true&&isShared&&teacher()&&!practiceOnly&&!!ownerClient&&ownerClient!==localClient();
     const controlStats={},controlEventIds={};
     const ownerSavesResult=isB&&isShared&&!practiceOnly;
     if(ownerSavesResult)for(const pl of players){
@@ -3650,7 +3651,7 @@ if(codeFromUrl&&!student){
     }
     current={screen:'station',stationId:+id||0,gameId:+id||0,key,runId:run,resultHTML:'',
       ownerClient,ownerName,ownerSavesResult,startedAt,early:false,controlProtocol:2,controlShared:isShared,
-      teacherClient:teacher()?localClient():'',actorClient:ownerClient,actorName:ownerName,teacherAssisting:false,
+      teacherClient:teacher()?localClient():'',actorClient:assisting?localClient():ownerClient,actorName:assisting?'Учитель':ownerName,teacherAssisting:assisting,
       controlPracticeOnly:practiceOnly,controlPlayers:players,controlStats,controlEventIds,controlTotal:isB?20:0,
       controlAnswers:{},turnIndex:0,turnStartedAt:startedAt,questionIndex:0,lastRecordedIndex:-1,controlRevision:0};
     nested++;window.__PVZ_NO_RESULT_START__=isB&&(isShared||practiceOnly);
@@ -3670,7 +3671,7 @@ if(codeFromUrl&&!student){
       }
       api?.chooseGamePlayers?.(key).then(choice=>{
         if(!choice||!teacher()||!shared())return;
-        launchSharedGame(id,key,choice.players,choice.practiceOnly);
+        launchSharedGame(id,key,choice.players,choice.practiceOnly,choice.teacherAssists===true);
       });
       return;
     }
@@ -4132,7 +4133,7 @@ function roleHome(){modalView('Совместный урок','<p>Гайд ра�
 function teacherLogin(){modalView('Вход учителя','<input class="lesson-modal-input" id="teacherCodeShared" type="password" placeholder="КОД УЧИТЕЛЯ">');addAction('Войти',async()=>{const code=E('teacherCodeShared').value;try{const data=await preparePVZData();if(code!==code.trim()||!await data.verifyTeacher(code)){msg('Неверный код.',true);return}role='teacher';participantId='teacher';participantName='Учитель';teacherDecision()}catch(e){msg(e.message,true)}});addAction('Назад',roleHome,true)}
 function teacherDecision(){modalView('Совместный урок','<p>Восстановить прошлый совместный урок или начать новый чистый сеанс?</p>');addAction('Восстановить прошлый урок',restoreTeacher);addAction('Начать новый урок',newTeacher);addAction('Назад',roleHome,true)}
 async function newTeacher(){msg('Подключаемся…');try{await ensureFirebaseReady();const fresh={meta:{appId:APP_ID,schemaVersion:SCHEMA,createdAt:Date.now()},state:freshState(),pads:{boardEpoch:0,strokes:{}},members:{},messages:{}};msg('Открываем новый урок…');await fbTimeout(transport.set('',fresh),15000,'Firebase не подтвердил создание урока.');window.PVZBridge?.applyProgress(fresh.state.progress);window.PVZBridge?.applyNav(fresh.state.nav);connectAs('teacher','teacher','Учитель',fresh.state);closeModal()}catch(e){msg('Не удалось открыть урок: '+(e.message||e),true)}}
-async function restoreTeacher(){msg('Подключаемся…');try{await ensureFirebaseReady();const s=await fbTimeout(transport.get(''),15000,'Firebase не ответил при восстановлении.');if(!s.exists()){msg('Прошлого урока нет. Создайте новый.',true);return}const v=s.val();if(v.meta?.schemaVersion!==SCHEMA){msg('Прошлый урок создан другой версией. Начните новый.',true);return}connectAs('teacher','teacher','Учитель',v.state||freshState());closeModal()}catch(e){msg('Не удалось восстановить урок: '+(e.message||e),true)}}
+async function restoreTeacher(){msg('Подключаемся…');try{await ensureFirebaseReady();const s=await fbTimeout(transport.get(''),15000,'Firebase не ответил при восстановлении.');if(!s.exists()){msg('Прошлого урока нет. Создайте новый.',true);return}const v=s.val();if(v.meta?.schemaVersion!==SCHEMA){msg('Прошлый урок создан другой версией. Начните новый.',true);return}connectAs('teacher','teacher','Учитель',v.state||freshState(),true);closeModal()}catch(e){msg('Не удалось восстановить урок: '+(e.message||e),true)}}
 function savedStudent(){try{return pvzSharedIdentity.load()}catch{return null}}function normalizeCode(v){return String(v||'').trim().toUpperCase()}function tempKey(code){return'code_'+normalizeCode(code).replace(/[^A-Z0-9_-]/g,'').slice(0,80)}
 async function studentEntry(){try{await preparePVZData()}catch(e){msg(e.message,true);return}const s=savedStudent();if(s?.code){modalView('Вход ученика',`<p>Продолжить как <b>${esc(s.name||'Ученик')}</b>?</p>`);addAction('Подключиться',()=>joinStudent(s.code,s));addAction('Другой ученик',studentCode,true);addAction('Назад',roleHome,true)}else studentCode()}
 function studentCode(){modalView('Вход ученика','<p>Введите личный код. Совместный урок откроется сразу после подключения к текущему сеансу; имя проверится в фоне.</p><input class="lesson-modal-input" id="studentCodeShared" placeholder="ЛИЧНЫЙ КОД">');addAction('Подключиться',async()=>{const code=normalizeCode(E('studentCodeShared').value);if(!code){msg('Введите код.',true);return}storePendingControlCode(code);pvzSharedIdentity.save({code,name:'Ученик',verified:false});await joinStudent(code,null)});addAction('Назад',roleHome,true)}
@@ -4238,8 +4239,9 @@ async function setStudentAccess(key,allow){
         questionIndex++;
       }
       const turn=remaining.findIndex(p=>p.clientId===active?.clientId);
-      const i=turn>=0?turn:Math.min(currentIndex,remaining.length-1),owner=remaining[i];
-      return {...nav,controlPlayers:remaining,turnIndex:i,ownerClient:owner.clientId,ownerName:owner.name,actorClient:owner.clientId,actorName:owner.name,teacherAssisting:false,
+      const i=turn>=0?turn:currentIndex%remaining.length,owner=remaining[i],assisting=nav.teacherAssisting===true&&!!nav.teacherClient;
+      return {...nav,controlPlayers:remaining,turnIndex:i,ownerClient:owner.clientId,ownerName:owner.name,
+        actorClient:assisting?nav.teacherClient:owner.clientId,actorName:assisting?'Учитель':owner.name,teacherAssisting:assisting,
         turnStartedAt:turn<0?Date.now():nav.turnStartedAt,questionIndex,controlRevision:(+nav.controlRevision||0)+1};
     }
     const before=nav.controlPlayers;
@@ -4334,8 +4336,12 @@ async function publishPresence(){
  await transport.set(`${membersPath}/${clientId}`,{id:clientId,userId:participantId,studentId:role==='student'?verifiedMemberId:'',name:participantName,role,online:true,lastSeen:realtime.timestamp()});
  presence??=realtime.createPresence(clientId);await presence.afterWrite();
 }
-async function connectAs(r,id,name,initial){connected=true;role=r;participantId=id;participantName=name;participants=clone(initial?.participants||{});studentApproved=false;window.__PVZ_SHARED_ACTIVE=r==='teacher';applyStudentApproval();clearSubs();applySharedState(initial||freshState());publishPresence().catch(()=>{});
-  unsubs.push(realtime.subscribe(navPath,s=>{if(s.exists())window.PVZBridge?.applyNav(s.val())}));
+async function connectAs(r,id,name,initial,reclaimControl=false){connected=true;role=r;participantId=id;participantName=name;participants=clone(initial?.participants||{});studentApproved=false;window.__PVZ_SHARED_ACTIVE=r==='teacher';applyStudentApproval();clearSubs();applySharedState(initial||freshState());publishPresence().catch(()=>{});
+  const restoreRun=reclaimControl&&r==='teacher'?String(initial?.nav?.runId||''):'';let restorePending=!!restoreRun;
+  unsubs.push(realtime.subscribe(navPath,s=>{
+    if(!s.exists())return;const nav=s.val();window.PVZBridge?.applyNav(nav);
+    if(restorePending){restorePending=false;if(nav.runId===restoreRun)restoreTeacherAuthority(restoreRun).catch(e=>console.warn('Не удалось восстановить управление игрой',e))}
+  }));
   unsubs.push(realtime.subscribe(progressPath,s=>{if(s.exists())window.PVZBridge?.applyProgress(s.val())}));
   unsubs.push(realtime.subscribe('state/theme',s=>{if(s.exists())window.PVZBridge?.applyTheme(s.val())}));
   unsubs.push(realtime.subscribe('state/notes',s=>{if(s.exists())window.PVZBridge?.applyNotes(s.val())}));
@@ -4414,13 +4420,14 @@ function onlineStudents(){
   return new Promise(resolve=>{
    if(role!=='teacher'||!connected){resolve(null);return}
    const list=onlineStudents(),isB=key==='B';
-   modalView(isB?'Кто проходит контроль':'Кто играет?',`<p>${isB?'Ученики отвечают по очереди. Учитель в любой момент может ответить за текущего ученика.':'Выберите ученика, который управляет тренировкой. Учитель может перехватить управление.'}</p>`+
+   modalView(isB?'Кто проходит контроль':'Кто играет?',`<p>${isB?'Ученики получают результаты по очереди. Учитель может отвечать за них всю игру, пока не вернёт ход ученикам.':'Выберите ученика для тренировки. Учитель может управлять всей игрой, пока не вернёт ход ученику.'}</p>`+
      (list.length?'<div id="lessonControlPicker" style="display:grid;gap:9px;max-height:48vh;overflow:auto;margin:12px 0">'+list.map((p,i)=>
-      '<label style="display:flex;gap:9px;align-items:center;padding:10px;background:#fff7d8;border:1px solid #b99a52;border-radius:9px"><input '+(isB?'type="checkbox"':'type="radio" name="practicePlayer"')+' data-index="'+i+'" '+(i===0&&list.length===1?'checked':'')+' style="width:20px;height:20px"><b>'+esc(p.name)+'</b></label>').join('')+'</div>':'<p>Ученики пока не подключились. Можно сыграть самому без записи результата.</p>'));
+      '<label style="display:flex;gap:9px;align-items:center;padding:10px;background:#fff7d8;border:1px solid #b99a52;border-radius:9px"><input '+(isB?'type="checkbox"':'type="radio" name="practicePlayer"')+' data-index="'+i+'" '+(i===0&&list.length===1?'checked':'')+' style="width:20px;height:20px"><b>'+esc(p.name)+'</b></label>').join('')+'</div><label style="display:flex;gap:9px;align-items:center;padding:10px;background:#fff7d8;border:1px solid #b99a52;border-radius:9px;margin:12px 0"><input type="checkbox" id="lessonTeacherAssists" style="width:20px;height:20px"><span><b>Учитель отвечает всю игру</b><br><small>'+ (isB?'Ответы засчитываются текущему ученику.':'Тренировка остаётся без записи в таблицу.') +'</small></span></label>':'<p>Ученики пока не подключились. Можно сыграть самому без записи результата.</p>'));
    if(list.length)addAction(isB?'Начать контроль':'Начать тренировку',()=>{
      const picked=[...E('lessonControlPicker').querySelectorAll('input:checked')].map(el=>list[Number(el.dataset.index)]).filter(Boolean);
      if(!picked.length){msg('Выберите ученика.',true);return}
-     closeModal();resolve({players:picked,practiceOnly:false});
+     const teacherAssists=E('lessonTeacherAssists')?.checked===true;
+     closeModal();resolve({players:picked,practiceOnly:false,teacherAssists});
    });
    addAction('Играть самому (без записи)',()=>{closeModal();resolve({players:[{clientId,participantId:'teacher',name:'Учитель',slot:1}],practiceOnly:true})});
    addAction('Отмена',()=>{closeModal();resolve(null)},true);
@@ -4447,6 +4454,25 @@ function updateTeacherFinishButton(){
  function navActor(n){return String(n?.actorClient||n?.ownerClient||'')}
  function canTeacherChange(n){return role==='teacher'&&participantId==='teacher'}
  function ownIdentity(ident){return connected&&role==='student'&&permitted()&&!!verifiedMemberId&&ident?.verifiedId===verifiedMemberId&&tempKey(ident.code)===participantId}
+ async function restoreTeacherAuthority(runId){
+   if(!connected||role!=='teacher'||participantId!=='teacher'||!transport||!runId)return;
+   const tr=await transport.transaction(navPath,prev=>{
+     if(!connected||role!=='teacher'||participantId!=='teacher'||prev?.runId!==runId||prev.controlProtocol!==2||prev.screen!=='station'||!prev.controlShared)return;
+     // Manual restoration of this authorized teacher session may move to another browser;
+     // the committed mode and pupil recipient survive, and revision fences old client actions.
+     if(prev.teacherAssisting===true){
+       if(prev.teacherClient===clientId&&navActor(prev)===clientId)return;
+       return {...prev,teacherClient:clientId,actorClient:clientId,actorName:'Учитель',controlRevision:(+prev.controlRevision||0)+1};
+     }
+     const idx=+prev.turnIndex||0,list=prev.controlPlayers||[],pl=list[idx];
+     if(prev.controlPracticeOnly===true&&pl?.participantId==='teacher'){
+       if(prev.teacherClient===clientId&&pl.clientId===clientId&&navActor(prev)===clientId)return;
+       const players=list.map((p,i)=>i===idx?{...p,clientId}:p);
+       return {...prev,controlPlayers:players,teacherClient:clientId,ownerClient:clientId,actorClient:clientId,actorName:'Учитель',controlRevision:(+prev.controlRevision||0)+1};
+     }
+   },{applyLocally:false});
+   if(tr.committed&&tr.snapshot?.val?.()&&window.PVZBridge?.getNav?.()?.runId===runId)window.PVZBridge?.applyNav?.(tr.snapshot.val());
+ }
  async function commitGameTurn(expected,op,info){
    if(!connected||!transport||!permitted())return false;
    const now=Date.now();
@@ -4485,7 +4511,10 @@ function updateTeacherFinishButton(){
        if(!entry||Number(info.index)!==idx)return;
        if(idx+1>=(+prev.controlTotal||20))return {...n,screen:'result',early:false,finishedAt:now};
        const list=prev.controlPlayers||[],turn=((+prev.turnIndex||0)+1)%list.length,pl=list[turn];if(!pl)return;
-       return {...n,questionIndex:idx+1,turnIndex:turn,ownerClient:pl.clientId,ownerName:pl.name,actorClient:pl.clientId,actorName:pl.name,teacherAssisting:false,turnStartedAt:now};
+       const assisting=prev.teacherAssisting===true&&isTeacher;
+       return {...n,questionIndex:idx+1,turnIndex:turn,ownerClient:pl.clientId,ownerName:pl.name,
+        actorClient:assisting?clientId:pl.clientId,actorName:assisting?'Учитель':pl.name,teacherAssisting:assisting,
+        ...(assisting?{teacherClient:clientId}:{}),turnStartedAt:now};
      }
    },{applyLocally:false});
    if(tr.committed&&tr.snapshot?.val?.()&&window.PVZBridge?.getNav?.()?.runId===expected.runId)window.PVZBridge?.applyNav?.(tr.snapshot.val());
