@@ -101,7 +101,7 @@ try {
   await page.locator('[data-cabinet-nav="overview"]').click();
   await page.getByRole('button',{name:'Открыть: '+teacherRows.north.className,exact:true}).click();
   const boardHistory=await page.evaluate(()=>history.state?.tasTeacherNav);assert.ok(boardHistory&&boardHistory.v===1);
-  const openButton=page.locator('.tas-class-detail').getByRole('button',{name:'Доска ↗',exact:true});
+  const openButton=page.locator('.tas-class-detail').getByRole('button',{name:'Доска',exact:true});
   await openButton.click();
   const modal=page.getByRole('dialog',{name:'Доска класса'}), iframe=modal.locator('iframe'), back=modal.getByRole('button',{name:'Назад к классу'});
   await modal.waitFor();assert.deepEqual(await page.evaluate(()=>history.state?.tasTeacherNav),boardHistory);assert.ok(new URL(page.url()).hash.startsWith('#class-board='));assert.ok(await back.evaluate(n=>n===document.activeElement));
