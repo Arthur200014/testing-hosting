@@ -68,9 +68,9 @@ export async function checkClassCatalog(page,env){
  await roster.getByRole('button',{name:env.dimensions.pupilName+' ↗',exact:true}).waitFor();
  await roster.getByRole('button',{name:'Fixture Group Pupil ↗',exact:true}).waitFor();
  const lessons=detail.getByRole('region',{name:'Занятия класса',exact:true});
- const history=lessons.locator('details').filter({hasText:'История занятий'});
+ const history=detail.locator('details.tcd-wide');
  await history.locator('summary').waitFor();assert.equal(await history.getAttribute('open'),null);
- assert.equal(await lessons.getByText('Fixture group statistics',{exact:true}).count(),0,'history hidden by default');
+ assert.equal(await detail.getByText('Fixture group statistics',{exact:true}).count(),0,'history hidden by default');
  await history.locator('summary').click();
  const completed=history.getByRole('button',{name:'Завершённые (1)',exact:true});
  await completed.waitFor();assert.equal(await completed.getAttribute('aria-pressed'),'true');

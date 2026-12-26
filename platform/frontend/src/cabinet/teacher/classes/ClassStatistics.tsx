@@ -165,7 +165,7 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
      focusDetail.current=true;setUI(value=>({...value,memberPage}));
     }}/>:null}
     <div className="tcs-detail-actions">
-     {owner&&(owner.target?navigation.classDetail:options.openLegacy)?<button type="button" className="tas-class-primary" onClick={openClass}>Открыть класс</button>:null}
+     {owner&&(owner.target?navigation.classDetail:options.openLegacy)?<button type="button" className="tas-class-primary tcB" onClick={openClass}>Открыть класс</button>:null}
      <button type="button" onClick={()=>list.current?.focus()}>К списку классов</button>
     </div>
    </section>:null}

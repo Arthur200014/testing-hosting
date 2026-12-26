@@ -103,7 +103,7 @@ export function ClassForm({kind:initialKind='individual',data,initialMembershipI
       </fieldset>
       {error?<p className="tas-class-error" role="alert">{error}</p>:null}
       <div className="tas-classes-actions"><button type="button" onClick={close} disabled={busy}>Отмена</button>
-        <button className="tas-class-primary" type="submit" disabled={busy}>{busy?'Сохраняется…':isEdit?'Сохранить':'Создать класс'}</button></div>
+        <button className="tas-class-primary tcB" type="submit" disabled={busy}>{busy?'Сохраняется…':isEdit?'Сохранить':'Создать класс'}</button></div>
     </form>
   </Sheet>;
 }

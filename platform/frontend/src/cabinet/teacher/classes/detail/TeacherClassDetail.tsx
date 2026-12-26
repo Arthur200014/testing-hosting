@@ -3,7 +3,9 @@ import {useSectionMotion} from '../../../shared/motion';
 import {useReadReveal} from '../../../shared/ReadState';
 import {useEffect,useRef,useState} from 'react';
 import {BackButton} from '../../../shared/BackButton';
-import {ChapterTitle} from '../../../shared/ChapterTitle';
+import {Icon} from '../../../shared/Icon';
+// @ts-expect-error Use the existing homework recipient eligibility (both classic and React).
+import {homeworkAudienceOptions} from '../../../../../../teacher-homework.mjs';
 import {ClassForm} from '../ClassForm.js';
 import {InviteSheet} from '../InviteSheet.js';
 import {Sheet} from '../Sheet.js';
@@ -22,6 +24,13 @@ import './detail.css';
 type Open={kind:'edit'|'archive'|'announcements'|'representatives'}|{kind:'invite';membershipId?:string}|{kind:'approve';membershipId:string}|null;
 const validTab=(value:unknown):ClassDetailTab=>classTabs.find(([id])=>id===value)?.[0]??'summary';
 const newEmpty={};
+function MoreMenu({label,children}:{label:string;children:import('react').ReactNode}){
+ const ref=useRef<HTMLDetailsElement>(null);
+ return <details ref={ref} className="tcd-menu tcM" onKeyDown={e=>{if(e.key==='Escape'&&ref.current?.open){e.stopPropagation();ref.current.open=false;ref.current.querySelector('summary')?.focus();}}}>
+  <summary className="tcd-icon tcIc" aria-label={label} title={label}><svg className="tas-action-glyph" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></summary>
+  <div className="tcd-row tcRw" onClick={e=>{if((e.target as HTMLElement).closest('button')&&ref.current){ref.current.open=false;ref.current.querySelector('summary')?.focus({preventScroll:true});}}}>{children}</div>
+ </details>;
+}
 
 function price(item:ClassCard):string {
  const saved=item.saved;
@@ -91,8 +100,8 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  }
  const doneBack=()=>{if(form.discard())navigation.back();};
  const backLabel=navigation.backLabel??'К списку классов';
- const back=<div className="tcd-back"><BackButton label={backLabel} onBack={doneBack} disabled={writer.busy}/></div>;
- if(!item||!target)return <section ref={tabRef} className="tas-class-detail tcd-detail tcd-root" data-tas-nested-page={classKey(requested)} aria-label="Класс">
+ const back=<div className="tcd-back tcBk"><BackButton label={backLabel} onBack={doneBack} disabled={writer.busy}/></div>;
+ if(!item||!target)return <section ref={tabRef} className="tas-class-detail tcd-detail tcD tcd-root tcR" data-tas-nested-page={classKey(requested)} aria-label="Класс">
   {back}
   <DetailPanel title={status==='loading'?'Открываем класс':'Класс недоступен'}>
    <p role={status==='error'?'alert':'status'} data-tas-read-state={status==='loading'?'loading':status==='error'?'error':undefined}>{status==='loading'?'Загружаем данные…':status==='error'?'Не удалось получить данные класса.':'Класс не найден или нет доступа.'}</p>
@@ -111,58 +120,63 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const canAnnounce=policy.announcements&&!item.archived&&!!transport;
  const edit=()=>setOpened({kind:'edit'}), openInvite=(membershipId?:string)=>setOpened({kind:'invite',...(membershipId?{membershipId}:{})});
  const canRepresent=policy.representatives&&!awaitingStudent&&!item.archived&&!!transport;
- const roster=<section className="tcd-roster" data-tas-tone="results" aria-label={group?'Участники класса':'Ученик'}>
-   <div className="tcd-row tcd-lessons-toolbar">
+ const canAssign=policy.homework&&!item.archived&&!!navigation.assign&&
+  (homeworkAudienceOptions(data,target.kind) as {id:string;disabled:boolean}[]).some(a=>a.id===target.id&&!a.disabled);
+ const roster=<section className="tcd-panel tcP tcd-roster tcS" data-tas-tone="results" aria-label={group?'Участники класса':'Ученик'}>
+   <div className="tcd-row tcRw tcd-lessons-toolbar tcBr">
     <h3>{group?'Участники':'Ученик'}{group?' · '+item.members.length+' из '+item.capacity:null}</h3>
-    <div className="tcd-row">
+    <div className="tcd-row tcRw">
      {group&&editable?<button type="button" onClick={edit}>Изменить состав</button>:null}
-     {canRepresent?<button type="button" onClick={()=>setOpened({kind:'representatives'})}>Представители</button>:null}
     </div>
    </div>
-   {item.members.length?<ul className="tcd-list">{item.members.map(m=><li key={m.membershipId}><div className="tcd-identity">
-    <i aria-hidden="true">{initials(m.name)}</i><div>{navigation.student?<button type="button" className="tcd-text" onClick={()=>navigation.student?.(m.membershipId,target)}>{m.name} ↗</button>:<strong>{m.name}</strong>}
+   {item.members.length?<ul className="tcd-list tcL">{item.members.map(m=><li key={m.membershipId}><div className="tcd-identity tcU">
+    <i aria-hidden="true">{initials(m.name)}</i><div>{navigation.student?<button type="button" className="tcd-text tcTx" onClick={()=>navigation.student?.(m.membershipId,target)}>{m.name} ↗</button>:<strong>{m.name}</strong>}
     <span>{m.programName}{group?' · '+(m.approved?'Допущен':'Ожидает подтверждения'):''}</span></div></div>
-    {(group||m.approved&&navigation.studentLearning)?<div className="tcd-row">
+    <div className="tcd-row tcRw">
+    {navigation.studentProfile?<button type="button" aria-label={'Профиль ученика: '+m.name} onClick={()=>{if(form.discard())navigation.studentProfile?.(m.membershipId,target);}}>Профиль</button>:null}
+    {(group&&((editable&&!m.approved)||canInvite)||m.approved&&navigation.studentLearning)?<MoreMenu label={'Действия ученика: '+m.name}>
      {m.approved&&navigation.studentLearning?<><button type="button" aria-label={'ДЗ ученика: '+m.name} onClick={()=>{if(form.discard())navigation.studentLearning?.(m.membershipId,target,'tasks',showTab);}}>ДЗ</button><button type="button" aria-label={'Результаты ученика: '+m.name} onClick={()=>{if(form.discard())navigation.studentLearning?.(m.membershipId,target,'results',showTab);}}>Результаты</button></>:null}
      {group&&editable&&!m.approved?<button type="button" onClick={()=>{writer.setError('');setOpened({kind:'approve',membershipId:m.membershipId});}}>Подтвердить</button>:null}
      {group&&canInvite?<button type="button" onClick={()=>openInvite(m.membershipId)}>Личная ссылка</button>:null}
-    </div>:null}
+    </MoreMenu>:null}
+   </div>
    </li>)}</ul>:<p>{awaitingStudent?'Ученик появится после регистрации по ссылке.':'В классе пока нет учеников.'}</p>}
    {policy.invite&&!group&&saved.invitationStatus?<p>{inviteStatus(item)}</p>:null}
  </section>;
- return <section ref={tabRef} className="tas-class-detail tcd-detail tcd-root" data-tas-nested-page={classKey(requested)} aria-label="Класс">
-  {back}
-  <header className="tcd-hero" data-tas-surface="">
-   <div className="tcd-title"><ChapterTitle headingRef={heading} tabIndex={-1} icon="classes" tone="lesson">{item.title}</ChapterTitle>
+ return <section ref={tabRef} className="tas-class-detail tcd-detail tcD tcd-root tcR" data-tas-nested-page={classKey(requested)} aria-label="Класс">
+  <header className="tcd-hero tcH" data-tas-surface="">
+   <div className="tcd-title tcI">
+    <BackButton iconOnly label={backLabel} onBack={doneBack} disabled={writer.busy}/>
+    <i aria-hidden="true">{initials(item.title)}</i>
+    <div><h1 ref={heading} tabIndex={-1}>{item.title}</h1>
+     <p>{item.format==='pair'?'Парный класс':group?'Групповой класс':'Индивидуальный класс'}{saved.durationMinutes!=null?' · '+saved.durationMinutes+' мин':''}</p>
+     {item.programs.length&&(group||!item.members.length||item.programs.some(p=>p!==item.members[0].programName))?<p>{item.programs.join(', ')}</p>:null}
+     {item.description?<p className="tcd-description tcDe">{item.description}</p>:null}
+     {group?<p>{item.autoApproveInvites?'Вход по ссылке сразу':'Вход по ссылке с подтверждением'}</p>:null}
+    </div>
    </div>
-   <div className="tcd-hero-actions">
-    {canInvite?<button type="button" className="tas-class-primary" onClick={()=>openInvite()}>Пригласить ученика</button>:null}
-    {canOpenBoard?<button type="button" onClick={()=>navigation.board?.(target)}>Доска ↗</button>:null}
-    {canAnnounce?<button type="button" onClick={()=>setOpened({kind:'announcements'})}>Объявления</button>:null}
-    {managed?<details className="tcd-menu"><summary>Действия с классом</summary><div className="tcd-row">
+   <div className="tcd-hero-actions tcX">
+    {canOpenBoard?<button type="button" className="tcd-row tcRw" onClick={()=>navigation.board?.(target)}><Icon name="boards"/>Доска</button>:null}
+    {canInvite?<button type="button" aria-label="Пригласить ученика" onClick={()=>openInvite()}>Пригласить</button>:null}
+    {managed||canAnnounce?<MoreMenu label="Действия с классом">
+     {canAnnounce?<button type="button" onClick={()=>setOpened({kind:'announcements'})}>Объявления</button>:null}
      {editable?<button type="button" onClick={edit}>Редактировать</button>:null}
-     <button type="button" onClick={()=>{writer.setError('');setOpened({kind:'archive'});}}>{item.archived?'Восстановить':'В архив'}</button>
-    </div></details>:null}
+     {managed?<button type="button" onClick={()=>{writer.setError('');setOpened({kind:'archive'});}}>{item.archived?'Восстановить':'В архив'}</button>:null}
+    </MoreMenu>:null}
    </div>
   </header>
-  <nav className="tcd-tabs" aria-label="Разделы класса">
+  <nav className="tcd-tabs tcT" aria-label="Разделы класса">
    {classTabs.filter(([id])=>id!=='payment'||policy.finance).map(([id,label])=><button type="button" key={id}
      aria-current={showTab===id?'page':undefined} onClick={()=>switchTab(id)}>{label}</button>)}
   </nav>
   {item.archived?<p role="status">Класс в архиве. Сохранённая история остаётся доступной.</p>:null}
   {notice?<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
-  {showTab==='summary'?<section className="tas-class-detail-panel tcd-panel tcd-overview" data-tas-surface="" aria-label="Обзор класса">
-    <div className="tcd-row tcd-overview-meta">
-     <strong>{item.format==='pair'?'Парный класс':group?'Групповой класс':'Индивидуальный класс'}</strong>
-     {saved.durationMinutes!=null?<span>{saved.durationMinutes} мин</span>:null}
-     {item.programs.length?<span>{item.programs.join(', ')}</span>:null}
-     {group?<span>{item.autoApproveInvites?'Вход по ссылке сразу':'Вход по ссылке с подтверждением'}</span>:null}
-    </div>
-    {item.description?<p className="tcd-description">{item.description}</p>:null}
+  {showTab==='summary'?<section className="tcd-overview tcO" aria-label="Обзор класса">
     <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport} writes={writes}
       allow={policy.planning&&!awaitingStudent} rulesStatus={rules.data?'ready':rules.loading?'loading':'unavailable'}
-      rulesNotice={rules.loading||rules.error||!rules.available?<LoadState {...rules}/>:undefined} onRefresh={onRefresh} form={form}/>
-    {roster}
+      rulesNotice={rules.loading||rules.error||!rules.available?<LoadState {...rules}/>:undefined} onRefresh={onRefresh} form={form}
+      onAssign={canAssign?()=>{if(form.discard())navigation.assign?.(target);}:undefined}
+      onRepresentatives={canRepresent?()=>{if(form.discard())setOpened({kind:'representatives'});}:undefined} roster={roster}/>
   </section>:null}
   {showTab==='materials'?<>
     <LoadState {...materials}/>{wantLibrary&&(!library.data||library.error)?<LoadState {...library}/>:null}
@@ -192,7 +206,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
     onClose={()=>setOpened(null)} onChanged={()=>refresh([group?'groups':'classes'],onRefresh)}/>:null}
   {opened?.kind==='archive'&&managed?<Sheet title={item.archived?'Восстановить класс?':'Переместить класс в архив?'} busy={writer.busy} onClose={()=>setOpened(null)}>
    <p>Ученик, занятия и история не удаляются.</p>{writer.error?<p role="alert">{writer.error}</p>:null}
-   <button type="button" disabled={writer.busy} className="tas-class-primary" onClick={()=>void writer.run(
+   <button type="button" disabled={writer.busy} className="tas-class-primary tcB" onClick={()=>void writer.run(
      ()=>commands!.archive(target,!item.archived),result=>updated(result,item.archived?'Класс восстановлен.':'Класс перемещён в архив.'))}>
      {item.archived?'Восстановить':'В архив'}
    </button>
@@ -200,7 +214,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   {opened?.kind==='approve'&&group&&editable&&item.members.some(m=>m.membershipId===opened.membershipId&&!m.approved)?
    <Sheet title="Подтвердить участника?" busy={writer.busy} onClose={()=>setOpened(null)}>
     <p>{names.get(opened.membershipId)}</p>{writer.error?<p role="alert">{writer.error}</p>:null}
-    <button type="button" className="tas-class-primary" disabled={writer.busy} onClick={()=>void writer.run(
+    <button type="button" className="tas-class-primary tcB" disabled={writer.busy} onClick={()=>void writer.run(
      ()=>commands!.approve(target,opened.membershipId),result=>updated(result,'Участник подтверждён.'))}>Подтвердить</button>
    </Sheet>:null}
   {opened?.kind==='announcements'&&canAnnounce?<Announcements item={item} reads={reads} transport={transport!} form={form} onClose={()=>form.discard()&&setOpened(null)}/>:null}

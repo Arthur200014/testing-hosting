@@ -97,7 +97,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
   }
   return <section ref={catalog} className="tas-classes" aria-label="Мои классы">
     <header className="tas-classes-hero" data-tas-surface=""><ChapterTitle icon="classes" tone="lesson">Мои классы</ChapterTitle>
-      {canCreate?<button className="tas-class-primary" type="button" onClick={()=>setCreating(true)}>+ Создать класс</button>:null}
+      {canCreate?<button className="tas-class-primary tcB" type="button" onClick={()=>setCreating(true)}>+ Создать класс</button>:null}
     </header>
     {choice&&<p role="status" className="tcl-notice">{choice.keys.length?'У занятия несколько возможных классов. Выберите нужный.':'Занятие не связано с сохранённым классом. Выберите класс из списка.'} {choice.keys.length>0&&<button type="button" onClick={choice.onClear}>Все классы</button>}</p>}
     {notice?<p role="status" className="tcl-notice" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}

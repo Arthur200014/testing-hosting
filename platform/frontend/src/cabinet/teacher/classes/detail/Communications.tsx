@@ -18,7 +18,7 @@ export function Announcements({item,reads,transport,form,onClose}:{item:ClassCar
  for(const [id,value] of changes){if(value)rows.set(id,value);else rows.delete(id);}
  return <Sheet title="Объявления класса" busy={write.busy} onClose={onClose}>
   <LoadState {...remote}/>
-  {remote.data?<form className="tas-class-detail-form" onChange={()=>form.dirty(true)} onSubmit={event=>{
+  {remote.data?<form className="tas-class-detail-form tcF" onChange={()=>form.dirty(true)} onSubmit={event=>{
    event.preventDefault();
    const element=event.currentTarget, values=new FormData(element), title=formValue(values,'title'),body=formValue(values,'body');
    if(!title||title.length>120||!body||body.length>4000){write.setError('Введите заголовок и текст объявления.');return;}
@@ -29,12 +29,12 @@ export function Announcements({item,reads,transport,form,onClose}:{item:ClassCar
   }}><fieldset disabled={write.busy}>
    <label>Заголовок<input name="title" maxLength={120} required/></label>
    <label>Текст<textarea name="body" maxLength={4000} rows={4} required/></label>
-   <button className="tas-class-primary" type="submit">Опубликовать в классе</button>
+   <button className="tas-class-primary tcB" type="submit">Опубликовать в классе</button>
   </fieldset></form>:null}
   {write.error?<p role="alert">{write.error}</p>:null}{note?<p role="status">{note}</p>:null}
-  {rows.size?<ul className="tcd-list">{[...rows.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)).slice(0,50).map(row=><li key={row.id}>
-   <div><strong>{row.title}</strong><p className="tcd-long">{row.body}</p><span>{moscowLabel(row.publishedAt)}</span></div>
-   {withdraw===row.id?<div className="tcd-row">
+  {rows.size?<ul className="tcd-list tcL">{[...rows.values()].sort((a,b)=>Date.parse(b.publishedAt)-Date.parse(a.publishedAt)).slice(0,50).map(row=><li key={row.id}>
+   <div><strong>{row.title}</strong><p className="tcd-long tcLg">{row.body}</p><span>{moscowLabel(row.publishedAt)}</span></div>
+   {withdraw===row.id?<div className="tcd-row tcRw">
     <button type="button" disabled={write.busy} onClick={()=>setWithdraw('')}>Оставить</button>
     <button type="button" disabled={write.busy} onClick={()=>void write.run(()=>transport.postEmpty('teacher/'+path+'/'+encodeURIComponent(row.id)+'/withdraw'),
       ()=>{setChanges(current=>new Map(current).set(row.id,null));setWithdraw('');setNote('Объявление снято с публикации.');})}>Подтвердить</button>
@@ -56,7 +56,7 @@ export function Representatives({item,transport,form,onClose}:{item:ClassCard;tr
  return <Sheet title="Представители класса" busy={write.busy} onClose={onClose}>
   <p>Ссылка создаётся только для выбранного ученика. Платформа никому её не отправляет.</p>
   <LoadState {...remote}/>
-  {remote.data&&pupils.length?<form className="tas-class-detail-form" onChange={()=>form.dirty(true)} onSubmit={event=>{
+  {remote.data&&pupils.length?<form className="tas-class-detail-form tcF" onChange={()=>form.dirty(true)} onSubmit={event=>{
    event.preventDefault();
    const element=event.currentTarget,d=new FormData(element),membershipId=formValue(d,'member'),name=formValue(d,'name');
    if(!pupils.some(x=>x.membershipId===membershipId)||!name||name.length>100){write.setError('Выберите ученика и укажите имя представителя.');return;}
@@ -82,7 +82,7 @@ export function Representatives({item,transport,form,onClose}:{item:ClassCard;tr
    <label>Ученик<TasSelect name="member" defaultValue={pupils.length===1?pupils[0].membershipId:''} required>
     <option value="">Выберите ученика</option>{pupils.map(x=><option key={x.membershipId} value={x.membershipId}>{x.name}</option>)}
    </TasSelect></label><label>Имя представителя<input name="name" required maxLength={100}/></label>
-   <button className="tas-class-primary" type="submit">Создать ссылку</button>
+   <button className="tas-class-primary tcB" type="submit">Создать ссылку</button>
   </fieldset></form>:remote.data?<p>В классе нет подтверждённых учеников.</p>:null}
   {link?<><label>Ссылка для представителя<input ref={input} value={link.url} readOnly autoComplete="off" spellCheck={false}/></label>
    <p>{link.row.name} · действует до {moscowLabel(link.row.expiresAt)}</p>
@@ -92,9 +92,9 @@ export function Representatives({item,transport,form,onClose}:{item:ClassCard;tr
     catch {input.current?.focus();input.current?.select();setNote('Скопируйте выделенную ссылку вручную.');}
    })()}>Скопировать ссылку</button></>:null}
   {write.error?<p role="alert">{write.error}</p>:null}{note?<p role="status">{note}</p>:null}
-  {rows.size?<ul className="tcd-list">{[...rows.values()].slice(0,50).map(row=><li key={row.id}>
+  {rows.size?<ul className="tcd-list tcL">{[...rows.values()].slice(0,50).map(row=><li key={row.id}>
    <div><strong>{row.name}</strong><span>{pupils.find(p=>p.membershipId===row.membershipId)?.name??'Ученик'} · {statusText[row.status]??row.status}</span></div>
-   {closeId===row.id?<div className="tcd-row"><button type="button" disabled={write.busy} onClick={()=>setCloseId('')}>Отмена</button>
+   {closeId===row.id?<div className="tcd-row tcRw"><button type="button" disabled={write.busy} onClick={()=>setCloseId('')}>Отмена</button>
     <button type="button" disabled={write.busy} onClick={()=>void write.run(()=>transport.postEmpty(path+'/'+encodeURIComponent(row.id)+'/revoke'),()=>{
      setChanges(current=>new Map(current).set(row.id,{...row,status:'revoked'}));if(link?.row.id===row.id)setLink(null);
      setCloseId('');setNote('Доступ закрыт.');

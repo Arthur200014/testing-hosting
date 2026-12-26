@@ -1,8 +1,9 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import type {FormEvent,ReactNode,Ref} from 'react';
+import type {IconName} from '../../../shared/Icon';
 import {Icon} from '../../../shared/Icon';
 // @ts-expect-error Share the existing calendar date projection.
-import {calendarDay,shiftCalendarDay} from '../../../../../../teacher-calendar.mjs';
+import {calendarDay,calendarTime,shiftCalendarDay} from '../../../../../../teacher-calendar.mjs';
 import type {
  TeacherLessonView,TeacherPeriodCandidate,TeacherPeriodPlanResponse,TeacherPeriodPreviewRequest,
  TeacherScheduleRuleUpdateRequest,TeacherScheduleRuleView,
@@ -63,19 +64,19 @@ function RuleFields({editing,activeZone,canChooseZone,duration,onFill,onCancel,d
     const issue=onFill(value);setError(issue??'');
     if(!issue&&!editing){setDays(0);setChooseZone(false);}
  }}>
-   <fieldset disabled={disabled||locked} className="tcd-rule-inputs">
-    <div className="tcd-row" role="group" aria-label="Дни недели">
+   <fieldset disabled={disabled||locked} className="tcd-rule-inputs tcIn">
+    <div className="tcd-row tcRw" role="group" aria-label="Дни недели">
      {weekdays.map(([day,mask],index)=><button type="button" ref={index===0?firstDay:undefined} key={day} aria-pressed={!!(days&mask)} onClick={()=>{setDays(value=>value^mask);setError('');}}>{day}</button>)}
     </div>
-    <div className="tcd-row tcd-rule-time">
+    <div className="tcd-row tcRw tcd-rule-time tcK">
      <label>Начало<input type="time" name="from" step={300} defaultValue={clock(start)} required onChange={()=>setError('')}/></label>
      <label>Конец<input type="time" name="to" step={300} defaultValue={clock(end)} required onChange={()=>setError('')}/></label>
      <button type="submit">{editing?'Готово':'Добавить'}</button>
-     {editing?<button type="button" className="tcd-icon" aria-label="Отменить редактирование слота" onClick={onCancel}><Icon name="close"/></button>:null}
+     {editing?<button type="button" className="tcd-icon tcIc" aria-label="Отменить редактирование слота" onClick={onCancel}><Icon name="close"/></button>:null}
     </div>
-    <div className="tcd-row">
+    <div className="tcd-row tcRw">
      {canChooseZone?<button type="button" aria-expanded={chooseZone} onClick={()=>setChooseZone(x=>!x)}>Время: {zone===MOSCOW?'МСК':zone}</button>:
-      <span className="tcd-rule-zone">Время: {zone===MOSCOW?'МСК':zone}</span>}
+      <span className="tcd-rule-zone tcTz">Время: {zone===MOSCOW?'МСК':zone}</span>}
      {canChooseZone&&chooseZone?<label>Часовой пояс<input name="timeZone" maxLength={64} defaultValue={zone} required/></label>:null}
     </div>
    </fieldset>
@@ -117,31 +118,31 @@ function Period({target,writes,close,changed,form,timeZone}:{target:ClassTarget;
  }
  const newCount=preview?.candidates.filter(x=>!x.existingLessonIds.length).length??0;
  return <Sheet title="Запланировать несколько занятий" busy={writer.busy} onClose={close}>
-   <div role="group" aria-label="Режим планирования" className="tcd-row">
+   <div role="group" aria-label="Режим планирования" className="tcd-row tcRw">
      <button type="button" disabled={writer.busy||!weekly} aria-pressed={mode==='week'} onClick={()=>select('week')}>На неделю</button>
      <button type="button" disabled={writer.busy} aria-pressed={mode==='period'} onClick={()=>select('period')}>Период</button>
      <button type="button" disabled={writer.busy} aria-pressed={mode==='count'} onClick={()=>select('count')}>Количество</button>
    </div>
    <p>{mode==='week'?'Дни и время возьмём из регулярного расписания. ':'Уже созданные занятия будут пропущены.'}</p>
-   <form className="tas-class-detail-form" onSubmit={request} onChange={()=>{setPreview(null);setSaved(null);setConfirm(false);form.dirty(true);}}>
+   <form className="tas-class-detail-form tcF" onSubmit={request} onChange={()=>{setPreview(null);setSaved(null);setConfirm(false);form.dirty(true);}}>
     <fieldset disabled={writer.busy}>
-      {mode==='week'?<div className="tcd-row">
-       <button className="tcd-icon" type="button" aria-label="Предыдущая неделя" disabled={week<=(weekday===6?1:0)} onClick={()=>shiftWeek(-1)}><Icon name="left"/></button>
+      {mode==='week'?<div className="tcd-row tcRw">
+       <button className="tcd-icon tcIc" type="button" aria-label="Предыдущая неделя" disabled={week<=(weekday===6?1:0)} onClick={()=>shiftWeek(-1)}><Icon name="left"/></button>
        <strong aria-live="polite">{shortDate(fromWeek)} – {shortDate(weekEnd)}</strong>
-       <button className="tcd-icon" type="button" aria-label="Следующая неделя" onClick={()=>shiftWeek(1)}><Icon name="right"/></button>
+       <button className="tcd-icon tcIc" type="button" aria-label="Следующая неделя" onClick={()=>shiftWeek(1)}><Icon name="right"/></button>
       </div>:mode==='count'?<label>Количество слотов<input type="number" name="count" min={1} max={31} step={1} autoFocus required/></label>:
-      <div className="tcd-form-columns"><label>С<input name="from" type="date" defaultValue={today} autoFocus required/></label><label>По<input name="to" type="date" defaultValue={defaultTo} required/></label></div>}
+      <div className="tcd-form-columns tcCl"><label>С<input name="from" type="date" defaultValue={today} autoFocus required/></label><label>По<input name="to" type="date" defaultValue={defaultTo} required/></label></div>}
       <button type="submit">{writer.busy&&!preview?'Загружаем…':'Показать слоты'}</button>
     </fieldset>
    </form>
    {preview?<><p>Новых слотов: {newCount}. Уже есть: {preview.candidates.length-newCount}.</p>
-    {preview.candidates.length?<ul className="tcd-list">{preview.candidates.slice(0,100).map((x,i)=><li key={x.ruleId+':'+x.lessonAt+':'+i}>
+    {preview.candidates.length?<ul className="tcd-list tcL">{preview.candidates.slice(0,100).map((x,i)=><li key={x.ruleId+':'+x.lessonAt+':'+i}>
       <strong>{moscowLabel(x.lessonAt)}</strong><span>{x.durationMinutes} мин · {x.existingLessonIds.length?'Уже есть занятие':'Новый слот'}</span>
     </li>)}</ul>:<p>В этом периоде нет действующих слотов.</p>}
     {preview.candidates.length>100?<p>Показаны первые 100 слотов. Будут обработаны все слоты предпросмотра.</p>:null}
     {saved?<p role="status">Создано занятий: {saved.createdLessonIds.length}. Пропущено: {saved.skippedCount}.</p>:null}
     {!saved&&newCount>0?<>{confirm?<p role="status">Будут созданы занятия из всех новых слотов этого предпросмотра.</p>:null}
-      <button type="button" className="tas-class-primary" disabled={writer.busy} onClick={()=>{
+      <button type="button" className="tas-class-primary tcB" disabled={writer.busy} onClick={()=>{
         if(!confirm){setConfirm(true);return;}
         void writer.run(()=>writes.saveSchedulePeriod({requestId:preview.requestId,period:preview.period,expectedCandidates:preview.candidates}),
           result=>{setSaved(result);setConfirm(false);form.dirty(false);changed();});
@@ -169,29 +170,47 @@ function LessonPages({rows,item,navigation,history=false}:{
  const last=Math.max(0,Math.ceil(rows.length/LESSON_PAGE)-1),current=Math.min(page,last);
  return <><LessonRows rows={rows.slice(current*LESSON_PAGE,(current+1)*LESSON_PAGE)}
   item={item} navigation={navigation} history={history}/>
-  {last>0?<div className="tcd-row">
-    <button type="button" className="tcd-icon" aria-label="Предыдущая страница" disabled={current===0} onClick={()=>setPage(current-1)}><Icon name="left"/></button>
+  {last>0?<div className="tcd-row tcRw">
+    <button type="button" className="tcd-icon tcIc" aria-label="Предыдущая страница" disabled={current===0} onClick={()=>setPage(current-1)}><Icon name="left"/></button>
     <span role="status">Страница {current+1} из {last+1}</span>
-    <button type="button" className="tcd-icon" aria-label="Следующая страница" disabled={current===last} onClick={()=>setPage(current+1)}><Icon name="right"/></button>
+    <button type="button" className="tcd-icon tcIc" aria-label="Следующая страница" disabled={current===last} onClick={()=>setPage(current+1)}><Icon name="right"/></button>
   </div>:null}
  </>;
+}
+const dateFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:MOSCOW,day:'numeric',month:'long'});
+const weekdayFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:MOSCOW,weekday:'short'});
+const dayFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:MOSCOW,day:'numeric'});
+function dateLabel(lesson:TeacherLessonView){return dateFormat.format(new Date(lesson.lessonAt));}
+function intervalLabel(lesson:TeacherLessonView){
+ const start=Date.parse(lesson.lessonAt),duration=Math.max(0,...lesson.participants.map(p=>Number(p.durationMinutes)||0));
+ const end=start+duration*60000;
+ return calendarTime(start,MOSCOW)+(duration?'–'+calendarTime(end,MOSCOW)+(calendarDay(start,MOSCOW)!==calendarDay(end,MOSCOW)?' (+1 день)':''):'');
+}
+function QuickAction({icon,tone,label,accessible,onClick,secondary,disabled=false}:{
+ icon:IconName;tone:'lesson'|'review'|'results';label:string;accessible?:string;onClick:()=>void;secondary?:()=>void;disabled?:boolean;
+}){
+ return <li><button type="button" className="tcd-row tcRw tcd-lessons-toolbar tcBr" aria-label={accessible??label} onClick={onClick} disabled={disabled}>
+  <span className="tcd-row tcRw"><i data-tas-tone={tone}><Icon name={icon}/></i>{label}</span><Icon name="open"/>
+ </button>{secondary?<button type="button" aria-label="Разовое занятие" onClick={secondary}>Разовое</button>:null}</li>;
 }
 function LessonRows({rows,item,navigation,history=false}:{
  rows:readonly TeacherLessonView[];item:ClassCard;navigation:DetailNavigation;history?:boolean;
 }){
- return <ul className="tcd-list tcd-lesson-rows">{rows.map(x=><li key={x.id}>
-   <div><time dateTime={x.lessonAt}>{moscowLabel(x.lessonAt)}</time>
+
+ return <ul className="tcd-list tcL tcd-lesson-rows tcLs">{rows.map(x=><li key={x.id} data-lesson-id={x.id}>
+   {history?<div><time dateTime={x.lessonAt}>{moscowLabel(x.lessonAt)}</time>
     {x.title&&x.title!==item.title?<strong>{x.title}</strong>:null}
     {history&&finalAttendance(x,item)?<span>{finalAttendance(x,item)}</span>:null}
-   </div>
-   {navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(x.id,item.target!)}>Открыть занятие</button>:null}
+   </div>:<div className="tcd-row tcRw tcd-next-row tcNR"><strong>{weekdayFormat.format(new Date(x.lessonAt))}, {dateLabel(x)}</strong><time dateTime={x.lessonAt}>{intervalLabel(x)}</time></div>}
+   {navigation.lesson?<button type="button" className={history?undefined:'tcd-icon tcIc'} aria-label="Открыть занятие" title={x.title??undefined}
+     onClick={()=>navigation.lesson?.(x.id,item.target!)}>{history?'Открыть занятие':<Icon name="open"/>}</button>:null}
   </li>)}</ul>;
 }
 
-export function ClassSchedule({item,lessons,rules,navigation,transport,writes,allow,rulesStatus,rulesNotice,onRefresh,form}:
+export function ClassSchedule({item,lessons,rules,navigation,transport,writes,allow,rulesStatus,rulesNotice,onRefresh,form,onAssign,onRepresentatives,roster}:
  {item:ClassCard;lessons:readonly TeacherLessonView[];rules:readonly TeacherScheduleRuleView[];navigation:DetailNavigation;
   transport?:ClassDetailTransport;writes?:ClassDetailWrites;allow:boolean;rulesStatus:'ready'|'loading'|'unavailable';rulesNotice?:ReactNode;
-  onRefresh?:(keys:readonly string[])=>void|Promise<void>;form:FormControl}) {
+  onRefresh?:(keys:readonly string[])=>void|Promise<void>;form:FormControl;onAssign?:()=>void;onRepresentatives?:()=>void;roster:ReactNode}) {
  const target=item.target!, editorId=useId();
  const trigger=useRef<HTMLButtonElement>(null),firstDay=useRef<HTMLButtonElement>(null),editorHeading=useRef<HTMLHeadingElement>(null);
  const [draft,setDraft]=useState<DraftRule[]|null>(null),[editing,setEditing]=useState<string|null>(null);
@@ -296,74 +315,87 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
      editorHeading.current?.focus({preventScroll:true});refresh(['scheduleRules'],onRefresh);
    });
  }
- return <div className="tcd-schedule">
-  <section className="tcd-topic" aria-labelledby={editorId+'-title'}>
-   <div className="tcd-row tcd-rule-bar">
-    <div className="tcd-row"><Icon name="calendar"/><h3 id={editorId+'-title'}>Регулярное расписание</h3></div>
-    {activeRules.length?<ul className="tcd-rule-summary">{activeRules.map(rule=><li key={rule.id}><strong>{ruleLabel(rule)}</strong>{rule.timeZoneId!==MOSCOW?<span>{zoneLabel(rule)}</span>:null}</li>)}</ul>:
-      rulesStatus==='ready'?<p>Нет регулярных слотов</p>:<div className="tcd-rule-notice">{rulesNotice}</div>}
-    {activeRules.length&&rulesNotice?<div className="tcd-rule-notice">{rulesNotice}</div>:null}
-    {permitted&&(rulesStatus==='ready'||draft)?<button ref={trigger} className="tcd-icon tcd-rule-settings" type="button"
-      aria-expanded={!!draft} aria-controls={draft?editorId:undefined} aria-label="Настроить регулярное расписание" title="Настроить регулярное расписание"
+ const canWeekly=permitted&&activeRules.length>0,canSingle=allow&&!item.archived&&!!navigation.schedule;
+ const plan=()=>{if(canWeekly){if(form.discard())setPeriodOpen(true);}else if(canSingle&&form.discard())navigation.schedule?.(planningTarget(item));};
+ const single=()=>{if(form.discard())navigation.schedule?.(planningTarget(item));};
+ const planName=canWeekly?'+ Запланировать занятия':'+ Запланировать занятие';
+ return <>
+  <section className="tcd-panel tcP tcd-next tcN tcd-row tcRw tcd-lessons-toolbar tcBr" data-tas-tone="lesson" aria-label="Занятия класса" data-lesson-id={next?.id}>
+   {next?<div className="tcd-date tcA" aria-hidden="true"><span>{weekdayFormat.format(new Date(next.lessonAt))}</span><strong>{dayFormat.format(new Date(next.lessonAt))}</strong></div>:null}
+   <div>
+    <h3>Ближайшее занятие</h3>
+    {next?<><time dateTime={next.lessonAt}>{intervalLabel(next)}</time><p>{dateLabel(next)} · МСК</p></>:<p>Нет запланированных занятий</p>}
+   </div>
+   {next&&navigation.lesson?<button className="tas-class-primary tcB" type="button" aria-label="Открыть занятие" title={next.title??undefined} onClick={()=>navigation.lesson?.(next.id,target)}>К занятию</button>:
+    !next&&(canWeekly||canSingle)?<button className="tas-class-primary tcB" type="button" aria-label={planName} onClick={plan} disabled={!!draft&&canWeekly}>Запланировать</button>:null}
+  </section>
+  {roster}
+  <section className="tcd-panel tcP tcd-schedule tcY" data-tas-surface="" aria-labelledby={editorId+'-title'}>
+   <div className="tcd-row tcRw tcd-lessons-toolbar tcBr">
+    <h3 id={editorId+'-title'}>Расписание</h3>
+    {permitted&&(rulesStatus==='ready'||draft)?<button ref={trigger} className="tcd-row tcRw" type="button"
+      aria-expanded={!!draft} aria-controls={draft?editorId:undefined} aria-label="Настроить регулярное расписание"
       disabled={busy} onClick={()=>{
         if(draft){closeEditor();return;}
         setNote('');setDraft(localRules.map(draftOf));
-      }}><Icon name="settings"/></button>:null}
+      }}><Icon name="settings"/>Настроить</button>:null}
    </div>
-   {draft&&permitted?<section id={editorId} className="tcd-rule-editor" aria-label="Настройка регулярного расписания" onKeyDown={event=>{
+   <p>Постоянные занятия</p>
+   {activeRules.length?<ul className="tcd-rule-summary tcW">{activeRules.map(rule=><li key={rule.id}><strong>{ruleLabel(rule)}</strong>{rule.timeZoneId!==MOSCOW?<span>{zoneLabel(rule)}</span>:null}</li>)}</ul>:
+     rulesStatus==='ready'?<p>Нет регулярных слотов</p>:rulesNotice}
+   {activeRules.length&&rulesNotice?<div className="tcd-rule-notice">{rulesNotice}</div>:null}
+   {draft&&permitted?<section id={editorId} className="tcd-rule-editor tcE" aria-label="Настройка регулярного расписания" onKeyDown={event=>{
      if(event.key==='Escape'&&!busy){event.stopPropagation();closeEditor();}
    }}>
     <header>
      <h4 ref={editorHeading} tabIndex={-1}>{selected?'Редактировать слот':'Настройка расписания'}</h4>
-     <button type="button" className="tcd-icon" aria-label="Закрыть настройку расписания" onClick={closeEditor} disabled={busy}><Icon name="close"/></button>
+     <button type="button" className="tcd-icon tcIc" aria-label="Закрыть настройку расписания" onClick={closeEditor} disabled={busy}><Icon name="close"/></button>
     </header>
     <RuleFields key={editing??'new'} editing={selected} activeZone={draftActive[0]?.value.timeZoneId??localRules[0]?.timeZoneId}
       canChooseZone={!draftActive.some(row=>row.key!==editing)} duration={item.saved?.durationMinutes??60}
       onFill={queue} onCancel={()=>setEditing(null)} disabled={busy} locked={!!uncertainCreate} firstDay={firstDay}/>
-    {draft.length?<ul className="tcd-list tcd-draft-rules">{[...draft].sort((a,b)=>ruleCompare(a.value,b.value)).map(row=><li key={row.key}>
+    {draft.length?<ul className="tcd-list tcL tcd-draft-rules tcDr">{[...draft].sort((a,b)=>ruleCompare(a.value,b.value)).map(row=><li key={row.key}>
      <div><strong>{ruleLabel(row.value)}</strong>
       {!row.value.isActive?<span>{row.base?.isActive?'Будет отключён':'Отключён'}</span>:!row.base?<span>Новый слот</span>:null}</div>
-     <div className="tcd-row">
-      {row.value.isActive?<button type="button" className="tcd-icon" aria-label={'Изменить слот: '+ruleLabel(row.value)} disabled={busy||!!uncertainCreate}
+     <div className="tcd-row tcRw">
+      {row.value.isActive?<button type="button" className="tcd-icon tcIc" aria-label={'Изменить слот: '+ruleLabel(row.value)} disabled={busy||!!uncertainCreate}
         onClick={()=>setEditing(row.key)}><Icon name="edit"/></button>:null}
-      <button type="button" className="tcd-icon" aria-label={(row.value.isActive?'Убрать слот: ':'Вернуть слот: ')+ruleLabel(row.value)}
+      <button type="button" className="tcd-icon tcIc" aria-label={(row.value.isActive?'Убрать слот: ':'Вернуть слот: ')+ruleLabel(row.value)}
         disabled={busy||!!uncertainCreate} onClick={()=>toggle(row)}><Icon name={row.value.isActive?'trash':'refresh'}/></button>
      </div>
     </li>)}</ul>:null}
     {pending.some(row=>row.base?.isActive&&!row.value.isActive)?<p>Уже запланированные занятия сохранятся.</p>:null}
     {writer.error?<p role="alert">{writer.error}</p>:null}
-    {pending.length?<button type="button" className="tas-class-primary" disabled={busy||!!editing} onClick={apply}>{busy?'Сохраняем…':'Применить'}</button>:null}
+    {pending.length?<button type="button" className="tas-class-primary tcB" disabled={busy||!!editing} onClick={apply}>{busy?'Сохраняем…':'Применить'}</button>:null}
    </section>:null}
-   {note?<p className="tcd-rule-notice" role="status">{note}</p>:null}
-  </section>
-  <section className="tcd-topic" aria-label="Занятия класса">
-   <div className="tcd-next tcd-row tcd-lessons-toolbar" data-tas-tone="lesson">
-    <div>
-     <h3>Ближайшее занятие</h3>
-     {next?<><time dateTime={next.lessonAt}>{moscowLabel(next.lessonAt)}</time>
-      {next.title&&next.title!==item.title?<strong>{next.title}</strong>:null}</>:<p>Нет запланированных занятий</p>}
-    </div>
-    {next&&navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(next.id,target)}>Открыть занятие</button>:null}
-   </div>
-   {(permitted&&activeRules.length>0||allow&&!item.archived&&navigation.schedule)?<div className="tcd-row">
-    {permitted&&activeRules.length>0?<button type="button" className="tas-class-primary" onClick={()=>form.discard()&&setPeriodOpen(true)} disabled={!!draft}>+ Запланировать занятия</button>:null}
-    {allow&&!item.archived&&navigation.schedule?<button type="button" className={permitted&&activeRules.length>0?undefined:'tas-class-primary'}
-      onClick={()=>navigation.schedule?.(planningTarget(item))}>{permitted&&activeRules.length>0?'Разовое занятие':'+ Запланировать занятие'}</button>:null}
-   </div>:null}
-   {future.length>1?<LessonRows rows={future.slice(1,3)} item={item} navigation={navigation}/>:null}
-   {future.length>3?<details className="tcd-history" onToggle={e=>setFutureOpen(e.currentTarget.open)}>
+   {note?<p role="status">{note}</p>:null}
+   <div className="tcd-topic tcG">
+    <h3>Следующие занятия</h3>
+    {future.length>1?<LessonRows rows={future.slice(1,3)} item={item} navigation={navigation}/>:<p>Других занятий пока нет</p>}
+   {future.length>3?<details className="tcd-history tcZ" onToggle={e=>setFutureOpen(e.currentTarget.open)}>
     <summary>Ещё {future.length-3} запланировано</summary>
     {futureOpen?<LessonPages rows={future.slice(3)} item={item} navigation={navigation}/>:null}
    </details>:null}
-   {unfinished.length+completed.length>0?<details className="tcd-history" onToggle={e=>setHistoryOpen(e.currentTarget.open)}>
-    <summary><strong>История занятий ({unfinished.length+completed.length})</strong>
-     {warnings?<span className="tcd-warning"> · {warnings} без отметки</span>:null}</summary>
-    {historyOpen?<div className="tcd-topic">
-     <div className="tcd-row" role="group" aria-label="Фильтр истории занятий">
+   </div>
+  </section>
+  {(next&&(canWeekly||canSingle)||canWeekly&&canSingle||onAssign||onRepresentatives)?<section className="tcd-panel tcP tcd-quick tcQ" data-tas-surface="" aria-label="Быстрые действия">
+   <h3>Быстрые действия</h3>
+   <ul className="tcd-list tcL">
+    {next&&(canWeekly||canSingle)?<QuickAction icon="calendar" tone="lesson" label="Запланировать" accessible={planName} onClick={plan} secondary={canWeekly&&canSingle?single:undefined} disabled={!!draft&&canWeekly}/>:null}
+    {!next&&canWeekly&&canSingle?<QuickAction icon="calendar" tone="lesson" label="Разовое занятие" onClick={single}/>:null}
+    {onAssign?<QuickAction icon="homework" tone="review" label="Назначить ДЗ" onClick={onAssign}/>:null}
+    {onRepresentatives?<QuickAction icon="students" tone="results" label="Представители" onClick={onRepresentatives}/>:null}
+   </ul>
+  </section>:null}
+   {unfinished.length+completed.length>0?<details className="tcd-panel tcP tcd-history tcZ tcd-wide tcV" data-tas-surface="" onToggle={e=>setHistoryOpen(e.currentTarget.open)}>
+    <summary><span><strong>История занятий ({unfinished.length+completed.length})</strong>
+     {warnings?<span className="tcd-warning tcWa"> · {warnings} без отметки</span>:null}</span><span className="tas-appearance-control tcd-row tcRw">{historyOpen?'Скрыть':'Открыть журнал'} <Icon name="open"/></span></summary>
+    {historyOpen?<div className="tcd-topic tcG">
+     <div className="tcd-row tcRw" role="group" aria-label="Фильтр истории занятий">
       <button type="button" aria-pressed={activeHistory==='unfinished'} onClick={()=>setHistoryKind('unfinished')}>
-       <span className="tcd-warning">Без отметки завершения ({unfinished.length})</span></button>
+       <span className="tcd-warning tcWa">Без отметки завершения ({unfinished.length})</span></button>
       <button type="button" aria-pressed={activeHistory==='completed'} onClick={()=>setHistoryKind('completed')}>
-       <span className="tcd-ok">Завершённые ({completed.length})</span></button>
+       <span className="tcd-ok tcOk">Завершённые ({completed.length})</span></button>
      </div>
      {historyRows.length?<LessonPages key={activeHistory} rows={historyRows} item={item} navigation={navigation} history/>:
       <p>{activeHistory==='completed'?'Завершённых занятий нет.':'Все занятия с отметкой завершения.'}</p>}
@@ -371,6 +403,5 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
    </details>:null}
    {periodOpen&&permitted?<Period target={target} writes={writes!} timeZone={activeRules[0]?.timeZoneId??MOSCOW} changed={()=>refresh(['lessons','lessonTopicSets'],onRefresh)} form={form}
      close={()=>form.discard()&&setPeriodOpen(false)}/>:null}
-  </section>
- </div>;
+ </>;
 }

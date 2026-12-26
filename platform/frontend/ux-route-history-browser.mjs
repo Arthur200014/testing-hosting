@@ -64,7 +64,7 @@ try{
   assert.equal(query().get('test-keep'),'1');
   const detail=page.locator('section.tas-class-detail');
   assert.equal(await detail.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Обзор',exact:true}).getAttribute('aria-current'),'page');
-  await detail.getByRole('region',{name:'Обзор класса',exact:true}).getByRole('heading',{name:'Регулярное расписание',exact:true}).waitFor();
+  await detail.getByRole('region',{name:'Обзор класса',exact:true}).getByRole('heading',{name:'Расписание',exact:true}).waitFor();
  }
  await nav('home').click();await view('home');await nav('students').click();await students.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();
  await page.getByRole('button',{name:'Выйти',exact:true}).click();await page.getByLabel('Почта преподавателя',{exact:true}).waitFor();assert.equal(query().get('tas-member'),null);await login('south');await view('home');assert.equal(await page.getByText(north.className,{exact:true}).count(),0);const southIndex=await historyIndex();await back();await page.waitForTimeout(300);assert.equal(await historyIndex(),southIndex);await view('home');assert.equal(await page.getByText(north.pupil,{exact:true}).count(),0);
