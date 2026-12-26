@@ -44,14 +44,15 @@ try{
  const name=teacherRows.north.pupil;
  await btn(t.p,'Результаты ученика: '+name).click();await t.p.getByRole('heading',{name,exact:true}).waitFor();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному классу').click();
  await t.p.getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
- assert.equal(await t.p.getByRole('navigation',{name:'Разделы класса'}).getByRole('button',{name:'Сводка',exact:true}).getAttribute('aria-current'),'page');
+ assert.equal(await t.p.getByRole('navigation',{name:'Разделы класса'}).getByRole('button',{name:'Обзор',exact:true}).getAttribute('aria-current'),'page');
  await btn(t.p,'ДЗ ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному классу').click();
  await go(t.p,'home');
  const homeClass=t.p.locator('.tas-home-lesson-row [data-home-action=class][data-home-class="'+teacherRows.north.classId+'"]').first();
  await homeClass.click();const detail=t.p.locator('section.tas-class-detail');
  await detail.getByRole('heading',{name:teacherRows.north.className,exact:true,level:1}).waitFor();
- await btn(detail.getByRole('navigation',{name:'Разделы класса',exact:true}),'Информация').click();
- await detail.getByRole('heading',{name:'О классе',exact:true}).waitFor();
+ await detail.getByRole('heading',{name:'Регулярное расписание',exact:true}).waitFor();
+ await btn(detail.getByRole('navigation',{name:'Разделы класса',exact:true}),'Материалы').click();
+ await detail.getByRole('heading',{name:'Материалы класса',exact:true}).waitFor();
  await btn(detail,'Назад на главную').click();await homeClass.waitFor();
  assert.equal(new URL(t.p.url()).searchParams.get('tas-view'),'home');
  await t.p.locator('[data-home-action=mark-lesson]').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();await btn(t.p,'Результаты ученика: '+name).click();await t.p.getByRole('region',{name:'Работы ученика'}).waitFor();await btn(t.p,'К исходному занятию').click();await t.p.locator('[data-tas-react-lesson-journal]').waitFor();

@@ -4,7 +4,7 @@ import {createReminderApi} from './reminders/reminders-api';
 import type {HomeworkAttachmentReader} from '../shared/homework/attachments';
 import {readStudioMediaResponse,validStudioMediaId,validStudioMediaBlock} from '../shared/studio/media-binary';
 import type {StudioMediaType} from '../shared/studio/document';
-import {createRouteHistory,views,classTabs,type Address,type LibrarySection} from './route-location';
+import {createRouteHistory,views,canonicalClassTab,type Address,type LibrarySection} from './route-location';
 import {createTeacherHomeReader} from './home-data';
 import type {TeacherHomeAction,TeacherHomeReader} from './home-data';
 import {calendarDefaultPlanSeed,type CalendarModel,type CalendarPlanSeed,type PlanCommand} from './calendar-data';
@@ -121,9 +121,9 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  }
  function currentAddress():Address{
   const view=views.includes(route as Address['view'])?route as Address['view']:'home';
-  if(route==='overview'&&feature?.kind==='class'){const t=feature.target;return {view,classId:t.classId,classKind:t.classKind,...(t.legacy?{legacy:true}:{}),classTab:classTabs.includes(t.tab as typeof classTabs[number])?t.tab:'summary'};}
+  if(route==='overview'&&feature?.kind==='class'){const t=feature.target;return {view,classId:t.classId,classKind:t.classKind,...(t.legacy?{legacy:true}:{}),classTab:canonicalClassTab(t.tab)??'summary'};}
   if(route==='overview'&&feature?.kind==='lesson'){const day=lessonDays.get(feature.lessonId);return {view,lessonId:feature.lessonId,...(day?{day}:{})};}
-  if(route==='students'&&studentCard){const o=studentCard.origin;return {view,memberId:studentCard.membershipId,studentTab:studentCard.tab,...(o?{classId:o.classId,classKind:o.classKind,...(o.legacy?{legacy:true}:{}),...(classTabs.includes(o.tab as typeof classTabs[number])?{classTab:o.tab}:{}),...(o.lessonId?{lessonId:o.lessonId}:{}),...(studentCard.workClass===o.classKind+'~'+o.classId&&['tasks','results'].includes(studentCard.tab)&&!o.legacy?{classWork:true}:{})}:{})};}
+  if(route==='students'&&studentCard){const o=studentCard.origin;return {view,memberId:studentCard.membershipId,studentTab:studentCard.tab,...(o?{classId:o.classId,classKind:o.classKind,...(o.legacy?{legacy:true}:{}),classTab:canonicalClassTab(o.tab),...(o.lessonId?{lessonId:o.lessonId}:{}),...(studentCard.workClass===o.classKind+'~'+o.classId&&['tasks','results'].includes(studentCard.tab)&&!o.legacy?{classWork:true}:{})}:{})};}
   if(route==='lessons')return {view,day:calendarDate,mode:calendarMode};
   if(route==='library'&&library.section!=='materials')return {view,librarySection:library.section};
   return {view};
@@ -385,7 +385,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   else if(direct){const resolved=await resolveAddress(direct,expected);if(expected!==epoch)return;applyAddress(resolved);}
   else if(restoring){let position:Record<string,unknown>|null=null;try{const raw=positionStore()?.getItem(positionKey()!);if(raw)position=JSON.parse(raw);}catch{}if(position&&typeof position.view==='string'&&permitted(position.view as TeacherRoute)){route=position.view as TeacherRoute;if(route==='lessons'){if(validDate(position.calendarDate))calendarDate=miniDate=position.calendarDate;if(['day','week','month'].includes(String(position.calendarMode)))calendarMode=position.calendarMode as typeof calendarMode;}
     // Class/lesson deep link is resolved only after authorized class/lesson reads.
-    if(route==='overview'&&typeof position.selectedClass==='string'){await Promise.allSettled(['classes','groups','lessons','students'].map(k=>readKey(k)));if(expected!==epoch)return;const selected=position.selectedClass;const legacy=!scope.restricted&&Array.isArray(cache.data.classes)&&Array.isArray(cache.data.students)&&!(cache.data.classes as TeacherClassView[]).some(c=>c.studentMembershipId===selected)&&(cache.data.students as TeacherStudentView[]).some(p=>p.membershipId===selected);const target=classTarget(selected)??(legacy?{classId:selected,classKind:'individual' as const,legacy:true,isArchived:false}:null);if(target){feature={kind:'class',target:{...target,tab:typeof position.classDetailTab==='string'?position.classDetailTab:'summary'}};if(typeof position.selectedLesson==='string'){const lesson=findLesson(position.selectedLesson);if(lesson&&belongs(lesson,target))feature={kind:'lesson',lessonId:lesson.id,target};}}}
+    if(route==='overview'&&typeof position.selectedClass==='string'){await Promise.allSettled(['classes','groups','lessons','students'].map(k=>readKey(k)));if(expected!==epoch)return;const selected=position.selectedClass;const legacy=!scope.restricted&&Array.isArray(cache.data.classes)&&Array.isArray(cache.data.students)&&!(cache.data.classes as TeacherClassView[]).some(c=>c.studentMembershipId===selected)&&(cache.data.students as TeacherStudentView[]).some(p=>p.membershipId===selected);const target=classTarget(selected)??(legacy?{classId:selected,classKind:'individual' as const,legacy:true,isArchived:false}:null);if(target){feature={kind:'class',target:{...target,tab:canonicalClassTab(position.classDetailTab)??'summary'}};if(typeof position.selectedLesson==='string'){const lesson=findLesson(position.selectedLesson);if(lesson&&belongs(lesson,target))feature={kind:'lesson',lessonId:lesson.id,target};}}}
    }}
   phase='ready';startHistory(restoring);persist();const unavailable=notice;emit();await readKey('profile').catch(()=>{});if(expected===epoch){await refresh();if(unavailable&&expected===epoch){notice=unavailable;emit();}}
  }
@@ -506,7 +506,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(phase!=='ready'||disposed||!scope||!guard())return false;
   const resolved=classTarget(target.classId,target.classKind);
   if(!resolved)throw Error('Класс недоступен.');
-  return showFeature({kind:'class',target:{...resolved,tab:target.tab??'summary'}},'overview');
+  return showFeature({kind:'class',target:{...resolved,tab:canonicalClassTab(target.tab)??'summary'}},'overview');
  }
  async function openHomeLessonClass(id:string,day:string){
   if(route!=='home'||phase!=='ready'||disposed||!scope||!guard())return;

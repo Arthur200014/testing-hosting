@@ -39,7 +39,7 @@ const validKind=(value:unknown):value is ClassKind=>value==='individual'||value=
 const validDay=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
 const tabValue=(tab:unknown):ClassDetailTab=>classTabs.find(([name])=>name===tab)?.[0]??'summary';
 const validTarget=(x:ClassTarget):boolean=>isId(x.id)&&validKind(x.kind);
-function intent(target:ClassTarget,tab?:ClassDetailTab):ClassPageIntent {
+function intent(target:ClassTarget,tab?:string):ClassPageIntent {
   if(!validTarget(target))throw new Error('Класс недоступен.');
   return {classId:target.id,classKind:target.kind,isArchived:target.archived,tab:tabValue(tab)};
 }
@@ -53,11 +53,11 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
 }{
  const toPupil:ClassNavigation['student']=host.pupil?(membershipId,origin)=>{
    if(!isId(membershipId)||origin&&!validTarget(origin))return;
-   host.pupil?.({kind:'card',membershipId,...(origin?{classOrigin:intent(origin,'information')}:{})});
+   host.pupil?.({kind:'card',membershipId,...(origin?{classOrigin:intent(origin,'summary')}:{})});
  }:undefined;
  const toLesson:ClassNavigation['lesson']=host.lesson?(id,origin)=>{
    if(!isId(id)||origin&&!validTarget(origin))return;
-   host.lesson?.({kind:'lesson',id,...(origin?{classOrigin:intent(origin,'schedule')}:{})});
+   host.lesson?.({kind:'lesson',id,...(origin?{classOrigin:intent(origin,'summary')}:{})});
  }:undefined;
  const schedule:ClassNavigation['schedule']=host.calendar&&host.calendarSeed?value=>{
    const seed=host.calendarSeed!();

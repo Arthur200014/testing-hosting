@@ -4,7 +4,12 @@ export type View=typeof views[number];
 export const studentTabs=['attendance','tasks','results','feedback','classes','profile'] as const;
 export const librarySections=['materials','recordings','interactives'] as const;
 export type LibrarySection=typeof librarySections[number];
-export const classTabs=['summary','schedule','materials','program','homework','payment','information'] as const;
+const classTabs=['summary','materials','program','homework','payment'] as const;
+// Old schedule/information bookmarks still point to the same class and its unified overview.
+export function canonicalClassTab(value:unknown):typeof classTabs[number]|undefined{
+ if(value==='schedule'||value==='information')return 'summary';
+ return classTabs.find(tab=>tab===value);
+}
 export type Address={view:View;classId?:string;classKind?:'individual'|'group';legacy?:boolean;classTab?:string;lessonId?:string;memberId?:string;studentTab?:typeof studentTabs[number];day?:string;mode?:'day'|'week'|'month';classWork?:boolean;librarySection?:LibrarySection};
 const keys=['tas-view','tas-class','tas-kind','tas-legacy','tas-class-tab','tas-lesson','tas-member','tas-student-tab','tas-day','tas-mode','tas-class-work','tas-library'] as const;
 const isId=(v:string|null):v is string=>!!v&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(v)&&v!=='00000000-0000-0000-0000-000000000000';
@@ -18,8 +23,9 @@ export function parseAddress(search:string):Address|null|'invalid'{
  const result:Address={view};
  const classId=p.get('tas-class'),kind=p.get('tas-kind'),legacy=p.get('tas-legacy'),classTab=p.get('tas-class-tab'),lesson=p.get('tas-lesson'),member=p.get('tas-member'),studentTab=p.get('tas-student-tab'),day=p.get('tas-day'),mode=p.get('tas-mode'),classWork=p.get('tas-class-work'),librarySection=p.get('tas-library');
  if(classId!==null||kind!==null||legacy!==null||classTab!==null){
-  if((view!=='overview'&&view!=='students')||(view==='overview'&&lesson!==null)||!isId(classId)||(kind!=='individual'&&kind!=='group')||(legacy!==null&&(legacy!=='1'||kind!=='individual'))||(classTab!==null&&!classTabs.includes(classTab as typeof classTabs[number])))return 'invalid';
-  Object.assign(result,{classId,classKind:kind,...(legacy?{legacy:true}:{}),...(classTab?{classTab}:{})});
+  const tab=canonicalClassTab(classTab);
+  if((view!=='overview'&&view!=='students')||(view==='overview'&&lesson!==null)||!isId(classId)||(kind!=='individual'&&kind!=='group')||(legacy!==null&&(legacy!=='1'||kind!=='individual'))||(classTab!==null&&!tab))return 'invalid';
+  Object.assign(result,{classId,classKind:kind,...(legacy?{legacy:true}:{}),...(tab?{classTab:tab}:{})});
  }
  if(lesson!==null){if((view!=='overview'&&!(view==='students'&&result.classId))||!isId(lesson))return 'invalid';result.lessonId=lesson;}
  if(member!==null||studentTab!==null){if(view!=='students'||!isId(member)||(studentTab!==null&&!studentTabs.includes(studentTab as typeof studentTabs[number])))return 'invalid';result.memberId=member;if(studentTab)result.studentTab=studentTab as Address['studentTab'];}
@@ -32,7 +38,7 @@ export function parseAddress(search:string):Address|null|'invalid'{
 }
 export function addressUrl(url:URL,address:Address|null):string{
  const copy=new URL(url.href);for(const k of keys)copy.searchParams.delete(k);
- if(address){copy.searchParams.set('tas-view',address.view);const values=[address.classId,address.classKind,address.legacy?'1':undefined,address.classTab,address.lessonId,address.memberId,address.studentTab,address.day,address.mode,address.classWork?'1':undefined,address.librarySection];for(let i=0;i<values.length;i++)if(values[i])copy.searchParams.set(keys[i+1],values[i]!);}
+ if(address){copy.searchParams.set('tas-view',address.view);const values=[address.classId,address.classKind,address.legacy?'1':undefined,canonicalClassTab(address.classTab),address.lessonId,address.memberId,address.studentTab,address.day,address.mode,address.classWork?'1':undefined,address.librarySection];for(let i=0;i<values.length;i++)if(values[i])copy.searchParams.set(keys[i+1],values[i]!);}
  return copy.pathname+copy.search+copy.hash;
 }
 type Entry={v:1;marker:string;index:number};

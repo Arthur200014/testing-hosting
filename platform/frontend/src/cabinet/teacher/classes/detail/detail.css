@@ -33,7 +33,6 @@
 .tcd-description{overflow-wrap:anywhere;white-space:pre-wrap}
 .tcd-hero-actions,.tcd-row,.tcd-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .tcd-hero-actions{justify-content:flex-end;align-items:flex-start}
-.tcd-summary{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);gap:14px;align-items:start}
 .tcd-menu{justify-self:start}
 .tcd-menu>summary{display:list-item;padding-left:9px}
 .tcd-menu[open]>summary{margin-bottom:7px}
@@ -55,9 +54,6 @@
  font-style:normal;font-weight:700;background:var(--tas-selected,#bbdbf33e)
 }
 .tas-class-detail button.tcd-text{border:0;background:transparent;text-align:left;padding:0;color:var(--tas-accent,#b8e4ff);font-weight:700}
-.tcd-properties{display:grid;grid-template-columns:minmax(0,125px) minmax(0,1fr);margin:0;gap:8px 15px}
-.tcd-properties dt{color:var(--tas-muted,#bad0e0)}
-.tcd-properties dd{margin:0;overflow-wrap:anywhere}
 .tcd-long{white-space:pre-wrap;overflow-wrap:anywhere}
 .tcd-topic{border-top:1px solid var(--tas-line,#c3ddff3e);padding-top:12px;display:grid;gap:12px}
 .tcd-topic>button{justify-self:start}
@@ -68,19 +64,33 @@
 .tas-class-detail-form :is(input,select,textarea){width:100%;max-width:100%}
 .tas-class-detail-form button{justify-self:start}
 .tcd-form-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px}
-.tcd-days{display:flex;gap:5px;flex-wrap:wrap}
-.tas-class-sheet .tcd-days label,.tas-class-sheet .tcd-check{
- display:flex;align-items:center;gap:5px;min-height:var(--tas-target,44px);padding:4px 5px
-}
-.tas-class-sheet .tas-class-detail-form input[type=checkbox]{width:20px;height:20px;min-height:0;flex:none;padding:0;accent-color:var(--tas-accent,#b8e4ff)}
+.tcd-overview h3,.tcd-overview h4{font-size:1em}
+.tcd-overview-meta span,.tcd-rule-zone{color:var(--tas-muted)}
+.tcd-rule-summary{display:flex;flex:1;min-width:0;flex-wrap:wrap;gap:8px 14px;list-style:none;padding:0;margin:0}
+.tcd-rule-summary li{padding:2px 6px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control)}
+.tcd-rule-summary span{margin-inline-start:.5em}
+.tcd-rule-settings{margin-inline-start:auto}
+:is(.tas-class-detail,.tas-class-sheet) .tcd-icon{width:44px;padding:0;display:grid;place-items:center}
+.tcd-rule-editor{display:grid;gap:8px;padding:12px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control)}
+.tcd-rule-editor>header,.tcd-lessons-toolbar{display:flex;align-items:center;justify-content:space-between}
+.tcd-rule-editor>button{justify-self:start}
+.tcd-rule-inputs{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
+.tcd-rule-time{align-items:end}
+.tcd-rule-time label{display:grid}
+.tcd-lesson-rows time{display:block;font-variant-numeric:tabular-nums}
 @media(max-width:900px){
- .tcd-hero,.tcd-summary{grid-template-columns:minmax(0,1fr)}
+ .tcd-rule-bar>:is(ul,p,.tcd-rule-notice){order:1;flex-basis:100%}
+ .tcd-hero{grid-template-columns:minmax(0,1fr)}
  .tcd-hero-actions{justify-content:flex-start}
 }
 @media(max-width:575px){
  .tas-class-detail-panel>header,.tcd-list li{flex-wrap:wrap}
  .tcd-hero,.tas-class-detail-panel{gap:9px;padding:13px}
- .tcd-properties{grid-template-columns:minmax(0,107px) minmax(0,1fr);gap:8px}
  .tcd-tabs{gap:3px}
  .tcd-tabs button{padding-inline:7px}
+}
+@media(min-width:1050px){
+ .tcd-rule-editor:has(.tcd-draft-rules){grid-template-columns:minmax(0,395px) minmax(0,1fr);align-items:start}
+ .tcd-rule-editor>:is(header,p){grid-column:1/-1}
+ .tcd-draft-rules{max-height:220px;overflow:auto;align-content:start}
 }
