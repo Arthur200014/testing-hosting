@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calendarDay, calendarTime, shiftCalendarDay, localSlotInstant, calendarEntries, createCalendarProjection, calendarWeekDays, calendarWeek, shiftCalendarMonth, calendarMonthDays, calendarMonth, previewClassPeriod } from './teacher-calendar.mjs';
+process.env.TZ="Europe/Moscow";
+const { calendarBoundary, calendarDay, calendarTime, shiftCalendarDay, localSlotInstant, calendarEntries, createCalendarProjection, calendarWeekDays, calendarWeek, shiftCalendarMonth, calendarMonthDays, calendarMonth, previewClassPeriod } = await import('./teacher-calendar.mjs');
 const item = {id:'class',kind:'individual',persistent:true};
 const rule = {id:'rule',classId:'class',classKind:'individual',isActive:true,daysMask:1,startMinute:15*60,durationMinutes:60,timeZoneId:'Europe/Moscow'};
-test('Moscow navigation and date boundaries are independent of device zone', () => {
+test('Viewer-local navigation and date boundaries', () => {
   assert.equal(calendarDay('2026-11-15T21:30Z'),'2026-11-16');
   assert.equal(shiftCalendarDay('2026-12-31',1),'2027-01-01');
   assert.equal(shiftCalendarDay('2028-03-01',-1),'2028-02-29');
@@ -144,4 +145,17 @@ test('one projection shares normalized inputs and dates across the calendar grid
   const changed=createCalendarProjection([],[],[]);
   assert.deepEqual(changed('2026-11-16'),[]);
   assert.deepEqual(getEntries('2026-02-30'),[]);
+});
+
+test('same saved instant and source recurrence project into another viewer timezone',()=>{
+ const lesson={id:'saved',individualClassId:'class',lessonAt:'2026-11-16T12:00Z',participants:[{durationMinutes:60}]};
+ const berlin=calendarEntries('2026-11-16',[lesson],[rule],[item],'Europe/Berlin');
+ assert.equal(berlin.length,1);assert.equal(calendarTime(berlin[0].start,'Europe/Berlin'),'13:00');
+ assert.equal(calendarEntries('2026-11-17',[],[{...rule,startsOn:'2026-11-16',endsOn:'2026-12-16'}],[item]).length,0);
+ assert.equal(calendarEntries('2026-11-16',[],[{...rule,startsOn:'2026-11-16',endsOn:'2026-12-16'}],[item]).length,0);
+ const tokyo=calendarEntries('2026-11-17',[],[{...rule,startMinute:20*60}],[item],'Asia/Tokyo');
+ assert.equal(tokyo.length,1);assert.equal(calendarTime(tokyo[0].start,'Asia/Tokyo'),'02:00');
+ assert.equal(calendarBoundary('2026-03-30','Europe/Berlin')-calendarBoundary('2026-03-29','Europe/Berlin'),23*3600000);
+ assert.equal(calendarBoundary('2026-10-26','Europe/Berlin')-calendarBoundary('2026-10-25','Europe/Berlin'),25*3600000);
+ assert.equal(new Date(calendarBoundary('2026-03-08','America/Havana')).toISOString(),'2026-03-08T05:00:00.000Z');
 });

@@ -1,6 +1,6 @@
 import type {TeacherStudentView,TeacherClassView,TeacherGroupClassView,TeacherLessonView,TeacherScheduleRuleView,NativeTaskView} from '../../../../contracts/teacher-read.generated';
-// @ts-expect-error Share the existing Moscow calendar projection.
-import {calendarEntries,calendarWeekLayout,calendarZone,localSlotInstant,shiftCalendarDay,calendarDay,calendarTime} from '../../../../teacher-calendar.mjs';
+// @ts-expect-error Share the viewer-local calendar projection.
+import {calendarEntries,calendarWeekLayout,calendarZone,localSlotInstant,localSlotCandidates,shiftCalendarDay,calendarDay,calendarTime} from '../../../../teacher-calendar.mjs';
 export const clock=(minute:number)=>String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
 export type CalendarStudent=Pick<TeacherStudentView,'membershipId'|'studentName'|'programId'|'programName'>;
 export type CalendarClass=Pick<TeacherClassView,'id'|'title'|'isArchived'|'durationMinutes'|'studentMembershipId'> & {kind:'individual'} | Pick<TeacherGroupClassView,'id'|'title'|'isArchived'|'durationMinutes'|'members'> & {kind:'group'};
@@ -32,7 +32,7 @@ export function availableQuarter(rows:readonly CalendarOccurrence[],index:number
  for(let i=Math.min(95,Math.max(0,index));i>=0&&i<96;i+=direction)if(!calendarQuarterOccupied(rows,i))return i;
  return null;
 }
-// Use the same Moscow clock/calendar as the canonical projection, never the device zone.
+// Use the viewer-local clock/calendar for canonical projection.
 export function calendarNow(now=Date.now()):{day:string;minute:number}{
  const [hour,minute]=String(calendarTime(now)).split(':').map(Number);
  return {day:calendarDay(now),minute:hour*60+minute};
@@ -41,25 +41,26 @@ export function calendarInitialMinute(day:string,rows:readonly CalendarOccurrenc
  const current=calendarNow(now),ordered=[...rows].sort((a,b)=>a.start-b.start);
  const target=day===current.day?ordered.find(e=>e.end>now)??ordered[0]:ordered[0];
  // Leave an hour of context above the next occurrence. Today's empty/finished
- // calendar uses the current time, other empty days open at 08:00 Moscow.
+ // calendar uses the current time, other empty days open at 08:00 local.
  const minute=target?Math.floor(target.top*24*60/100+0.001)-60:day===current.day?current.minute-60:480;
  return Math.max(0,minute);
 }
-// Generic add actions choose a future Moscow time. A deliberate grid slot is never changed.
+// Generic add actions choose a future local time. A deliberate grid slot is never changed.
 export function calendarDefaultPlanSeed(day:string,now=Date.now()):CalendarPlanSeed{
  const current=calendarNow(now);
  if(day>current.day)return {day,minute:540};
  const next=Math.max(540,(Math.floor(current.minute/15)+1)*15);
  return next+60<1440?{day:current.day,minute:next}:{day:shiftCalendarDay(current.day,1),minute:540};
 }
-export type CalendarPlanSeed={day:string;minute:number;classId?:string;classKind?:'individual'|'group';durationMinutes?:number;memberIds?:readonly string[]};
+export type CalendarPlanSeed={day:string;minute:number;classId?:string;classKind?:'individual'|'group';durationMinutes?:number;memberIds?:readonly string[];repeatWeekly?:boolean};
 export function occurrenceSeed(e:CalendarOccurrence):CalendarPlanSeed{
  const [hour,minute]=String(calendarTime(e.start)).split(':').map(Number);
- return {day:calendarDay(e.start),minute:hour*60+minute,classId:e.classId,classKind:e.classKind,durationMinutes:(e.end-e.start)/60000};
+ return {day:calendarDay(e.start),minute:hour*60+minute,classId:e.classId,classKind:e.classKind,durationMinutes:(e.end-e.start)/60000,repeatWeekly:false};
 }
-export type PlanDraft={mode:'one-time'|'class';classKey:string;title:string;description:string;day:string;start:string;end:string;memberIds:string[];nativeTaskId:string;deadlineHours:number};
+export type PlanDraft={mode:'one-time'|'class';classKey:string;title:string;description:string;day:string;start:string;end:string;memberIds:string[];nativeTaskId:string;deadlineHours:number;repeatWeekly:boolean;repeatUntil:string};
 export type PlannedLesson={title:string;description:string|null;lessonAt:string;individualClassId:string|null;groupClassId:string|null;participants:{membershipId:string;durationMinutes:number;attendanceStatus:'Unknown';taskNumbers:null;topicComment:null}[]};
-export type PlanCommand={kind:'plannedLesson';path:'lessons';candidate:PlannedLesson}|{kind:'lesson';path:'lessons-with-homework';candidate:{lesson:PlannedLesson;nativeTaskId:string;deadlineHours:number}};
+export type ScheduleApplyCandidate={classId:string;classKind:'individual'|'group';changes:[{repeatWeekly:true;daysMask:number;startMinute:number;durationMinutes:number;timeZoneId:string;startsOn:string;endsOn:string}]};
+export type PlanCommand={kind:'scheduleApply';path:'schedule-rules/apply';candidate:ScheduleApplyCandidate}|{kind:'plannedLesson';path:'lessons';candidate:PlannedLesson}|{kind:'lesson';path:'lessons-with-homework';candidate:{lesson:PlannedLesson;nativeTaskId:string;deadlineHours:number}};
 export function classChoices(model:CalendarModel){return model.classes.filter(c=>!c.isArchived);}
 export function classMembers(item:CalendarClass|undefined):string[]{return !item?[]:item.kind==='individual'?(item.studentMembershipId?[item.studentMembershipId]:[]):item.members.filter(m=>m.isApproved).map(m=>m.membershipId);}
 export function findPlanClass(draft:PlanDraft,model:CalendarModel){return classChoices(model).find(c=>c.kind+':'+c.id===draft.classKey);}
@@ -78,7 +79,7 @@ export function newPlan(seed:CalendarPlanSeed,model:CalendarModel):PlanDraft{
  const start=Math.min(1439,Math.max(0,seed.minute));
  const memberIds=item?classMembers(item):!model.restricted?model.students.filter(p=>seed.memberIds?.includes(p.membershipId)).map(p=>p.membershipId):[];
  const duration=seed.durationMinutes??item?.durationMinutes??60;
- return {mode:model.restricted||item?'class':'one-time',classKey:item?item.kind+':'+item.id:'',title:item?'Занятие':'',description:'',day:seed.day,start:clock(start),end:clock((start+duration)%1440),memberIds,nativeTaskId:'',deadlineHours:24};
+ return {mode:model.restricted||item||(!seed.memberIds?.length&&classChoices(model).length)?'class':'one-time',classKey:item?item.kind+':'+item.id:'',title:item?'Занятие':'',description:'',day:seed.day,start:clock(start),end:clock((start+duration)%1440),memberIds,nativeTaskId:'',deadlineHours:24,repeatWeekly:seed.repeatWeekly??true,repeatUntil:shiftCalendarDay(seed.day,27)};
 }
 function minutes(time:string){if(!/^\d{2}:\d{2}$/.test(time))return NaN;const [h,m]=time.split(':').map(Number);return h<24&&m<60?h*60+m:NaN;}
 export function selectPlanClass(draft:PlanDraft,model:CalendarModel,classKey:string):PlanDraft{
@@ -90,14 +91,19 @@ export function setPlanDuration(draft:PlanDraft,duration:number):PlanDraft{
  const start=minutes(draft.start);
  return Number.isFinite(start)?{...draft,end:clock((start+duration)%1440)}:draft;
 }
+export function setPlanDay(draft:PlanDraft,day:string):PlanDraft{
+ const auto=draft.repeatUntil===shiftCalendarDay(draft.day,27);
+ return {...draft,day,repeatUntil:day&&(auto||draft.repeatUntil<day)?shiftCalendarDay(day,27):draft.repeatUntil};
+}
 export function planCommand(draft:PlanDraft,model:CalendarModel):PlanCommand{
+ const recurring=draft.mode==='class'&&draft.repeatWeekly&&!draft.nativeTaskId;
  const title=draft.title.trim(),description=draft.description.trim();
- if(!title||title.length>50)throw Error('Введите название (до 50 символов).');
- if(description.length>1000)throw Error('Описание не должно превышать 1000 символов.');
+ if(!recurring&&(!title||title.length>50))throw Error('Введите название (до 50 символов).');
+ if(!recurring&&description.length>1000)throw Error('Описание не должно превышать 1000 символов.');
  const item=draft.mode==='class'?findPlanClass(draft,model):undefined;
  if((model.restricted||draft.mode==='class')&&!item)throw Error('Выберите доступный класс.');
  const members=planMembers(draft,model).filter(s=>draft.memberIds.includes(s.membershipId));
- if(!members.length||members.length!==new Set(draft.memberIds).size)throw Error('Выберите доступных участников.');
+ if(!recurring&&(!members.length||members.length!==new Set(draft.memberIds).size))throw Error('Выберите доступных участников.');
  if(!item&&new Set(members.map(s=>s.programId)).size!==1)throw Error('Для разового занятия выберите учеников одной программы.');
  const startMinute=minutes(draft.start),endMinute=minutes(draft.end);
  if(!shiftCalendarDay(draft.day,0)||!Number.isFinite(startMinute)||!Number.isFinite(endMinute))throw Error('Выберите корректную дату и время.');
@@ -106,6 +112,15 @@ export function planCommand(draft:PlanDraft,model:CalendarModel):PlanCommand{
  if(start===null||end===null)throw Error('Выбранное местное время недоступно.');
  const duration=Math.round((end-start)/60000);
  if(duration<15||duration>240)throw Error('Длительность занятия: 15–240 минут.');
+ if(recurring&&item){
+  if(!shiftCalendarDay(draft.repeatUntil,0)||draft.repeatUntil<draft.day||draft.repeatUntil>shiftCalendarDay(draft.day,365))throw Error('Укажите срок повторения от даты первого занятия до одного года.');
+  for(let day=draft.day;day<=draft.repeatUntil;day=shiftCalendarDay(day,7)){
+   if(localSlotCandidates(day,startMinute,calendarZone).length!==1)
+    throw Error('В один из дней повторения выбранное местное время неоднозначно или недоступно. Укажите другое время занятия.');
+  }
+  const weekday=new Date(draft.day+'T12:00:00Z').getUTCDay();
+  return {kind:'scheduleApply',path:'schedule-rules/apply',candidate:{classId:item.id,classKind:item.kind,changes:[{repeatWeekly:true,daysMask:1<<((weekday+6)%7),startMinute,durationMinutes:duration,timeZoneId:calendarZone,startsOn:draft.day,endsOn:draft.repeatUntil}]}};
+ }
  const lesson:PlannedLesson={title,description:description||null,lessonAt:new Date(start).toISOString(),individualClassId:item?.kind==='individual'?item.id:null,groupClassId:item?.kind==='group'?item.id:null,participants:members.map(s=>({membershipId:s.membershipId,durationMinutes:duration,attendanceStatus:'Unknown',taskNumbers:null,topicComment:null}))};
  if(draft.nativeTaskId){
   if(!planTasks(draft,model).some(t=>t.id===draft.nativeTaskId)||![24,48,72].includes(draft.deadlineHours))throw Error('Выберите доступное домашнее задание и срок.');

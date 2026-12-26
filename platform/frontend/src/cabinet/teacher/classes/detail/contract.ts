@@ -54,10 +54,9 @@ export const isId=(value:string)=>/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]
 export const classKey=(target:{id:string;kind:ClassKind})=>target.kind+':'+target.id;
 export const owns=(target:{id:string;kind:ClassKind},row:{individualClassId:string|null;groupClassId:string|null})=>
  target.kind==='group'?row.groupClassId===target.id:row.individualClassId===target.id;
-const moscowDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-const moscowDayFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric'});
-export const moscowLabel=(value:string)=>Number.isFinite(Date.parse(value))?moscowDate.format(new Date(value))+' МСК':'Дата не указана';
-export const moscowDay=(value:number=Date.now())=>moscowDayFormat.format(value);
+// Absolute instants use the viewer's local browser zone; report dates are separate.
+const localDate=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+export const moscowLabel=(value:string)=>Number.isFinite(Date.parse(value))?localDate.format(new Date(value)):'Дата не указана';
 export const message=(reason:unknown,fallback:string)=>reason instanceof Error&&reason.message?reason.message:fallback;
 export const validLink=(href:string)=>{try {const url=new URL(href);return url.protocol==='https:'&&!url.username&&!url.password?url.href:null;}catch{return null;}};
 export const formValue=(data:FormData,name:string)=>String(data.get(name)??'').trim();

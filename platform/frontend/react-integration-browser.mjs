@@ -17,7 +17,7 @@ const errors=[],unexpected=[],blockedFonts=[],dialogs=[];
 function n(match){return fixture.requests.filter(match).length;}
 function posts(path){return n(r=>r.path===path&&r.method==='POST');}
 async function tab(app=fixture){
- const context=await browser.newContext({locale:'ru-RU',timezoneId:'America/Los_Angeles',viewport:desktop,reducedMotion:'reduce',serviceWorkers:'block'});
+ const context=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:desktop,reducedMotion:'reduce',serviceWorkers:'block'});
  await context.route('**/*',route=>{
   const u=new URL(route.request().url());
   if(u.origin===app.origin)return route.continue();
@@ -188,6 +188,7 @@ async function teacherPass(page){
  const planner=opened(page);
  await planner.getByRole('heading',{name:'Добавить занятие'}).waitFor();
  await assertTheme(planner,teacherTheme);
+ await planner.getByRole('button',{name:'Разовое занятие',exact:true}).click();
  await planner.getByLabel('Название',{exact:true}).fill('Синтетический несохранённый урок');
  assert.equal(await planner.getByLabel('Дата',{exact:true}).inputValue(),fixture.tomorrow);
  const beforeCancel=posts('teacher/lessons');await page.keyboard.press('Escape');
@@ -206,7 +207,7 @@ async function teacherPass(page){
  await page.locator('[data-lj-correct]').click();
  const savedEditor=page.getByRole('dialog',{name:'Исправить занятие'});
  await savedEditor.waitFor();await assertTheme(savedEditor,teacherTheme);
- assert.ok((await savedEditor.getByLabel('Дата и время (МСК)',{exact:true}).inputValue()).startsWith(fixture.tomorrow+'T14:30'),'journal must edit the selected saved lesson');
+ assert.ok((await savedEditor.getByLabel('Дата и время',{exact:true}).inputValue()).startsWith(fixture.tomorrow+'T14:30'),'journal must edit the selected saved lesson');
  await chooseSelect(savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}), 'Absent');
  await savedEditor.getByRole('button',{name:'Отмена',exact:true}).click();
  await savedEditor.waitFor({state:'hidden'});

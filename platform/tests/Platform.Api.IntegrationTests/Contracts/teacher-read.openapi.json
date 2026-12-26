@@ -4000,6 +4000,55 @@
         }
       }
     },
+    "/api/v1/teacher/schedule-rules/apply": {
+      "post": {
+        "operationId": "applySchedule",
+        "tags": [
+          "Teacher"
+        ],
+        "description": "Commit the unchanged preview in one operation, skipping linked lessons already at the exact start.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherScheduleApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized class schedule and created/skipped lesson receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherScheduleApplyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failed or JSON was invalid."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Operation not permitted for this session."
+          },
+          "404": {
+            "description": "The requested rule, class or resource is unavailable in your scope."
+          },
+          "409": {
+            "description": "Changed schedule, displaced existing lessons, overlap or reused request ID"
+          },
+          "default": {
+            "description": "Other error; do not assume a JSON error body."
+          }
+        }
+      }
+    },
     "/api/v1/teacher/class-topics/move": {
       "post": {
         "operationId": "moveClassTopic",
@@ -5012,6 +5061,28 @@
           "revision": {
             "type": "integer",
             "format": "int32"
+          },
+          "startsOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endsOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9204,6 +9275,148 @@
           "skippedCount"
         ],
         "description": "IDs of newly created lessons and the count of existing starts skipped."
+      },
+      "TeacherScheduleApplyChange": {
+        "type": "object",
+        "properties": {
+          "ruleId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expectedRevision": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "repeatWeekly": {
+            "type": "boolean"
+          },
+          "daysMask": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "startMinute": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "durationMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timeZoneId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startsOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endsOn": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [],
+        "description": "Remove uses existing ruleId/expectedRevision. Otherwise days/time/zone/start required; weekly needs inclusive endsOn. One-off requires start plus matching weekday, no recurring rule."
+      },
+      "TeacherScheduleApplyRequest": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "classKind": {
+            "type": "string",
+            "enum": [
+              "individual",
+              "group"
+            ]
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherScheduleApplyChange"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        },
+        "required": [
+          "requestId",
+          "classId",
+          "classKind",
+          "changes"
+        ],
+        "description": "Apply only submitted changes. Future concrete lessons only, at most 366 days and 512 occurrences; same request ID/body returns same receipt. No deletion or silent correction of stored lessons."
+      },
+      "TeacherScheduleApplyResponse": {
+        "type": "object",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherScheduleRuleView"
+            }
+          },
+          "createdLessonIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "skippedCount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "rules",
+          "createdLessonIds",
+          "skippedCount"
+        ]
       },
       "TeacherClassTopicCreateRequest": {
         "type": "object",

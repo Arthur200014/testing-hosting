@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import type {Reminder,ReminderApi} from '../reminders/reminders-api';
 export type ProfileRole='owner'|'teacher';
 export type TeacherProfile={displayName:string|null;email:string;workspace:string;role:ProfileRole};
@@ -38,5 +39,5 @@ export function isBankLink(value:string){
 }
 export function localExpiry(input:string){
   const time=new Date(input);
-  return Number.isNaN(time.getTime())?'Время неизвестно':new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'}).format(time)+' МСК';
+  return Number.isNaN(time.getTime())?'Время неизвестно':new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone}).format(time);
 }

@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Button} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
@@ -13,7 +14,7 @@ type Scheduled=Readonly<{id:string;label:string;members:readonly string[]}>;
 type Pending=Readonly<{id:string;input:StudioLaunchRequest}>;
 type Read<T>={phase:'loading'}|{phase:'error'}|{phase:'ready';value:T};
 const keyOf=(target:Target)=>target.kind+':'+target.id;
-const dates=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const dates=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 
 export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,onBusy}:{
  host:TeacherCabinetController;studioLessonId:string;latestVersion:number;onBusy:(busy:boolean)=>void;

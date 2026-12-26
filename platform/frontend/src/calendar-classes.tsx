@@ -10,7 +10,7 @@ type Month=Readonly<{days:readonly Day[];weekdays:readonly string[]}>;
 function Classes({cards}:{cards:readonly ClassCard[]}){
  return <>{cards.map(c=><article key={c.id} className="class-card work-class-card">
   <div className="work-class-identity"><span className={'work-avatar '+(c.group?'lavender':'neutral')}>{c.initial}</span><div><h2>{c.title}</h2><p>{c.student}</p><span className="work-tag">{c.label}</span></div></div>
-  <div className="work-class-next"><div><small>Следующее занятие · МСК</small><strong>{c.next}</strong></div><button className="secondary" type="button" data-schedule-class={c.id} aria-label={'Запланировать занятие: '+c.title}>{c.scheduled?'К расписанию':'Запланировать'}</button></div>
+  <div className="work-class-next"><div><small>Следующее занятие</small><strong>{c.next}</strong></div><button className="secondary" type="button" data-schedule-class={c.id} aria-label={'Запланировать занятие: '+c.title}>{c.scheduled?'К расписанию':'Запланировать'}</button></div>
   <footer className="work-class-actions">{c.board?<button className="secondary" type="button" data-open-class-board={c.id} data-class-kind={c.group?'group':'individual'} aria-label={'Доска: '+c.title}>Доска</button>:null}<button className="class-open primary" type="button" data-open-class={c.id} aria-label={'Открыть: '+c.title}>Открыть класс <span aria-hidden="true">↗</span></button></footer>
  </article>)}</>;
 }

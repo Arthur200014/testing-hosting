@@ -1,7 +1,7 @@
 import {collectionPage,collectionPager} from './tas-collection.mjs';
 
 const boardId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const modifiedFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'long',timeStyle:'short'});
+const modifiedFormat=new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeStyle:'short'});
 
 export function personalBoardEntries(rows) {
   if(!Array.isArray(rows)) return [];

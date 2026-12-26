@@ -46,7 +46,7 @@ export function libraryTargets(entry,data,assignment=false) {
     if(assignment && !studentsFor(item,data).some(s=>s.programId===entry.programId && (lesson.participants || []).some(p=>p.membershipId===s.membershipId))) continue;
     if(!assignment && (data.lessonMaterialLinks || []).some(l=>l.materialId===entry.id && l.lessonId===lesson.id)) continue;
     const instant=Date.parse(lesson.lessonAt);
-    const when=Number.isFinite(instant)?new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(instant)):'Дата не указана';
+    const when=Number.isFinite(instant)?new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(instant)):'Дата не указана';
     result.push({key:'lesson:'+lesson.id,kind:'lesson',lessonId:lesson.id,classId:item.id,classKind:item.kind,
       label:'Занятие · '+item.title+' · '+(lesson.title || 'Занятие')+' · '+when});
   }

@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import type {ClassCard, ClassesData, Cover, Format, Member, SavedClass} from './types.js';
 import type {TeacherLessonView} from '../../../../../contracts/teacher-read.generated';
 
@@ -5,9 +6,9 @@ const CLASS_FORMATS: readonly Format[]=['individual','pair','group'];
 export {CLASS_FORMATS};
 export const FORMAT_LABELS:Record<Format,string>={individual:'Индивидуальные',pair:'Парные',group:'Групповые'};
 export const COVER_LABELS: Record<Cover,string>={lavender:'Лаванда',sky:'Небо',peach:'Персик',mint:'Мята'};
-const dateFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short'});
-const timeFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'});
-const dayFmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'});
+const dateFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'numeric',month:'short'});
+const timeFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,hour:'2-digit',minute:'2-digit'});
+const dayFmt=new Intl.DateTimeFormat('en-CA',{timeZone:localZone,year:'numeric',month:'2-digit',day:'2-digit'});
 export const normalizeText=(input:string)=>input.normalize('NFKC').trim().replace(/\s+/gu,' ').toLocaleLowerCase('ru-RU');
 export const initials=(title:string)=>title.trim().split(/\s+/u).slice(0,2).map(part=>Array.from(part)[0]??'').join('').toLocaleUpperCase('ru-RU')||'К';
 export const plural=(n:number,singular:string,few:string,many:string)=>n+' '+(n%100>=11&&n%100<=14?many:n%10===1?singular:n%10>=2&&n%10<=4?few:many);

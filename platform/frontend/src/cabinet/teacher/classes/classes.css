@@ -1,29 +1,29 @@
-.tas-classes,.tas-class-sheet {
+.tas-classes,.tas-class-sheet,.tcD {
   color:var(--tas-ink,#eff5fb);
   font:400 14px/1.45 var(--tas-font,system-ui,sans-serif);
   min-width:0;
 }
-:is(.tas-classes,.tas-class-sheet) * {box-sizing:border-box}
-.tas-classes :is(h1,h2,h3,p),.tas-class-sheet :is(h2,h3,p){margin:0}
-.tas-classes :is(h1,h2),.tas-class-sheet h2{font-family:var(--tas-font-heading,var(--tas-font,system-ui,sans-serif))}
+ :is(.tas-classes,.tas-class-sheet,.tcD) * {box-sizing:border-box}
+:is(.tas-classes,.tcD) :is(h1,h2,h3,h4,p),.tas-class-sheet :is(h2,h3,p){margin:0}
+:is(.tas-classes,.tcD) :is(h1,h2),.tas-class-sheet h2{font-family:var(--tas-font-heading,var(--tas-font,system-ui,sans-serif))}
 .tas-classes h1{font-size:clamp(28px,3.8vw,42px);line-height:1.12;letter-spacing:-.03em}
 /* Approved C3-B: three vertical lanes and a single class action. */
 .tas-classes-hero{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 20px;margin:6px 0 12px;min-height:110px;flex-wrap:wrap}
 .tas-classes-hero>div{min-width:0}
-.tas-classes :is(button,input,select),.tas-class-sheet :is(button,input,select,textarea,summary){
+.tas-classes :is(button,input,select),:is(.tas-class-sheet,.tcD) :is(button,input,select,textarea,summary){
   color:inherit;font:inherit;min-width:0;min-height:var(--tas-target,44px);
   border:1px solid var(--tas-line,#c3ddff3e);
   background:var(--tas-field,#20364c);
   border-radius:var(--tas-radius-control,12px);padding:8px 13px;
 }
 :is(.tas-classes,.tas-class-sheet) button{cursor:pointer;line-height:1.25}
-:is(.tas-classes,.tas-class-sheet) button:disabled{opacity:.55;cursor:default}
-:is(.tas-classes,.tas-class-sheet) button:hover:not(:disabled){background:var(--tas-field-hover,#324c63)}
-.tas-classes :is(button,input,select):focus-visible,.tas-class-sheet :is(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--tas-focus,#c8f1ff);outline-offset:3px}
-:is(.tas-classes,.tas-class-sheet) .tas-class-primary{
+:is(.tas-classes,.tcR) button:disabled{opacity:.55;cursor:default}
+:is(.tas-classes,.tcR) button:hover:not(:disabled){background:var(--tas-field-hover,#324c63)}
+.tas-classes :is(button,input,select):focus-visible,.tcR :is(button,input,select,textarea,summary,a):focus-visible{outline:2px solid var(--tas-focus,#c8f1ff);outline-offset:3px}
+:is(.tas-classes,.tcR) .tas-class-primary{
   color:var(--tas-primary-ink,#152f43);background:var(--tas-primary,#d9ebf7);border-color:transparent;font-weight:700;
 }
-:is(.tas-classes,.tas-class-sheet) .tas-class-primary:hover:not(:disabled){color:var(--tas-primary-ink,#152f43);background:var(--tas-primary-active,var(--tas-primary,#c2dced))}
+:is(.tas-classes,.tcR) .tas-class-primary:hover:not(:disabled){color:var(--tas-primary-ink,#152f43);background:var(--tas-primary-active,var(--tas-primary,#c2dced))}
 .tas-classes-filter{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);align-items:center;gap:8px;max-width:680px;margin-block:16px 9px}
 .tcl-sr-only{position:absolute;width:1px;height:1px;padding:0;clip-path:inset(50%);white-space:nowrap;overflow:hidden}
 .tcl-query{position:relative;min-width:0}

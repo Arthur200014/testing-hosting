@@ -37,7 +37,7 @@ function ClassCardView({item,now,grades,open}:{item:ClassCard;now:number;grades:
       </div>
     </div>
     <div className="tcl-bottom"><div className="tcl-timing">
-      <span className="tcl-time-icon" aria-hidden="true"><ActionIcon name="calendar"/></span><div>{!item.archived&&next&&<span className="tas-class-muted">{(today?'Сегодня':next.day)+' · МСК'}</span>}
+      <span className="tcl-time-icon" aria-hidden="true"><ActionIcon name="calendar"/></span><div>{!item.archived&&next&&<span className="tas-class-muted">{(today?'Сегодня':next.day)}</span>}
       <strong className="tcl-date">{item.archived?'В архиве':next?next.time:'Не запланировано'}</strong></div></div>
       <button type="button" data-class-open={item.key} aria-label={'Открыть: '+item.title} onClick={open} disabled={!open}>Открыть <ActionIcon name="open"/></button>
     </div>

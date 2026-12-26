@@ -1,3 +1,4 @@
+import {localZone} from '../shared/local-time';
 import {usagePath,controlsPath} from './usage/usage-api';
 import {ActionIcon} from "../action-icon";
 import {useRef,useState,type ReactNode} from 'react';
@@ -16,7 +17,7 @@ export type AtlasBoardEngine=Readonly<{
 }>;
 export type AtlasOptions=Readonly<{formula17?:boolean;board?:AtlasBoardEngine}>;
 
-const reminderDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'});
+const reminderDay=new Intl.DateTimeFormat('sv-SE',{timeZone:localZone,year:'numeric',month:'2-digit',day:'2-digit'});
 const profileReads=new Map([['teacher/profile','profile'],['teacher/profile/settings','profileSettings'],['teacher/workspace-access','workspaceAccess']]);
 function profileWriteKey(path:string,method:string){
   if(method==='PATCH'&&path==='teacher/profile')return 'profile';

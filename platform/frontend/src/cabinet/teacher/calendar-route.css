@@ -110,3 +110,5 @@
 @media(pointer:coarse){.tdtl{height:4224px}.tdsc{height:min(68dvh,720px)}}
 
 .tcd .tdr :is(.tdec,.tden,.tdeo){color:inherit}
+
+.tdg .tdsw{grid-template-columns:38px minmax(0,1fr)}.tdg .tdsw input[type=checkbox]{appearance:none;width:36px;height:20px;border:1px solid var(--cl);border-radius:20px;background:var(--css);position:relative;cursor:pointer}.tdg .tdsw input:checked{background:var(--cp)}.tdg .tdsw input::before{content:'';position:absolute;inset:2px auto 2px 2px;aspect-ratio:1;border-radius:50%;background:var(--ci)}.tdg .tdsw input:checked::before{left:auto;right:2px;background:var(--cpi)}

@@ -44,9 +44,9 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   await tabs.locator('[data-class-detail-tab="schedule"]').click();
   await rules.locator('[data-edit-schedule-rule="'+rule+'"]').press('Enter');
   await ruleForm.locator('[name="durationMinutes"]').fill('65');
-  const patchRule=page.waitForResponse(r=>r.url().endsWith('/schedule-rules/'+rule)&&r.request().method()==='PATCH');
+  const patchRule=page.waitForResponse(r=>r.url().endsWith('/schedule-rules/apply')&&r.request().method()==='POST');
   await ruleForm.locator('button[type="submit"]').click();assert.equal((await patchRule).status(),200);
-  await rules.getByText('65 мин · Europe/Moscow · Действует',{exact:true}).waitFor();
+  await rules.getByText(/^65 мин · до /).waitFor();
   assert.equal((await call('teacher/schedule-rules',accounts.north.token)).find(x=>x.id===rule).durationMinutes,65);
   assert.equal((await call('teacher/schedule-rules',accounts.south.token)).find(x=>x.id===accounts.south.rule.id).durationMinutes,60);
   await classLessons.locator('[data-open-class-lesson="'+lessons.north.lessonId+'"]').waitFor();

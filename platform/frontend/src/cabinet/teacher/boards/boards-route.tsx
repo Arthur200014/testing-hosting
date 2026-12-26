@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
@@ -73,7 +74,7 @@ function BoardCreate({host,onCancel,onCreated}:{host:TeacherBoardsHost;onCancel:
   </form>
  </dialog>;
 }
-const modifiedDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeStyle:'short',timeZone:'Europe/Moscow'});
+const modifiedDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'long',timeStyle:'short',timeZone:localZone});
 
 function ScopedBoards({host}:{host:TeacherBoardsHost}){
  const [query,setQuery]=useState(''),[page,setPage]=useState(1),[create,setCreate]=useState(false);

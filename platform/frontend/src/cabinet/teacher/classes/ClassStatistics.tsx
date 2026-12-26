@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {DataFill,DataNumber} from '../../shared/data-motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -30,7 +31,7 @@ export type ClassStatisticsOptions=Readonly<{
   readHomework(force:boolean):Promise<void>;
   openLegacy?(membershipId:string):void;
 }>;
-const monthLabel=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit'});
+const monthLabel=new Intl.DateTimeFormat('sv-SE',{timeZone:localZone,year:'numeric',month:'2-digit'});
 const pageStart={page:1,selected:'',memberPage:1};
 const baseFilters={type:'all' as const,sort:'attention' as const,attention:false};
 function shiftMonth(value:string,delta:-1|1){
@@ -115,7 +116,7 @@ export function ClassStatistics({data,options,includeLegacy,navigation,query,set
 
  return <section className="tas-class-statistics" aria-label="Статистика классов" hidden={!active}>
   <header className="tcs-head">
-   <div><h2>Как идут занятия</h2><p>Активные классы · МСК</p></div>
+   <div><h2>Как идут занятия</h2><p>Активные классы</p></div>
    <div className="tcs-month">
     <button type="button" aria-label="Предыдущий месяц" disabled={ui.month<='1900-01'} onClick={()=>change({month:shiftMonth(ui.month,-1)})}>‹</button>
     <strong aria-live="polite">{view.monthLabel}</strong>

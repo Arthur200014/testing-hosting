@@ -15,17 +15,19 @@ try{
  await Promise.race([retry.waitFor(),weekMode.waitFor()]);if(await retry.isVisible())await retry.click();
  await weekMode.click();const week=page.getByRole('region',{name:'Недельное расписание, доступна прокрутка'});await week.waitFor();
  await page.evaluate(()=>document.fonts.ready);
- for(const width of [1440,1363,1440]){
+ const modes=new Set();
+ for(const width of [1600,1440,1363,1600]){
   await page.setViewportSize({width,height:900});await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
   const g=await week.evaluate(el=>{
    const panel=el.closest('[aria-label="Неделя"]').getBoundingClientRect(),mini=document.querySelector('[aria-label="Быстрый выбор даты"]').getBoundingClientRect(),viewport=el.getBoundingClientRect(),axis=el.querySelector('.tas-period-week-head>span').getBoundingClientRect(),heads=[...el.querySelectorAll('.tas-period-week-head>div')].map(e=>e.getBoundingClientRect());
-   return {pageFits:document.documentElement.scrollWidth<=innerWidth+1,visibleWeek:el.scrollLeft===0&&el.scrollWidth<=el.clientWidth+1,columns:heads.length,monday:heads[0].left>=axis.right-1,sunday:heads.at(-1).right<=viewport.left+el.clientWidth+1,side:mini.left>=panel.right,aligned:Math.abs(mini.top-panel.top)<20,stacked:mini.top>=panel.bottom,viewport:el.clientWidth,grid:el.scrollWidth};
+   return {container:el.closest('[data-tas-react-calendar-period]').clientWidth,pageFits:document.documentElement.scrollWidth<=innerWidth+1,visibleWeek:el.scrollLeft===0&&el.scrollWidth<=el.clientWidth+1,columns:heads.length,monday:heads[0].left>=axis.right-1,sunday:heads.at(-1).right<=viewport.left+el.clientWidth+1,side:mini.left>=panel.right,aligned:Math.abs(mini.top-panel.top)<20,stacked:mini.top>=panel.bottom,viewport:el.clientWidth,grid:el.scrollWidth};
   });
   assert.ok(g.pageFits&&g.visibleWeek&&g.columns===7&&g.monday&&g.sunday,'All seven days inside the real shell: '+JSON.stringify({width,...g}));
-  assert.ok(width===1440?g.side&&g.aligned:g.stacked,'V3 mini-calendar side placement: '+JSON.stringify({width,...g}));
+  const sideWhenFits=g.container>1140;modes.add(sideWhenFits?'side':'stacked');assert.ok(sideWhenFits?g.side&&g.aligned:g.stacked,'V3 mini-calendar uses available container width, not device viewport: '+JSON.stringify({width,...g}));
   console.log('Calendar shell bounds',JSON.stringify({width,...g}));
  }
+ assert.deepEqual([...modes].sort(),['side','stacked'],'must exercise both responsive arrangements');
  assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);
  assert.equal(fixture.requests.filter(r=>r.path.startsWith('teacher/')&&r.method!=='GET').length,0);
- console.log('PASS: exact canonical teacher shell at 1440/1363/1440, mini-calendar beside week when it fits, all weekdays visible, no writes.');
+ console.log('PASS: exact canonical teacher shell at 1600/1440/1363/1600, mini-calendar beside week only when actual workspace fits, all weekdays visible, no writes.');
 }finally{await context.close();await browser.close();await fixture.close();}

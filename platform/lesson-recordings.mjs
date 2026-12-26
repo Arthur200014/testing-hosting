@@ -7,7 +7,19 @@ export function recordingSourceLink(value,safe) {
 }
 const classes=data=>[...(data.classes || []).map(c=>({...c,key:'individual:'+c.id})),...(data.groups || []).map(c=>({...c,key:'group:'+c.id}))];
 const classKey=row=>row.groupClassId?'group:'+row.groupClassId:'individual:'+row.individualClassId;
-const date=value=>new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
+// Native datetime-local fields have no offset. Use the viewer's device timezone,
+// rejecting impossible local dates/times and retaining an unchanged saved instant.
+export function recordingLocalValue(value) {
+  const d=new Date(value);if(!value||!Number.isFinite(+d))return '';
+  const p=n=>String(n).padStart(2,'0');
+  return `${String(d.getFullYear()).padStart(4,'0')}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+export function recordingLocalInstant(wall,previous=null) {
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(wall))return null;
+  if(previous&&recordingLocalValue(previous)===wall)return new Date(previous).toISOString();
+  const d=new Date(wall);return Number.isFinite(+d)&&recordingLocalValue(d)===wall?d.toISOString():null;
+}
+const date=value=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
 export function recordingLessonOptions(data) {
   const all=classes(data);
   return (data.lessons || []).map(l=>({...l,owner:all.find(c=>c.key===classKey(l))})).filter(l=>l.owner && !l.owner.isArchived);
@@ -31,7 +43,7 @@ export function leaveLessonRecordings(state) {
   return state.recordingReturnState?{...state.recordingReturnState,recordingContext:null,recordingReturnState:null}:
     {...state,recordingContext:null,recordingReturnState:null,recordingLessonId:'',recordingEditor:''};
 }
-const accessLabel=r=>!r.isAvailable?'Выдача ссылки закрыта':r.accessUntil && Date.parse(r.accessUntil)<=Date.now()?'Срок истёк':r.accessUntil?'Ссылка до '+date(r.accessUntil)+' МСК':'Для участников занятия · без ограничения по времени';
+const accessLabel=r=>!r.isAvailable?'Выдача ссылки закрыта':r.accessUntil && Date.parse(r.accessUntil)<=Date.now()?'Срок истёк':r.accessUntil?'Ссылка до '+date(r.accessUntil):'Для участников занятия · без ограничения по времени';
 export function renderLessonRecordings(lesson,item,data,safe) {
   const resolved=resolveRecordingContext(data,{classId:item.id,classKind:item.kind,lessonId:lesson.id});
   if(!Array.isArray(data.recordings)) return '<section class="card stack" data-lesson-recordings><h2>Доступ к записи</h2><p role="status">Загружаем записи занятия…</p><button type="button" class="secondary" data-retry-overview>Повторить загрузку</button></section>';
@@ -50,8 +62,8 @@ export function recordingWriteAction(editor,values={},context=null) {
   if(editor && (!Number.isInteger(expectedRevision)||expectedRevision<1)) throw new Error('Обновите запись перед изменением.');
   let accessUntil=null;
   if(values.accessUntil) {
-    // UI uses Moscow wall-clock time, independent of the browser's timezone.
-    const instant=new Date(values.accessUntil+':00+03:00');if(!Number.isFinite(instant.getTime())) throw new Error('Проверьте срок доступа.');accessUntil=instant.toISOString();
+    accessUntil=recordingLocalInstant(values.accessUntil,editor?.accessUntil);
+    if(!accessUntil) throw new Error('Проверьте срок доступа.');
   }
   return {path:editor?'recordings/'+encodeURIComponent(editor.id)+'/edit':'recordings',body:{lessonId,title,sourceUrl,expectedRevision,accessUntil,isAvailable:values.isAvailable!==false},keys:['recordings']};
 }
@@ -62,7 +74,7 @@ export function renderRecordingLibrary(data,state,safe,interactiveEnabled=false,
   const model={total:filtered.length,disabled:Boolean(context&&!context.canWrite),context:Boolean(context),groups:all.filter(c=>filtered.some(r=>classKey(r)===c.key)).map(c=>({id:c.key,title:String(c.title??''),rows:filtered.filter(r=>classKey(r)===c.key).map(r=>({id:String(r.id),title:String(r.title??''),caption:(r.lessonTitle||'Занятие')+' · '+date(r.lessonAt),access:!r.isAvailable?'Выдача ссылки закрыта':r.accessUntil&&Date.parse(r.accessUntil)<=Date.now()?'Срок истёк':r.accessUntil?'Ссылка до '+date(r.accessUntil):'Без ограничения по времени'}))})),classes:[{id:'',label:'Все записи · '+rows.length,active:!state.recordingClass},...all.filter(c=>rows.some(r=>classKey(r)===c.key)).map(c=>({id:c.key,label:String(c.title??'')+' · '+rows.filter(r=>classKey(r)===c.key).length,active:state.recordingClass===c.key}))]};
   if(capture)capture('recordings',model);
   const editor=rows.find(r=>r.id===state.recordingEditor),editing=state.recordingEditor==='new'||editor;
-  const options=recordingLessonOptions(data).filter(l=>!context || l.id===context.lesson.id),until=editor?.accessUntil?new Date(Date.parse(editor.accessUntil)+3*3600000).toISOString().slice(0,16):'';
+  const options=recordingLessonOptions(data).filter(l=>!context || l.id===context.lesson.id),until=recordingLocalValue(editor?.accessUntil);
   const current=editor && !options.some(l=>l.id===editor.lessonId)?(data.lessons || []).find(l=>l.id===editor.lessonId):null;
   const form=editing&&(!state.recordingContext||context?.canWrite)?{editing:Boolean(editor),lessonId:String(current?.id||editor?.lessonId||context?.lesson.id||''),locked:Boolean(context),options:[...(current?[{id:String(current.id),label:'Архив · '+(current.title||date(current.lessonAt))}]:[]),...options.map(l=>({id:String(l.id),label:l.owner.title+' · '+(l.title||'Занятие')+' · '+date(l.lessonAt)}))],title:String(editor?.title||''),sourceUrl:String(editor?.sourceUrl||''),until,available:!editor||Boolean(editor.isAvailable)}:null;
   if(capture&&form)capture('recordingForm',form);
@@ -74,13 +86,13 @@ export function renderRecordingLibrary(data,state,safe,interactiveEnabled=false,
     ${form?`<form id="recordingForm" class="card stack" data-library-item="recording:${safe(editor?.id || 'new')}" data-recording-id="${safe(editor?.id || '')}" data-revision="${editor?.revision || 0}" data-context-lesson-id="${safe(context?.lesson.id || '')}"><h3>${form.editing?'Изменить запись':'Ссылка на запись'}</h3>
       <label>Занятие<select name="lessonId" required ${context?'disabled':''}><option value="">Выберите занятие</option>${form.options.map(l=>`<option value="${safe(l.id)}" ${form.lessonId===l.id?'selected':''}>${safe(l.label)}</option>`).join('')}</select></label>
       <label>Название<input name="title" required maxlength="250" value="${safe(form.title)}"></label><label>HTTPS-ссылка на запись<input name="sourceUrl" type="url" required maxlength="2048" value="${safe(form.sourceUrl)}" placeholder="https://…"></label>
-      <label>Выдавать ссылку до (МСК)<input name="accessUntil" type="datetime-local" value="${safe(form.until)}"></label><p class="muted small">Пустой срок — без ограничения по времени. Срок ограничивает выдачу ссылки в платформе; уже полученную ссылку внешний сервис может продолжать открывать.</p>
+      <label>Выдавать ссылку до<input name="accessUntil" type="datetime-local" value="${safe(form.until)}"></label><p class="muted small">Пустой срок — без ограничения по времени. Срок ограничивает выдачу ссылки в платформе; уже полученную ссылку внешний сервис может продолжать открывать.</p>
       <label class="row"><input name="isAvailable" type="checkbox" ${form.available?'checked':''}>Доступна ученикам занятия</label><div class="row"><button type="submit" class="primary">Сохранить запись</button><button type="button" class="secondary" data-recording-cancel>Отмена</button></div></form>`:''}
     <div class="library-layout"><section class="card stack" data-recording-results><h3>Записи · ${model.total}</h3>${model.total?model.groups.map(c=>`<section class="stack"><h3>${safe(c.title)} · ${c.rows.length}</h3>${c.rows.map(r=>`<article class="item" data-recording-row="${safe(r.id)}"><div style="min-width:0;overflow-wrap:anywhere"><strong>${safe(r.title)}</strong><small>${safe(r.caption)}</small><small>${safe(r.access)}</small><div data-recording-source></div></div><div class="row"><button type="button" class="secondary small-button" data-recording-open="${safe(r.id)}">Получить ссылку</button><button type="button" class="secondary small-button" data-recording-edit="${safe(r.id)}" ${model.disabled?'disabled':''}>Изменить</button></div></article>`).join('')}</section>`).join(''):'<p class="muted">Записей не найдено. Добавьте ссылку на запись конкретного занятия.</p>'}</section>
     <aside class="card stack"><h3>Классы</h3>${model.classes.map(c=>`<button type="button" class="secondary" ${c.id?'style="white-space:normal;overflow-wrap:anywhere"':''} data-recording-class="${safe(c.id)}" ${model.context?'disabled':''} aria-pressed="${c.active}">${safe(c.label)}</button>`).join('')}<p class="muted small">Учитываются ссылки на записи. Размер видео у внешнего источника неизвестен.</p></aside></div></section>`;
 }
 export function studentRecordingRowsModel(rows){
- return rows.map(r=>({id:String(r.id),title:String(r.title??''),caption:String(r.classTitle??'')+' · '+date(r.lessonAt),until:r.accessUntil?'Ссылка доступна до '+date(r.accessUntil)+' МСК':''}));
+ return rows.map(r=>({id:String(r.id),title:String(r.title??''),caption:String(r.classTitle??'')+' · '+date(r.lessonAt),until:r.accessUntil?'Ссылка доступна до '+date(r.accessUntil):''}));
 }
 export function renderStudentRecordingRows(rows,safe){
  return rows.length?rows.map(r=>'<article class="card" data-recording-row="'+safe(r.id)+'"><strong>'+safe(r.title)+'</strong><p>'+safe(r.caption)+'</p>'+(r.until?'<p>'+safe(r.until)+'</p>':'')+'<button type="button" data-recording-open="'+safe(r.id)+'">Получить ссылку</button><div data-recording-source></div></article>').join(''):'<p class="muted">Доступных записей пока нет.</p>';

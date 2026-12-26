@@ -1,6 +1,6 @@
 import {collectTeacherHomework} from './teacher-report.mjs';
 
-const monthFormat=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit'});
+const monthFormat=new Intl.DateTimeFormat('sv-SE',{year:'numeric',month:'2-digit'});
 const monthOf = value => {
   const date=new Date(value); if(!value||!Number.isFinite(date.getTime()))return '';
   return monthFormat.format(date);

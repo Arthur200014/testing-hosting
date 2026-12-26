@@ -3,7 +3,7 @@ import {nativeHomeworkDeadlineStatus} from './homework-deadline.mjs';
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const svg=p=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>';
 const icons={search:svg('<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/>'),arrow:svg('<path d="M5 19 19 5M9 5h10v10"/>'),plus:svg('<path d="M12 5v14M5 12h14"/>'),dots:svg('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>')};
-const fmt=v=>v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'—';
+const fmt=v=>v&&Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(v)):'—';
 const name=(d,id)=>(d.students||[]).find(s=>s.membershipId===id)?.studentName||'Ученик';
 const avatar=s=>'<span class="hw-avatar" aria-hidden="true">'+safe(String(s||'?').trim().slice(0,1).toUpperCase())+'</span>';
 const count=n=>'<span class="hw-count">'+n+'</span>';

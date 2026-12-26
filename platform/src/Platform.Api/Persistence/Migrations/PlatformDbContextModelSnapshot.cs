@@ -996,12 +996,14 @@ namespace TestingHosting.Platform.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt").HasColumnType("timestamp with time zone");
                     b.Property<int>("DaysMask").HasColumnType("integer");
                     b.Property<int>("DurationMinutes").HasColumnType("integer");
+                    b.Property<DateOnly?>("EndsOn").HasColumnType("date");
                     b.Property<Guid?>("GroupClassId").HasColumnType("uuid");
                     b.Property<Guid?>("IndividualClassId").HasColumnType("uuid");
                     b.Property<bool>("IsActive").ValueGeneratedOnAdd().HasColumnType("boolean").HasDefaultValue(true);
                     b.Property<Guid>("RequestId").HasColumnType("uuid");
                     b.Property<int>("Revision").ValueGeneratedOnAdd().IsConcurrencyToken().HasColumnType("integer").HasDefaultValue(1);
                     b.Property<int>("StartMinute").HasColumnType("integer");
+                    b.Property<DateOnly?>("StartsOn").HasColumnType("date");
                     b.Property<string>("TimeZoneId").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
                     b.Property<Guid>("WorkspaceId").HasColumnType("uuid");
                     b.HasKey("Id");
@@ -1012,6 +1014,7 @@ namespace TestingHosting.Platform.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_ScheduleRules_ExactlyOneClass", "(\"IndividualClassId\" IS NOT NULL) <> (\"GroupClassId\" IS NOT NULL)");
                             t.HasCheckConstraint("CK_ScheduleRules_Days", "\"DaysMask\" BETWEEN 1 AND 127");
+                            t.HasCheckConstraint("CK_ScheduleRules_DateBounds", "(\"StartsOn\" IS NULL AND \"EndsOn\" IS NULL) OR (\"StartsOn\" IS NOT NULL AND \"EndsOn\" IS NOT NULL AND \"StartsOn\" <= \"EndsOn\")");
                             t.HasCheckConstraint("CK_ScheduleRules_Time", "\"StartMinute\" BETWEEN 0 AND 1439 AND \"StartMinute\" % 5 = 0 AND \"DurationMinutes\" BETWEEN 15 AND 240 AND \"DurationMinutes\" % 5 = 0 AND \"StartMinute\" + \"DurationMinutes\" <= 1440");
                         });
                 });

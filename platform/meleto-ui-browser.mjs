@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright';
-import { calendarDay, calendarTime, calendarWeekDays } from './teacher-calendar.mjs';
+import { calendarDay, calendarTime, calendarWeekDays, shiftCalendarDay, localSlotInstant } from './teacher-calendar.mjs';
 
 const base = process.env.TAS_BROWSER_BASE || 'http://127.0.0.1:8766';
 const output = process.env.TAS_SCREENSHOT_DIR || 'test-results/meleto-ui02';
@@ -81,6 +81,33 @@ await page.route('https://arthur200014-testing-hosting-8c4e.twc1.net/api/v1/**',
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
   if (path === 'teacher-sessions' && request.method() === 'POST')
     return send({ accessToken: 'synthetic-ui-token', workspace: 'synthetic', expiresAt: new Date(Date.now() + 300000).toISOString() });
+  if(path==='teacher/schedule-rules/apply'&&request.method()==='POST') {
+    const body=request.postDataJSON(); assert.ok(body.requestId);assert.equal(body.changes.length,1);
+    const change=body.changes[0],{classId,classKind}=body;
+    assert.equal(change.timeZoneId,'America/Los_Angeles');assert.ok(shiftCalendarDay(change.startsOn,0));
+    const old=scheduleRules.find(x=>x.id===change.ruleId);
+    if(old)assert.equal(change.expectedRevision,old.revision);
+    const overlap=scheduleRules.some(x=>x!==old&&x.classId===classId&&x.classKind===classKind&&x.isActive&&(x.daysMask&change.daysMask)&&x.startMinute<change.startMinute+change.durationMinutes&&change.startMinute<x.startMinute+x.durationMinutes);
+    if(overlap)return send({title:'Конфликт расписания'},409);
+    const byClass=l=>classKind==='group'?l.groupClassId===classId:l.individualClassId===classId;
+    if(old&&(old.startMinute!==change.startMinute||old.daysMask!==change.daysMask||old.durationMinutes!==change.durationMinutes||!change.repeatWeekly)&&lessons.some(l=>byClass(l)&&l.scheduleFixture===old.id))
+      return send({title:'Уже сохранены будущие занятия.',code:'SCHEDULE_EXISTING_LESSONS'},409);
+    const ids=classKind==='group'?groups.find(x=>x.id===classId).members.filter(m=>m.isApproved).map(m=>m.membershipId):[classes.find(x=>x.id===classId).studentMembershipId];
+    const id=old?.id||'cccccccc-cccc-4ccc-8ccc-'+String(++scheduleWrites).padStart(12,'0');
+    if(old)scheduleEdits++;
+    if(change.repeatWeekly){assert.ok(change.endsOn>=change.startsOn);const row={id,classId,classKind,...change,isActive:true,revision:(old?.revision||0)+1};if(old)Object.assign(old,row);else scheduleRules.push(row);}
+    else{assert.equal(change.endsOn,null);if(old)old.isActive=false;}
+    const createdLessonIds=[];let skippedCount=0;
+    for(let d=change.startsOn;d<=(change.endsOn||change.startsOn);d=shiftCalendarDay(d,1)){
+      if(!(change.daysMask&(1<<((new Date(d+'T12:00Z').getUTCDay()+6)%7))))continue;
+      const at=localSlotInstant(d,change.startMinute,change.timeZoneId);assert.notEqual(at,null);
+      if(at<Date.now())continue;
+      if(lessons.some(l=>byClass(l)&&Date.parse(l.lessonAt)===at)){skippedCount++;continue;}
+      const lessonId='finite-lesson-'+String(lessons.length);createdLessonIds.push(lessonId);
+      lessons.push({id:lessonId,title:'Занятие',lessonAt:new Date(at).toISOString(),scheduleFixture:id,[classKind==='group'?'groupClassId':'individualClassId']:classId,participants:ids.map(membershipId=>({membershipId,durationMinutes:change.durationMinutes,attendanceStatus:'Unknown'}))});
+    }
+    return send({rules:scheduleRules.filter(x=>x.classId===classId&&x.classKind===classKind),createdLessonIds,skippedCount});
+  }
   if (path === 'teacher/schedule-rules' && request.method() === 'POST') {
     const body = request.postDataJSON();
     assert.ok(body.requestId);
@@ -793,71 +820,61 @@ try {
   assert.equal(plannedLessonRequests[2].groupClassId,createdGroupId);
   assert.deepEqual(plannedLessonRequests[2].participants.map(x=>x.membershipId),
     [students[0].membershipId,students[2].membershipId]);
-  // UI-03 reference 15: create, cancel, conflict, edit, reload, disable/re-enable.
+  { // Native recurring form uses the atomic schedule endpoint and no old preview modal.
   await page.locator('[data-view="overview"]').click();
   await page.locator('[data-open-class="'+createdClassId+'"]').click();
   await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
+  assert.equal(await page.locator('[data-open-count-plan]').count(),0);
   await page.locator('[data-new-schedule-rule]').click();
-  await page.locator('#classScheduleRuleForm [name="startTime"]').fill('15:30');
+  const form=page.locator('#classScheduleRuleForm');
+  assert.equal(await form.locator('[name="repeatWeekly"]').isChecked(),true);
+  assert.equal(await form.locator('[name="endsOn"]').inputValue(),shiftCalendarDay(await form.locator('[name="startsOn"]').inputValue(),27));
+  await form.locator('[name="startTime"]').fill('15:30');
   await page.locator('[data-cancel-schedule-rule]').click();
-  await page.locator('#classScheduleRuleForm').waitFor({state:'detached'});
+  await form.waitFor({state:'detached'});
   assert.equal(scheduleWrites,0,'cancelled schedule never writes');
+  const from=shiftCalendarDay(calendarDay(Date.now(),'America/Los_Angeles'),1),until=shiftCalendarDay(from,27);
   await page.locator('[data-new-schedule-rule]').click();
-  await page.locator('#classScheduleRuleForm [name="scheduleDay"][value="1"]').check();
-  await page.locator('#classScheduleRuleForm [name="scheduleDay"][value="4"]').check();
-  await page.locator('#classScheduleRuleForm [name="startTime"]').fill('15:00');
-  await page.locator('#classScheduleRuleForm button[type="submit"]').click();
+  await form.locator('[name="startsOn"]').fill(from);await form.locator('[name="endsOn"]').fill(until);
+  await form.locator('[name="scheduleDay"][value="1"]').check();
+  await form.locator('[name="scheduleDay"][value="4"]').check();
+  await form.locator('[name="startTime"]').fill('15:00');
+  await form.locator('button[type="submit"]').click();
   await page.locator('.class-rule-row').first().waitFor();
-  assert.equal(scheduleWrites,1);
-  assert.equal(scheduleRules[0].daysMask,5);
-  assert.equal(scheduleRules[0].classId,createdClassId);
-  assert.equal(scheduleRules[0].timeZoneId,'Europe/Moscow');
+  assert.equal(scheduleWrites,1);assert.equal(scheduleRules[0].daysMask,5);assert.equal(scheduleRules[0].classId,createdClassId);
+  assert.equal(scheduleRules[0].timeZoneId,'America/Los_Angeles'); assert.equal(scheduleRules[0].startsOn,from);assert.equal(scheduleRules[0].endsOn,until);
+  const saved=()=>lessons.filter(l=>l.scheduleFixture===scheduleRules[0].id);
+  assert.equal(saved().length,8);assert.ok(saved().every(l=>calendarTime(l.lessonAt,'America/Los_Angeles')==='15:00'));
   await page.locator('[data-new-schedule-rule]').click();
-  await page.locator('#classScheduleRuleForm [name="scheduleDay"][value="1"]').check();
-  await page.locator('#classScheduleRuleForm [name="startTime"]').fill('15:30');
-  await page.locator('#classScheduleRuleForm button[type="submit"]').click();
-  await page.locator('#notice').filter({hasText:'Конфликт'}).waitFor();
-  assert.equal(scheduleWrites,1,'overlapping active slot rejected');
+  await form.locator('[name="scheduleDay"][value="1"]').check();await form.locator('[name="startTime"]').fill('15:30');
+  await form.locator('button[type="submit"]').click();await page.locator('#notice').filter({hasText:'Конфликт'}).waitFor();
+  assert.equal(scheduleWrites,1);assert.equal(saved().length,8);
   await page.locator('[data-cancel-schedule-rule]').click();
-  await page.locator('[data-edit-schedule-rule]').first().click();
-  await page.locator('#classScheduleRuleForm [name="startTime"]').fill('16:00');
-  await page.locator('#classScheduleRuleForm button[type="submit"]').click();
-  await page.locator('.class-rule-row').getByText(/16:00/).waitFor();
-  assert.equal(scheduleEdits,1);
-  await page.reload();
-  await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');
-  await page.locator('#loginForm [name="password"]').fill('synthetic-password');
-  await page.locator('#loginForm button[type="submit"]').click();
-  await page.locator('#app:not([hidden])').waitFor();
-  await page.locator('[data-view="overview"]').click();
-  await page.locator('[data-open-class="'+createdClassId+'"]').click();
-  await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
-  await page.locator('.class-rule-row').getByText(/16:00/).waitFor();
-  await page.locator('[data-disable-schedule-rule]').first().click();
-  await decideWrite(true);
-  await page.locator('.class-rule-row.is-disabled').waitFor();
-  assert.equal(scheduleDisables,1);
-  await page.locator('[data-edit-schedule-rule]').first().click();
-  await page.locator('#classScheduleRuleForm [name="isActive"]').check();
-  await page.locator('#classScheduleRuleForm button[type="submit"]').click();
-  await page.locator('.class-rule-row:not(.is-disabled)').waitFor();
-  assert.equal(scheduleEdits,2);
-  await page.locator('[data-back-classes]').click();
-  await page.locator('[data-open-class="'+createdGroupId+'"]').click();
-  await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
-  await page.locator('[data-new-schedule-rule]').click();
-  await page.locator('#classScheduleRuleForm [name="scheduleDay"][value="1"]').check();
-  await page.locator('#classScheduleRuleForm [name="startTime"]').fill('16:00');
-  await page.locator('#classScheduleRuleForm button[type="submit"]').click();
-  assert.equal(scheduleWrites,2,'group rules are distinct from individual class');
-  assert.equal(scheduleRules[1].classKind,'group');
-  await page.screenshot({path:output+'/15_class_schedule.png'});
-  assert.equal(unexpectedWrites,0);
+  await page.locator('[data-edit-schedule-rule]').first().click();await form.locator('[name="startTime"]').fill('16:00');
+  await form.locator('button[type="submit"]').click();await page.locator('#notice').filter({hasText:'Уже сохранены будущие занятия'}).waitFor();
+  assert.equal(saved().length,8);assert.equal(scheduleEdits,0);
+  await form.locator('[name="startTime"]').fill('15:00');await form.locator('[name="endsOn"]').fill(shiftCalendarDay(until,7));
+  await form.locator('button[type="submit"]').click();await form.waitFor({state:'detached'});
+  assert.equal(scheduleEdits,1);assert.equal(saved().length,10);
+  await page.reload();await page.locator('#loginForm [name="email"]').fill('teacher@example.invalid');await page.locator('#loginForm [name="password"]').fill('synthetic-password');await page.locator('#loginForm button[type="submit"]').click();
+  await page.locator('#app:not([hidden])').waitFor();await page.locator('[data-view="overview"]').click();await page.locator('[data-open-class="'+createdClassId+'"]').click();await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();
+  await page.locator('.class-rule-row').getByText(/15:00/).waitFor();await page.locator('[data-disable-schedule-rule]').first().click();await decideWrite(true);await page.locator('.class-rule-row').waitFor({state:'detached'});
+  assert.equal(scheduleDisables,1);assert.equal(scheduleRules[0].isActive,false);assert.equal(saved().length,10,'disabling preserves saved lessons');
+  await page.locator('[data-back-classes]').click();await page.locator('[data-open-class="'+createdGroupId+'"]').click();await page.locator('.class-detail-tabs [data-class-detail-tab="schedule"]').click();await page.locator('[data-new-schedule-rule]').click();
+  await form.locator('[name="repeatWeekly"]').uncheck();assert.equal(await form.locator('[name="endsOn"]').isVisible(),false);assert.equal(await form.locator('[data-repeat-days]').isVisible(),false);
+  await form.locator('[name="startsOn"]').fill(from);await form.locator('[name="startTime"]').fill('16:00');await form.locator('button[type="submit"]').click();await form.waitFor({state:'detached'});
+  assert.equal(scheduleWrites,2);assert.equal(scheduleRules.length,1,'one-time lesson stores no repeat rule');assert.ok(lessons.some(l=>l.groupClassId===createdGroupId&&l.scheduleFixture&&calendarDay(l.lessonAt,'America/Los_Angeles')===from));
+  await page.screenshot({path:output+'/15_class_schedule.png'});assert.equal(unexpectedWrites,0);
+  }
+  // Old unbounded rules may still exist in historical data: seed separate legacy examples
+  // so downstream day/week tests exercise backwards-compatible read projections.
+  scheduleRules.push({id:'legacy-individual-rule',classId:createdClassId,classKind:'individual',daysMask:5,startMinute:960,durationMinutes:60,timeZoneId:'America/Los_Angeles',isActive:true,revision:1},
+    {id:'legacy-group-rule',classId:createdGroupId,classKind:'group',daysMask:1,startMinute:960,durationMinutes:60,timeZoneId:'America/Los_Angeles',isActive:true,revision:1});
   // Day calendar: reads survive reload, with no writes merely by browsing.
   lessons.push({id:'calendar-saved',lessonAt:'2026-11-16T13:00:00Z',title:'Сохранённый урок календаря',
     participants:[{membershipId:students[0].membershipId,durationMinutes:60,attendanceStatus:'Unknown'}]});
   lessons.push(
-    {id:'calendar-overnight',lessonAt:'2026-11-17T20:30:00Z',title:'Ночной переход',
+    {id:'calendar-overnight',lessonAt:'2026-11-18T07:30:00Z',title:'Ночной переход',
       participants:[{membershipId:students[0].membershipId,durationMinutes:120,attendanceStatus:'Unknown'}]},
     {id:'calendar-sunday',lessonAt:'2026-11-22T08:00:00Z',title:'Воскресное занятие',
       participants:[{membershipId:students[0].membershipId,durationMinutes:60,attendanceStatus:'Unknown'}]}
@@ -878,13 +895,13 @@ try {
   await chooseDay('2026-11-16');
   await page.locator('[data-calendar-lesson="calendar-saved"]').waitFor();
   assert.equal(await page.locator('[data-calendar-rule]').count(),2);
-  assert.match(await page.locator('[data-calendar-lesson="calendar-saved"]').innerText(),/16:00–17:00/);
+  assert.match(await page.locator('[data-calendar-lesson="calendar-saved"]').innerText(),/05:00–06:00/);
   await page.locator('[data-calendar-shift="1"]').click();
   assert.equal(await page.locator('#calendarDate').inputValue(),'2026-11-17');
   assert.equal(await page.locator('[data-calendar-rule]').count(),0);
   await page.locator('[data-calendar-shift="-1"]').click();
   await page.locator('[data-calendar-today]').click();
-  assert.equal(await page.locator('#calendarDate').inputValue(),calendarDay());
+  assert.equal(await page.locator('#calendarDate').inputValue(),calendarDay(Date.now(),'America/Los_Angeles'));
   await chooseDay('2030-01-01');
   await page.locator('[data-calendar-empty]').waitFor();
   await page.locator('[data-calendar-new]').click();
@@ -898,7 +915,7 @@ try {
   const slotPlan = page.locator('#lessonPlannerForm');
   assert.equal(await slotPlan.locator('[name="lessonDate"]').inputValue(),'2026-11-16');
   assert.equal(await slotPlan.locator('[name="lessonStart"]').inputValue(),'16:00');
-  assert.equal(await slotPlan.locator('[name="lessonEnd"]').inputValue(),calendarTime(Date.parse('2026-11-16T13:00:00Z')+slotRule.durationMinutes*60000));
+  assert.equal(await slotPlan.locator('[name="lessonEnd"]').inputValue(),calendarTime(Date.parse('2026-11-17T00:00:00Z')+slotRule.durationMinutes*60000,'America/Los_Angeles'));
   await slotPlan.locator('[data-cancel-lesson-plan]').click();
   assert.equal(JSON.stringify({lessons,scheduleRules}),beforeCalendar,'calendar projections never mutate persisted records');
   assert.equal(plannedLessonWrites,writesBeforeCalendar);
@@ -908,7 +925,7 @@ try {
   await page.locator('[data-calendar-lesson]').filter({hasText:'Из слота календаря'}).waitFor();
   assert.equal(plannedLessonWrites,writesBeforeCalendar+1);
   assert.equal(plannedLessonRequests.at(-1).participants[0].durationMinutes,slotRule.durationMinutes);
-  assert.equal(plannedLessonRequests.at(-1).lessonAt,'2026-11-16T13:00:00.000Z', 'planner preserves Moscow time despite Los Angeles device zone');
+  assert.equal(plannedLessonRequests.at(-1).lessonAt,'2026-11-17T00:00:00.000Z', 'planner stores the selected Los Angeles local time');
   await page.evaluate(()=>window.scrollTo(0,0));
   await page.screenshot({path:output+'/37_calendar_day.png',fullPage:true});
   await page.setViewportSize({width:390,height:844});
@@ -933,7 +950,7 @@ try {
   await page.locator('[data-calendar-open-day="2026-11-16"]').waitFor();
   await page.locator('[data-calendar-open-day="2026-11-22"]').waitFor();
   await page.locator('[data-calendar-cell="2026-11-16"] [data-calendar-lesson="calendar-saved"]').waitFor();
-  assert.equal(await page.locator('[data-calendar-cell="2026-11-16"] [data-calendar-rule]').count(),2);
+  assert.equal(await page.locator('[data-calendar-cell="2026-11-16"] [data-calendar-rule]').count(),1,'materialized lesson replaces its matching projected rule');
   assert.equal(await page.locator('[data-calendar-cell="2026-11-18"] [data-calendar-rule]').count(),1);
   const night = page.locator('[data-calendar-hour="0"] [data-calendar-cell="2026-11-18"] [data-calendar-lesson="calendar-overnight"]');
   await night.waitFor();
@@ -945,8 +962,8 @@ try {
   await page.locator('[data-calendar-open-day="2026-11-23"]').waitFor();
   await page.locator('[data-calendar-shift="-1"]').click();
   await page.locator('[data-calendar-today]').click();
-  assert.equal(await page.locator('#calendarDate').inputValue(),calendarDay());
-  await page.locator('[data-calendar-open-day="'+calendarDay()+'"][aria-current="date"]').waitFor();
+  assert.equal(await page.locator('#calendarDate').inputValue(),calendarDay(Date.now(),'America/Los_Angeles'));
+  await page.locator('[data-calendar-open-day="'+calendarDay(Date.now(),'America/Los_Angeles')+'"][aria-current="date"]').waitFor();
   await chooseDay('2027-01-03');
   assert.equal(await page.locator('[data-calendar-open-day]').first().getAttribute('data-calendar-open-day'),'2026-12-28');
   await chooseDay('2026-11-18');
@@ -971,20 +988,20 @@ try {
   await page.locator('#lessonPlannerForm button[type="submit"]').click();
   await page.locator('[data-calendar-cell="2026-11-22"] [data-calendar-lesson]').filter({hasText:'Недельное занятие'}).waitFor();
   assert.equal(plannedLessonWrites,writesBeforeWeek+1);
-  assert.equal(plannedLessonRequests.at(-1).lessonAt,'2026-11-22T06:00:00.000Z');
+  assert.equal(plannedLessonRequests.at(-1).lessonAt,'2026-11-22T17:00:00.000Z');
   assert.deepEqual(calendarWeekDays(await page.locator('#calendarDate').inputValue()),calendarWeekDays('2026-11-22'));
   // Reference 38 clock marker updates without re-rendering or losing grid scroll.
   await page.clock.setSystemTime(new Date('2026-11-18T14:00:00Z'));
   await chooseDay('2026-11-18');
   assert.equal(await page.locator('.calendar-week-grid td.is-today').count(),24);
-  assert.equal(await page.locator('[data-calendar-now]').getAttribute('aria-label'),'Текущее время по Москве: 17:00');
+  assert.equal(await page.locator('[data-calendar-now]').getAttribute('aria-label'),'Текущее время: 06:00');
   await page.clock.fastForward(125000);
-  assert.notEqual(await page.locator('[data-calendar-now]').getAttribute('aria-label'),'Текущее время по Москве: 17:00');
-  assert.match(await page.locator('[data-calendar-now]').getAttribute('aria-label'),/17:0[12]/);
+  assert.notEqual(await page.locator('[data-calendar-now]').getAttribute('aria-label'),'Текущее время: 06:00');
+  assert.match(await page.locator('[data-calendar-now]').getAttribute('aria-label'),/06:0[12]/);
   await chooseDay('2026-11-25');
   assert.equal(await page.locator('[data-calendar-now]').count(),0,'no clock marker in another week');
   await chooseDay('2026-11-18');
-  await page.locator('.calendar-week-scroll').evaluate(el=>{el.scrollTop=el.querySelector('[data-calendar-hour="17"]').offsetTop-100;});
+  await page.locator('.calendar-week-scroll').evaluate(el=>{el.scrollTop=el.querySelector('[data-calendar-hour="6"]').offsetTop-100;});
   await page.evaluate(()=>window.scrollTo(0,0));
   await page.screenshot({path:output+'/38_calendar_week.png'});
   await page.setViewportSize({width:390,height:844});

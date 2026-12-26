@@ -1,3 +1,4 @@
+import {localZone} from '../shared/local-time';
 import {DataNumber} from '../shared/data-motion';
 import {LoadingState,ErrorState} from '../shared/ReadState';
 import {Button,IconButton} from '../shared/Button';
@@ -9,10 +10,10 @@ import {lessonPhaseAt} from './lessons/lesson-journal-data';
 import './route-base.css';
 import './home-route.css';
 
-const moscow='Europe/Moscow';
-const formatDay=(day:string)=>new Intl.DateTimeFormat('ru-RU',{timeZone:moscow,weekday:'long',day:'numeric',month:'long'}).format(new Date(day+'T12:00:00+03:00'));
-const formatDate=(date:string|null)=>date&&Number.isFinite(Date.parse(date))?new Intl.DateTimeFormat('ru-RU',{timeZone:moscow,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(date)):'Срок не указан';
-const greeting=(now:number)=>{const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:moscow,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));return hour>=5&&hour<12?'Доброе утро':hour>=12&&hour<18?'Добрый день':hour>=18&&hour<23?'Добрый вечер':'Доброй ночи';};
+
+const formatDay=(day:string)=>new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',weekday:'long',day:'numeric',month:'long'}).format(new Date(day+'T12:00:00Z'));
+const formatDate=(date:string|null)=>date&&Number.isFinite(Date.parse(date))?new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(date)):'Срок не указан';
+const greeting=(now:number)=>{const hour=Number(new Intl.DateTimeFormat('en-GB',{timeZone:localZone,hour:'2-digit',hourCycle:'h23'}).format(new Date(now)));return hour>=5&&hour<12?'Доброе утро':hour>=12&&hour<18?'Добрый день':hour>=18&&hour<23?'Добрый вечер':'Доброй ночи';};
 const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(n=>n[0]?.toLocaleUpperCase('ru')).join('')||'У';
 const narrowQuery='(max-width:980px)';
 const isNarrow=()=>typeof window!=='undefined'&&window.matchMedia(narrowQuery).matches;

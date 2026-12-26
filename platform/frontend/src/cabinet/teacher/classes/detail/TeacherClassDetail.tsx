@@ -172,7 +172,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   {item.archived?<p role="status">Класс в архиве. Сохранённая история остаётся доступной.</p>:null}
   {notice?<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
   {showTab==='summary'?<section className="tcd-overview tcO" aria-label="Обзор класса">
-    <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport} writes={writes}
+    <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport}
       allow={policy.planning&&!awaitingStudent} rulesStatus={rules.data?'ready':rules.loading?'loading':'unavailable'}
       rulesNotice={rules.loading||rules.error||!rules.available?<LoadState {...rules}/>:undefined} onRefresh={onRefresh} form={form}
       onAssign={canAssign?()=>{if(form.discard())navigation.assign?.(target);}:undefined}

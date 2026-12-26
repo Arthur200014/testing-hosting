@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {fileURLToPath} from 'node:url';
+process.env.TZ='Europe/Moscow';
 const built=await build({entryPoints:[fileURLToPath(new URL('./lesson-journal-data.ts',import.meta.url))],platform:'node',bundle:true,format:'esm',write:false});
 const {createTeacherLessonJournalController,newCorrection,newResult,correctionRequest,resultRequest,titleFor,normalizeRecord}
   = await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
@@ -27,7 +28,7 @@ const draft=newCorrection(record.lesson);
 assert.equal(draft.localDateTime,'2026-12-23T00:59:08');
 assert.equal(correctionRequest(record.lesson,draft).lessonAt,record.lesson.lessonAt); // microseconds unchanged.
 assert.equal(correctionRequest(record.lesson,{...draft,localDateTime:'2026-12-23T18:15:21'}).lessonAt,'2026-12-23T15:15:21.000Z');
-assert.throws(()=>correctionRequest(record.lesson,{...draft,localDateTime:'2026-02-31T12:00'}),/допустимую дату/);
+assert.throws(()=>correctionRequest(record.lesson,{...draft,localDateTime:'2026-02-31T12:00'}),/дату и время/);
 assert.throws(()=>correctionRequest(record.lesson,{...draft,participants:[draft.participants[0]]}),/состав/);
 assert.throws(()=>correctionRequest(record.lesson,{...draft,participants:[draft.participants[0],draft.participants[0]]}),/состав/);
 assert.throws(()=>correctionRequest(record.lesson,{...draft,participants:[draft.participants[0],{...draft.participants[1],membershipId:ids.outsider}]}),/состав/);

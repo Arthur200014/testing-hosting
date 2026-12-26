@@ -1,8 +1,9 @@
+import {localZone} from '../../shared/local-time';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {TasSelect} from '../../shared/TasSelect';
 import {numericReviewError,knownFailure,reviewFeedback,type NumericReviewApi,type NumericReview,type NumericRubric,type RubricIndex,type RubricDetail,type EvaluationJob,type GradeReviewContext} from './numeric-review-api';
 
-const dateLabel=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const dateLabel=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const proposed=(job:EvaluationJob)=>job.evidence?.suggestedScorePercent??null;
 const stateNames={queued:'В очереди',running:'Ответ проверяется',failed:'Проверка не завершилась',cancelled:'Проверка отменена'} as const;
 

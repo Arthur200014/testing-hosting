@@ -57,7 +57,7 @@ internal static class TeacherOperationalReads
     internal static Task<List<TeacherScheduleRuleView>> Rules(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
         new TeacherEducationalScope(p,db).Rules().OrderBy(r=>r.IndividualClassId).ThenBy(r=>r.GroupClassId).ThenBy(r=>r.StartMinute)
             .Select(r=>new TeacherScheduleRuleView(r.Id,r.IndividualClassId??r.GroupClassId!.Value,
-                r.IndividualClassId.HasValue?"individual":"group",r.DaysMask,r.StartMinute,r.DurationMinutes,r.TimeZoneId,r.IsActive,r.Revision)).ToListAsync(ct);
+                r.IndividualClassId.HasValue?"individual":"group",r.DaysMask,r.StartMinute,r.DurationMinutes,r.TimeZoneId,r.IsActive,r.Revision,r.StartsOn,r.EndsOn)).ToListAsync(ct);
     internal static Task<List<NativeAssignmentView>> NativeAssignments(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct,
         Guid? individual=null,Guid? group=null,Guid? lesson=null)=>
         new TeacherEducationalScope(p,db).NativeHomework().Where(a=>(individual==null||a.IndividualClassId==individual)&&

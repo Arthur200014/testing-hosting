@@ -168,7 +168,7 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
       const notMarked=lesson.participants.filter(p=>p.attendanceStatus==='Unknown').length;
       return <>
         <header className="tas-lj-header">
-          <div><p>{displayDate(lesson.lessonAt)} (МСК){duration?' · '+duration+' мин':''}</p><h1>{title}</h1>
+          <div><p>{displayDate(lesson.lessonAt)}{duration?' · '+duration+' мин':''}</p><h1>{title}</h1>
           <div className="tas-lj-meta"><span data-phase={phase}>{lessonPhaseNames[phase]}</span>{context.isArchived&&<span>Класс в архиве</span>}</div></div>
           <div className="tas-lj-actions">
             {context.canEditAttendance&&lesson.participants.length>0&&<button type="button" className={beforeEnd&&(context.canUseBoard||context.canUseCall)?undefined:'tas-lj-primary'} data-lj-correct
@@ -203,8 +203,8 @@ function LessonJournalView({controller,onNavigate,sections,linkedSections,initia
           </section>
           <aside className="tas-lj-panel" data-tas-surface aria-labelledby="tas-lj-history">
             <h2 id="tas-lj-history">История занятия</h2>
-            {lesson.createdAt&&<div className="tas-lj-event"><strong>Создано</strong><span>{displayDate(lesson.createdAt)} (МСК)</span></div>}
-            {lesson.completedAt&&<div className="tas-lj-event"><strong>Завершено</strong><span>{displayDate(lesson.completedAt)} (МСК)</span></div>}
+            {lesson.createdAt&&<div className="tas-lj-event"><strong>Создано</strong><span>{displayDate(lesson.createdAt)}</span></div>}
+            {lesson.completedAt&&<div className="tas-lj-event"><strong>Завершено</strong><span>{displayDate(lesson.completedAt)}</span></div>}
           </aside>
         </div>
         {enabledSections.filter(section=>opened.has(section)&&sections?.[section]).map(section=>
@@ -239,7 +239,7 @@ function CorrectionFields({record,draft,edit}:{record:JournalRecord;draft:Correc
     edit({...draft,participants:draft.participants.map(p=>p.membershipId===id?{...p,...fields}:p)});
   const sources=new Map(record.lesson.participants.map(p=>[p.membershipId,p]));
   return <>
-    <label><span>Дата и время (МСК)</span><input type="datetime-local" step="1" required value={draft.localDateTime}
+    <label><span>Дата и время</span><input type="datetime-local" step="1" required value={draft.localDateTime}
       onChange={e=>edit({...draft,localDateTime:e.currentTarget.value})}/></label>
     <p className="tas-lj-muted">Состав занятия, связанные ДЗ и их сроки не меняются.</p>
     {draft.participants.map(p=>{

@@ -1,3 +1,4 @@
+import {localZone} from '../shared/local-time';
 import {TasSelect} from '../shared/TasSelect';
 import {useEffect,useRef,useState} from 'react';
 import type {NativeAssignmentView,NativeTaskView,TeacherClassView,TeacherLessonView,TeacherStudentView} from '../../../../contracts/teacher-read.generated';
@@ -7,7 +8,7 @@ import {calendarDefaultPlanSeed} from './calendar-data';
 import './legacy-pupil.css';
 const rows=<T,>(value:unknown):T[]=>Array.isArray(value)?value as T[]:[];
 const origin=(id:string)=>({classId:id,classKind:'individual' as const,legacy:true,tab:'summary'});
-const date=(v:string)=>Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'medium',timeStyle:'short'}).format(new Date(v)):'Дата не указана';
+const date=(v:string)=>Number.isFinite(Date.parse(v))?new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,dateStyle:'medium',timeStyle:'short'}).format(new Date(v)):'Дата не указана';
 function pupil(s:TeacherSnapshot,id:string){
  if(!s.scope||s.scope.restricted||!Array.isArray(s.data.students)||!Array.isArray(s.data.classes))return null;
  if(rows<TeacherClassView>(s.data.classes).some(c=>c.studentMembershipId===id))return null;

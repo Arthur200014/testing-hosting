@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {examTaskCount,isExamProgram,numberMarks,thisChartDay} from './model.ts';
+import {build} from 'esbuild';
+import {fileURLToPath} from 'node:url';
+process.env.TZ='America/New_York';
+const built=await build({entryPoints:[fileURLToPath(new URL('./model.ts',import.meta.url))],platform:'node',bundle:true,format:'esm',write:false});
+const {examTaskCount,isExamProgram,numberMarks,thisChartDay,formatResultDate,moscowDay}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
 
 test('exam ranges are inferred from identified maths programs, not a generic subject',()=>{
  assert.equal(examTaskCount('OGE_MATH','ОГЭ'),25);
@@ -25,8 +29,11 @@ test('ungraded numbered attempts remain evidence but do not change best score or
  assert.equal(missing.number,4);assert.equal(missing.score,null);assert.equal(missing.count,0);assert.equal(missing.evidence.length,1);
  assert.equal(best.number,9);assert.equal(best.score,0);assert.equal(best.count,1);assert.equal(best.evidence.length,2);
 });
-test('chart positions use the Moscow date shown to the user',()=>{
- assert.equal(thisChartDay('2026-12-10T21:40:00Z'),thisChartDay('2026-12-11'));
- assert.notEqual(thisChartDay('2026-12-10T20:40:00Z'),thisChartDay('2026-12-11'));
+test('chart positions use the viewer-local day while reporting dates remain canonical',()=>{
+ assert.equal(thisChartDay('2026-12-11T05:40:00Z'),thisChartDay('2026-12-11'));
+ assert.notEqual(thisChartDay('2026-12-11T04:40:00Z'),thisChartDay('2026-12-11'));
  assert.equal(Number.isNaN(thisChartDay('wrong')),true);
+ assert.match(formatResultDate('2026-12-11T04:40:00Z'),/10 декабря/);
+ assert.match(formatResultDate('2026-12-11'),/11 декабря/);
+ assert.equal(moscowDay(Date.parse('2026-12-10T21:40:00Z')),'2026-12-11');
 });

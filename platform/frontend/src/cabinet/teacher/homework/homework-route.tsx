@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import {RouteSearch} from '../route-search';
 import {FormHeading,FormChoices} from '../../shared/FormPresentation';
@@ -24,7 +25,7 @@ const rowStates:Record<WorkRow['status'],string>={
   late:'Просрочено',working:'В работе',waiting:'Ожидает сдачи',review:'На проверке',
   checked:'Проверено','external-complete':'Сдано · внешнее ДЗ',
 };
-const dateFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const dateFormat=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const date=(v:string|null|undefined)=>v&&Number.isFinite(Date.parse(v))?dateFormat.format(Date.parse(v)):'Дата не указана';
 const safeExternal=(value:string)=>{try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:undefined;}catch{return undefined;}};
 const limit=6;
@@ -282,7 +283,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
           onChange={e=>{setMemberId(e.currentTarget.value);setGradeScore('');setFeedback('');setGradeReview(null);setError('');}}>
           {detail.rows.map(r=><option key={r.id} value={r.id}>{r.name} · {rowStates[r.status]}</option>)}</TasSelect></label>:<p>{selected.name}</p>}
         <p><strong>{rowStates[selected.status]}</strong>{selected.completedLate?' · Сдано с опозданием':''}</p>
-        <p className="tdz-dim">Срок: {date(selected.deadlineAt)} (МСК)</p>
+        <p className="tdz-dim">Срок: {date(selected.deadlineAt)}</p>
         {selected.source==='native'?<>
           <h4>Условие</h4><p className={workTextClass}>{selected.prompt}</p>
           {selected.submittedAt&&<><h4>Ответ ученика</h4><p className={workTextClass}>{selected.answer||'Текст ответа не добавлен.'}</p>{controller.attachments&&<TeacherHomeworkAttachment key={selected.id} assignmentId={selected.id} transport={controller.attachments}/>}</>}
