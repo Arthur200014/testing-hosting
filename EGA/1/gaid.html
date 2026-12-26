@@ -413,6 +413,15 @@
 </style>
 <style id="geometry-basics-style">
 /* Geometry foundation: one compact task plus a large grid, matching the guide. */
+.gb-group-row{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 7px}
+.gb-group{padding:5px 12px;border:1px solid #b5c8a9;border-radius:11px;background:#fffdf1;color:#224c39;font:inherit;font-size:.86rem;font-weight:780;line-height:1.15;text-align:center;overflow-wrap:anywhere}
+.gb-group:hover{background:#e8f1e0}
+.gb-group[aria-pressed=true]{border-color:#246b49;background:#246b49;color:white}
+.gb-group:is([data-geometry-group=stereometry],[data-geometry-group=solids])[aria-pressed=true]{border-color:#5f508f;background:#5f508f}
+.gb-group[data-geometry-group=vectors][aria-pressed=true]{border-color:#265f7e;background:#265f7e}
+.gb-topic[data-group=vectors]{background:#e3eff4;color:#244b68;border-color:#acc8d6}
+.gb-topic[data-group=vectors][aria-pressed=true]{background:#265f7e;border-color:#265f7e;color:white}
+@media(max-width:600px){.gb-group-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.gb-group{padding:5px 6px;font-size:.8rem}}
 .gb{scroll-margin-top:84px;margin:0 0 28px;border-radius:26px;overflow:hidden;background:var(--paper,#fffdf1);border:1px solid #82ab84;box-shadow:var(--shadow,0 12px 30px #244f3522)}
 .gb [hidden]{display:none!important}
 .gb-banner{display:grid;grid-template-columns:50px minmax(0,1fr) max-content;gap:14px;align-items:center;padding:14px 20px;background:linear-gradient(115deg,#e1f4d5,#e9f5d6 63%,#fff0bb)}
@@ -3324,7 +3333,7 @@
   </script>
   <script>
 (()=>{
-/* Original short-form school geometry, revision 2. Old IDs/answers retained. */
+/* Short-form school geometry, grades 7–11. Previous IDs/answers retained. */
 const lessons = [
   {
     "id": "line-basics",
@@ -4260,8 +4269,1931 @@ const lessons = [
         "explanation": "P — общая точка обеих прямых."
       }
     ]
+  },
+  {
+    "id": "plane-triangle-centers",
+    "section": "planimetry",
+    "title": "Медианы, высоты и центры",
+    "summary": "Какие линии сходятся в одной точке?",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Треугольник ABC, три медианы пересекаются в G; M — середина BC.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><g stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"163,22 77,132 281,132\" fill=\"#e8f4f3\" stroke=\"#19394c\" stroke-width=\"2.2\"/><line x1=\"163\" y1=\"22\" x2=\"179\" y2=\"132\" stroke=\"#00716a\" stroke-width=\"2.6\"/><line x1=\"77\" y1=\"132\" x2=\"222\" y2=\"77\" stroke=\"#315ba6\" stroke-width=\"1.9\"/><line x1=\"281\" y1=\"132\" x2=\"120\" y2=\"77\" stroke=\"#668592\" stroke-width=\"1.9\"/><circle cx=\"163\" cy=\"22\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"160\" y=\"14\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">A<\/text><circle cx=\"77\" cy=\"132\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"62\" y=\"144\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">B<\/text><circle cx=\"281\" cy=\"132\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"288\" y=\"144\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">C<\/text><circle cx=\"179\" cy=\"132\" r=\"2.7\" fill=\"#00716a\" stroke=\"#00716a\" stroke-width=\"0\"/><text x=\"174\" y=\"148\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">M<\/text><circle cx=\"173.67\" cy=\"95.33\" r=\"2.7\" fill=\"#00716a\" stroke=\"#00716a\" stroke-width=\"0\"/><text x=\"180.67\" y=\"80.33\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">G<\/text><\/g><\/svg>",
+    "rules": [
+      "Медианы пересекаются в G: от вершины до G — ⅔ медианы.",
+      "Высоты пересекаются в ортоцентре: у тупоугольного он вне треугольника.",
+      "Биссектрисы пересекаются в центре вписанной окружности.",
+      "Серединные перпендикуляры пересекаются в центре описанной окружности."
+    ],
+    "questions": [
+      {
+        "prompt": "Медиана AM = 18, G — точка пересечения медиан. Найди AG.",
+        "options": [
+          "6",
+          "12",
+          "9",
+          "15"
+        ],
+        "correct": 1,
+        "explanation": "AG = ⅔ · 18 = 12."
+      },
+      {
+        "prompt": "BG = 14, G — точка пересечения медиан. Найди GM, если BM — медиана.",
+        "options": [
+          "28",
+          "21",
+          "7",
+          "14"
+        ],
+        "correct": 2,
+        "explanation": "BG : GM = 2 : 1, значит GM = 7."
+      },
+      {
+        "prompt": "Где находится точка пересечения высот тупоугольного треугольника?",
+        "options": [
+          "Внутри треугольника",
+          "В вершине тупого угла",
+          "В середине самой длинной стороны",
+          "Вне треугольника"
+        ],
+        "correct": 3,
+        "explanation": "Две высоты опускаются на продолжения сторон; они пересекаются вне треугольника."
+      },
+      {
+        "prompt": "Какая точка всегда внутри треугольника и равноудалена от всех трёх прямых его сторон?",
+        "options": [
+          "Центр вписанной окружности",
+          "Центр описанной окружности",
+          "Точка пересечения медиан",
+          "Точка пересечения высот"
+        ],
+        "correct": 0,
+        "explanation": "Эти три расстояния равны радиусу вписанной окружности."
+      }
+    ]
+  },
+  {
+    "id": "plane-angle-bisector-ratio",
+    "section": "planimetry",
+    "title": "Биссектриса и отрезки стороны",
+    "summary": "Отрезки пропорциональны соседним сторонам.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Треугольник ABC, биссектриса AM делит сторону BC.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><g stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"147,22 70,130 288,130\" fill=\"#e8f4f3\" stroke=\"#19394c\" stroke-width=\"2.2\"/><line x1=\"147\" y1=\"22\" x2=\"163.2\" y2=\"130\" stroke=\"#00716a\" stroke-width=\"2.6\"/><circle cx=\"147\" cy=\"22\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"143\" y=\"14\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">A<\/text><circle cx=\"70\" cy=\"130\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"55\" y=\"145\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">B<\/text><circle cx=\"288\" cy=\"130\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"295\" y=\"145\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">C<\/text><circle cx=\"163.2\" cy=\"130\" r=\"2.7\" fill=\"#00716a\" stroke=\"#00716a\" stroke-width=\"0\"/><text x=\"157.2\" y=\"146\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">M<\/text><text x=\"144\" y=\"63\" fill=\"#00716a\" text-anchor=\"end\" font-size=\"12\" font-weight=\"650\">α<\/text><text x=\"162\" y=\"63\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"12\" font-weight=\"650\">α<\/text><\/g><\/svg>",
+    "rules": [
+      "AM — биссектриса ⇒ BM/MC = AB/AC.",
+      "Если BC и отношение известны, дели BC на сумму долей.",
+      "Биссектриса из вершины делит сторону пополам, только если две прилежащие стороны равны."
+    ],
+    "questions": [
+      {
+        "prompt": "AM — биссектриса. AB = 8, AC = 12, MC = 9. Найди BM.",
+        "options": [
+          "4,5",
+          "6",
+          "9",
+          "13,5"
+        ],
+        "correct": 1,
+        "explanation": "BM : MC = 2 : 3. Поэтому BM = 9 · 2/3 = 6."
+      },
+      {
+        "prompt": "AM — биссектриса. AB : AC = 3 : 5, BC = 24. Найди MC.",
+        "options": [
+          "9",
+          "12",
+          "18",
+          "15"
+        ],
+        "correct": 3,
+        "explanation": "MC — 5 из 8 долей: 24 · 5/8 = 15."
+      },
+      {
+        "prompt": "AM — биссектриса и медиана. Какое равенство обязательно?",
+        "options": [
+          "AB = AC",
+          "AB = BC",
+          "AC = BC",
+          "AM = BM"
+        ],
+        "correct": 0,
+        "explanation": "BM = MC, поэтому AB/AC = 1."
+      },
+      {
+        "prompt": "AM — биссектриса. AB = 10, BM = 6, MC = 9. Найди AC.",
+        "options": [
+          "20/3",
+          "10",
+          "15",
+          "24"
+        ],
+        "correct": 2,
+        "explanation": "AC = AB · MC/BM = 10 · 9/6 = 15."
+      }
+    ]
+  },
+  {
+    "id": "plane-sine-cosine-laws",
+    "section": "planimetry",
+    "title": "Теоремы синусов и косинусов",
+    "summary": "Сторона и противолежащий ей угол.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"В треугольнике ABC стороны a, b и c лежат напротив углов A, B и C.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><g stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"154,25 79,124 279,124\" fill=\"#e8f4f3\" stroke=\"#19394c\" stroke-width=\"2.2\"/><circle cx=\"154\" cy=\"25\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"150\" y=\"17\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">A<\/text><circle cx=\"79\" cy=\"124\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"66\" y=\"137\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">B<\/text><circle cx=\"279\" cy=\"124\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"287\" y=\"137\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">C<\/text><text x=\"179\" y=\"144\" fill=\"#00716a\" text-anchor=\"middle\" font-size=\"15\" font-weight=\"650\">a<\/text><text x=\"225\" y=\"61\" fill=\"#315ba6\" text-anchor=\"start\" font-size=\"15\" font-weight=\"650\">b<\/text><text x=\"105\" y=\"63\" fill=\"#a15b21\" text-anchor=\"end\" font-size=\"15\" font-weight=\"650\">c<\/text><\/g><\/svg>",
+    "rules": [
+      "a напротив A, b напротив B, c напротив C.",
+      "a/sin A = b/sin B = c/sin C = 2R.",
+      "c² = a² + b² − 2ab cos C; C — угол между a и b."
+    ],
+    "questions": [
+      {
+        "prompt": "Две стороны 5 и 7, угол между ними 60°. Найди третью сторону.",
+        "options": [
+          "√74",
+          "2",
+          "√39",
+          "√109"
+        ],
+        "correct": 2,
+        "explanation": "По теореме косинусов: c² = 25 + 49 − 2·5·7·½ = 39."
+      },
+      {
+        "prompt": "В треугольнике ∠A = 30°, ∠B = 45°, a = 6. Найди b.",
+        "options": [
+          "3√2",
+          "6√2",
+          "12",
+          "6"
+        ],
+        "correct": 1,
+        "explanation": "b = 6 · sin 45°/sin 30° = 6√2."
+      },
+      {
+        "prompt": "Сторона 8 лежит напротив угла 30°. Найди радиус описанной окружности.",
+        "options": [
+          "4",
+          "16",
+          "2",
+          "8"
+        ],
+        "correct": 3,
+        "explanation": "2R = 8/sin 30° = 16."
+      },
+      {
+        "prompt": "Стороны 4 и 7 образуют угол C, третья сторона √93. Найди C.",
+        "options": [
+          "120°",
+          "60°",
+          "90°",
+          "150°"
+        ],
+        "correct": 0,
+        "explanation": "cos C = (16 + 49 − 93)/(2·4·7) = −½."
+      }
+    ]
+  },
+  {
+    "id": "plane-arcs-angle-practice",
+    "section": "planimetry",
+    "title": "Дуги, вписанные углы и хорды",
+    "summary": "Смотри, на какой дуге нет вершины.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Центральный угол AOB и вписанный угол ACB опираются на одну малую дугу AB.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><g stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"180\" cy=\"81\" r=\"59\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"2.1\"/><line x1=\"154.14\" y1=\"27.97\" x2=\"132.88\" y2=\"116.51\" stroke=\"#315ba6\" stroke-width=\"2.2\"/><line x1=\"154.14\" y1=\"27.97\" x2=\"227.12\" y2=\"116.51\" stroke=\"#315ba6\" stroke-width=\"2.2\"/><line x1=\"180\" y1=\"81\" x2=\"132.88\" y2=\"116.51\" stroke=\"#00716a\" stroke-width=\"2.1\"/><line x1=\"180\" y1=\"81\" x2=\"227.12\" y2=\"116.51\" stroke=\"#00716a\" stroke-width=\"2.1\"/><path d=\"M 227.12,116.51 A 59 59 0 0 1 132.88,116.51\" fill=\"none\" stroke=\"#a15b21\" stroke-width=\"3.1\"/><circle cx=\"132.88\" cy=\"116.51\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"117.88\" y=\"126.51\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">A<\/text><circle cx=\"227.12\" cy=\"116.51\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"233.12\" y=\"126.51\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">B<\/text><circle cx=\"154.14\" cy=\"27.97\" r=\"2.7\" fill=\"#315ba6\" stroke=\"#315ba6\" stroke-width=\"0\"/><text x=\"141.14\" y=\"19.97\" fill=\"#315ba6\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">C<\/text><circle cx=\"180\" cy=\"81\" r=\"2.7\" fill=\"#00716a\" stroke=\"#00716a\" stroke-width=\"0\"/><text x=\"163\" y=\"72\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">O<\/text><\/g><\/svg>",
+    "rules": [
+      "Вписанный угол равен половине дуги, на которую опирается; вершина в неё не входит.",
+      "Углы, опирающиеся на одну дугу, равны.",
+      "Угол между касательной и хордой равен половине заключённой между ними дуги.",
+      "Для пересёкшихся внутри хорд угол равен полусумме дуг для него и вертикального угла."
+    ],
+    "questions": [
+      {
+        "prompt": "Малая дуга AB равна 110°. Точка C лежит на малой дуге AB. Чему равен ∠ACB?",
+        "options": [
+          "55°",
+          "110°",
+          "125°",
+          "70°"
+        ],
+        "correct": 2,
+        "explanation": "Угол опирается на большую дугу: (360° − 110°)/2 = 125°."
+      },
+      {
+        "prompt": "Точки C и D лежат на одной дуге AB. ∠ACB = 38°. Найди ∠ADB.",
+        "options": [
+          "38°",
+          "76°",
+          "22°",
+          "142°"
+        ],
+        "correct": 0,
+        "explanation": "Оба угла опираются на одну и ту же другую дугу AB."
+      },
+      {
+        "prompt": "Малая дуга AB равна 80°. Найди острый угол между касательной в A и хордой AB.",
+        "options": [
+          "80°",
+          "50°",
+          "100°",
+          "40°"
+        ],
+        "correct": 3,
+        "explanation": "Половина малой дуги: 80°/2 = 40°."
+      },
+      {
+        "prompt": "Хорды AB и CD пересеклись в P. Дуги AC и BD без других концов хорд равны 70° и 90°. Найди ∠APC.",
+        "options": [
+          "10°",
+          "80°",
+          "100°",
+          "160°"
+        ],
+        "correct": 1,
+        "explanation": "Равен полусумме дуг AC и BD: (70° + 90°)/2 = 80°."
+      }
+    ]
+  },
+  {
+    "id": "plane-chords-and-secants",
+    "section": "planimetry",
+    "title": "Хорды, секущие и касательные",
+    "summary": "Ищи произведение двух отрезков.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Из внешней точки P проведены касательная PT и секущая PAB. A ближе к P, чем B.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><g stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"155\" cy=\"86\" r=\"51\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"2.1\"/><line x1=\"298\" y1=\"86\" x2=\"104\" y2=\"86\" stroke=\"#315ba6\" stroke-width=\"2.4\"/><line x1=\"298\" y1=\"86\" x2=\"173.19\" y2=\"38.35\" stroke=\"#00716a\" stroke-width=\"2.4\"/><line x1=\"155\" y1=\"86\" x2=\"173.19\" y2=\"38.35\" stroke=\"#668592\" stroke-width=\"1.5\" stroke-dasharray=\"5 5\"/><circle cx=\"298\" cy=\"86\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"306\" y=\"91\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">P<\/text><circle cx=\"206\" cy=\"86\" r=\"2.7\" fill=\"#315ba6\" stroke=\"#315ba6\" stroke-width=\"0\"/><text x=\"210\" y=\"101\" fill=\"#315ba6\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">A<\/text><circle cx=\"104\" cy=\"86\" r=\"2.7\" fill=\"#315ba6\" stroke=\"#315ba6\" stroke-width=\"0\"/><text x=\"89\" y=\"90\" fill=\"#315ba6\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">B<\/text><circle cx=\"173.19\" cy=\"38.35\" r=\"2.7\" fill=\"#00716a\" stroke=\"#00716a\" stroke-width=\"0\"/><text x=\"171.19\" y=\"30.35\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">T<\/text><circle cx=\"155\" cy=\"86\" r=\"2.7\" fill=\"#668592\" stroke=\"#668592\" stroke-width=\"0\"/><text x=\"151\" y=\"103\" fill=\"#668592\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">O<\/text><\/g><\/svg>",
+    "rules": [
+      "Хорды AB и CD пересекаются внутри в P: PA · PB = PC · PD.",
+      "Из внешней P: произведение расстояний до двух точек пересечения одинаково для любой секущей.",
+      "Для касательной PT и секущей PAB: PT² = PA · PB. PB — расстояние от P до дальней точки B."
+    ],
+    "questions": [
+      {
+        "prompt": "Хорды AB и CD пересеклись в P. PA = 3, PB = 8, PC = 4. Найди PD.",
+        "options": [
+          "3",
+          "8",
+          "12",
+          "6"
+        ],
+        "correct": 3,
+        "explanation": "PA · PB = PC · PD; PD = 24/4 = 6."
+      },
+      {
+        "prompt": "Из внешней P проведены касательная PT и секущая PAB. PA = 4, AB = 5, A ближе к P. Найди PT.",
+        "options": [
+          "2√5",
+          "6",
+          "9",
+          "3"
+        ],
+        "correct": 1,
+        "explanation": "PB = PA + AB = 9, PT = √(4 · 9) = 6."
+      },
+      {
+        "prompt": "Из внешней P идут секущие PAB и PCD. PA = 3, PB = 12, PC = 4; A и C ближе к P. Найди CD.",
+        "options": [
+          "9",
+          "3",
+          "5",
+          "8"
+        ],
+        "correct": 2,
+        "explanation": "PD = 3 · 12/4 = 9; CD = PD − PC = 5."
+      },
+      {
+        "prompt": "PT — касательная и PT = 10. У секущей PAB дальняя точка B находится в 25 от P. Найди PA.",
+        "options": [
+          "4",
+          "15",
+          "2,5",
+          "6,25"
+        ],
+        "correct": 0,
+        "explanation": "PA = PT²/PB = 100/25 = 4."
+      }
+    ]
+  },
+  {
+    "id": "plane-regular-polygons",
+    "section": "planimetry",
+    "title": "Правильные многоугольники",
+    "summary": "От центра до соседних вершин одинаковый угол.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Правильный шестиугольник: OA и OB — радиусы, OM — перпендикуляр к стороне AB.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><g stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"180\" cy=\"81\" r=\"59\" fill=\"none\" stroke=\"#668592\" stroke-width=\"1.3\"/><polygon points=\"239,81 209.5,132.1 150.5,132.1 121,81 150.5,29.9 209.5,29.9\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"2.2\"/><line x1=\"180\" y1=\"81\" x2=\"150.5\" y2=\"29.9\" stroke=\"#315ba6\" stroke-width=\"2.1\"/><line x1=\"180\" y1=\"81\" x2=\"209.5\" y2=\"29.9\" stroke=\"#315ba6\" stroke-width=\"2.1\"/><line x1=\"180\" y1=\"81\" x2=\"180\" y2=\"29.9\" stroke=\"#00716a\" stroke-width=\"2\" stroke-dasharray=\"5 5\"/><circle cx=\"180\" cy=\"81\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"188\" y=\"93\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">O<\/text><circle cx=\"150.5\" cy=\"29.9\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"138.5\" y=\"21.9\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">A<\/text><circle cx=\"209.5\" cy=\"29.9\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"213.5\" y=\"21.9\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">B<\/text><circle cx=\"180\" cy=\"29.9\" r=\"2.7\" fill=\"#00716a\" stroke=\"#00716a\" stroke-width=\"0\"/><text x=\"173\" y=\"21.9\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">M<\/text><\/g><\/svg>",
+    "rules": [
+      "У правильного n-угольника стороны и углы равны.",
+      "Угол между соседними радиусами и внешний угол: 360°/n.",
+      "Внутренний угол: 180° − 360°/n.",
+      "S = Pr/2, где P — периметр, r — расстояние от центра до стороны. В правильном шестиугольнике сторона равна радиусу описанной окружности."
+    ],
+    "questions": [
+      {
+        "prompt": "Найди внутренний угол правильного восьмиугольника.",
+        "options": [
+          "45°",
+          "120°",
+          "150°",
+          "135°"
+        ],
+        "correct": 3,
+        "explanation": "Внешний: 360°/8 = 45°. Внутренний: 180° − 45° = 135°."
+      },
+      {
+        "prompt": "Угол между радиусами к соседним вершинам правильного многоугольника — 24°. Сколько у него сторон?",
+        "options": [
+          "12",
+          "15",
+          "18",
+          "24"
+        ],
+        "correct": 1,
+        "explanation": "n = 360°/24° = 15."
+      },
+      {
+        "prompt": "Сторона правильного шестиугольника равна 5. Найди радиус описанной окружности.",
+        "options": [
+          "5",
+          "5√3",
+          "2,5",
+          "10"
+        ],
+        "correct": 0,
+        "explanation": "Шесть треугольников с вершиной в центре равносторонние: R = a."
+      },
+      {
+        "prompt": "Периметр правильного многоугольника 48, расстояние от его центра до любой стороны 4. Найди площадь.",
+        "options": [
+          "192",
+          "48",
+          "96",
+          "24"
+        ],
+        "correct": 2,
+        "explanation": "У треугольников с вершиной в центре суммарная площадь Pr/2 = 96."
+      }
+    ]
+  },
+  {
+    "id": "plane-triangle-area-tools",
+    "section": "planimetry",
+    "title": "Площадь треугольника: формулы",
+    "summary": "Подбери формулу к тому, что дано.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Высота AH треугольника ABC проведена к основанию BC.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><g stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"170,24 90,130 251,130\" fill=\"#e8f4f3\" stroke=\"#19394c\" stroke-width=\"2.2\"/><line x1=\"170\" y1=\"24\" x2=\"170\" y2=\"130\" stroke=\"#00716a\" stroke-width=\"2.3\"/><polyline points=\"170,121 179,121 179,130\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.4\"/><circle cx=\"170\" cy=\"24\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"166\" y=\"16\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">A<\/text><circle cx=\"90\" cy=\"130\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"77\" y=\"143\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">B<\/text><circle cx=\"251\" cy=\"130\" r=\"2.7\" fill=\"#19394c\" stroke=\"#19394c\" stroke-width=\"0\"/><text x=\"258\" y=\"143\" fill=\"#19394c\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">C<\/text><circle cx=\"170\" cy=\"130\" r=\"2.7\" fill=\"#00716a\" stroke=\"#00716a\" stroke-width=\"0\"/><text x=\"166\" y=\"145\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"13\" font-weight=\"650\">H<\/text><text x=\"157\" y=\"88\" fill=\"#00716a\" text-anchor=\"start\" font-size=\"14\" font-weight=\"650\">h<\/text><\/g><\/svg>",
+    "rules": [
+      "Даны сторона и высота: S = ah/2.",
+      "Даны две стороны и угол между ними: S = ab sin C/2.",
+      "p = (a+b+c)/2. Формула Герона: S = √(p(p−a)(p−b)(p−c)).",
+      "С радиусами окружностей: S = pr = abc/(4R)."
+    ],
+    "questions": [
+      {
+        "prompt": "Стороны треугольника равны 13, 14 и 15. Найди площадь.",
+        "options": [
+          "42",
+          "91",
+          "84",
+          "105"
+        ],
+        "correct": 2,
+        "explanation": "p = 21; S = √(21 · 8 · 7 · 6) = 84."
+      },
+      {
+        "prompt": "Стороны 7 и 8 образуют угол 30°. Найди площадь.",
+        "options": [
+          "14",
+          "28",
+          "56",
+          "7"
+        ],
+        "correct": 0,
+        "explanation": "S = 7 · 8 · sin 30°/2 = 14."
+      },
+      {
+        "prompt": "У треугольника периметр 36 и площадь 54. Найди радиус вписанной окружности.",
+        "options": [
+          "1,5",
+          "6",
+          "9",
+          "3"
+        ],
+        "correct": 3,
+        "explanation": "p = 18, r = S/p = 54/18 = 3."
+      },
+      {
+        "prompt": "Стороны треугольника — 10, 10 и 12, площадь — 48. Найди радиус описанной окружности.",
+        "options": [
+          "5",
+          "25/4",
+          "25/2",
+          "12"
+        ],
+        "correct": 1,
+        "explanation": "R = abc/(4S) = (10 · 10 · 12)/(4 · 48) = 25/4."
+      }
+    ]
+  },
+  {
+    "id": "space-plane-axioms",
+    "section": "stereometry",
+    "title": "Аксиомы стереометрии",
+    "summary": "Как задать плоскость?",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"Точки A, B и C лежат в плоскости α; точка S вне этой плоскости. Плоскости ABC и ABS имеют общую прямую AB.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><polygon points=\"86.54,136.29 226.29,136.29 166.09,31.29\" fill=\"#e0ebfc\" fill-opacity=\"0.83\" stroke=\"#315ba6\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><line x1=\"86.54\" y1=\"136.29\" x2=\"226.29\" y2=\"136.29\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"86.54\" y1=\"136.29\" x2=\"185.2\" y2=\"115.1\" stroke=\"#698691\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-dasharray=\"5 5\"/><line x1=\"226.29\" y1=\"136.29\" x2=\"185.2\" y2=\"115.1\" stroke=\"#698691\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-dasharray=\"5 5\"/><circle cx=\"86.54\" cy=\"136.29\" r=\"2.8\" fill=\"#19394c\"/><text x=\"72.54\" y=\"140.29\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">A<\/text><circle cx=\"226.29\" cy=\"136.29\" r=\"2.8\" fill=\"#19394c\"/><text x=\"232.29\" y=\"140.29\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">B<\/text><circle cx=\"185.2\" cy=\"115.1\" r=\"2.8\" fill=\"#19394c\"/><text x=\"189.2\" y=\"110.1\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">C<\/text><circle cx=\"166.09\" cy=\"31.29\" r=\"2.8\" fill=\"#19394c\"/><text x=\"172.09\" y=\"27.29\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">S<\/text><text x=\"178.99\" y=\"85.89\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">β<\/text><\/svg>",
+    "rules": [
+      "Три точки не на одной прямой задают ровно одну плоскость.",
+      "Если две точки прямой лежат в плоскости, вся прямая лежит в ней.",
+      "Две разные плоскости с общей точкой пересекаются по прямой."
+    ],
+    "questions": [
+      {
+        "prompt": "Точки A, B и C не лежат на одной прямой. Сколько плоскостей проходит через них?",
+        "options": [
+          "Одна",
+          "Две",
+          "Бесконечно много",
+          "Ни одной"
+        ],
+        "correct": 0,
+        "explanation": "Три неколлинеарные точки однозначно задают плоскость."
+      },
+      {
+        "prompt": "Точки P и Q лежат в плоскости α. Какая часть прямой PQ лежит в α?",
+        "options": [
+          "Только P и Q",
+          "Только отрезок PQ",
+          "Вся прямая",
+          "Только луч PQ"
+        ],
+        "correct": 2,
+        "explanation": "Плоскость содержит всю прямую, если содержит две её разные точки."
+      },
+      {
+        "prompt": "Плоскости ABC и ABS различны. По какой прямой они пересекаются?",
+        "options": [
+          "AC",
+          "BS",
+          "CS",
+          "AB"
+        ],
+        "correct": 3,
+        "explanation": "A и B принадлежат обеим плоскостям. Их пересечение — прямая AB."
+      },
+      {
+        "prompt": "Сколько плоскостей проходит через одну заданную прямую?",
+        "options": [
+          "Одна",
+          "Бесконечно много",
+          "Две",
+          "Ни одной"
+        ],
+        "correct": 1,
+        "explanation": "Плоскость можно поворачивать вокруг этой прямой."
+      }
+    ]
+  },
+  {
+    "id": "space-line-plane",
+    "section": "stereometry",
+    "title": "Прямая и плоскость",
+    "summary": "Найди общие точки.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"Прямая a лежит в плоскости α. Прямая b пересекает плоскость в P. Прямая c идёт выше плоскости параллельно a.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><line x1=\"100.61\" y1=\"117.31\" x2=\"279.06\" y2=\"117.31\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><text x=\"106.05\" y=\"113.15\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">a<\/text><line x1=\"88.3\" y1=\"57.7\" x2=\"251.7\" y2=\"57.7\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><text x=\"88.3\" y=\"45.94\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">c<\/text><line x1=\"179.45\" y1=\"64.61\" x2=\"217.6\" y2=\"124.85\" stroke=\"#98506b\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"217.6\" y1=\"124.85\" x2=\"240.49\" y2=\"160.91\" stroke=\"#98506b\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-dasharray=\"5 5\"/><circle cx=\"217.6\" cy=\"124.85\" r=\"2.8\" fill=\"#98506b\"/><text x=\"225.6\" y=\"120.85\" fill=\"#98506b\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">P<\/text><text x=\"171\" y=\"57\" fill=\"#98506b\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">b<\/text><\/svg>",
+    "rules": [
+      "Прямая лежит в плоскости, пересекает её в одной точке или не имеет с ней общих точек.",
+      "Если общих точек нет, прямая и плоскость параллельны.",
+      "a∉α и a∥b, где b лежит в α ⇒ a∥α."
+    ],
+    "questions": [
+      {
+        "prompt": "Прямая b пересекает плоскость α. Сколько у них общих точек?",
+        "options": [
+          "Ни одной",
+          "Две",
+          "Одна",
+          "Бесконечно много"
+        ],
+        "correct": 2,
+        "explanation": "При двух общих точках вся прямая лежала бы в α."
+      },
+      {
+        "prompt": "Прямая c не лежит в α и параллельна прямой a, которая лежит в α. Что верно для c?",
+        "options": [
+          "c параллельна α",
+          "c лежит в α",
+          "c перпендикулярна α",
+          "c пересекает α"
+        ],
+        "correct": 0,
+        "explanation": "Это признак параллельности прямой и плоскости."
+      },
+      {
+        "prompt": "Точка M лежит в α, а точка N не лежит в α. Где прямая MN пересекает α?",
+        "options": [
+          "В точке N",
+          "В середине MN",
+          "Нигде",
+          "В точке M"
+        ],
+        "correct": 3,
+        "explanation": "M — общая точка. Второй точки нет: иначе MN и N лежали бы в α."
+      },
+      {
+        "prompt": "В кубе ABCDA₁B₁C₁D₁ какая прямая параллельна плоскости ABCD?",
+        "options": [
+          "AB",
+          "B₁C₁",
+          "AA₁",
+          "A₁C"
+        ],
+        "correct": 1,
+        "explanation": "B₁C₁ не лежит в ABCD и параллельна BC. AB лежит в плоскости, а AA₁ и A₁C пересекают её."
+      }
+    ]
+  },
+  {
+    "id": "space-parallel-planes",
+    "section": "stereometry",
+    "title": "Параллельные плоскости",
+    "summary": "Проверь два направления.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"Две параллельные плоскости α и β и секущая их плоскость γ. Следы секущей на α и β параллельны.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><polygon points=\"30,63.1 266.5,63.1 317.5,24.1 81,24.1\" fill=\"#e0ebfc\" fill-opacity=\"0.9\" stroke=\"#315ba6\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"59.85\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">β<\/text><polygon points=\"79.88,133.14 278.54,133.14 278.54,8.4 79.88,8.4\" fill=\"#f5dce5\" fill-opacity=\"0.55\" stroke=\"#98506b\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><line x1=\"79.88\" y1=\"122.64\" x2=\"278.54\" y2=\"122.64\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"79.88\" y1=\"40.74\" x2=\"278.54\" y2=\"40.74\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><text x=\"257.04\" y=\"19.32\" fill=\"#98506b\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">γ<\/text><\/svg>",
+    "rules": [
+      "Разные плоскости параллельны, если у них нет общих точек.",
+      "Две пересекающиеся прямые одной плоскости соответственно параллельны двум пересекающимся прямым другой ⇒ плоскости параллельны.",
+      "Следы одной секущей плоскости на двух параллельных плоскостях параллельны."
+    ],
+    "questions": [
+      {
+        "prompt": "Плоскость γ пересекает две параллельные плоскости α и β. Как расположены линии пересечения?",
+        "options": [
+          "Скрещиваются",
+          "Параллельны",
+          "Совпадают",
+          "Пересекаются"
+        ],
+        "correct": 1,
+        "explanation": "Обе линии лежат в γ и не имеют общих точек."
+      },
+      {
+        "prompt": "Параллельны ли обязательно две разные плоскости, если в них есть по одной параллельной прямой?",
+        "options": [
+          "Да, всегда",
+          "Да, если прямые не совпадают",
+          "Нет, плоскости обязательно пересекаются",
+          "Нет, одной пары параллельных прямых недостаточно"
+        ],
+        "correct": 3,
+        "explanation": "В кубе плоскости ABC и ABB₁ пересекаются по AB, хотя CD ∥ A₁B₁."
+      },
+      {
+        "prompt": "Какая плоскость в кубе ABCDA₁B₁C₁D₁ параллельна плоскости ABC?",
+        "options": [
+          "A₁B₁C₁",
+          "ABB₁",
+          "BCC₁",
+          "AA₁C"
+        ],
+        "correct": 0,
+        "explanation": "Противоположные основания куба лежат в параллельных плоскостях."
+      },
+      {
+        "prompt": "Параллельные прямые пересекают плоскости α ∥ β в точках A, B и C, D соответственно (A, C ∈ α). Если AB = 7, чему равно CD?",
+        "options": [
+          "3,5",
+          "14",
+          "7",
+          "Определить нельзя"
+        ],
+        "correct": 2,
+        "explanation": "Отрезки между параллельными плоскостями на параллельных прямых равны: ABDC — параллелограмм."
+      }
+    ]
+  },
+  {
+    "id": "space-perp-line-plane",
+    "section": "stereometry",
+    "title": "Перпендикуляр к плоскости",
+    "summary": "Проверь два пересекающихся направления.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"Прямая OH перпендикулярна плоскости α. Прямые a и b лежат в α и пересекаются в H.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><line x1=\"89.89\" y1=\"124.85\" x2=\"254.15\" y2=\"124.85\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"131\" y1=\"141.75\" x2=\"176.05\" y2=\"107.3\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"153.1\" y1=\"124.85\" x2=\"153.1\" y2=\"19.85\" stroke=\"#98506b\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polyline points=\"153.1,116.85 161.1,116.85 161.1,124.85\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.4\"/><polyline points=\"153.1,114.85 161.044,108.775 161.044,118.775\" fill=\"none\" stroke=\"#315ba6\" stroke-width=\"1.4\"/><circle cx=\"153.1\" cy=\"124.85\" r=\"2.8\" fill=\"#19394c\"/><text x=\"161.1\" y=\"140.85\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">H<\/text><circle cx=\"153.1\" cy=\"19.85\" r=\"2.8\" fill=\"#19394c\"/><text x=\"158.1\" y=\"14.85\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">O<\/text><text x=\"266\" y=\"120\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">a<\/text><text x=\"182\" y=\"106\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">b<\/text><\/svg>",
+    "rules": [
+      "Чтобы доказать u ⟂ α, достаточно u ⟂ a и u ⟂ b, где a и b лежат в α и пересекаются.",
+      "Перпендикуляр к плоскости образует прямой угол с любой прямой в этой плоскости.",
+      "Прямая, параллельная перпендикуляру к плоскости, тоже ей перпендикулярна."
+    ],
+    "questions": [
+      {
+        "prompt": "Прямая OH перпендикулярна двум разным прямым a и b, пересекающимся в плоскости α. Каков угол между OH и α?",
+        "options": [
+          "0°",
+          "45°",
+          "60°",
+          "90°"
+        ],
+        "correct": 3,
+        "explanation": "Сработал признак перпендикулярности прямой и плоскости."
+      },
+      {
+        "prompt": "Достаточно ли знать, что u перпендикулярна одной прямой a в плоскости α, чтобы заключить u ⟂ α?",
+        "options": [
+          "Нет",
+          "Да, всегда",
+          "Да, если u пересекает a",
+          "Да, если u не лежит в α"
+        ],
+        "correct": 0,
+        "explanation": "Внутри самой плоскости тоже можно провести u перпендикулярно a."
+      },
+      {
+        "prompt": "В кубе ABCDA₁B₁C₁D₁ какая прямая перпендикулярна плоскости ABCD?",
+        "options": [
+          "AC",
+          "A₁B₁",
+          "DD₁",
+          "A₁C"
+        ],
+        "correct": 2,
+        "explanation": "DD₁ перпендикулярна пересекающимся рёбрам DA и DC."
+      },
+      {
+        "prompt": "В кубе AA₁ ⟂ ABCD, а AA₁ ∥ BB₁. Чему равен угол между BB₁ и диагональю AC?",
+        "options": [
+          "45°",
+          "90°",
+          "60°",
+          "0°"
+        ],
+        "correct": 1,
+        "explanation": "BB₁ тоже перпендикулярна плоскости ABCD, поэтому направления BB₁ и AC образуют 90°, даже без общей точки."
+      }
+    ]
+  },
+  {
+    "id": "space-projections",
+    "section": "stereometry",
+    "title": "Проекции и наклонные",
+    "summary": "Собери прямоугольный треугольник.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"PH — перпендикуляр к плоскости α, PA — наклонная, HA — её ортогональная проекция.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><line x1=\"140.3\" y1=\"131.35\" x2=\"140.3\" y2=\"36.85\" stroke=\"#98506b\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"140.3\" y1=\"131.35\" x2=\"219.85\" y2=\"131.35\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polyline points=\"140.3,124.35 147.3,124.35 147.3,131.35\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"1.4\"/><line x1=\"140.3\" y1=\"36.85\" x2=\"219.85\" y2=\"131.35\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><circle cx=\"140.3\" cy=\"36.85\" r=\"2.8\" fill=\"#315ba6\"/><text x=\"144.3\" y=\"31.85\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">P<\/text><circle cx=\"219.85\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"225.85\" y=\"147.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">A<\/text><circle cx=\"140.3\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"123.3\" y=\"145.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">H<\/text><\/svg>",
+    "rules": [
+      "PH ⟂ α, A ∈ α и A ≠ H: PA — наклонная, HA — её ортогональная проекция.",
+      "В треугольнике PHA выполняется PA² = PH² + HA².",
+      "При общем начале P большей наклонной отвечает большая проекция."
+    ],
+    "questions": [
+      {
+        "prompt": "PH ⟂ α, H, A ∈ α, A ≠ H. Что является проекцией отрезка PA на α?",
+        "options": [
+          "PH",
+          "HA",
+          "PA",
+          "Точка H"
+        ],
+        "correct": 1,
+        "explanation": "P проецируется в H, а точка A остаётся на месте."
+      },
+      {
+        "prompt": "Наклонная PA = 13, её проекция HA = 12. Найди длину перпендикуляра PH.",
+        "options": [
+          "5",
+          "1",
+          "12",
+          "25"
+        ],
+        "correct": 0,
+        "explanation": "PH = √(13² − 12²) = 5."
+      },
+      {
+        "prompt": "Из одной точки проведены две наклонные к плоскости: PA = 10 и PB = 15. Какая проекция длиннее?",
+        "options": [
+          "HA",
+          "Одинаковые",
+          "Определить нельзя",
+          "HB"
+        ],
+        "correct": 3,
+        "explanation": "Высота PH одна и та же. По Пифагору большей наклонной соответствует большая проекция."
+      },
+      {
+        "prompt": "Отрезок PA перпендикулярен плоскости α, A ∈ α. Что является проекцией всего PA на α?",
+        "options": [
+          "Отрезок PA",
+          "Прямая через A",
+          "Точка A",
+          "Любой отрезок в α"
+        ],
+        "correct": 2,
+        "explanation": "Каждая точка PA проецируется в одно и то же основание A."
+      }
+    ]
+  },
+  {
+    "id": "space-three-perpendiculars",
+    "section": "stereometry",
+    "title": "Теорема о трёх перпендикулярах",
+    "summary": "Замени наклонную её проекцией.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"PH перпендикулярен плоскости α. Прямая b проходит через A и перпендикулярна проекции HA.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><line x1=\"205.4\" y1=\"142.4\" x2=\"250.45\" y2=\"107.95\" stroke=\"#19394c\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polyline points=\"211.85,131.35 218.205,126.49 226.205,126.49\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.4\"/><text x=\"251.3\" y=\"107.3\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">b<\/text><line x1=\"140.3\" y1=\"131.35\" x2=\"140.3\" y2=\"36.85\" stroke=\"#98506b\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"140.3\" y1=\"131.35\" x2=\"219.85\" y2=\"131.35\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polyline points=\"140.3,124.35 147.3,124.35 147.3,131.35\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"1.4\"/><line x1=\"140.3\" y1=\"36.85\" x2=\"219.85\" y2=\"131.35\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><circle cx=\"140.3\" cy=\"36.85\" r=\"2.8\" fill=\"#315ba6\"/><text x=\"144.3\" y=\"31.85\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">P<\/text><circle cx=\"219.85\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"225.85\" y=\"147.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">A<\/text><circle cx=\"140.3\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"123.3\" y=\"145.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">H<\/text><\/svg>",
+    "rules": [
+      "PH ⟂ α, PA — наклонная, HA — её проекция. Прямая b в α проходит через A.",
+      "Тогда b ⟂ HA ⇔ b ⟂ PA."
+    ],
+    "questions": [
+      {
+        "prompt": "PH ⟂ α, PA — наклонная. Прямая b в α проходит через A и перпендикулярна проекции HA. Что верно?",
+        "options": [
+          "b ∥ PA",
+          "b совпадает с PA",
+          "b ⟂ PA",
+          "b ∥ PH"
+        ],
+        "correct": 2,
+        "explanation": "По теореме о трёх перпендикулярах b перпендикулярна наклонной PA."
+      },
+      {
+        "prompt": "PH ⟂ α, PA — наклонная. Прямая b в α проходит через A и перпендикулярна PA. Чему равен угол между b и HA?",
+        "options": [
+          "90°",
+          "60°",
+          "45°",
+          "0°"
+        ],
+        "correct": 0,
+        "explanation": "По обратной теореме b перпендикулярна проекции HA."
+      },
+      {
+        "prompt": "KLMN — прямоугольник, PK перпендикулярен его плоскости. Какая сторона перпендикулярна наклонной PL в точке L?",
+        "options": [
+          "KN",
+          "KL",
+          "MN",
+          "LM"
+        ],
+        "correct": 3,
+        "explanation": "KL — проекция PL. В прямоугольнике LM ⟂ KL, поэтому LM ⟂ PL."
+      },
+      {
+        "prompt": "PH ⟂ плоскости HAB, HA ⟂ AB. Если PA = 5 и AB = 12, чему равно PB?",
+        "options": [
+          "17",
+          "13",
+          "7",
+          "12"
+        ],
+        "correct": 1,
+        "explanation": "AB ⟂ PA по теореме о трёх перпендикулярах. PB = √(5² + 12²) = 13."
+      }
+    ]
+  },
+  {
+    "id": "space-angles",
+    "section": "stereometry",
+    "title": "Углы в пространстве",
+    "summary": "Строй угол по проекции или направлению.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"Угол между наклонной AP и плоскостью α показан между отрезком AP и его проекцией AH.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><line x1=\"140.3\" y1=\"131.35\" x2=\"140.3\" y2=\"36.85\" stroke=\"#98506b\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"140.3\" y1=\"131.35\" x2=\"219.85\" y2=\"131.35\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polyline points=\"140.3,123.35 148.3,123.35 148.3,131.35\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"1.4\"/><line x1=\"140.3\" y1=\"36.85\" x2=\"219.85\" y2=\"131.35\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><path d=\"M197 131 A22 22 0 0 1 205 113\" stroke=\"#98506b\" stroke-width=\"2.2\" fill=\"none\"/><circle cx=\"140.3\" cy=\"36.85\" r=\"2.8\" fill=\"#19394c\"/><text x=\"145.3\" y=\"31.85\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">P<\/text><circle cx=\"219.85\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"226.85\" y=\"146.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">A<\/text><circle cx=\"140.3\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"123.3\" y=\"145.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">H<\/text><text x=\"178\" y=\"122\" fill=\"#98506b\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">φ<\/text><\/svg>",
+    "rules": [
+      "Угол между прямыми — меньший угол между их направлениями (от 0° до 90°).",
+      "Скрещивающиеся прямые сравнивают по параллельным им направлениям, проведённым через одну точку.",
+      "Угол наклонной с плоскостью — угол между наклонной и проекцией. Для параллельной прямой он 0°, для перпендикуляра — 90°."
+    ],
+    "questions": [
+      {
+        "prompt": "PH ⟂ α. Точки A и H различны и лежат в α. Какой угол показывает наклон PA к α?",
+        "options": [
+          "∠APH",
+          "∠PHA",
+          "180° − ∠PAH",
+          "∠PAH"
+        ],
+        "correct": 3,
+        "explanation": "HA — проекция PA, поэтому угол берём при A."
+      },
+      {
+        "prompt": "Наклонная PA = 13, перпендикуляр PH = 5. Чему равен синус угла между PA и плоскостью?",
+        "options": [
+          "5/12",
+          "5/13",
+          "12/13",
+          "13/5"
+        ],
+        "correct": 1,
+        "explanation": "В прямоугольном треугольнике PH — противолежащий катет, PA — гипотенуза."
+      },
+      {
+        "prompt": "Чему равен угол между скрещивающимися прямыми AB и DD₁ в кубе ABCDA₁B₁C₁D₁?",
+        "options": [
+          "90°",
+          "60°",
+          "45°",
+          "0°"
+        ],
+        "correct": 0,
+        "explanation": "DD₁ ∥ AA₁, а AA₁ ⟂ AB. Угол направлений — 90°."
+      },
+      {
+        "prompt": "В кубе ABCDA₁B₁C₁D₁ найди тангенс угла между A₁C и плоскостью ABCD.",
+        "options": [
+          "√2",
+          "1",
+          "1/√2",
+          "1/2"
+        ],
+        "correct": 2,
+        "explanation": "Проекция A₁C — диагональ AC. Отношение AA₁ / AC равно a / (a√2) = 1/√2."
+      }
+    ]
+  },
+  {
+    "id": "space-dihedral",
+    "section": "stereometry",
+    "title": "Двугранный угол и перпендикулярность плоскостей",
+    "summary": "Проведи сечение поперёк ребра.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"Две полуплоскости имеют общее ребро ℓ. Лучи OU и OV перпендикулярны ребру и образуют линейный угол.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"64,112 281,112 218,148 16,148\" fill=\"#d6efeb\" fill-opacity=\"0.8\" stroke=\"#00716a\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><polygon points=\"64,112 281,112 225,51 13,51\" fill=\"#e0ebfc\" fill-opacity=\"0.87\" stroke=\"#315ba6\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><line x1=\"46\" y1=\"112\" x2=\"259\" y2=\"112\" stroke=\"#19394c\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><text x=\"275\" y=\"109\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">ℓ<\/text><line x1=\"154\" y1=\"112\" x2=\"98\" y2=\"143\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"154\" y1=\"112\" x2=\"105\" y2=\"59\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polyline points=\"162,112 155.001,115.875 147.001,115.875\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.4\"/><polyline points=\"162,112 156.569,106.126 148.569,106.126\" fill=\"none\" stroke=\"#315ba6\" stroke-width=\"1.4\"/><path d=\"M135 92 A28 28 0 0 0 130 126\" stroke=\"#98506b\" stroke-width=\"2.2\" fill=\"none\"/><circle cx=\"154\" cy=\"112\" r=\"2.8\" fill=\"#19394c\"/><text x=\"161\" y=\"128\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">O<\/text><circle cx=\"98\" cy=\"143\" r=\"2.8\" fill=\"#19394c\"/><text x=\"83\" y=\"143\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">U<\/text><circle cx=\"105\" cy=\"59\" r=\"2.8\" fill=\"#19394c\"/><text x=\"95\" y=\"50\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">V<\/text><\/svg>",
+    "rules": [
+      "Двугранный угол ограничен двумя полуплоскостями с общим ребром.",
+      "Линейный угол: два луча в гранях из одной точки ребра, оба перпендикулярны ребру.",
+      "Плоскости перпендикулярны, если образуют прямой двугранный угол. Если одна содержит перпендикуляр к другой, они перпендикулярны."
+    ],
+    "questions": [
+      {
+        "prompt": "Лучи OU и OV лежат в гранях двугранного угла и перпендикулярны его ребру в точке O. Какой угол линейный?",
+        "options": [
+          "∠UOV",
+          "Угол UO с ребром",
+          "Угол VO с ребром",
+          "Любой угол между прямыми в гранях"
+        ],
+        "correct": 0,
+        "explanation": "Оба луча выходят из O и перпендикулярны ребру."
+      },
+      {
+        "prompt": "Если построить линейный угол в другой точке того же ребра, как изменится его величина?",
+        "options": [
+          "Уменьшится",
+          "Увеличится",
+          "Не изменится",
+          "Зависит от точки"
+        ],
+        "correct": 2,
+        "explanation": "Новые лучи соответственно параллельны прежним и направлены в те же полуплоскости."
+      },
+      {
+        "prompt": "Какие плоскости куба ABCDA₁B₁C₁D₁ заведомо перпендикулярны?",
+        "options": [
+          "ABC и A₁B₁C₁",
+          "ABC и ABB₁",
+          "ABB₁ и DCC₁",
+          "ABC и ACD"
+        ],
+        "correct": 1,
+        "explanation": "ABB₁ содержит AA₁, перпендикулярную плоскости ABC."
+      },
+      {
+        "prompt": "Линейный угол одной пары полуплоскостей равен 120°. Чему равен меньший угол между их плоскостями?",
+        "options": [
+          "90°",
+          "120°",
+          "30°",
+          "60°"
+        ],
+        "correct": 3,
+        "explanation": "Линейные углы смежной пары полуплоскостей дополняют друг друга до 180°. Меньший: 60°."
+      }
+    ]
+  },
+  {
+    "id": "space-distances",
+    "section": "stereometry",
+    "title": "Расстояния в пространстве",
+    "summary": "Строй кратчайший отрезок.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 170\" width=\"360\" height=\"170\" role=\"img\" aria-label=\"PH — перпендикуляр к α. HK перпендикулярен ℓ в плоскости α. PK перпендикулярен ℓ в точке K.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"168\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"30,145 266.5,145 317.5,106 81,106\" fill=\"#d6efeb\" fill-opacity=\"1\" stroke=\"#698691\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><text x=\"39.84\" y=\"141.75\" fill=\"#00716a\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">α<\/text><line x1=\"185.71\" y1=\"142.66\" x2=\"231.1\" y2=\"107.95\" stroke=\"#19394c\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"140.3\" y1=\"131.35\" x2=\"140.3\" y2=\"36.85\" stroke=\"#98506b\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"140.3\" y1=\"131.35\" x2=\"200.5\" y2=\"131.35\" stroke=\"#00716a\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><line x1=\"140.3\" y1=\"36.85\" x2=\"200.5\" y2=\"131.35\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\"/><polyline points=\"140.3,124.35 147.3,124.35 147.3,131.35\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"1.4\"/><polyline points=\"193.5,131.35 199.061,127.098 206.061,127.098\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"1.4\"/><circle cx=\"140.3\" cy=\"36.85\" r=\"2.8\" fill=\"#19394c\"/><text x=\"144.3\" y=\"30.85\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">P<\/text><circle cx=\"140.3\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"123.3\" y=\"146.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">H<\/text><circle cx=\"200.5\" cy=\"131.35\" r=\"2.8\" fill=\"#19394c\"/><text x=\"207.5\" y=\"146.35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">K<\/text><text x=\"231.95\" y=\"107.3\" fill=\"#19394c\" font-size=\"14\" font-weight=\"680\" paint-order=\"stroke\" stroke=\"#f3faf9\" stroke-width=\"2.5\" stroke-linejoin=\"round\">ℓ<\/text><\/svg>",
+    "rules": [
+      "До прямой или плоскости расстояние измеряют по перпендикуляру.",
+      "Для параллельных прямой и плоскости, а также двух параллельных плоскостей, можно взять любую точку первого объекта.",
+      "Расстояние между скрещивающимися прямыми — длина их общего перпендикуляра."
+    ],
+    "questions": [
+      {
+        "prompt": "PH — перпендикуляр к α. PH = 6, наклонная PA = 10. Чему равно расстояние от P до α?",
+        "options": [
+          "Числу 10",
+          "Числу 8",
+          "Числу 6",
+          "Числу 4"
+        ],
+        "correct": 2,
+        "explanation": "Расстояние до плоскости — длина PH."
+      },
+      {
+        "prompt": "PH ⟂ α, ℓ лежит в α, HK ⟂ ℓ. Если PH = 6, HK = 8, какое расстояние от P до ℓ?",
+        "options": [
+          "10",
+          "14",
+          "8",
+          "2"
+        ],
+        "correct": 0,
+        "explanation": "PK ⟂ ℓ по теореме о трёх перпендикулярах. PK = √(6² + 8²) = 10."
+      },
+      {
+        "prompt": "В кубе с ребром 5 чему равны расстояние от прямой A₁B₁ до плоскости ABCD и расстояние между основаниями?",
+        "options": [
+          "0 и 5",
+          "5√2 и 5",
+          "5 и 0",
+          "5 и 5"
+        ],
+        "correct": 3,
+        "explanation": "В обоих случаях искомое расстояние равно длине AA₁."
+      },
+      {
+        "prompt": "Какой отрезок в кубе ABCDA₁B₁C₁D₁ является общим перпендикуляром к прямым AB и DD₁?",
+        "options": [
+          "CD",
+          "AD",
+          "AA₁",
+          "BD"
+        ],
+        "correct": 1,
+        "explanation": "AD имеет концы на этих прямых. Он перпендикулярен AB в A и DD₁ в D."
+      }
+    ]
+  },
+  {
+    "id": "solids-prism",
+    "section": "stereometry",
+    "title": "Призма: рёбра, высота, объём",
+    "summary": "Сначала найди два одинаковых основания.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Прямая треугольная призма. ABC и A₁B₁C₁ — основания; AA₁ — боковое ребро. Угол ABC прямой.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"66,63 219,63 284,24\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"#dcefed\" stroke-linejoin=\"round\"/><line x1=\"66\" y1=\"134\" x2=\"66\" y2=\"63\" stroke=\"#00716a\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><line x1=\"219\" y1=\"134\" x2=\"219\" y2=\"63\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"284\" y1=\"95\" x2=\"284\" y2=\"24\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"66\" y1=\"134\" x2=\"219\" y2=\"134\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"219\" y1=\"134\" x2=\"284\" y2=\"95\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"284\" y1=\"95\" x2=\"66\" y2=\"134\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><path d=\"M 206 134 l 12 -7 l 13 0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.5\"/><text x=\"51\" y=\"151\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A<\/text><text x=\"214\" y=\"152\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">B<\/text><text x=\"290\" y=\"100\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">C<\/text><text x=\"43\" y=\"62\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A₁<\/text><text x=\"222\" y=\"68\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">B₁<\/text><text x=\"291\" y=\"29\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">C₁<\/text><text x=\"48\" y=\"105\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">h<\/text><\/svg>",
+    "rules": [
+      "Основания призмы равны и параллельны; боковые грани — параллелограммы.",
+      "В прямой призме боковые рёбра перпендикулярны основаниям: ребро равно высоте h.",
+      "Для прямой призмы Sбок = Pосн · h. Для любой призмы V = Sосн · h."
+    ],
+    "questions": [
+      {
+        "prompt": "Какая грань — основание призмы на рисунке?",
+        "options": [
+          "ABB₁A₁",
+          "BCC₁B₁",
+          "A₁B₁C₁",
+          "ACC₁A₁"
+        ],
+        "correct": 2,
+        "explanation": "У призмы два равных треугольных основания. Остальные три грани боковые."
+      },
+      {
+        "prompt": "В прямой призме AB = 4, BC = 3, ∠ABC = 90°, AA₁ = 7. Найди объём.",
+        "options": [
+          "42",
+          "84",
+          "28",
+          "21"
+        ],
+        "correct": 0,
+        "explanation": "Площадь ABC: 4 · 3 / 2 = 6. Умножаем её на высоту 7."
+      },
+      {
+        "prompt": "У той же формы AB = 4, BC = 3, ∠ABC = 90°, AA₁ = 7. Найди площадь боковой поверхности.",
+        "options": [
+          "42",
+          "70",
+          "96",
+          "84"
+        ],
+        "correct": 3,
+        "explanation": "AC = 5 по Пифагору; Pосн = 3 + 4 + 5 = 12. Тогда Sбок = 12 · 7."
+      },
+      {
+        "prompt": "Призма наклонная. Что надо умножить на площадь основания для объёма?",
+        "options": [
+          "Длину любого бокового ребра",
+          "Расстояние между плоскостями оснований",
+          "Длину диагонали",
+          "Периметр основания"
+        ],
+        "correct": 1,
+        "explanation": "Высота — перпендикулярное расстояние между основаниями. Боковое ребро наклонной призмы не является высотой."
+      }
+    ]
+  },
+  {
+    "id": "solids-box",
+    "section": "stereometry",
+    "title": "Параллелепипед и куб",
+    "summary": "Не путай диагональ грани и диагональ тела.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Прямоугольный параллелепипед. AC — диагональ основания, AC₁ — диагональ тела. CC₁ — высота.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"65,64 216,64 286,22 135,22\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"#edf6f5\" stroke-linejoin=\"round\"/><line x1=\"65\" y1=\"134\" x2=\"216\" y2=\"134\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"216\" y1=\"134\" x2=\"286\" y2=\"92\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"286\" y1=\"92\" x2=\"286\" y2=\"22\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"216\" y1=\"134\" x2=\"216\" y2=\"64\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"65\" y1=\"134\" x2=\"65\" y2=\"64\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"65\" y1=\"134\" x2=\"135\" y2=\"92\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"135\" y1=\"92\" x2=\"286\" y2=\"92\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"135\" y1=\"92\" x2=\"135\" y2=\"22\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"65\" y1=\"134\" x2=\"286\" y2=\"92\" stroke=\"#315ba6\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"65\" y1=\"134\" x2=\"286\" y2=\"22\" stroke=\"#00716a\" stroke-width=\"2.9\" stroke-linecap=\"round\"/><circle cx=\"286\" cy=\"92\" r=\"2.7\" fill=\"#315ba6\"/><circle cx=\"286\" cy=\"22\" r=\"2.7\" fill=\"#00716a\"/><text x=\"50\" y=\"149\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A<\/text><text x=\"217\" y=\"151\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">B<\/text><text x=\"294\" y=\"98\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">C<\/text><text x=\"139\" y=\"106\" fill=\"#587386\" font-weight=\"650\" font-size=\"14\">D<\/text><text x=\"42\" y=\"68\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A₁<\/text><text x=\"220\" y=\"70\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">B₁<\/text><text x=\"293\" y=\"24\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">C₁<\/text><text x=\"115\" y=\"19\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">D₁<\/text><\/svg>",
+    "rules": [
+      "У прямоугольного параллелепипеда все грани прямоугольники. У куба — равные квадраты.",
+      "Диагональ тела: d² = a² + b² + c². Для куба d = a√3.",
+      "Sполн = 2(ab + bc + ac), V = abc. У куба Sполн = 6a², V = a³."
+    ],
+    "questions": [
+      {
+        "prompt": "Какой отрезок на рисунке — диагональ тела?",
+        "options": [
+          "AB",
+          "AC₁",
+          "AC",
+          "BC₁"
+        ],
+        "correct": 1,
+        "explanation": "A и C₁ не принадлежат одной грани. AC и BC₁ — диагонали отдельных граней."
+      },
+      {
+        "prompt": "Рёбра прямоугольного параллелепипеда равны 3, 4 и 12. Найди диагональ тела.",
+        "options": [
+          "5",
+          "12",
+          "13",
+          "19"
+        ],
+        "correct": 2,
+        "explanation": "Диагональ основания с катетами 3 и 4 равна 5. Тогда d² = 5² + 12² = 169."
+      },
+      {
+        "prompt": "Ребро куба равно 4. Чему равна площадь всей поверхности?",
+        "options": [
+          "64",
+          "24",
+          "48",
+          "96"
+        ],
+        "correct": 3,
+        "explanation": "Граней шесть. Площадь каждой 4² = 16."
+      },
+      {
+        "prompt": "Измерения прямоугольного параллелепипеда равны 2, 5 и 7. Чему равен его объём?",
+        "options": [
+          "70",
+          "59",
+          "28",
+          "118"
+        ],
+        "correct": 0,
+        "explanation": "Объём — произведение трёх размеров: 2 · 5 · 7."
+      }
+    ]
+  },
+  {
+    "id": "solids-pyramid",
+    "section": "stereometry",
+    "title": "Пирамида: высота и апофема",
+    "summary": "Высота тела и высота боковой грани — не одно и то же.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Правильная четырёхугольная пирамида. S — вершина, O — центр основания, M — середина AB. SO — высота тела, SM — апофема.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"64,135 226,135 175,24\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"#dcefed\" stroke-linejoin=\"round\"/><line x1=\"226\" y1=\"135\" x2=\"286\" y2=\"94\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"286\" y1=\"94\" x2=\"175\" y2=\"24\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"286\" y1=\"94\" x2=\"124\" y2=\"94\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"124\" y1=\"94\" x2=\"64\" y2=\"135\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"124\" y1=\"94\" x2=\"175\" y2=\"24\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"175\" y1=\"24\" x2=\"175\" y2=\"114.5\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"175\" y1=\"114.5\" x2=\"145\" y2=\"135\" stroke=\"#315ba6\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"175\" y1=\"24\" x2=\"145\" y2=\"135\" stroke=\"#00716a\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><path d=\"M 155 135 l 3 -11 l -10 0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.5\"/><circle cx=\"175\" cy=\"114.5\" r=\"2.7\" fill=\"#315ba6\"/><circle cx=\"145\" cy=\"135\" r=\"2.7\" fill=\"#00716a\"/><text x=\"168\" y=\"18\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">S<\/text><text x=\"47\" y=\"149\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A<\/text><text x=\"227\" y=\"151\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">B<\/text><text x=\"291\" y=\"99\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">C<\/text><text x=\"113\" y=\"108\" fill=\"#587386\" font-weight=\"650\" font-size=\"14\">D<\/text><text x=\"181\" y=\"116\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">O<\/text><text x=\"137\" y=\"154\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">M<\/text><\/svg>",
+    "rules": [
+      "В правильной пирамиде основание — правильный многоугольник, вершина над его центром.",
+      "Апофема l — высота боковой грани правильной пирамиды. Sбок = Pосн · l / 2.",
+      "Объём любой пирамиды: V = Sосн · h / 3."
+    ],
+    "questions": [
+      {
+        "prompt": "Какой отрезок на рисунке — апофема правильной пирамиды?",
+        "options": [
+          "SO",
+          "SA",
+          "SM",
+          "OM"
+        ],
+        "correct": 2,
+        "explanation": "SM лежит в боковой грани SAB и перпендикулярен стороне AB в её середине."
+      },
+      {
+        "prompt": "Сторона квадратного основания 6, высота пирамиды 4. Найди объём.",
+        "options": [
+          "24",
+          "48",
+          "72",
+          "144"
+        ],
+        "correct": 1,
+        "explanation": "Площадь основания 36. Объём равен 36 · 4 / 3."
+      },
+      {
+        "prompt": "Сторона квадратного основания 6, апофема 5. Найди площадь боковой поверхности.",
+        "options": [
+          "15",
+          "30",
+          "120",
+          "60"
+        ],
+        "correct": 3,
+        "explanation": "Периметр равен 24. Половина произведения 24 · 5 равна 60."
+      },
+      {
+        "prompt": "Правильная пирамида: AB = 6, SM = 5. Найди высоту SO.",
+        "options": [
+          "4",
+          "3",
+          "5",
+          "√34"
+        ],
+        "correct": 0,
+        "explanation": "OM — половина стороны основания: 3. В прямоугольном треугольнике SOM получаем SO² = 25 − 9."
+      }
+    ]
+  },
+  {
+    "id": "solids-sections",
+    "section": "stereometry",
+    "title": "Сечения многогранников",
+    "summary": "Соедини точки на одной грани.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Куб с выделенным наклонным сечением ABC₁D₁. У сечения стороны AB и BC₁.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"65,64 216,64 286,22 135,22\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"#edf6f5\" stroke-linejoin=\"round\"/><polygon points=\"65,134 216,134 286,22 135,22\" stroke=\"#00716a\" stroke-width=\"2.4\" fill=\"#cbe8e2\" stroke-linejoin=\"round\"/><line x1=\"65\" y1=\"134\" x2=\"216\" y2=\"134\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"216\" y1=\"134\" x2=\"286\" y2=\"92\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"286\" y1=\"92\" x2=\"286\" y2=\"22\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"216\" y1=\"134\" x2=\"216\" y2=\"64\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"65\" y1=\"134\" x2=\"65\" y2=\"64\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"65\" y1=\"134\" x2=\"135\" y2=\"92\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"135\" y1=\"92\" x2=\"286\" y2=\"92\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"135\" y1=\"92\" x2=\"135\" y2=\"22\" stroke=\"#587386\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"216\" y1=\"134\" x2=\"286\" y2=\"22\" stroke=\"#00716a\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><line x1=\"65\" y1=\"134\" x2=\"135\" y2=\"22\" stroke=\"#00716a\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><line x1=\"135\" y1=\"22\" x2=\"286\" y2=\"22\" stroke=\"#00716a\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><text x=\"50\" y=\"149\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A<\/text><text x=\"217\" y=\"151\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">B<\/text><text x=\"294\" y=\"98\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">C<\/text><text x=\"139\" y=\"106\" fill=\"#587386\" font-weight=\"650\" font-size=\"14\">D<\/text><text x=\"42\" y=\"68\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A₁<\/text><text x=\"220\" y=\"70\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">B₁<\/text><text x=\"293\" y=\"24\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">C₁<\/text><text x=\"115\" y=\"19\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">D₁<\/text><\/svg>",
+    "rules": [
+      "Сечение многогранника — часть секущей плоскости внутри тела.",
+      "Две точки на одной грани дают отрезок сечения на этой грани.",
+      "Сечение призмы плоскостью, параллельной основаниям и проходящей внутри неё, равно основанию.",
+      "Сечение пирамиды плоскостью, параллельной основанию и проходящей внутри неё, подобно основанию."
+    ],
+    "questions": [
+      {
+        "prompt": "Куб рассекли плоскостью через A, B и C₁. Какая ещё вершина в сечении?",
+        "options": [
+          "A₁",
+          "C",
+          "D",
+          "D₁"
+        ],
+        "correct": 3,
+        "explanation": "На верхней грани линия сечения через C₁ параллельна AB. Она проходит через D₁."
+      },
+      {
+        "prompt": "Ребро куба равно 4. Найди площадь прямоугольного сечения ABC₁D₁.",
+        "options": [
+          "16",
+          "16√2",
+          "8√2",
+          "32"
+        ],
+        "correct": 1,
+        "explanation": "AB = 4; BC₁ — диагональ квадратной грани и равна 4√2. Их произведение — площадь."
+      },
+      {
+        "prompt": "Куб рассекли плоскостью, параллельной основанию и проходящей через центр куба. Что в сечении?",
+        "options": [
+          "Квадрат, равный грани куба",
+          "Прямоугольник с диагональю ребра",
+          "Равносторонний треугольник",
+          "Ромб с неравными диагоналями"
+        ],
+        "correct": 0,
+        "explanation": "Плоскость пересекает четыре вертикальных ребра на равной высоте. Получается копия основания."
+      },
+      {
+        "prompt": "Пирамиду пересекли параллельно основанию на половине высоты. Площадь основания 36. Найди площадь сечения.",
+        "options": [
+          "18",
+          "6",
+          "9",
+          "3"
+        ],
+        "correct": 2,
+        "explanation": "Линейные размеры сечения вдвое меньше. Площадь уменьшилась в 2² = 4 раза."
+      }
+    ]
+  },
+  {
+    "id": "solids-cylinder",
+    "section": "stereometry",
+    "title": "Цилиндр и осевое сечение",
+    "summary": "Осевое сечение превращает тело в прямоугольник.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Прямой круговой цилиндр, выделено осевое сечение. Центры оснований O и O₁; R — радиус, h — высота.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"96,41 264,41 264,128 96,128\" stroke=\"#00716a\" stroke-width=\"1.8\" fill=\"#d7efe9\" stroke-linejoin=\"round\"/><ellipse cx=\"180\" cy=\"41\" rx=\"84\" ry=\"17\" stroke=\"#19394c\" fill=\"#edf6f5\" stroke-width=\"2\"/><line x1=\"96\" y1=\"41\" x2=\"264\" y2=\"41\" stroke=\"#00716a\" stroke-width=\"2\" stroke-linecap=\"round\"/><path d=\"M 96 128 A 84 17 0 0 1 264 128\" stroke=\"#587386\" stroke-width=\"2\" fill=\"none\" stroke-dasharray=\"5 4\"/><path d=\"M 96 128 A 84 17 0 0 0 264 128\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"none\"/><line x1=\"96\" y1=\"41\" x2=\"96\" y2=\"128\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"264\" y1=\"41\" x2=\"264\" y2=\"128\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"180\" y1=\"41\" x2=\"180\" y2=\"128\" stroke=\"#315ba6\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"180\" y1=\"128\" x2=\"264\" y2=\"128\" stroke=\"#00716a\" stroke-width=\"2.9\" stroke-linecap=\"round\"/><circle cx=\"180\" cy=\"41\" r=\"2.7\" fill=\"#315ba6\"/><circle cx=\"180\" cy=\"128\" r=\"2.7\" fill=\"#315ba6\"/><text x=\"155\" y=\"37\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">O₁<\/text><text x=\"162\" y=\"143\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">O<\/text><text x=\"219\" y=\"121\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">R<\/text><text x=\"187\" y=\"90\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">h<\/text><\/svg>",
+    "rules": [
+      "Осевое сечение прямого цилиндра — прямоугольник 2R × h.",
+      "Sбок = 2πRh; Sполн = 2πRh + 2πR².",
+      "V = πR²h."
+    ],
+    "questions": [
+      {
+        "prompt": "Радиус основания 3, высота 8. Чему равна площадь осевого сечения?",
+        "options": [
+          "24",
+          "48",
+          "36",
+          "64"
+        ],
+        "correct": 1,
+        "explanation": "Стороны прямоугольника — диаметр 6 и высота 8."
+      },
+      {
+        "prompt": "Радиус цилиндра 3, высота 8. Найди объём.",
+        "options": [
+          "48π",
+          "24π",
+          "72π",
+          "96π"
+        ],
+        "correct": 2,
+        "explanation": "Площадь круглого основания 9π. Умножаем на высоту 8."
+      },
+      {
+        "prompt": "Боковую поверхность разворачивают в прямоугольник. Каковы его стороны при R = 3 и h = 8?",
+        "options": [
+          "3 и 8",
+          "3π и 8",
+          "9π и 8",
+          "6π и 8"
+        ],
+        "correct": 3,
+        "explanation": "Одна сторона равна длине окружности основания 2πR, другая — высоте."
+      },
+      {
+        "prompt": "Радиус цилиндра 2, высота 5. Найди площадь всей поверхности.",
+        "options": [
+          "28π",
+          "20π",
+          "24π",
+          "32π"
+        ],
+        "correct": 0,
+        "explanation": "Боковая поверхность 20π, два основания вместе 8π."
+      }
+    ]
+  },
+  {
+    "id": "solids-cone",
+    "section": "stereometry",
+    "title": "Конус: образующая и высота",
+    "summary": "В осевом сечении работают два прямоугольных треугольника.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Прямой круговой конус. SO — высота h, OA — радиус основания R, SA — образующая l.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"180,20 94,124 266,124\" stroke=\"#00716a\" stroke-width=\"1.8\" fill=\"#dcefed\" stroke-linejoin=\"round\"/><line x1=\"180\" y1=\"20\" x2=\"95.61\" y2=\"120.15\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"180\" y1=\"20\" x2=\"264.39\" y2=\"120.15\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><path d=\"M 94 124 A 86 20 0 0 1 266 124\" stroke=\"#587386\" stroke-width=\"2\" fill=\"none\" stroke-dasharray=\"5 4\"/><path d=\"M 94 124 A 86 20 0 0 0 266 124\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"none\"/><line x1=\"180\" y1=\"20\" x2=\"180\" y2=\"124\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"180\" y1=\"124\" x2=\"266\" y2=\"124\" stroke=\"#00716a\" stroke-width=\"2.9\" stroke-linecap=\"round\"/><line x1=\"180\" y1=\"20\" x2=\"266\" y2=\"124\" stroke=\"#00716a\" stroke-width=\"2.5\" stroke-linecap=\"round\"/><path d=\"M 191 124 l 0 -11 l -11 0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.5\"/><circle cx=\"180\" cy=\"124\" r=\"2.7\" fill=\"#315ba6\"/><text x=\"172\" y=\"16\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">S<\/text><text x=\"161\" y=\"143\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">O<\/text><text x=\"274\" y=\"130\" fill=\"#19394c\" font-weight=\"650\" font-size=\"14\">A<\/text><text x=\"162\" y=\"82\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">h<\/text><text x=\"235\" y=\"72\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">l<\/text><text x=\"225\" y=\"119\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">R<\/text><\/svg>",
+    "rules": [
+      "Осевое сечение — равнобедренный треугольник с основанием 2R и высотой h.",
+      "Образующая l, радиус R и высота h связаны: l² = R² + h².",
+      "Sбок = πRl; Sполн = πRl + πR²; V = πR²h / 3."
+    ],
+    "questions": [
+      {
+        "prompt": "Высота конуса 12, радиус 5. Найди образующую SA.",
+        "options": [
+          "7",
+          "13",
+          "17",
+          "√119"
+        ],
+        "correct": 1,
+        "explanation": "SOA — прямоугольный треугольник: SA² = 12² + 5²."
+      },
+      {
+        "prompt": "Высота конуса 12, радиус 5. Найди объём.",
+        "options": [
+          "300π",
+          "60π",
+          "100π",
+          "25π"
+        ],
+        "correct": 2,
+        "explanation": "Площадь основания 25π. Умножаем на 12 и делим на 3."
+      },
+      {
+        "prompt": "Радиус 5, образующая 13. Найди площадь боковой поверхности.",
+        "options": [
+          "30π",
+          "25π",
+          "90π",
+          "65π"
+        ],
+        "correct": 3,
+        "explanation": "Используем образующую, не высоту: Sбок = π · 5 · 13."
+      },
+      {
+        "prompt": "Высота конуса 12, радиус 5. Найди площадь осевого сечения.",
+        "options": [
+          "60",
+          "30",
+          "120",
+          "65"
+        ],
+        "correct": 0,
+        "explanation": "У треугольника основание 2 · 5 = 10 и высота 12. Площадь 10 · 12 / 2."
+      }
+    ]
+  },
+  {
+    "id": "solids-frustum",
+    "section": "stereometry",
+    "title": "Усечённый конус",
+    "summary": "Два радиуса вместо одного.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Усечённый прямой круговой конус. r — радиус верхнего основания, R — нижнего; h — высота; l — образующая.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"144,45 216,45 269,128 91,128\" stroke=\"#00716a\" stroke-width=\"1.8\" fill=\"#dcefeb\" stroke-linejoin=\"round\"/><ellipse cx=\"180\" cy=\"45\" rx=\"36\" ry=\"9\" stroke=\"#19394c\" fill=\"#edf6f5\" stroke-width=\"2\"/><line x1=\"144\" y1=\"45\" x2=\"216\" y2=\"45\" stroke=\"#00716a\" stroke-width=\"2\" stroke-linecap=\"round\"/><path d=\"M 91 128 A 89 19 0 0 1 269 128\" stroke=\"#587386\" stroke-width=\"2\" fill=\"none\" stroke-dasharray=\"5 4\"/><path d=\"M 91 128 A 89 19 0 0 0 269 128\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"none\"/><line x1=\"144\" y1=\"45\" x2=\"91\" y2=\"128\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"216\" y1=\"45\" x2=\"269\" y2=\"128\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"180\" y1=\"45\" x2=\"180\" y2=\"128\" stroke=\"#315ba6\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"180\" y1=\"128\" x2=\"269\" y2=\"128\" stroke=\"#00716a\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><circle cx=\"180\" cy=\"45\" r=\"2.7\" fill=\"#315ba6\"/><circle cx=\"180\" cy=\"128\" r=\"2.7\" fill=\"#315ba6\"/><text x=\"198\" y=\"40\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">r<\/text><text x=\"220\" y=\"122\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">R<\/text><text x=\"185\" y=\"88\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">h<\/text><text x=\"246\" y=\"81\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">l<\/text><\/svg>",
+    "rules": [
+      "Осевое сечение — равнобедренная трапеция с основаниями 2R и 2r.",
+      "l² = h² + (R − r)²; Sбок = π(R + r)l.",
+      "V = πh(R² + Rr + r²) / 3. Можно также вычесть объёмы двух конусов."
+    ],
+    "questions": [
+      {
+        "prompt": "У усечённого конуса R = 5, r = 2, h = 4. Найди образующую.",
+        "options": [
+          "3",
+          "4",
+          "5",
+          "√65"
+        ],
+        "correct": 2,
+        "explanation": "Горизонтальный катет — разность радиусов 3; вертикальный — высота 4."
+      },
+      {
+        "prompt": "R = 5, r = 2, h = 4. Найди площадь осевого сечения.",
+        "options": [
+          "14",
+          "28",
+          "40",
+          "20"
+        ],
+        "correct": 1,
+        "explanation": "Основания трапеции 10 и 4. Площадь равна (10 + 4) · 4 / 2."
+      },
+      {
+        "prompt": "R = 5, r = 2, l = 5. Найди площадь боковой поверхности.",
+        "options": [
+          "25π",
+          "10π",
+          "15π",
+          "35π"
+        ],
+        "correct": 3,
+        "explanation": "В формуле берём сумму радиусов: π · (5 + 2) · 5."
+      },
+      {
+        "prompt": "R = 5, r = 2, h = 4. Найди объём.",
+        "options": [
+          "52π",
+          "36π",
+          "39π",
+          "100π"
+        ],
+        "correct": 0,
+        "explanation": "Сумма квадратов и произведения 25 + 10 + 4 = 39. Умножаем на 4π/3."
+      }
+    ]
+  },
+  {
+    "id": "solids-sphere",
+    "section": "stereometry",
+    "title": "Сфера, шар и их сечения",
+    "summary": "Сфера — поверхность, шар — тело.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Сфера с центром O, сечение плоскостью показано эллипсом в проекции. M — центр круглого сечения, A на его границе.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><ellipse cx=\"180\" cy=\"86\" rx=\"65\" ry=\"65\" stroke=\"#19394c\" fill=\"#edf6f5\" stroke-width=\"2\"/><ellipse cx=\"180\" cy=\"53\" rx=\"56.0\" ry=\"11\" stroke=\"#00716a\" fill=\"#dcefeb\" stroke-width=\"1.5\"/><line x1=\"180\" y1=\"86\" x2=\"180\" y2=\"53\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"180\" y1=\"53\" x2=\"236.0\" y2=\"53\" stroke=\"#00716a\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><line x1=\"180\" y1=\"86\" x2=\"236.0\" y2=\"53\" stroke=\"#315ba6\" stroke-width=\"2.5\" stroke-linecap=\"round\"/><path d=\"M 189 53 l 0 9 l -9 0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"1.5\"/><circle cx=\"180\" cy=\"86\" r=\"2.7\" fill=\"#315ba6\"/><circle cx=\"180\" cy=\"53\" r=\"2.7\" fill=\"#00716a\"/><circle cx=\"236.0\" cy=\"53\" r=\"2.7\" fill=\"#315ba6\"/><text x=\"163\" y=\"101\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">O<\/text><text x=\"169\" y=\"48\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">M<\/text><text x=\"248\" y=\"56\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">A<\/text><text x=\"213\" y=\"83\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">R<\/text><\/svg>",
+    "rules": [
+      "Если плоскость проходит через внутренние точки шара, её сечение шара — круг, а сферы — окружность.",
+      "Радиус сечения r: r² = R² − d², где d — расстояние от центра до плоскости.",
+      "Sсферы = 4πR²; Vшара = 4πR³ / 3."
+    ],
+    "questions": [
+      {
+        "prompt": "Плоскость проходит через центр. Чем сечения шара и сферы отличаются?",
+        "options": [
+          "Оба дают окружность",
+          "Оба дают круг",
+          "Шар даёт круг, сфера — окружность",
+          "Шар даёт окружность, сфера — круг"
+        ],
+        "correct": 2,
+        "explanation": "У шара есть внутренние точки; у сферы только поверхность."
+      },
+      {
+        "prompt": "Радиус шара 5, расстояние до плоскости 3. Найди площадь сечения.",
+        "options": [
+          "25π",
+          "16π",
+          "9π",
+          "4π"
+        ],
+        "correct": 1,
+        "explanation": "По Пифагору MA² = 5² − 3² = 16. Площадь круга равна 16π."
+      },
+      {
+        "prompt": "Радиус сферы 4. Найди площадь её поверхности.",
+        "options": [
+          "16π",
+          "32π",
+          "128π",
+          "64π"
+        ],
+        "correct": 3,
+        "explanation": "Площадь равна 4π · 4²."
+      },
+      {
+        "prompt": "Найди объём шара радиуса 6.",
+        "options": [
+          "288π",
+          "144π",
+          "216π",
+          "72π"
+        ],
+        "correct": 0,
+        "explanation": "4π · 6³ / 3 = 288π."
+      }
+    ]
+  },
+  {
+    "id": "solids-inscribed",
+    "section": "stereometry",
+    "title": "Вписанные и описанные тела",
+    "summary": "Касание граней и прохождение через вершины — разные условия.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Слева центральное сечение куба и вписанного шара: окружность касается сторон квадрата. Справа проекция описанного шара: отмечена диагональ тела куба, равная диаметру сферы.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><ellipse cx=\"91\" cy=\"83\" rx=\"39\" ry=\"39\" stroke=\"#00716a\" fill=\"#dcefeb\" stroke-width=\"2\"/><polygon points=\"52,44 130,44 130,122 52,122\" stroke=\"#19394c\" stroke-width=\"1.9\" fill=\"none\" stroke-linejoin=\"round\"/><line x1=\"91\" y1=\"83\" x2=\"130\" y2=\"83\" stroke=\"#00716a\" stroke-width=\"2.6\" stroke-linecap=\"round\"/><circle cx=\"91\" cy=\"83\" r=\"2.7\" fill=\"#00716a\"/><text x=\"104\" y=\"75\" fill=\"#00716a\" font-weight=\"650\" font-size=\"14\">R<\/text><ellipse cx=\"269\" cy=\"83\" rx=\"50.23\" ry=\"50.23\" stroke=\"#00716a\" fill=\"#dcefeb\" stroke-width=\"2\"/><line x1=\"218.77\" y1=\"83.0\" x2=\"252.26\" y2=\"83.0\" stroke=\"#587386\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"218.77\" y1=\"83.0\" x2=\"252.26\" y2=\"41.99\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"218.77\" y1=\"83.0\" x2=\"252.26\" y2=\"124.01\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"252.26\" y1=\"83.0\" x2=\"285.74\" y2=\"41.99\" stroke=\"#587386\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"252.26\" y1=\"83.0\" x2=\"285.74\" y2=\"124.01\" stroke=\"#587386\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"252.26\" y1=\"41.99\" x2=\"285.74\" y2=\"41.99\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"252.26\" y1=\"41.99\" x2=\"285.74\" y2=\"83.0\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"285.74\" y1=\"41.99\" x2=\"319.23\" y2=\"83.0\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"252.26\" y1=\"124.01\" x2=\"285.74\" y2=\"124.01\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"252.26\" y1=\"124.01\" x2=\"285.74\" y2=\"83.0\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"285.74\" y1=\"124.01\" x2=\"319.23\" y2=\"83.0\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"285.74\" y1=\"83.0\" x2=\"319.23\" y2=\"83.0\" stroke=\"#19394c\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><line x1=\"218.77\" y1=\"83.0\" x2=\"319.23\" y2=\"83.0\" stroke=\"#315ba6\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><circle cx=\"218.77\" cy=\"83.0\" r=\"2.7\" fill=\"#315ba6\"/><circle cx=\"319.23\" cy=\"83.0\" r=\"2.7\" fill=\"#315ba6\"/><text x=\"265\" y=\"77\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"14\">d<\/text><text x=\"35\" y=\"153\" fill=\"#19394c\" font-weight=\"650\" font-size=\"12\">Вписанный шар<\/text><text x=\"211\" y=\"153\" fill=\"#19394c\" font-weight=\"650\" font-size=\"12\">Описанный шар<\/text><\/svg>",
+    "rules": [
+      "У шара, вписанного в куб, диаметр равен ребру куба.",
+      "У шара, описанного около куба, диаметр равен диагонали тела, не диагонали грани.",
+      "В осевом сечении цилиндра с вписанным шаром окружность касается всех четырёх сторон."
+    ],
+    "questions": [
+      {
+        "prompt": "Ребро куба 8. Чему равен радиус вписанного шара?",
+        "options": [
+          "8",
+          "4√2",
+          "4",
+          "4√3"
+        ],
+        "correct": 2,
+        "explanation": "Центр куба находится на половине ребра от каждой грани. Это и есть радиус."
+      },
+      {
+        "prompt": "Ребро куба 6. Чему равен радиус описанного шара?",
+        "options": [
+          "3",
+          "6√3",
+          "3√2",
+          "3√3"
+        ],
+        "correct": 3,
+        "explanation": "Диагональ тела 6√3. Это диаметр, поэтому делим её пополам."
+      },
+      {
+        "prompt": "Шар радиуса 5 вписан в прямой цилиндр. Чему равно отношение высоты цилиндра к его радиусу?",
+        "options": [
+          "2",
+          "1",
+          "5",
+          "1/2"
+        ],
+        "correct": 0,
+        "explanation": "Высота цилиндра равна диаметру шара 10, радиус цилиндра равен радиусу шара 5."
+      },
+      {
+        "prompt": "Ребро куба 2. Как относятся радиусы описанного и вписанного шаров: Rопис / Rвпис?",
+        "options": [
+          "2",
+          "√3",
+          "√2",
+          "3"
+        ],
+        "correct": 1,
+        "explanation": "Оба радиуса — половины соответствующих длин: диагонали тела и ребра. Их отношение √3."
+      }
+    ]
+  },
+  {
+    "id": "solids-scaling",
+    "section": "stereometry",
+    "title": "Подобие тел, площади и объёмы",
+    "summary": "×k для длины, ×k² для площади, ×k³ для объёма.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Два подобных конуса. Большой вдвое выше и имеет вдвое больший радиус; сечения подобны.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><polygon points=\"103,75.6 75.7,125 130.3,125\" stroke=\"#00716a\" stroke-width=\"1.8\" fill=\"#dcefeb\" stroke-linejoin=\"round\"/><line x1=\"103\" y1=\"75.6\" x2=\"75.94\" y2=\"124.14\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"103\" y1=\"75.6\" x2=\"130.06\" y2=\"124.14\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><path d=\"M 75.7 125 A 27.3 6.5 0 0 1 130.3 125\" stroke=\"#587386\" stroke-width=\"2\" fill=\"none\" stroke-dasharray=\"5 4\"/><path d=\"M 75.7 125 A 27.3 6.5 0 0 0 130.3 125\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"none\"/><line x1=\"103\" y1=\"75.6\" x2=\"103\" y2=\"125\" stroke=\"#315ba6\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"103\" y1=\"125\" x2=\"130.3\" y2=\"125\" stroke=\"#00716a\" stroke-width=\"2\" stroke-linecap=\"round\"/><polygon points=\"251,26.200000000000003 196.4,125 305.6,125\" stroke=\"#00716a\" stroke-width=\"1.8\" fill=\"#dcefeb\" stroke-linejoin=\"round\"/><line x1=\"251\" y1=\"26.200000000000003\" x2=\"196.87\" y2=\"123.29\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><line x1=\"251\" y1=\"26.200000000000003\" x2=\"305.13\" y2=\"123.29\" stroke=\"#19394c\" stroke-width=\"2\" stroke-linecap=\"round\"/><path d=\"M 196.4 125 A 54.6 13.0 0 0 1 305.6 125\" stroke=\"#587386\" stroke-width=\"2\" fill=\"none\" stroke-dasharray=\"5 4\"/><path d=\"M 196.4 125 A 54.6 13.0 0 0 0 305.6 125\" stroke=\"#19394c\" stroke-width=\"2\" fill=\"none\"/><line x1=\"251\" y1=\"26.200000000000003\" x2=\"251\" y2=\"125\" stroke=\"#315ba6\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"5 4\"/><line x1=\"251\" y1=\"125\" x2=\"305.6\" y2=\"125\" stroke=\"#00716a\" stroke-width=\"2\" stroke-linecap=\"round\"/><text x=\"159\" y=\"76\" fill=\"#315ba6\" font-weight=\"650\" font-size=\"16\">×2<\/text><text x=\"82\" y=\"151\" fill=\"#19394c\" font-weight=\"650\" font-size=\"12\">малый<\/text><text x=\"225\" y=\"153\" fill=\"#19394c\" font-weight=\"650\" font-size=\"12\">большой<\/text><\/svg>",
+    "rules": [
+      "Если все линейные размеры умножить на k, площади вырастут в k² раз, объём — в k³.",
+      "Изменение только одного размера обычно не даёт подобия.",
+      "Тела с одинаковой площадью основания и высотой не всегда имеют один объём: у пирамиды и конуса множитель 1/3."
+    ],
+    "questions": [
+      {
+        "prompt": "Радиус и высоту конуса увеличили в 2 раза. Во сколько раз вырос объём?",
+        "options": [
+          "2",
+          "4",
+          "6",
+          "8"
+        ],
+        "correct": 3,
+        "explanation": "Конусы подобны. Объём умножается на 2³."
+      },
+      {
+        "prompt": "Отношение площадей поверхностей двух подобных тел равно 9. Чему равно отношение их объёмов в том же порядке?",
+        "options": [
+          "27",
+          "9",
+          "3",
+          "81"
+        ],
+        "correct": 0,
+        "explanation": "Коэффициент подобия √9 = 3. Отношение объёмов равно 3³."
+      },
+      {
+        "prompt": "Только высоту цилиндра увеличили в 3 раза, радиус не изменился. Во сколько раз вырос объём?",
+        "options": [
+          "9",
+          "3",
+          "27",
+          "6"
+        ],
+        "correct": 1,
+        "explanation": "Площадь основания не изменилась. В формуле V = Sосн · h выросла только высота."
+      },
+      {
+        "prompt": "Цилиндр и конус имеют равные радиусы и высоты. Цилиндр вмещает 90 л. Сколько вмещает конус?",
+        "options": [
+          "45 л",
+          "90 л",
+          "30 л",
+          "270 л"
+        ],
+        "correct": 2,
+        "explanation": "Площадь основания и высота одинаковы, а в формуле конуса дополнительно делим на 3."
+      }
+    ]
+  },
+  {
+    "id": "plane-coordinates",
+    "section": "planimetry",
+    "title": "Координаты на плоскости",
+    "summary": "Разности координат дают катеты.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 184\" width=\"360\" height=\"184\" role=\"img\" aria-label=\"Отрезок AB, его середина M и пунктирные катеты координатного треугольника.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"182\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"34\" y1=\"25\" x2=\"34\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"74\" y1=\"25\" x2=\"74\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"114\" y1=\"25\" x2=\"114\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"154\" y1=\"25\" x2=\"154\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"194\" y1=\"25\" x2=\"194\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"234\" y1=\"25\" x2=\"234\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"274\" y1=\"25\" x2=\"274\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"314\" y1=\"25\" x2=\"314\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"34\" y1=\"25\" x2=\"314\" y2=\"25\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"34\" y1=\"65\" x2=\"314\" y2=\"65\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"34\" y1=\"105\" x2=\"314\" y2=\"105\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"34\" y1=\"145\" x2=\"314\" y2=\"145\" stroke=\"#d7e8e9\" stroke-width=\"1\" stroke-linecap=\"round\"/><line x1=\"34\" y1=\"145\" x2=\"326\" y2=\"145\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M 318.0 141.0 L 326 145 L 318.0 149.0\" fill=\"none\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"154\" y1=\"158\" x2=\"154\" y2=\"19\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><path d=\"M 150.0 27.0 L 154 19 L 158.0 27.0\" fill=\"none\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"333\" y=\"150\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">x<\/text><text x=\"162\" y=\"20\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">y<\/text><text x=\"143\" y=\"163\" fill=\"#78949d\" font-size=\"13\" font-weight=\"650\">O<\/text><line x1=\"74\" y1=\"125\" x2=\"234\" y2=\"125\" stroke=\"#78949d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"234\" y1=\"125\" x2=\"234\" y2=\"45\" stroke=\"#78949d\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"74\" y1=\"125\" x2=\"234\" y2=\"45\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"74\" cy=\"125\" r=\"4\" fill=\"#00716a\"/><circle cx=\"234\" cy=\"45\" r=\"4\" fill=\"#00716a\"/><circle cx=\"154\" cy=\"85\" r=\"4\" fill=\"#315ba6\"/><text x=\"60\" y=\"117\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">A<\/text><text x=\"243\" y=\"47\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">B<\/text><text x=\"164\" y=\"80\" fill=\"#315ba6\" font-size=\"13\" font-weight=\"650\">M<\/text><\/svg>",
+    "rules": [
+      "AB = √((xᴮ − xᴬ)² + (yᴮ − yᴬ)²).",
+      "Координаты середины — средние арифметические по каждой оси.",
+      "На оси Ox координата y = 0, на Oy координата x = 0."
+    ],
+    "questions": [
+      {
+        "prompt": "Какая точка лежит на оси Oy?",
+        "options": [
+          "P(3; 0)",
+          "Q(0; −3)",
+          "R(3; −3)",
+          "S(−3; −3)"
+        ],
+        "correct": 1,
+        "explanation": "На оси Oy координата x равна нулю."
+      },
+      {
+        "prompt": "Найди расстояние между (−1; 2) и (3; 5).",
+        "options": [
+          "7",
+          "25",
+          "4",
+          "5"
+        ],
+        "correct": 3,
+        "explanation": "Катеты: 4 и 3. Расстояние √(4² + 3²) = 5."
+      },
+      {
+        "prompt": "Найди середину отрезка между (−4; 1) и (2; 7).",
+        "options": [
+          "(−1; 4)",
+          "(−3; 3)",
+          "(1; 4)",
+          "(−1; 8)"
+        ],
+        "correct": 0,
+        "explanation": "( (−4 + 2)/2; (1 + 7)/2 ) = (−1; 4)."
+      },
+      {
+        "prompt": "M(2; −1) — середина AB. A(−1; 4). Найди B.",
+        "options": [
+          "(3; −5)",
+          "(5; 2)",
+          "(5; −6)",
+          "(1; 3)"
+        ],
+        "correct": 2,
+        "explanation": "Из формулы середины: xᴮ = 4 − (−1) = 5; yᴮ = −2 − 4 = −6."
+      }
+    ]
+  },
+  {
+    "id": "plane-vectors",
+    "section": "planimetry",
+    "title": "Векторы на плоскости",
+    "summary": "Из конца вычти начало.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 184\" width=\"360\" height=\"184\" role=\"img\" aria-label=\"Параллелограмм сложения: из O проведены два вектора, их сумма — диагональ.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"182\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"164\" y1=\"133\" x2=\"237\" y2=\"62\" stroke=\"#315ba6\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"131\" y1=\"62\" x2=\"237\" y2=\"62\" stroke=\"#00716a\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"58\" y1=\"133\" x2=\"164\" y2=\"133\" stroke=\"#00716a\" stroke-width=\"2.7\" stroke-linecap=\"round\"/><path d=\"M 156.0 129.0 L 164 133 L 156.0 137.0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"58\" y1=\"133\" x2=\"131\" y2=\"62\" stroke=\"#315ba6\" stroke-width=\"2.7\" stroke-linecap=\"round\"/><path d=\"M 122.5 64.7 L 131 62 L 128.1 70.4\" fill=\"none\" stroke=\"#315ba6\" stroke-width=\"2.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"58\" y1=\"133\" x2=\"237\" y2=\"62\" stroke=\"#a7502d\" stroke-width=\"2.8\" stroke-linecap=\"round\"/><path d=\"M 228.1 61.2 L 237 62 L 231.0 68.7\" fill=\"none\" stroke=\"#a7502d\" stroke-width=\"2.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"44\" y=\"150\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">O<\/text><text x=\"110\" y=\"153\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">a<\/text><text x=\"82\" y=\"88\" fill=\"#315ba6\" font-size=\"13\" font-weight=\"650\">b<\/text><text x=\"164\" y=\"97\" fill=\"#a7502d\" font-size=\"13\" font-weight=\"650\">a + b<\/text><\/svg>",
+    "rules": [
+      "Вектор AB = (xᴮ − xᴬ; yᴮ − yᴬ).",
+      "Векторы складывают и вычитают по координатам.",
+      "Умножение на k меняет длину в |k| раз, а при k < 0 обращает направление.",
+      "Длина вектора (x; y) равна √(x² + y²)."
+    ],
+    "questions": [
+      {
+        "prompt": "A(1; −2), B(4; 2). Найди координаты вектора AB.",
+        "options": [
+          "(3; 4)",
+          "(−3; −4)",
+          "(5; 0)",
+          "(4; 3)"
+        ],
+        "correct": 0,
+        "explanation": "Вычти координаты A из координат B."
+      },
+      {
+        "prompt": "a = (2; −1), b = (−3; 4). Найди a + b.",
+        "options": [
+          "(5; −5)",
+          "(−5; 5)",
+          "(−1; 3)",
+          "(1; 3)"
+        ],
+        "correct": 2,
+        "explanation": "Сумма по координатам: (2 − 3; −1 + 4)."
+      },
+      {
+        "prompt": "Длина a равна 5. Чему равна длина вектора −2a?",
+        "options": [
+          "−10",
+          "2,5",
+          "5",
+          "10"
+        ],
+        "correct": 3,
+        "explanation": "Длина умножается на |−2| = 2. Знак меняет направление."
+      },
+      {
+        "prompt": "Векторы a = (2; −3) и b = (−4; 6) как направлены?",
+        "options": [
+          "Сонаправлены",
+          "Противоположно направлены",
+          "Перпендикулярны",
+          "Не коллинеарны"
+        ],
+        "correct": 1,
+        "explanation": "b = −2a: направления противоположны."
+      }
+    ]
+  },
+  {
+    "id": "plane-transformations",
+    "section": "planimetry",
+    "title": "Движения и гомотетия",
+    "summary": "Движение сохраняет длины, гомотетия меняет масштаб.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 184\" width=\"360\" height=\"184\" role=\"img\" aria-label=\"Треугольники A и A′ зеркальны относительно вертикальной оси.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"182\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"180\" y1=\"20\" x2=\"180\" y2=\"163\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><text x=\"187\" y=\"30\" fill=\"#78949d\" font-size=\"12\" font-weight=\"650\">ось<\/text><line x1=\"70\" y1=\"58\" x2=\"290\" y2=\"58\" stroke=\"#78949d\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"114\" y1=\"128\" x2=\"246\" y2=\"128\" stroke=\"#78949d\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><path d=\"M70 58 L114 128 L52 115 Z\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M290 58 L246 128 L308 115 Z\" fill=\"none\" stroke=\"#315ba6\" stroke-width=\"2.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"70\" cy=\"58\" r=\"4\" fill=\"#00716a\"/><circle cx=\"290\" cy=\"58\" r=\"4\" fill=\"#315ba6\"/><text x=\"55\" y=\"48\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">A<\/text><text x=\"290\" y=\"48\" fill=\"#315ba6\" font-size=\"13\" font-weight=\"650\">A′<\/text><\/svg>",
+    "rules": [
+      "Отражение относительно оси, поворот и перенос сохраняют расстояния.",
+      "Отражение относительно Oy: (x; y) → (−x; y).",
+      "Поворот вокруг O на 90° против часовой стрелки: (x; y) → (−y; x).",
+      "При гомотетии с центром O координаты умножаются на k ≠ 0, площади — на k²."
+    ],
+    "questions": [
+      {
+        "prompt": "Куда перейдёт (3; −1) при отражении относительно Oy?",
+        "options": [
+          "(3; 1)",
+          "(−3; 1)",
+          "(−3; −1)",
+          "(−1; 3)"
+        ],
+        "correct": 2,
+        "explanation": "При отражении относительно Oy меняется знак x."
+      },
+      {
+        "prompt": "Куда перейдёт (2; −3) при повороте вокруг O на 90° против часовой стрелки?",
+        "options": [
+          "(3; 2)",
+          "(−3; −2)",
+          "(−2; 3)",
+          "(2; 3)"
+        ],
+        "correct": 0,
+        "explanation": "Поворот переводит (x; y) в (−y; x)."
+      },
+      {
+        "prompt": "A(−2; 1), B(1; 3). При переносе A переходит в B. Куда перейдёт (0; 4)?",
+        "options": [
+          "(1; 8)",
+          "(−3; 2)",
+          "(2; 7)",
+          "(3; 6)"
+        ],
+        "correct": 3,
+        "explanation": "Вектор переноса AB = (3; 2). Прибавь его к (0; 4)."
+      },
+      {
+        "prompt": "Площадь фигуры равна 7. Найди площадь её образа при гомотетии с k = −2.",
+        "options": [
+          "14",
+          "28",
+          "−14",
+          "3,5"
+        ],
+        "correct": 1,
+        "explanation": "Площадь умножается на (−2)² = 4."
+      }
+    ]
+  },
+  {
+    "id": "space-coordinates",
+    "section": "stereometry",
+    "title": "Координаты в пространстве",
+    "summary": "Добавь третью координату.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 184\" width=\"360\" height=\"184\" role=\"img\" aria-label=\"Точка P и её проекция P₀ на плоскость Oxy. Пунктиры показывают координатные шаги.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"182\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M122 143 L266 143 L314 107 L170 107 Z\" fill=\"none\" stroke=\"#d7e8e9\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"122\" y1=\"143\" x2=\"310\" y2=\"143\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M 302.0 139.0 L 310 143 L 302.0 147.0\" fill=\"none\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"122\" y1=\"143\" x2=\"218\" y2=\"67\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M 209.2 68.8 L 218 67 L 214.2 75.1\" fill=\"none\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"122\" y1=\"143\" x2=\"122\" y2=\"20\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\"/><path d=\"M 118.0 28.0 L 122 20 L 126.0 28.0\" fill=\"none\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"318\" y=\"146\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">x<\/text><text x=\"223\" y=\"65\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">y<\/text><text x=\"131\" y=\"25\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">z<\/text><text x=\"108\" y=\"158\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">O<\/text><line x1=\"186\" y1=\"143\" x2=\"234\" y2=\"107\" stroke=\"#00716a\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"170\" y1=\"107\" x2=\"234\" y2=\"107\" stroke=\"#00716a\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"234\" y1=\"57\" x2=\"234\" y2=\"107\" stroke=\"#00716a\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><circle cx=\"234\" cy=\"57\" r=\"4\" fill=\"#00716a\"/><circle cx=\"234\" cy=\"107\" r=\"3.4\" fill=\"#00716a\"/><text x=\"243\" y=\"59\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">P<\/text><text x=\"242\" y=\"102\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">P₀<\/text><\/svg>",
+    "rules": [
+      "В плоскости Oxy у всех точек z = 0.",
+      "AB² = (xᴮ − xᴬ)² + (yᴮ − yᴬ)² + (zᴮ − zᴬ)².",
+      "Середина: усредни отдельно x, y и z.",
+      "Для проекции на Oxy оставь x и y, обнули z."
+    ],
+    "questions": [
+      {
+        "prompt": "Какая точка лежит в плоскости Oxy?",
+        "options": [
+          "(0; 2; 3)",
+          "(2; 0; 3)",
+          "(0; 0; 3)",
+          "(2; 3; 0)"
+        ],
+        "correct": 3,
+        "explanation": "Для плоскости Oxy требуется z = 0."
+      },
+      {
+        "prompt": "Найди расстояние между (1; −1; 2) и (3; 1; 3).",
+        "options": [
+          "3",
+          "5",
+          "9",
+          "√6"
+        ],
+        "correct": 0,
+        "explanation": "√(2² + 2² + 1²) = √9 = 3."
+      },
+      {
+        "prompt": "Найди середину отрезка между (1; 7; −2) и (5; −1; 4).",
+        "options": [
+          "(2; 4; 3)",
+          "(3; 3; 1)",
+          "(6; 6; 2)",
+          "(3; 4; 1)"
+        ],
+        "correct": 1,
+        "explanation": "Полусуммы координат: (6/2; 6/2; 2/2)."
+      },
+      {
+        "prompt": "Куда проецируется P(−2; 3; 5) на Oxy?",
+        "options": [
+          "(0; 3; 5)",
+          "(−2; 0; 5)",
+          "(−2; 3; 0)",
+          "(3; 5; 0)"
+        ],
+        "correct": 2,
+        "explanation": "До плоскости Oxy опускаем перпендикуляр вдоль оси z."
+      }
+    ]
+  },
+  {
+    "id": "space-vectors",
+    "section": "stereometry",
+    "title": "Векторы в пространстве",
+    "summary": "Операции те же, но уже с тремя числами.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 184\" width=\"360\" height=\"184\" role=\"img\" aria-label=\"Два направленных отрезка AB и CD, равных по направлению и длине.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"182\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M88 136 L259 136 L323 57 L152 57 Z\" fill=\"none\" stroke=\"#d7e8e9\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"88\" y1=\"136\" x2=\"152\" y2=\"57\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"259\" y1=\"136\" x2=\"323\" y2=\"57\" stroke=\"#78949d\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"88\" y1=\"136\" x2=\"259\" y2=\"136\" stroke=\"#00716a\" stroke-width=\"2.5\" stroke-linecap=\"round\"/><path d=\"M 251.0 132.0 L 259 136 L 251.0 140.0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"152\" y1=\"57\" x2=\"323\" y2=\"57\" stroke=\"#00716a\" stroke-width=\"2.5\" stroke-linecap=\"round\"/><path d=\"M 315.0 53.0 L 323 57 L 315.0 61.0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"88\" cy=\"136\" r=\"3.2\" fill=\"#00716a\"/><circle cx=\"152\" cy=\"57\" r=\"3.2\" fill=\"#00716a\"/><text x=\"72\" y=\"142\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">A<\/text><text x=\"263\" y=\"145\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">B<\/text><text x=\"137\" y=\"48\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">C<\/text><text x=\"327\" y=\"55\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">D<\/text><text x=\"122\" y=\"166\" fill=\"#00716a\" font-size=\"12\" font-weight=\"650\">Одинаковые векторы<\/text><\/svg>",
+    "rules": [
+      "Вектор AB = (xᴮ − xᴬ; yᴮ − yᴬ; zᴮ − zᴬ).",
+      "Сложение, вычитание и умножение на число — по координатам.",
+      "Если b = ka для ненулевых векторов, они коллинеарны.",
+      "Длина вектора (x; y; z) равна √(x² + y² + z²)."
+    ],
+    "questions": [
+      {
+        "prompt": "A(1; 2; 3), B(0; 4; 1). Найди вектор AB.",
+        "options": [
+          "(1; −2; 2)",
+          "(−1; 2; −2)",
+          "(1; 6; 4)",
+          "(−1; 2; 2)"
+        ],
+        "correct": 1,
+        "explanation": "B − A = (0 − 1; 4 − 2; 1 − 3)."
+      },
+      {
+        "prompt": "a = (2; −1; 1), b = (1; 0; −2). Найди 2a − b.",
+        "options": [
+          "(3; −2; 4)",
+          "(3; −2; 0)",
+          "(5; −2; 0)",
+          "(0; −2; 6)"
+        ],
+        "correct": 0,
+        "explanation": "2a = (4; −2; 2), затем вычитаем b."
+      },
+      {
+        "prompt": "Какой вектор коллинеарен (1; 0; −2)?",
+        "options": [
+          "(3; 0; 6)",
+          "(−3; −1; 6)",
+          "(0; 3; −6)",
+          "(−3; 0; 6)"
+        ],
+        "correct": 3,
+        "explanation": "Домножь все три координаты исходного вектора на −3."
+      },
+      {
+        "prompt": "Найди длину вектора (−2; 3; 6).",
+        "options": [
+          "11",
+          "49",
+          "7",
+          "√43"
+        ],
+        "correct": 2,
+        "explanation": "√(4 + 9 + 36) = 7."
+      }
+    ]
+  },
+  {
+    "id": "dot-product-angle",
+    "section": "stereometry",
+    "title": "Скалярное произведение и угол",
+    "summary": "Ноль означает прямой угол для ненулевых векторов.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 184\" width=\"360\" height=\"184\" role=\"img\" aria-label=\"Два вектора с общим началом образуют угол φ.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"182\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"74\" y1=\"138\" x2=\"258\" y2=\"138\" stroke=\"#00716a\" stroke-width=\"2.7\" stroke-linecap=\"round\"/><path d=\"M 250.0 134.0 L 258 138 L 250.0 142.0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"74\" y1=\"138\" x2=\"197\" y2=\"54\" stroke=\"#315ba6\" stroke-width=\"2.7\" stroke-linecap=\"round\"/><path d=\"M 188.1 55.2 L 197 54 L 192.6 61.8\" fill=\"none\" stroke=\"#315ba6\" stroke-width=\"2.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M121 138 A47 47 0 0 0 113 111\" fill=\"none\" stroke=\"#a7502d\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"121\" y=\"123\" fill=\"#a7502d\" font-size=\"15\" font-weight=\"650\">φ<\/text><text x=\"266\" y=\"144\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">a<\/text><text x=\"202\" y=\"51\" fill=\"#315ba6\" font-size=\"13\" font-weight=\"650\">b<\/text><text x=\"56\" y=\"155\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">O<\/text><\/svg>",
+    "rules": [
+      "a · b — сумма произведений соответствующих координат.",
+      "Для ненулевых векторов cos φ = (a · b)/(|a| · |b|), 0° ≤ φ ≤ 180°.",
+      "На плоскости два слагаемых, в пространстве три."
+    ],
+    "questions": [
+      {
+        "prompt": "a = (2; −1), b = (1; 2). Каков угол между a и b?",
+        "options": [
+          "0°",
+          "45°",
+          "90°",
+          "180°"
+        ],
+        "correct": 2,
+        "explanation": "a · b = 2 · 1 + (−1) · 2 = 0, а векторы ненулевые."
+      },
+      {
+        "prompt": "a = (1; 2; −1), b = (3; −1; 4). Найди a · b.",
+        "options": [
+          "−3",
+          "3",
+          "1",
+          "9"
+        ],
+        "correct": 0,
+        "explanation": "1 · 3 + 2 · (−1) + (−1) · 4 = −3."
+      },
+      {
+        "prompt": "a = (1; 0; 0), b = (1; 1; 0). Найди угол между векторами.",
+        "options": [
+          "0°",
+          "30°",
+          "60°",
+          "45°"
+        ],
+        "correct": 3,
+        "explanation": "a · b = 1, |a| = 1, |b| = √2, поэтому cos φ = 1/√2."
+      },
+      {
+        "prompt": "Длины a и b равны 3 и 4, a · b = −6. Найди угол между ними.",
+        "options": [
+          "60°",
+          "120°",
+          "30°",
+          "150°"
+        ],
+        "correct": 1,
+        "explanation": "cos φ = −6/(3 · 4) = −1/2, значит φ = 120°."
+      }
+    ]
+  },
+  {
+    "id": "cube-coordinate-method",
+    "section": "stereometry",
+    "title": "Координатный метод в кубе",
+    "summary": "Положи начало в вершину и направь оси вдоль трёх рёбер.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 184\" width=\"360\" height=\"184\" role=\"img\" aria-label=\"Куб ABCDA₁B₁C₁D₁: начало координат A, оси вдоль AB, AD и AA₁. Диагональ AC₁ показана пунктиром.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"182\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"220\" y1=\"146\" x2=\"282\" y2=\"103\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><line x1=\"282\" y1=\"103\" x2=\"282\" y2=\"24\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><line x1=\"220\" y1=\"146\" x2=\"220\" y2=\"67\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><line x1=\"82\" y1=\"67\" x2=\"220\" y2=\"67\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><line x1=\"220\" y1=\"67\" x2=\"282\" y2=\"24\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><line x1=\"282\" y1=\"24\" x2=\"144\" y2=\"24\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><line x1=\"144\" y1=\"24\" x2=\"82\" y2=\"67\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><line x1=\"144\" y1=\"103\" x2=\"282\" y2=\"103\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"144\" y1=\"103\" x2=\"144\" y2=\"24\" stroke=\"#78949d\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><line x1=\"82\" y1=\"146\" x2=\"245\" y2=\"146\" stroke=\"#00716a\" stroke-width=\"2.3\" stroke-linecap=\"round\"/><path d=\"M 237.0 142.0 L 245 146 L 237.0 150.0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"82\" y1=\"146\" x2=\"154\" y2=\"96\" stroke=\"#00716a\" stroke-width=\"2.3\" stroke-linecap=\"round\"/><path d=\"M 145.1 97.3 L 154 96 L 149.7 103.8\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"82\" y1=\"146\" x2=\"82\" y2=\"40\" stroke=\"#00716a\" stroke-width=\"2.3\" stroke-linecap=\"round\"/><path d=\"M 78.0 48.0 L 82 40 L 86.0 48.0\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"82\" y1=\"146\" x2=\"282\" y2=\"24\" stroke=\"#a7502d\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><text x=\"251\" y=\"150\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">x<\/text><text x=\"157\" y=\"98\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">y<\/text><text x=\"67\" y=\"34\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">z<\/text><circle cx=\"82\" cy=\"146\" r=\"2.9\" fill=\"#19394c\"/><circle cx=\"220\" cy=\"146\" r=\"2.9\" fill=\"#19394c\"/><circle cx=\"282\" cy=\"103\" r=\"2.9\" fill=\"#19394c\"/><circle cx=\"144\" cy=\"103\" r=\"2.9\" fill=\"#19394c\"/><circle cx=\"82\" cy=\"67\" r=\"2.9\" fill=\"#19394c\"/><circle cx=\"220\" cy=\"67\" r=\"2.9\" fill=\"#19394c\"/><circle cx=\"282\" cy=\"24\" r=\"2.9\" fill=\"#19394c\"/><circle cx=\"144\" cy=\"24\" r=\"2.9\" fill=\"#19394c\"/><text x=\"64\" y=\"163\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">A<\/text><text x=\"211\" y=\"165\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">B<\/text><text x=\"290\" y=\"105\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">C<\/text><text x=\"145\" y=\"120\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">D<\/text><text x=\"59\" y=\"67\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">A₁<\/text><text x=\"224\" y=\"77\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">B₁<\/text><text x=\"289\" y=\"29\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">C₁<\/text><text x=\"146\" y=\"17\" fill=\"#19394c\" font-size=\"13\" font-weight=\"650\">D₁<\/text><\/svg>",
+    "rules": [
+      "Возьмём начало в A, оси вдоль AB, AD и AA₁.",
+      "Если ребро равно a, координаты каждой вершины состоят из 0 и a.",
+      "Чтобы найти длину или угол, запиши вершины и составь векторы."
+    ],
+    "questions": [
+      {
+        "prompt": "В кубе на рисунке ребро 3. Какие координаты у C₁?",
+        "options": [
+          "(3; 3; 3)",
+          "(3; 3; 0)",
+          "(3; 0; 3)",
+          "(0; 3; 3)"
+        ],
+        "correct": 0,
+        "explanation": "До C₁ идём на 3 единицы вдоль каждой оси."
+      },
+      {
+        "prompt": "Ребро куба равно 2. Найди длину пространственной диагонали AC₁.",
+        "options": [
+          "2√2",
+          "4",
+          "2√3",
+          "6"
+        ],
+        "correct": 2,
+        "explanation": "Вектор AC₁ = (2; 2; 2). Его длина √(4 + 4 + 4)."
+      },
+      {
+        "prompt": "Какой угол образуют векторы AC и AB?",
+        "options": [
+          "30°",
+          "45°",
+          "60°",
+          "90°"
+        ],
+        "correct": 1,
+        "explanation": "В квадрате ABCD диагональ AC делит прямой угол BAD пополам. По координатам cos угла = 1/√2."
+      },
+      {
+        "prompt": "Ребро куба равно 4. Чему равно расстояние от D₁ до плоскости ABC?",
+        "options": [
+          "4√2",
+          "2",
+          "4√3",
+          "4"
+        ],
+        "correct": 3,
+        "explanation": "Плоскость ABC имеет z = 0; перпендикуляр D₁D равен 4."
+      }
+    ]
   }
 ];
+const topicGroups={"plane-triangle-centers":"planimetry","plane-angle-bisector-ratio":"planimetry","plane-sine-cosine-laws":"planimetry","plane-arcs-angle-practice":"planimetry","plane-chords-and-secants":"planimetry","plane-regular-polygons":"planimetry","plane-triangle-area-tools":"planimetry","space-plane-axioms":"stereometry","space-line-plane":"stereometry","space-parallel-planes":"stereometry","space-perp-line-plane":"stereometry","space-projections":"stereometry","space-three-perpendiculars":"stereometry","space-angles":"stereometry","space-dihedral":"stereometry","space-distances":"stereometry","solids-prism":"solids","solids-box":"solids","solids-pyramid":"solids","solids-sections":"solids","solids-cylinder":"solids","solids-cone":"solids","solids-frustum":"solids","solids-sphere":"solids","solids-inscribed":"solids","solids-scaling":"solids","plane-coordinates":"vectors","plane-vectors":"vectors","plane-transformations":"vectors","space-coordinates":"vectors","space-vectors":"vectors","dot-product-angle":"vectors","cube-coordinate-method":"vectors"};
 
 /* Guide №1: compact topics, one question at a time, and a separate writable grid
  * for each question. Trusted lesson data is embedded with this UI in an IIFE.
@@ -4280,13 +6212,14 @@ section.innerHTML=`
   <span class="gb-mark" aria-hidden="true">
    <svg viewBox="0 0 42 42" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 34 19 8l16 26H7Z"/><path d="M19 8v26m0-7h7v7"/><path d="M12 24a8 8 0 0 1 4 4"/></svg>
   </span>
-  <div class="gb-intro"><span class="gb-kicker">Перед прототипами · 7–9 классы</span><h2 id="gb-title">Геометрическая база</h2><p class="gb-total"></p></div>
+  <div class="gb-intro"><span class="gb-kicker">Планиметрия и стереометрия · 7–11 классы</span><h2 id="gb-title">Геометрическая база</h2><p class="gb-total"></p></div>
   <button type="button" class="gb-toggle" aria-expanded="false" aria-controls="gb-content">Открыть <span aria-hidden="true">⌄</span></button>
  </div>
  <div class="gb-content" id="gb-content" hidden>
+  <div class="gb-group-row" role="group" aria-label="Разделы геометрии"></div>
   <div class="gb-topic-nav" aria-label="Навигация по темам">
    <button type="button" class="gb-topic-prev gb-arrow" aria-label="Предыдущая тема" title="Предыдущая тема">‹</button>
-   <div class="gb-topic-row" role="group" aria-label="Темы геометрической базы"></div>
+   <div class="gb-topic-row" id="gb-topic-row" role="group" aria-label="Темы геометрической базы"></div>
    <button type="button" class="gb-topic-next gb-arrow" aria-label="Следующая тема" title="Следующая тема">›</button>
   </div>
   <div class="gb-panels"></div>
@@ -4294,6 +6227,7 @@ section.innerHTML=`
 map.before(section);
 
 const topicArea=section.querySelector('.gb-topic-row');
+const groupArea=section.querySelector('.gb-group-row');
 const panels=section.querySelector('.gb-panels');
 const content=section.querySelector('.gb-content');
 const toggle=section.querySelector('.gb-toggle');
@@ -4310,6 +6244,42 @@ const make=(tag,cls,label)=>{
  return node;
 };
 const button=(cls,label)=>{const node=make('button',cls,label);node.type='button';return node;};
+// A single lesson state selects a topic. Its topic also determines the visible
+// group, so groups need no second state field, namespace or writers.
+const groups=[
+ {id:'planimetry',label:'Планиметрия',level:'7–9 классы'},
+ {id:'stereometry',label:'Стереометрия',level:'10–11 классы'},
+ {id:'solids',label:'Геометрические тела',level:'10–11 классы'},
+ {id:'vectors',label:'Координаты и векторы',level:'7–11 классы'}
+];
+const groupOf=lesson=>topicGroups[lesson.id]||lesson.section;
+const groupFor=new Map(groups.map(g=>[g.id,g]));
+const groupButtons=new Map();
+// Place the new plane-geometry lessons beside the concepts they build on,
+// while keeping the original saved IDs and exact question indices.
+const planeFollowups=new Map([
+ ['triangle-elements',['plane-triangle-centers','plane-angle-bisector-ratio']],
+ ['trigonometry',['plane-sine-cosine-laws']],
+ ['trapezoid',['plane-regular-polygons']],
+ ['areas',['plane-triangle-area-tools']],
+ ['circle',['plane-arcs-angle-practice','plane-chords-and-secants']]
+]);
+const placedFollowups=new Set([...planeFollowups.values()].flat());
+const groupTopics=new Map(groups.map(g=>[g.id,lessons.filter(lesson=>groupOf(lesson)===g.id&&!placedFollowups.has(lesson.id))
+ .flatMap(lesson=>[lesson,...(planeFollowups.get(lesson.id)||[]).map(id=>byId.get(id)).filter(Boolean)])]));
+const lastTopicByGroup=new Map();
+for(const group of groups){
+ const topics=groupTopics.get(group.id);
+ if(!topics.length)continue;
+ const control=button('gb-group',group.label);
+ control.dataset.geometryGroup=group.id;
+ control.setAttribute('aria-controls','gb-topic-row');
+ control.setAttribute('aria-pressed','false');
+ control.addEventListener('click',()=>update({kind:'topic',topic:lastTopicByGroup.get(group.id)||topics[0].id}));
+ groupArea.append(control);
+ groupButtons.set(group.id,control);
+}
+const orderedTopics=groups.flatMap(({id})=>groupTopics.get(id));
 const initial=()=>({open:false,topic:first,answers:{},revealed:{},question:{},theory:{},pads:{}});
 function normalize(raw){
  const topic=byId.has(raw?.topic)?raw.topic:first;
@@ -4345,15 +6315,15 @@ function changePad(lesson,i,textarea,{publish=true}={}){
  // the UI itself has no timers that could outlive a lesson or identity.
  if(publish)emit({kind:'pad',topic:lesson.id,question:i,value});
 }
-for(const [lessonIndex,lesson] of lessons.entries()){
- const space=lesson.section==='stereometry';
+for(const lesson of orderedTopics){
+ const group=groupFor.get(groupOf(lesson));
  const chip=button('gb-topic',lesson.title);
  chip.id='gb-option-'+lesson.id;
  chip.setAttribute('aria-controls','gb-topic-'+lesson.id);
  chip.setAttribute('aria-pressed','false');
  chip.dataset.geometryTopic=lesson.id;
  chip.dataset.section=lesson.section;
- if(space)chip.title='Стереометрия · дополнение';
+ chip.dataset.group=group.id;
  topicArea.append(chip);
 
  const page=make('article','gb-topic-panel');
@@ -4363,7 +6333,7 @@ for(const [lessonIndex,lesson] of lessons.entries()){
  page.dataset.geometryPanel=lesson.id;
  const header=make('header','gb-topic-head');
  const heading=make('div','gb-topic-title');
- heading.append(make('p','gb-kicker',space?'Стереометрия · дополнение':('Планиметрия · '+(lessonIndex+1)+'/'+lessons.length)));
+ heading.append(make('p','gb-kicker',group.label+' · '+group.level));
  const title=make('h3',null,lesson.title);title.id='gb-heading-'+lesson.id;
  heading.append(title);
  const theoryToggle=button('gb-theory-toggle','Правила');
@@ -4491,11 +6461,20 @@ function paint(){
   const chevron=make('span',null,'⌄');chevron.setAttribute('aria-hidden','true');
   toggle.replaceChildren(document.createTextNode(title+' '),chevron);
  }
- const topicIndex=lessons.findIndex(lesson=>lesson.id===state.topic);
+ const topicIndex=orderedTopics.findIndex(lesson=>lesson.id===state.topic);
  topicPrev.disabled=topicIndex<=0;
- topicNext.disabled=topicIndex>=lessons.length-1;
+ topicNext.disabled=topicIndex>=orderedTopics.length-1;
+ const group=groupOf(byId.get(state.topic));
+ if(groupArea.dataset.activeGroup!==group){
+  groupArea.dataset.activeGroup=group;
+  topicArea.scrollLeft=0;
+  topicArea.setAttribute('aria-label','Темы: '+groupFor.get(group).label);
+ }
+ lastTopicByGroup.set(group,state.topic);
+ for(const [id,control] of groupButtons)control.setAttribute('aria-pressed',String(group===id));
  for(const [id,p] of props){
   const active=state.topic===id,at=questionAt(id),showTheory=state.theory[id]===true;
+  p.chip.hidden=p.chip.dataset.group!==group;
   p.chip.setAttribute('aria-pressed',String(active));
   p.page.hidden=!active;
   p.theory.hidden=!showTheory;p.theoryToggle.setAttribute('aria-expanded',String(showTheory));
@@ -4547,8 +6526,8 @@ function update(event){
  paint();emit(event);
 }
 function adjacentTopic(offset){
- const index=lessons.findIndex(lesson=>lesson.id===state.topic)+offset;
- if(lessons[index])update({kind:'topic',topic:lessons[index].id});
+ const index=orderedTopics.findIndex(lesson=>lesson.id===state.topic)+offset;
+ if(orderedTopics[index])update({kind:'topic',topic:orderedTopics[index].id});
 }
 topicPrev.addEventListener('click',()=>adjacentTopic(-1));
 topicNext.addEventListener('click',()=>adjacentTopic(1));
@@ -4557,9 +6536,10 @@ section.addEventListener('keydown',event=>{
  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
  // Don't let the legacy trainer change its prototype while focusing this station.
  event.stopPropagation();
- const active=event.target.closest?.('[data-geometry-topic]');
+ const active=event.target.closest?.('[data-geometry-topic],[data-geometry-group]');
  if(!active)return;
- const items=[...props.values()].map(({chip})=>chip),index=items.indexOf(active);
+ const items=active.dataset.geometryGroup?[...groupButtons.values()]:[...props.values()].map(({chip})=>chip).filter(chip=>!chip.hidden);
+ const index=items.indexOf(active);
  const firstOrLast=event.key==='Home'?0:event.key==='End'?items.length-1:-1;
  const next=firstOrLast>=0?firstOrLast:(index+(event.key==='ArrowRight'||event.key==='ArrowDown'?1:-1)+items.length)%items.length;
  event.preventDefault();
