@@ -26,9 +26,8 @@
 .tdg form,.tdg fieldset{display:grid;gap:16px;margin:0;padding:0;border:0;min-width:0}
 .tdg label{display:grid;gap:6px;min-width:0}
 .tdg :is(input:not([type=checkbox]),textarea,select){min-height:44px;width:100%;font:inherit;background:var(--tas-field);color:var(--ci);border:1px solid var(--cl);border-radius:12px;padding:8px}
-.tdf{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;align-items:start}
 .tdm small{display:block;color:var(--cm)}
-@media(max-width:600px){.tdtl{grid-template-columns:43px minmax(0,1fr)}.tdf{grid-template-columns:1fr 1fr}.tdf label:first-child{grid-column:1/-1}.tdg{padding:16px}}
+@media(max-width:600px){.tdtl{grid-template-columns:43px minmax(0,1fr)}.tdg{padding:16px}}
 
 /* Continuous timeline; explicit today jump doesn't change the quarter-hour grid. */
 .tdn{position:absolute;height:2px;inset-inline:0;pointer-events:none;z-index:1;background:var(--ct)}
@@ -51,20 +50,13 @@
  .tdg>header,.tdg footer{padding:12px 16px}
  .tdfs{padding:16px}
 }
-.tdfs>fieldset{gap:12px}
-.tdf>label{align-content:start;grid-template-rows:auto 44px}
-.tdg .tdpt{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-.tdg .tdpt button{padding-inline:6px}
-.tdg .tdd{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-.tdg .tdd button{padding-inline:4px;min-width:0}
+.tdfs>fieldset{gap:16px}
 /* Coarse pointers and narrow layouts get taller quarter-hour targets while
    preserving the continuous 24-hour scale and all proportional event lanes. */
 
 /* Hour bands and quiet minor ticks support visual scanning. The 24-hour
    canonical summary is independent of the platform's native date picker. */
 .tcd .tds:nth-child(4n){border-bottom-color:var(--tas-hour-line)}
-.tdw{display:grid;gap:8px;padding:12px;border:1px solid var(--cl);border-radius:14px;background:var(--css)}
-.tdg .tdtr{font-size:.875rem;line-height:1.5;margin:0;color:var(--ci);font-variant-numeric:tabular-nums}
 
 
 /* Physical touch targets: retain exact quarter-hour timeline, including
@@ -111,4 +103,10 @@
 
 .tcd .tdr :is(.tdec,.tden,.tdeo){color:inherit}
 
-.tdg .tdsw{grid-template-columns:38px minmax(0,1fr)}.tdg .tdsw input[type=checkbox]{appearance:none;width:36px;height:20px;border:1px solid var(--cl);border-radius:20px;background:var(--css);position:relative;cursor:pointer}.tdg .tdsw input:checked{background:var(--cp)}.tdg .tdsw input::before{content:'';position:absolute;inset:2px auto 2px 2px;aspect-ratio:1;border-radius:50%;background:var(--ci)}.tdg .tdsw input:checked::before{left:auto;right:2px;background:var(--cpi)}
+.tdg .tdsw{position:relative;grid-template-columns:38px minmax(0,1fr)}.tdg .tdsw input[type=checkbox]{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}.tdsw:focus-within{outline:2px solid var(--tas-focus);outline-offset:2px}
+
+.tdg .tdft{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tdg .tas-select:not(.tsdf) .tas-select-trigger{min-height:50px;font-size:16px;font-weight:600}
+.tdg .tdc>button{min-height:44px;font-size:15px}
+.tdg .tdsw{min-height:50px;font-size:16px;border:0;padding:4px 0}
+.tdg footer button{min-height:44px;font-size:15px}

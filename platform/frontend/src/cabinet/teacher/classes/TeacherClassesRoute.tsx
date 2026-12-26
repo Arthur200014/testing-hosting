@@ -31,7 +31,7 @@ function ClassCardView({item,now,grades,open}:{item:ClassCard;now:number;grades:
   const displayGrade=/^\d{1,2}$/.test(grade)?grade+' класс':grade;
   const program=item.programs.length===1?item.programs[0]:item.programs.length>1?'Разные программы':'';
   return <article className="tas-class-card" data-class-format={item.format} data-class-state={item.archived?'archived':today?'today':next?'scheduled':'unscheduled'} data-tas-surface="" aria-label={item.title}>
-    <div className="tcl-title"><span className="tcl-avatars" aria-hidden="true">{approved.length?approved.slice(0,3).map((member,index)=><span className="tas-class-avatar" key={member.membershipId} data-cover={index===0?item.coverStyle:memberColors[(index+1)%memberColors.length]}>{initials(member.name)}</span>):<span className="tas-class-avatar"><PeopleGlyph format={item.format}/></span>}</span>
+    <div className="tcl-title"><span className="tcl-avatars" aria-hidden="true">{approved.length?approved.slice(0,3).map((member,index)=><span className="tas-class-avatar tcAv" key={member.membershipId} data-cover={index===0?item.coverStyle:memberColors[(index+1)%memberColors.length]}>{initials(member.name)}</span>):<span className="tas-class-avatar tcAv"><PeopleGlyph format={item.format}/></span>}</span>
       <div><h3 title={item.title}>{item.title}</h3>
         <p className="tcl-meta">{program&&<span className="tcl-program" title={item.programs.join(' · ')}>{program}</span>}{displayGrade&&<span>{displayGrade}</span>}{item.format==='individual'&&approved[0]?.name!==item.title&&<span>{approved[0]?.name}</span>}{item.format!=='individual'&&<span>{plural(approved.length,'ученик','ученика','учеников')}</span>}</p>
       </div>
@@ -95,7 +95,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     setNotice(message);
     refreshAfterWrite(message);
   }
-  return <section ref={catalog} className="tas-classes" aria-label="Мои классы">
+  return <section ref={catalog} className="tas-classes tcC" aria-label="Мои классы">
     <header className="tas-classes-hero" data-tas-surface=""><ChapterTitle icon="classes" tone="lesson">Мои классы</ChapterTitle>
       {canCreate?<button className="tas-class-primary tcB" type="button" onClick={()=>setCreating(true)}>+ Создать класс</button>:null}
     </header>

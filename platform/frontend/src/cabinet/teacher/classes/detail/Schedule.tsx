@@ -1,5 +1,6 @@
-import {useEffect,useId,useRef,useState} from 'react';
-import type {ReactNode,Ref} from 'react';
+import {useLayoutEffect,useId,useRef,useState} from 'react';
+import type {ReactNode} from 'react';
+import {ScheduleDateField,ScheduleTimeField} from '../../../shared/ScheduleDateTime';
 import type {IconName} from '../../../shared/Icon';
 import {Icon} from '../../../shared/Icon';
 import {localDay,localTime,localZone,localInstant} from '../../../shared/local-time';
@@ -8,7 +9,7 @@ import {localSlotInstant,shiftCalendarDay} from '../../../../../../teacher-calen
 import type {TeacherLessonView,TeacherScheduleRuleView} from '../../../../../../contracts/teacher-read.generated';
 import type {ClassCard} from '../types.js';
 import type {ClassDetailTransport,DetailNavigation} from './contract.js';
-import {formValue,moscowLabel} from './contract.js';
+import {moscowLabel} from './contract.js';
 import {refresh,useWrite} from './shared.js';
 import type {FormControl} from './shared.js';
 
@@ -22,12 +23,14 @@ const dateText=(value:string)=>termDate.format(new Date(value+'T12:00:00Z'));
 const safeDay=(value:number,zone:string)=>{try{return localDay(value,zone)}catch{return '';}};
 type Rule=TeacherScheduleRuleView&{startsOn?:string|null;endsOn?:string|null};
 type Slot={repeatWeekly:boolean;daysMask:number;startMinute:number;durationMinutes:number;timeZoneId:string;startsOn:string;endsOn:string|null};
-type DraftRule={key:string;base?:Rule;value:Slot;edited:boolean};
+type DraftRule={key:string;base:Rule;value:Slot};
+type Fields={days:number;weekly:boolean;from:string;to:string;until:string;date:string};
+type EditRow={key:string;base?:Rule;initial:Fields;fields:Fields};
 type ScheduleChange=(Slot&{ruleId?:string;expectedRevision?:number})|{ruleId:string;expectedRevision:number;remove:true};
 type ScheduleResponse={rules:Rule[];createdLessonIds:string[];skippedCount:number};
 
 function draftOf(rule:Rule):DraftRule{
- return {key:rule.id,base:rule,edited:false,value:{repeatWeekly:true,daysMask:rule.daysMask,startMinute:rule.startMinute,durationMinutes:rule.durationMinutes,timeZoneId:rule.timeZoneId,startsOn:rule.startsOn??safeDay(Date.now(),rule.timeZoneId),endsOn:rule.endsOn??null}};
+ return {key:rule.id,base:rule,value:{repeatWeekly:true,daysMask:rule.daysMask,startMinute:rule.startMinute,durationMinutes:rule.durationMinutes,timeZoneId:rule.timeZoneId,startsOn:rule.startsOn??safeDay(Date.now(),rule.timeZoneId),endsOn:rule.endsOn??null}};
 }
 function slotProjection(slot:Slot,now=Date.now()){
  const today=safeDay(now,slot.timeZoneId);
@@ -53,82 +56,68 @@ function slotProjection(slot:Slot,now=Date.now()){
      interval:localTime(start)+'–'+localTime(end)+(localDay(end)!==local?' (+1 день)':'')}];
  }).sort((a,b)=>a.dayIndex-b.dayIndex||a.start.localeCompare(b.start));
 }
-function slotLabel(slot:Slot){
- const rows=slotProjection(slot);
- return rows.length?rows.map(row=>row.day+' '+row.interval).join(', '):'Нет будущих слотов';
-}
 function sameDayOverlap(a:Slot,b:Slot){
  if(a.timeZoneId!==b.timeZoneId||!(a.daysMask&b.daysMask))return false;
  const aEnd=a.repeatWeekly?a.endsOn??'9999-12-31':a.startsOn,bEnd=b.repeatWeekly?b.endsOn??'9999-12-31':b.startsOn;
  return a.startsOn<=bEnd&&b.startsOn<=aEnd&&a.startMinute<b.startMinute+b.durationMinutes&&b.startMinute<a.startMinute+a.durationMinutes;
 }
-function RuleFields({editing,duration,onFill,onApply,onIntent,onCancel,disabled,firstDay,formId}:{
- editing?:DraftRule;duration:number;onFill:(value:Slot)=>string|void;onApply:(value?:Slot)=>string|void;onIntent:(value:boolean)=>void;onCancel:()=>void;
- disabled:boolean;firstDay:Ref<HTMLButtonElement>;formId:string;
-}){
- const today=localDay(Date.now()),maxEnd=shiftCalendarDay(today,365),defaultEnd=shiftCalendarDay(today,27);
- const projected=editing?slotProjection(editing.value):[];
+function makeRow(duration:number,rule?:Rule):EditRow{
+ const today=localDay(Date.now()),projected=rule?slotProjection(draftOf(rule).value):[];
  const initialDays=projected.reduce((mask,row)=>mask|1<<row.dayIndex,0);
- const start=projected[0]?minute(projected[0].start):editing?.value.startMinute??900;
- const durationHint=editing?.value.durationMinutes??Math.min(240,Math.max(15,duration));
- const end=(start+durationHint)%1440;
- const [days,setDays]=useState(initialDays),[weekly,setWeekly]=useState(editing?.value.repeatWeekly??true),[error,setError]=useState('');
- const [until,setUntil]=useState(editing?.value.endsOn&&editing.value.endsOn>=today?editing.value.endsOn:defaultEnd);
- const initialDate=projected[0]?.date;
- const [date,setDate]=useState(editing&&!editing.value.repeatWeekly&&initialDate&&initialDate>=today?initialDate:'');
- const [timeTouched,setTimeTouched]=useState(false);
- const intended=!!editing|| (weekly?!!days:!!date||timeTouched);
- useEffect(()=>onIntent(intended),[intended,onIntent]);
- return <form id={formId} className="tcd-rule-fields" noValidate onSubmit={e=>{
-   e.preventDefault();
-   const save=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='save';
-   if(save&&!intended){onApply();return;}
-   const draft=new FormData(e.currentTarget),startMinute=minute(formValue(draft,'from')),untilMinute=minute(formValue(draft,'to'));
-   const durationMinutes=(untilMinute===0?1440:untilMinute)-startMinute;
-   const startsOn=weekly?today:date,endsOn=weekly?until:null;
-   const mask=weekly?days:date?dayBit(date):0;
-   if(!mask){setError(weekly?'Выберите день недели.':'Выберите дату занятия.');return;}
-   if(!Number.isInteger(startMinute)||startMinute<0||startMinute>=1440||startMinute%5||
-    !Number.isInteger(durationMinutes)||durationMinutes<15||durationMinutes>240||durationMinutes%5){
-     setError('Выберите время с шагом 5 минут. Продолжительность — от 15 минут до 4 часов.');return;
-   }
-   if(!startsOn||startsOn<today||startsOn>maxEnd||weekly&&(!endsOn||endsOn<today||endsOn>maxEnd)){
-     setError('Выберите дату в течение ближайшего года.');return;
-   }
-   if(!weekly){
-     try {if(Date.parse(localInstant(date+'T'+clock(startMinute)))<=Date.now()){setError('Выберите будущее время.');return;}}
-     catch{setError('Это время недоступно. Выберите другое.');return;}
-   }
-   // An explicit change of local wall time belongs to this viewer's zone.
-   // Editing just a legacy rule's end date must keep its original zone and
-   // clock fields, so no existing rule is silently reinterpreted.
-   const unchangedClock=editing&&weekly&&editing.value.repeatWeekly&&days===initialDays&&startMinute===start&&durationMinutes===durationHint;
-   const value:Slot=unchangedClock?{...editing.value,startsOn:editing.value.endsOn===endsOn?editing.value.startsOn:safeDay(Date.now(),editing.value.timeZoneId),endsOn}:
-    {repeatWeekly:weekly,daysMask:mask,startMinute,durationMinutes,timeZoneId:localZone,startsOn,endsOn};
-   const issue=save?onApply(value):onFill(value);
-   setError(issue??'');
-   if(!issue&&!save&&!editing){setDays(0);setWeekly(true);setUntil(defaultEnd);setDate('');setTimeTouched(false);}
- }}>
-   <fieldset disabled={disabled} className="tcd-rule-inputs tcIn">
-    <div className="tcd-row tcRw">
-     <button className="tcd-repeat tcd-row tcRw" type="button" role="switch" aria-checked={weekly} onClick={()=>{setWeekly(value=>!value);setError('');}}>
-      <svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="33" height="19" rx="9.5" stroke="var(--tas-control-border)" fill={weekly?'var(--tas-lesson-accent)':'var(--tas-line)'}/><circle cx={weekly?24:10} cy="10" r="7" fill={weekly?'var(--tas-surface)':'var(--tas-ink)'}/></svg><strong>Повторять еженедельно</strong>
-     </button>
-     {weekly?<label>Повторять до<input type="date" min={today} max={maxEnd} value={until} onChange={e=>{setUntil(e.target.value);setError('');}} required/></label>:
-      <label>Дата занятия<input type="date" min={today} max={maxEnd} value={date} onChange={e=>{setDate(e.target.value);setError('');}} required/></label>}
-    </div>
-    {weekly?<div className="tcd-row tcRw" role="group" aria-label="Дни недели">
-     {weekdays.map(([day,,mask],index)=><button type="button" ref={index===0?firstDay:undefined} key={day} aria-pressed={!!(days&mask)} onClick={()=>{setDays(value=>value^mask);setError('');}}>{day}</button>)}
-    </div>:null}
-    <div className="tcd-row tcRw tcd-rule-time tcK">
-     <label>Начало<input type="time" lang="ru" name="from" step={300} defaultValue={clock(start)} required onChange={()=>{setTimeTouched(true);setError('');}}/></label>
-     <label>Конец<input type="time" lang="ru" name="to" step={300} defaultValue={clock(end)} required onChange={()=>{setTimeTouched(true);setError('');}}/></label>
-     <button type="submit" value="add">{editing?'Готово':'Добавить слот'}</button>
-     {editing?<button type="button" className="tcd-icon tcIc" aria-label="Отменить редактирование слота" onClick={onCancel}><Icon name="close"/></button>:null}
-    </div>
-   </fieldset>
+ const start=projected[0]?minute(projected[0].start):rule?.startMinute??900;
+ const durationHint=rule?.durationMinutes??Math.min(240,Math.max(15,duration));
+ const fields:Fields={days:initialDays,weekly:true,from:clock(start),to:clock((start+durationHint)%1440),
+  until:rule?.endsOn&&rule.endsOn>=today?rule.endsOn:shiftCalendarDay(today,27),date:''};
+ return {key:rule?.id??crypto.randomUUID(),base:rule,initial:fields,fields:{...fields}};
+}
+const comparable=(value:Fields)=>value.weekly?[true,value.days,value.from,value.to,value.until]:[false,value.from,value.to,value.date];
+const editedRow=(row:EditRow)=>JSON.stringify(comparable(row.fields))!==JSON.stringify(comparable(row.initial));
+const intendedRow=(row:EditRow)=>!!row.base||editedRow(row);
+function toSlot(row:EditRow):Slot|string{
+ const {days,weekly,from,to,until,date}=row.fields,today=localDay(Date.now()),maxEnd=shiftCalendarDay(today,365);
+ const startMinute=minute(from),endMinute=minute(to),durationMinutes=(endMinute===0?1440:endMinute)-startMinute;
+ const startsOn=weekly?today:date,endsOn=weekly?until:null,mask=weekly?days:date?dayBit(date):0;
+ if(!mask)return weekly?'Выберите дни недели.':'Выберите дату занятия.';
+ if(!Number.isInteger(startMinute)||startMinute<0||startMinute>=1440||startMinute%5||
+    !Number.isInteger(durationMinutes)||durationMinutes<15||durationMinutes>240||durationMinutes%5)
+   return 'Выберите время с шагом 5 минут. Продолжительность — от 15 минут до 4 часов.';
+ if(!startsOn||startsOn<today||startsOn>maxEnd||weekly&&(!endsOn||endsOn<today||endsOn>maxEnd))
+   return 'Выберите дату в течение ближайшего года.';
+ if(!weekly){
+   try{if(Date.parse(localInstant(date+'T'+clock(startMinute)))<=Date.now())return 'Выберите будущее время.';}
+   catch{return 'Это время недоступно. Выберите другое.';}
+ }
+ // Changing only the recurrence term preserves the original wall clock and
+ // IANA zone, including a legacy rule. Explicit clock/day edits use the
+ // viewer's current zone and the atomic backend checks displaced lessons.
+ const previous=row.base?draftOf(row.base).value:null;
+ const unchangedClock=previous&&weekly&&days===row.initial.days&&from===row.initial.from&&to===row.initial.to;
+ const slot:Slot=unchangedClock?{...previous,startsOn:previous.endsOn===endsOn?previous.startsOn:safeDay(Date.now(),previous.timeZoneId),endsOn}:
+  {repeatWeekly:weekly,daysMask:mask,startMinute,durationMinutes,timeZoneId:localZone,startsOn,endsOn};
+ return slotProjection(slot).length?slot:'В выбранном сроке нет будущих занятий.';
+}
+function RuleRow({row,index,disabled,error,onChange,onRemove,removable}:{
+ row:EditRow;index:number;disabled:boolean;error?:string;onChange:(patch:Partial<Fields>)=>void;onRemove:()=>void;removable:boolean;
+}){
+ const value=row.fields,today=localDay(Date.now()),maxEnd=shiftCalendarDay(today,365);
+ return <fieldset className="tcd-slot-edit tcEd tcIn" disabled={disabled} aria-label={'Время занятий '+(index+1)} data-slot-key={row.key}>
+   {value.weekly?<div className="tcd-days tcDy" role="group" aria-label="Дни недели">
+     {weekdays.map(([day,full,mask])=><button type="button" key={day} aria-label={day+' — '+full} aria-pressed={!!(value.days&mask)} onClick={()=>onChange({days:value.days^mask})}>{day}</button>)}
+   </div>:null}
+   <div className="tcd-slot-times tcTm">
+    <ScheduleTimeField label="Начало" value={value.from} onChange={from=>onChange({from})} required disabled={disabled}/>
+    <ScheduleTimeField label="Конец" value={value.to} onChange={to=>onChange({to})} required disabled={disabled}/>
+    {removable?<button className="tcd-icon tcIc" type="button" aria-label={'Убрать время '+(index+1)} title="Убрать время" onClick={onRemove}><Icon name="trash"/></button>:null}
+   </div>
+   <div className="tcd-row tcRw tcd-term tcTr">
+    <button className="tcd-repeat tcd-row tcRw" type="button" role="switch" aria-checked={value.weekly} onClick={()=>onChange({weekly:!value.weekly})}>
+     <svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="33" height="19" rx="9.5" stroke="var(--tas-control-border)" fill={value.weekly?'var(--tas-lesson-accent)':'var(--tas-line)'}/><circle cx={value.weekly?24:10} cy="10" r="7" fill={value.weekly?'var(--tas-surface)':'var(--tas-ink)'}/></svg><strong>Повторять еженедельно</strong>
+    </button>
+    {value.weekly?<ScheduleDateField label="Повторять до" value={value.until} min={today} max={maxEnd} onChange={until=>onChange({until})} required disabled={disabled}/>:
+     <ScheduleDateField label="Дата занятия" value={value.date} min={today} max={maxEnd} onChange={date=>onChange({date})} required disabled={disabled}/>}
+   </div>
    {error?<p role="alert">{error}</p>:null}
- </form>;
+ </fieldset>;
 }
 const LESSON_PAGE=6;
 type HistoryKind='unfinished'|'completed';
@@ -189,12 +178,12 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
   transport?:ClassDetailTransport;allow:boolean;rulesStatus:'ready'|'loading'|'unavailable';rulesNotice?:ReactNode;
   onRefresh?:(keys:readonly string[])=>void|Promise<void>;form:FormControl;onAssign?:()=>void;onRepresentatives?:()=>void;roster:ReactNode}) {
  const target=item.target!,editorId=useId();
- const trigger=useRef<HTMLButtonElement>(null),firstDay=useRef<HTMLButtonElement>(null),editorHeading=useRef<HTMLHeadingElement>(null);
- const original=useRef<Rule[]>([]);
- const [draft,setDraft]=useState<DraftRule[]|null>(null),[editing,setEditing]=useState<string|null>(null);
+ const trigger=useRef<HTMLButtonElement>(null),editorRef=useRef<HTMLElement>(null),pending=useRef<ScheduleChange[]|null>(null);
+ const original=useRef<Rule[]>([]),focusPending=useRef<string|null>(null);
+ const [draft,setDraft]=useState<EditRow[]|null>(null),[errors,setErrors]=useState<Record<string,string>>({});
  const [overlays,setOverlays]=useState<ReadonlyMap<string,Rule>>(()=>new Map());
  const [note,setNote]=useState(''),[uncertain,setUncertain]=useState(false);
- const [currentIntent,setCurrentIntent]=useState(false),[formVersion,setFormVersion]=useState(0);
+
  const [historyOpen,setHistoryOpen]=useState(false),[futureOpen,setFutureOpen]=useState(false);
  const [historyKind,setHistoryKind]=useState<HistoryKind|null>(null);
  const writer=useWrite(form.busy),permitted=allow&&!item.archived&&!!transport;
@@ -205,9 +194,10 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
    .sort((a,b)=>a.dayIndex-b.dayIndex||a.start.localeCompare(b.start));
  const groupedDays=weekdays.map(([,day],dayIndex)=>({day,dayIndex,rows:activeRows.filter(row=>row.dayIndex===dayIndex)})).filter(group=>group.rows.length);
  const commonEnd=activeRules.length&&activeRules.every(rule=>rule.endsOn&&rule.endsOn===activeRules[0].endsOn)?activeRules[0].endsOn:null;
- const selected=draft?.find(row=>row.key===editing);
  const removed=draft?original.current.filter(rule=>!draft.some(row=>row.base?.id===rule.id)):[];
- const changed=draft?.filter(row=>!row.base||row.edited)??[];
+ const changed=draft?.filter(editedRow)??[];
+ const duration=item.saved?.durationMinutes??60;
+ const hasBlank=draft?.some(row=>!row.base&&!intendedRow(row));
  const busy=writer.busy,writable=permitted&&(rulesStatus==='ready'||overlays.size>0);
  const now=Date.now();
  const chronological=(a:TeacherLessonView,b:TeacherLessonView)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt)||a.id.localeCompare(b.id);
@@ -224,50 +214,75 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
  const activeHistory=historyKind??(unfinished.length?'unfinished':'completed');
  const historyRows=activeHistory==='unfinished'?unfinished:completed;
  const next=future[0];
- useEffect(()=>{if(draft)firstDay.current?.focus({preventScroll:true});},[!!draft,editing]);
+ useLayoutEffect(()=>{
+   if(draft&&focusPending.current){
+     editorRef.current?.querySelector<HTMLElement>('[data-slot-key="'+focusPending.current+'"] button')?.focus();
+     focusPending.current=null;
+   }
+ },[draft]);
+ function focusRow(key:string){
+   const control=editorRef.current?.querySelector<HTMLElement>('[data-slot-key="'+key+'"] button');
+   if(control)control.focus();
+   else {
+     focusPending.current=key;
+     // Keep focus inside the editor while React replaces a removed row.
+     editorRef.current?.querySelector<HTMLElement>('button[aria-label="Закрыть настройку расписания"]')?.focus({preventScroll:true});
+   }
+ }
  function closeEditor(){
    if(!form.discard())return;
    if(uncertain){writer.setError('Сначала повторите сохранение: результат ещё не подтверждён.');return;}
-   setDraft(null);setEditing(null);setCurrentIntent(false);writer.setError('');
-   trigger.current?.focus({preventScroll:true});
+   pending.current=null;setDraft(null);setErrors({});writer.setError('');
+   requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
  }
  function openEditor(){
-   if(draft){closeEditor();return;}
-   original.current=activeRules;setDraft(activeRules.map(draftOf));setEditing(null);setNote('');writer.setError('');
+   if(draft)return;
+   original.current=activeRules;
+   const rows=activeRules.length?activeRules.map(rule=>makeRow(duration,rule)):[makeRow(duration)];
+   focusPending.current=rows[0].key;setDraft(rows);
+   setErrors({});setNote('');writer.setError('');pending.current=null;
  }
- function changeDraft(next:DraftRule[]){
-   setDraft(next);form.dirty(next.some(row=>!row.base||row.edited)||original.current.some(rule=>!next.some(row=>row.base?.id===rule.id)));writer.setError('');
+ function changeDraft(next:EditRow[]){
+   setDraft(next);form.dirty(next.some(editedRow)||original.current.some(rule=>!next.some(row=>row.base?.id===rule.id)));
+   writer.setError('');
  }
- function withSlot(value:Slot):DraftRule[]|string{
-   if(!draft)return 'Откройте настройку расписания.';
-   if(!slotProjection(value).length)return 'В выбранном сроке нет будущих занятий.';
-   if(draft.some(other=>other.key!==editing&&other.value.startsOn===value.startsOn&&other.value.endsOn===value.endsOn&&sameDayOverlap(other.value,value)))
-     return 'Занятия пересекаются по времени.';
-   return editing?draft.map(row=>row.key===editing?{...row,value,edited:!row.base||JSON.stringify(value)!==JSON.stringify(draftOf(row.base).value)}:row):[...draft,{key:crypto.randomUUID(),value,edited:true}];
+ function patchRow(key:string,patch:Partial<Fields>){
+   if(!draft||busy||uncertain)return;
+   changeDraft(draft.map(row=>row.key===key?{...row,fields:{...row.fields,...patch}}:row));
+   setErrors(previous=>({...previous,[key]:''}));
  }
- function queue(value:Slot){
-   const next=withSlot(value);if(typeof next==='string')return next;
-   changeDraft(next);setEditing(null);setCurrentIntent(false);
+ function addRow(){
+   if(!draft||busy||uncertain)return;
+   const blank=draft.find(row=>!row.base&&!intendedRow(row));
+   if(blank){focusRow(blank.key);return;}
+   const row=makeRow(duration);changeDraft([...draft,row]);focusRow(row.key);
  }
- function remove(row:DraftRule){
-   if(!draft)return;
-   changeDraft(draft.filter(entry=>entry.key!==row.key));
-   if(editing===row.key)setEditing(null);
-   firstDay.current?.focus({preventScroll:true});
+ function remove(row:EditRow){
+   if(!draft||busy||uncertain)return;
+   const next=draft.filter(entry=>entry.key!==row.key);
+   if(!next.length)next.push(makeRow(duration));
+   focusRow(next[0].key);changeDraft(next);setErrors(previous=>({...previous,[row.key]:''}));
  }
- function apply(current?:Slot){
+ function apply(){
    if(!draft||busy||!permitted)return;
-   const next=current?withSlot(current):draft;
-   if(typeof next==='string')return next;
-   if(editing&&!current)return 'Проверьте время редактируемого слота.';
-   const changes:ScheduleChange[]=[
-     ...original.current.filter(rule=>!next.some(row=>row.base?.id===rule.id)).map(rule=>({ruleId:rule.id,expectedRevision:rule.revision,remove:true as const})),
-     ...next.filter(row=>!row.base||row.edited).map(row=>({...row.value,...(row.base?{ruleId:row.base.id,expectedRevision:row.base.revision}:{})})),
-   ];
-   if(!changes.length){closeEditor();return;}
-   // A valid current row is staged exactly once before the request. The
-   // form resets so a lost acknowledgement resubmits that same draft.
-   if(current){changeDraft(next);setEditing(null);setCurrentIntent(false);setFormVersion(n=>n+1);}
+   let changes=pending.current;
+   if(!changes){
+     const errs:Record<string,string>={},slots:{id:string;slot:Slot}[]=[];
+     const next:ScheduleChange[]=[...removed.map(rule=>({ruleId:rule.id,expectedRevision:rule.revision,remove:true as const}))];
+     for(const row of draft){
+       if(!editedRow(row))continue;
+       const slot=toSlot(row);
+       if(typeof slot==='string'){errs[row.key]=slot;continue;}
+       if(slots.some(other=>other.slot.startsOn===slot.startsOn&&other.slot.endsOn===slot.endsOn&&sameDayOverlap(other.slot,slot))){
+         errs[row.key]='Занятия пересекаются по времени.';continue;
+       }
+       slots.push({id:row.key,slot});next.push({...slot,...(row.base?{ruleId:row.base.id,expectedRevision:row.base.revision}:{})});
+     }
+     setErrors(errs);
+     if(Object.keys(errs).length){focusRow(Object.keys(errs)[0]);return;}
+     if(!next.length){closeEditor();return;}
+     changes=next;pending.current=next;
+   }
    setNote('');
    void writer.run(async()=>{
      try{return await transport!.mutation<ScheduleResponse>('classSchedule:'+target.id,'schedule-rules/apply',()=>({classId:target.id,classKind:target.kind,changes}));}
@@ -275,6 +290,7 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
        const retry=error instanceof Error&&'retrySameRequest' in error&&error.retrySameRequest===true;
        setUncertain(retry);
        if(retry)throw new Error('Не удалось подтвердить сохранение. Повторите с теми же данными.');
+       pending.current=null;
        if(error instanceof Error&&'status' in error&&error.status===409){
          refresh(['scheduleRules','lessons'],onRefresh);
          throw new Error('Расписание конфликтует с существующими занятиями или изменилось. Проверьте календарь и слоты, затем повторите настройку.');
@@ -286,9 +302,9 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
      setOverlays(previous=>{
        const next=new Map(previous);for(const row of result.rules)next.set(row.id,row);return next;
      });
-     form.dirty(false);setUncertain(false);setDraft(null);setEditing(null);
+     form.dirty(false);setUncertain(false);setDraft(null);setErrors({});pending.current=null;
      setNote('Расписание сохранено.');
-     trigger.current?.focus({preventScroll:true});
+     requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
      refresh(['scheduleRules','lessons','lessonTopicSets'],onRefresh,()=>setNote('Расписание сохранено. Не удалось обновить занятия.'));
    });
  }
@@ -299,46 +315,43 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
     <h3>Ближайшее занятие</h3>
     {next?<><time dateTime={next.lessonAt}>{intervalLabel(next)}</time><p>{dateLabel(next)}</p></>:<p>Нет запланированных занятий</p>}
    </div>
-   {next&&navigation.lesson?<button className="tas-class-primary tcB" type="button" aria-label="Открыть занятие" title={next.title??undefined} onClick={()=>navigation.lesson?.(next.id,target)}>К занятию</button>:
-    !next&&writable&&!draft?<button className="tas-class-primary tcB" type="button" onClick={openEditor}>Настроить расписание</button>:null}
+   {next&&navigation.lesson?<button className="tas-class-primary tcB" type="button" aria-label="Открыть занятие" title={next.title??undefined} onClick={()=>navigation.lesson?.(next.id,target)}>К занятию</button>:null}
   </section>
   {roster}
   <section className="tcd-panel tcP tcd-schedule tcY" data-tas-surface="" aria-labelledby={editorId+'-title'}>
    <div className="tcd-row tcRw tcd-lessons-toolbar tcBr">
     <h3 id={editorId+'-title'}>Расписание</h3>
-    {(writable||draft)&&permitted?<button ref={trigger} className="tcd-row tcRw" type="button"
+    {!draft&&writable&&permitted?<button ref={trigger} className={"tcd-row tcRw"+(!next?" tas-class-primary tcB":"")} type="button"
       aria-expanded={!!draft} aria-controls={draft?editorId:undefined} aria-label="Настроить регулярное расписание"
       disabled={busy} onClick={openEditor}><Icon name="settings"/>Настроить</button>:null}
    </div>
-   <div className="tcd-row tcRw tcd-lessons-toolbar tcBr"><p>Постоянные занятия</p>{commonEnd?<p>До {dateText(commonEnd)}</p>:null}</div>
+   {!draft?<div className="tcd-row tcRw tcd-lessons-toolbar tcBr"><p>Постоянные занятия</p>{commonEnd?<p>До {dateText(commonEnd)}</p>:null}</div>:null}
    {!draft&&(groupedDays.length?<ul className="tcd-rule-summary tcW">{groupedDays.map(group=><li key={group.dayIndex}>
     <strong>{group.day}</strong>{group.rows.map(row=><div key={row.ruleId+':'+row.start}>
      <time>{row.interval}</time>{!commonEnd&&row.endsOn?<small>До {dateText(row.endsOn)}</small>:null}
     </div>)}</li>)}</ul>:
      rulesStatus==='ready'?<p>Нет регулярных слотов</p>:rulesNotice)}
    {!draft&&activeRows.length>0&&rulesNotice?<div className="tcd-rule-notice">{rulesNotice}</div>:null}
-   {draft&&permitted?<section id={editorId} className="tcd-rule-editor tcE" aria-label="Настройка регулярного расписания" onKeyDown={event=>{
+   {draft&&permitted?<section ref={editorRef} id={editorId} className="tcd-rule-editor tcE" aria-label="Настройка регулярного расписания" onKeyDown={event=>{
      if(event.key==='Escape'&&!busy){event.stopPropagation();closeEditor();}
    }}>
-    <header>
-     <h4 ref={editorHeading} tabIndex={-1}>{selected?'Редактировать слот':'Настройка расписания'}</h4>
-     <button type="button" className="tcd-icon tcIc" aria-label="Закрыть настройку расписания" onClick={closeEditor} disabled={busy}><Icon name="close"/></button>
-    </header>
-    <RuleFields key={(editing??'new')+':'+formVersion} formId={editorId+'-fields'} editing={selected} duration={item.saved?.durationMinutes??60}
-      onFill={queue} onApply={apply} onIntent={setCurrentIntent} onCancel={()=>{setEditing(null);setCurrentIntent(false);}} disabled={busy||uncertain} firstDay={firstDay}/>
-    {draft.length?<ul className="tcd-list tcL tcd-draft-rules tcDr">{draft.map(row=><li key={row.key}>
-     <div><strong>{slotLabel(row.value)}</strong>
-      {row.value.repeatWeekly?row.value.endsOn?<span>До {dateText(row.value.endsOn)}</span>:null:<span>{dateText(row.value.startsOn)}</span>}</div>
-     <div className="tcd-row tcRw">
-      <button type="button" className="tcd-icon tcIc" aria-label={'Изменить слот: '+slotLabel(row.value)} disabled={busy||uncertain}
-        onClick={()=>setEditing(row.key)}><Icon name="edit"/></button>
-      <button type="button" className="tcd-icon tcIc" aria-label={'Убрать слот: '+slotLabel(row.value)} disabled={busy||uncertain}
-        onClick={()=>remove(row)}><Icon name="trash"/></button>
+    <form className="tcd-edit-form tcEf" onInvalid={event=>{
+      event.preventDefault();
+      const input=event.target as HTMLInputElement,row=input.closest<HTMLElement>('[data-slot-key]');
+      if(row?.dataset.slotKey)setErrors(previous=>({...previous,[row.dataset.slotKey!]:'Проверьте время в формате ЧЧ:ММ.'}));
+      requestAnimationFrame(()=>editorRef.current?.querySelector<HTMLElement>('input:invalid')?.focus());
+     }} onSubmit={event=>{event.preventDefault();apply();}}>
+     <div className="tcd-row tcRw tcd-lessons-toolbar tcBr">
+      <h4>Время занятий</h4>
+      <button type="button" className="tcd-icon tcIc" aria-label="Закрыть настройку расписания" onClick={closeEditor} disabled={busy}><Icon name="close"/></button>
      </div>
-    </li>)}</ul>:null}
-    {removed.length>0?<p>Уже созданные занятия сохранятся.</p>:null}
-    {writer.error?<p role="alert">{writer.error}</p>:null}
-    <button type="submit" form={editorId+'-fields'} value="save" className="tas-class-primary tcB" disabled={busy||!currentIntent&&!changed.length&&!removed.length}>{busy?'Сохраняем…':'Сохранить'}</button>
+     {draft.map((row,index)=><RuleRow key={row.key} row={row} index={index} disabled={busy||uncertain} error={errors[row.key]} removable={!!row.base||draft.length>1||intendedRow(row)}
+       onChange={patch=>patchRow(row.key,patch)} onRemove={()=>remove(row)}/>)}
+     {!hasBlank?<button type="button" className="tcd-text tcTx" onClick={addRow} disabled={busy||uncertain}>+ Ещё время</button>:null}
+     {removed.length>0?<p>Уже созданные занятия сохранятся.</p>:null}
+     {writer.error?<p role="alert">{writer.error}</p>:null}
+     <button type="submit" className="tas-class-primary tcB" disabled={busy||!changed.length&&!removed.length&&!uncertain}>{busy?'Сохраняем…':'Сохранить'}</button>
+    </form>
    </section>:null}
    {note?<p role="status">{note}</p>:null}
    <div className="tcd-topic tcG">

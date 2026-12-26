@@ -1,0 +1,15 @@
+.tsdf.tas-select{display:grid;gap:6px}.tsdf.tas-select>.tsdl{grid-area:1/1;font-size:.875rem;font-weight:600;color:var(--tas-muted)}
+.tsdf.tas-select>.tsdv{grid-area:2/1;min-height:50px;font-size:18px;font-weight:650;font-variant-numeric:tabular-nums}.tsdf .tsdv svg{width:20px;height:20px;color:var(--tas-accent);transform:none}.tsdf input.tsdv{text-align:center}
+.tsdp.tas-select-popup{display:block;overflow:auto;overscroll-behavior:contain;padding:8px;border-radius:16px}
+.tsdp button:focus-visible{outline:2px solid var(--tas-focus);outline-offset:-2px}.tsdp button:disabled{opacity:.45}
+.tsdp .tsdh{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:4px;text-align:center;margin-bottom:6px}
+.tsdp .tsdh strong{font-size:16px;text-transform:capitalize}
+.tsdp .tsdh button,.tsdp .tsdg button{min-width:0;min-height:44px;border:1px solid transparent;border-radius:12px;padding:0;background:transparent;color:inherit;font:inherit}
+.tsdp .tsdh button{font-size:24px;line-height:1}
+.tsdp .tsdg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
+.tsdp .tsdw{align-content:center;min-height:25px;font-size:12px;color:var(--tas-muted)}
+.tsdp .tsdg button{font-size:16px;font-variant-numeric:tabular-nums}
+.tsdp .tsdg button[data-other=true]:not([aria-pressed=true]){color:var(--tas-muted)}
+.tsdp .tsdg button[aria-current=date]{border-color:var(--tas-accent);font-weight:700}
+.tsdp .tsdg button[aria-pressed=true]{background:var(--tas-primary,var(--tas-accent));color:var(--tas-primary-ink,var(--tas-ink));font-weight:700}
+@media(hover:hover){.tsdp button:not(:disabled,:focus-visible,[aria-pressed=true]):hover{background:var(--tas-selected)}}

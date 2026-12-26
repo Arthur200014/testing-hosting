@@ -2,13 +2,14 @@ import {FormHeading} from '../shared/FormPresentation';
 import {noticeReadState} from '../shared/ReadState';
 import {useNativeDialog} from '../shared/useNativeDialog';
 import {TasSelect} from '../shared/TasSelect';
+import {ScheduleDateField,ScheduleTimeField} from '../shared/ScheduleDateTime';
 import {ActionIcon} from '../action-icon';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {CalendarMini,CalendarToolbar,type CalendarMiniAction} from './calendar-mini';
 import {buildPeriod,periodDays} from './calendar-period-data';
 import type {CSSProperties,FormEvent} from 'react';
 import type {CalendarModel,CalendarPlanSeed,PlanCommand,PlanDraft} from './calendar-data';
-import {calendarOccurrences,calendarInitialMinute,calendarNow,calendarDefaultPlanSeed,occurrenceSeed,clock,classChoices,newPlan,planCommand,planMembers,planTasks,selectPlanClass,setPlanDuration,setPlanDay,calendarQuarterOccupied,availableQuarter} from './calendar-data';
+import {calendarOccurrences,calendarInitialMinute,calendarNow,calendarDefaultPlanSeed,occurrenceSeed,clock,classChoices,newPlan,planCommand,planMembers,planTasks,selectPlanClass,setPlanDay,calendarQuarterOccupied,availableQuarter} from './calendar-data';
 // @ts-expect-error Existing calendar day shift.
 import {shiftCalendarDay} from '../../../../teacher-calendar.mjs';
 import {useLeaveGuard,type RegisterLeaveGuard} from './leave-guard';
@@ -106,11 +107,10 @@ export function CalendarPlanner({model,seed,save,onSaved,onCancel,onRetry,regist
    <div role="group" aria-label="Формат занятия" className="tdc">{!model.restricted&&<button type="button" aria-pressed={draft.mode==='one-time'} onClick={()=>draft.mode!=='one-time'&&change({...draft,mode:'one-time',classKey:'',memberIds:[],nativeTaskId:''})}>Разовое занятие</button>}<button type="button" aria-pressed={draft.mode==='class'} onClick={()=>draft.mode!=='class'&&change({...draft,mode:'class',classKey:'',memberIds:[],nativeTaskId:''})}>Занятие класса</button></div>
    {draft.mode==='class'&&<label>Класс<TasSelect value={draft.classKey} required onChange={e=>change(selectPlanClass(draft,model,e.target.value))}><option value="">Выберите класс</option>{classes.map(c=><option key={c.kind+':'+c.id} value={c.kind+':'+c.id}>{c.title}</option>)}</TasSelect></label>}
    {!recurring&&<label>Название<input value={draft.title} required maxLength={50} onChange={e=>patch({title:e.target.value})}/></label>}
-   {draft.mode==='one-time'&&<div className="tdc tdpt" role="group" aria-label="Шаблоны названия">{['Пробное занятие','Разовое занятие','Встреча'].map(t=><button type="button" key={t} onClick={()=>patch({title:t})}>{t}</button>)}</div>}
-   <div className="tdw"><div className="tdf"><label>Дата<input aria-label="Дата" type="date" lang="ru" value={draft.day} required onChange={e=>change(setPlanDay(draft,e.target.value))}/></label><label>Начало<input aria-label="Начало" type="time" lang="ru" value={draft.start} required onChange={e=>patch({start:e.target.value})}/></label><label>Окончание<input aria-label="Окончание" type="time" lang="ru" value={draft.end} required onChange={e=>patch({end:e.target.value})}/></label></div></div>
-   <div className="tdc tdd" aria-label="Продолжительность">{[30,60,90,120].map(n=><button type="button" key={n} onClick={()=>change(setPlanDuration(draft,n))}>{n} мин</button>)}</div>
-   
-   {draft.mode==='class'&&<><label className="tdm tdsw"><input type="checkbox" role="switch" checked={recurring} onChange={e=>patch({repeatWeekly:e.target.checked,nativeTaskId:''})}/><span>Повторять еженедельно</span></label>{recurring&&<label>Повторять до (включительно)<input type="date" lang="ru" min={draft.day} max={shiftCalendarDay(draft.day,365)} value={draft.repeatUntil} required onChange={e=>patch({repeatUntil:e.target.value})}/></label>}</>}
+
+   <ScheduleDateField label="Дата" value={draft.day} required disabled={busy||locked} onChange={day=>change(setPlanDay(draft,day))}/>
+   <div className="tdft"><ScheduleTimeField label="Начало" value={draft.start} required disabled={busy||locked} onChange={start=>patch({start})}/><ScheduleTimeField label="Окончание" value={draft.end} required disabled={busy||locked} onChange={end=>patch({end})}/></div>
+   {draft.mode==='class'&&<><label className="tdm tdsw"><input type="checkbox" role="switch" checked={recurring} onChange={e=>patch({repeatWeekly:e.target.checked,nativeTaskId:''})}/><svg width="36" height="22" viewBox="0 0 36 22" aria-hidden="true"><rect x=".5" y=".5" width="35" height="21" rx="10.5" stroke="var(--tas-control-border)" fill={recurring?'var(--cp)':'var(--cl)'}/><circle cx={recurring?25:11} cy="11" r="8" fill={recurring?'var(--cpi)':'var(--ci)'}/></svg><span>Повторять еженедельно</span></label>{recurring&&<ScheduleDateField label="Повторять до (включительно)" min={draft.day} max={shiftCalendarDay(draft.day,365)} value={draft.repeatUntil} required disabled={busy||locked} onChange={repeatUntil=>patch({repeatUntil})}/>}</>}
    {!recurring&&<label>Описание<textarea rows={2} maxLength={1000} value={draft.description} onChange={e=>patch({description:e.target.value})}/></label>}
    {!recurring&&<fieldset className="tdms"><legend>Участники</legend>{members.length?members.map(m=><label key={m.membershipId} className="tdm"><input type="checkbox" checked={draft.memberIds.includes(m.membershipId)} onChange={e=>patch({memberIds:e.target.checked?[...draft.memberIds,m.membershipId]:draft.memberIds.filter(id=>id!==m.membershipId)})}/><span>{m.studentName}<small>{m.programName}</small></span></label>):<p>Нет доступных участников.</p>}</fieldset>}
    {model.restricted&&draft.mode==='class'&&!recurring&&<><label>Назначить ДЗ вместе с занятием<TasSelect value={draft.nativeTaskId} onChange={e=>patch({nativeTaskId:e.target.value})}><option value="">Без ДЗ</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</TasSelect></label>{draft.nativeTaskId&&<label>Срок сдачи<TasSelect value={draft.deadlineHours} onChange={e=>patch({deadlineHours:Number(e.target.value)})}>{[24,48,72].map(n=><option key={n} value={n}>{n} часа</option>)}</TasSelect></label>}</>}

@@ -3,16 +3,16 @@
 .tcD h1{font-size:clamp(24px,3vw,34px);overflow-wrap:anywhere;letter-spacing:-.03em}
 .tcD h2{font-size:clamp(21px,2.7vw,28px)}
 .tcD :is(button,summary){cursor:pointer}
-:is(.tcH,.tcP,.tcG,.tcE)>button,.tcBk,.tcF button{justify-self:start}
+:is(.tcH,.tcP,.tcG)>button,.tcBk,.tcF button{justify-self:start}
 .tcD{display:grid;gap:15px;width:100%;align-content:start}
 .tcH,.tcP{
   display:grid;gap:12px;padding:clamp(14px,2.4vw,28px);min-width:0;border:1px solid var(--tas-surface-edge);
-  border-radius:var(--tas-radius-panel);background-color:var(--tas-surface);background-image:var(--tas-surface-texture)
+  border-radius:var(--tas-radius-panel);background:var(--tas-surface-texture),var(--tas-surface)
 }
 :is(.tcH,.tcP) p{color:var(--tas-muted)}
 .tcH{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:16px}
-.tcI{min-width:0;display:flex;gap:10px;align-items:center}
-.tcX,.tcRw,.tcT,.tcNo{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tcI,.tcU{min-width:0;display:flex;gap:10px;align-items:center}
+.tcX,.tcRw,.tcT,.tcNo,.tcBr{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .tcX{justify-content:flex-end;align-items:flex-start}
 .tcM{position:relative}
 .tcM summary{list-style:none}
@@ -29,7 +29,6 @@
 }
 .tcL li>div,.tcI div{min-width:0}
 .tcL li span,.tcU span{display:block;color:var(--tas-muted)}
-.tcU{display:flex;align-items:center;gap:10px;min-width:0}
 .tcU i,.tcI i,.tcQ i{
  width:39px;height:39px;border-radius:12px;flex:none;display:grid;place-items:center;
  font-style:normal;font-weight:700;background:var(--tas-selected)
@@ -37,7 +36,7 @@
 .tcD button.tcTx{border:0;background:transparent;text-align:left;padding:0;color:var(--tas-accent);font-weight:700}
 .tcLg,.tcDe{white-space:pre-wrap;overflow-wrap:anywhere}
 .tcG{border-top:1px solid var(--tas-line);padding-top:12px;display:grid;gap:12px}
-.tcNo{justify-content:space-between}
+.tcNo,.tcBr{justify-content:space-between}
 .tcLi{display:inline-flex;align-items:center;min-height:var(--tas-target);color:var(--tas-accent);text-decoration:none;padding:4px 8px;white-space:nowrap}
 .tcF,.tcF fieldset,.tcIn{margin:0;padding:0;border:0;display:grid;gap:10px;min-inline-size:0}
 .tcF legend{font-weight:700;margin-bottom:8px}
@@ -46,16 +45,17 @@
 .tcO .tcP{padding:16px;align-content:start}
 .tcO :is(h3,h4){font:700 1.2em/1.2 var(--tas-font)}
 .tcW{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
-.tcW li,.tcE,.tcA{border:1px solid var(--tas-line);border-radius:var(--tas-radius-control)}
+.tcW li,.tcA{border:1px solid var(--tas-line);border-radius:var(--tas-radius-control)}
 .tcW li{display:grid;gap:4px;padding:10px;background:var(--tas-lesson-surface);color:var(--tas-lesson-accent)}
 .tcW time{font-size:1.28em;font-weight:700;color:var(--tas-ink)}
 .tcW small{display:block;color:var(--tas-muted)}
 .tcR .tcIc{width:44px;padding:0;display:grid;place-items:center}
-.tcE{display:grid;gap:8px;padding:12px}
-.tcE>header,.tcBr{display:flex;align-items:center;justify-content:space-between}
-.tcIn{gap:8px}
-.tcK{align-items:end}
-.tcK label{display:grid}
+.tcIn{gap:12px;padding:12px 0;border-bottom:1px solid var(--tas-line)}
+.tcEf{display:grid;gap:14px}.tcEf>.tcB{font-size:18px;min-height:48px;position:sticky;bottom:0;z-index:2}
+.tcDy{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.tcD .tcDy button{padding:0;font-size:16px}.tcTr button,.tcEf>.tcTx{font-size:16px}
+.tcDy button[aria-pressed=true]{background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent}
+.tcTm{display:flex;align-items:end;gap:8px}.tcTm .tsdf{flex:1;min-width:0}.tcTm>.tcIc{flex:none}
+.tcTr .tsdf{flex:1;min-width:160px}
 .tcN{display:flex;align-content:center}
 .tcN,.tcS{background:var(--tas-tone-surface)}
 .tcN time{display:block;font-size:clamp(20px,4vw,25px);font-weight:700;color:var(--tas-tone-accent)}
@@ -86,8 +86,5 @@
 }
 @media(min-width:1050px){
  .tcO{grid-template-columns:minmax(0,1.85fr) minmax(0,1fr)}
- .tcV,.tcO:not(:has(.tcQ)) .tcY,.tcO:has(.tcE) :is(.tcY,.tcQ){grid-column:1/-1}
- .tcE:has(.tcDr){grid-template-columns:minmax(0,395px) minmax(0,1fr);align-items:start}
- .tcE>:is(header,p){grid-column:1/-1}
- .tcDr{max-height:220px;overflow:auto;align-content:start}
+ .tcV,.tcO:not(:has(.tcQ)) .tcY{grid-column:1/-1}
 }
