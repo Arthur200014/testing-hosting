@@ -1479,19 +1479,21 @@ $('#btnLoginBack').onclick=()=>{
   if(loginReturn.startsWith('station:'))openStation(+loginReturn.split(':')[1]);
   else go('home');
 };
-$('#btnLogin').onclick=()=>{
+$('#btnLogin').onclick=async()=>{
   const code=$('#studentCode').value.trim().toUpperCase();
   const err=$('#loginError'),btn=$('#btnLogin');
   if(!code){err.textContent='Введите код ученика.';return}
-  btn.disabled=false;err.textContent='';
-  storePendingControlCode(code);
-  student=currentResultStudent()||{id:code,name:'Ученик',code,verified:false};
-  renderStudent();
+  if(btn.disabled)return;
+  btn.disabled=true;err.textContent='Проверяем код…';
   const ret=loginReturn;
-  if(ret.startsWith('control:')){const p=ret.split(':');startGame(+p[1],p[2]||'B')}
-  else if(ret.startsWith('station:'))openStation(+ret.split(':')[1]);
-  else go('home');
-  if(!currentResultStudent()?.verified)verifyControlStudentInBackground(code);
+  try{
+    const v=await validateStudentCode(code);
+    if(loginReturn!==ret||!document.getElementById('screen-login').classList.contains('on'))return;
+    await saveStudent(v);err.textContent='';
+    if(ret.startsWith('control:')){const p=ret.split(':');window.__PVZ_CONFIRMED_SOLO_LOGIN__=true;startGame(+p[1],p[2]||'B')}
+    else if(ret.startsWith('station:'))openStation(+ret.split(':')[1]);
+    else go('home');
+  }catch(e){err.textContent=e?.message||'Код не подтверждён.'}finally{btn.disabled=false}
 };
 $('#studentCode').addEventListener('keydown',e=>{if(e.key==='Enter')$('#btnLogin').click()});
 
@@ -1831,9 +1833,11 @@ function startGame(id,k){
   window.__PVZ_RESET_BOARD__?.();
   if(k==='B'){
     const ident=currentResultStudent();
-    if(!ident){openLogin('control:'+id+':'+k);return}
-    student=ident;
-    if(!ident.verified)verifyControlStudentInBackground(ident.code);
+    if(!window.__PVZ_NO_RESULT_START__){
+      if(!ident?.verified){openLogin('control:'+id+':'+k);return}
+      student=ident;
+      if(!ident.verified)verifyControlStudentInBackground(ident.code);
+    }
   }
   resetTaskSeed(id,k);
   sfx('step');
@@ -1843,7 +1847,7 @@ function startGame(id,k){
   if(!fn){ host.innerHTML=`<div class="card" style="margin-top:20px"><h3>Игра ещё не подключена</h3><button data-go="home">← На газон</button></div>`; return; }
   const ident=k==='B'?currentResultStudent():null;
   const sharedStartedAt=Number(window.__PVZ_SHARED_GAME_STARTED_AT)||Date.now();
-  activeRun=k==='B'?{id,k,startedAt:sharedStartedAt,startedAtISO:new Date(sharedStartedAt).toISOString(),eventId:eventId(),studentCode:ident.code}:null;
+  activeRun=k==='B'&&!window.__PVZ_NO_RESULT_START__?{id,k,startedAt:sharedStartedAt,startedAtISO:new Date(sharedStartedAt).toISOString(),eventId:eventId(),studentCode:ident.code}:null;
   fn(host,(stars,ok,bad,meta)=>finishGame(id,k,stars,ok,bad,meta||{}));
 }
 function localDateString(){const d=new Date();return[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
@@ -1877,6 +1881,7 @@ function finishGame(id,k,stars,ok,bad,meta={}){
   if(k==='B'&&run?.studentCode){
     const total=ok+bad,now=new Date().toISOString(),fresh=currentResultStudent();
     const verifiedId=fresh?.code===run.studentCode?fresh.verifiedId:'';
+    if(!verifiedId){const box=$('#submitState');if(box)box.textContent='Код не подтверждён. Результат не отправлен.';return}
     const name=fresh?.code===run.studentCode?fresh.name:'Ученик';
     const percent=total?Math.round(ok/total*100):0;
     const payload={
@@ -1966,6 +1971,69 @@ function bindZones(zoneSel,onDrop){
   document.querySelectorAll(zoneSel).forEach(z=>z.addEventListener('click',()=>{
     if(!SEL)return; const el=SEL; SEL=null; el.classList.remove('sel');
     if(!el.classList.contains('used')) onDrop(z,el); }));
+}
+/* Practice cards: a physical drag has the same semantic meaning as the two
+   taps. Normal pointer coordinates are local to the device; replaying those
+   coordinates on a different viewport can drop onto an unrelated region. */
+function bindPracticeDrop(el,zoneSel,onDrop){
+  const root=el.closest('#stationBody');
+  let active=null;
+  el.addEventListener('click',()=>{
+    if(el.classList.contains('used'))return;
+    root.querySelectorAll('.dcard.sel').forEach(c=>c.classList.remove('sel'));
+    SEL=el; el.classList.add('sel');
+  });
+  el.addEventListener('pointerdown',e=>{
+    if(!e.isTrusted||e.button!==0||e.isPrimary===false||active||el.classList.contains('used')||document.body.classList.contains('pvz-control-readonly'))return;
+    const rect=el.getBoundingClientRect(),pointer=e.pointerId,startX=e.clientX,startY=e.clientY;
+    let ghost=null,moved=false;
+    const zoneAt=ev=>{
+      const z=document.elementFromPoint(ev.clientX,ev.clientY)?.closest?.(zoneSel);
+      return z&&root.contains(z)?z:null;
+    };
+    const cleanup=()=>{
+      ghost?.remove();active=null;
+      root.querySelectorAll(zoneSel).forEach(z=>z.classList.remove('hot'));
+      removeEventListener('pointermove',move);removeEventListener('pointerup',up);
+      removeEventListener('pointercancel',cancel);removeEventListener('blur',cleanup);
+    };
+    const move=ev=>{
+      if(ev.pointerId!==pointer)return;
+      if(!el.isConnected||document.body.classList.contains('pvz-control-readonly')){cleanup();return}
+      if(!moved&&Math.hypot(ev.clientX-startX,ev.clientY-startY)<6)return;
+      if(!moved){
+        moved=true;ghost=el.cloneNode(true);ghost.removeAttribute('id');ghost.removeAttribute('data-sync-id');ghost.setAttribute('aria-hidden','true');
+        ghost.classList.add('flying');ghost.style.width=rect.width+'px';document.body.appendChild(ghost);
+      }
+      if(ev.cancelable)ev.preventDefault();
+      ghost.style.left=(ev.clientX-rect.width/2)+'px';ghost.style.top=(ev.clientY-rect.height/2)+'px';
+      const z=zoneAt(ev);root.querySelectorAll(zoneSel).forEach(t=>t.classList.toggle('hot',t===z));
+    };
+    const cancel=ev=>{if(ev.pointerId===pointer)cleanup()};
+    const up=ev=>{
+      if(ev.pointerId!==pointer)return;
+      const z=moved?zoneAt(ev):null;
+      cleanup();
+      if(!moved)return; // Let a genuine tap run its ordinary click handler.
+      // A touch pointer can have implicit capture: don't let its synthesized
+      // trusted click repeat the completed drag. Synthetic semantic clicks
+      // remain visible to the same handlers as local taps.
+      const swallow=click=>{
+        if(click.isTrusted&&(click.target?.closest?.('.dcard')===el||(z&&click.target?.closest?.(zoneSel)===z))){
+          click.preventDefault();click.stopImmediatePropagation();
+        }
+      };
+      addEventListener('click',swallow,true);setTimeout(()=>removeEventListener('click',swallow,true),100);
+      if(!z||!el.isConnected||el.classList.contains('used')||document.body.classList.contains('pvz-control-readonly'))return;
+      const sourceSelector='[data-sync-id="'+CSS.escape(el.dataset.syncId)+'"]';
+      const targetSelector='[data-sync-id="'+CSS.escape(z.dataset.syncId)+'"]';
+      window.dispatchEvent(new CustomEvent('pvz-game-drop',{detail:{sourceSelector,targetSelector}}));
+      el.click();
+      z.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+    };
+    active={pointer};addEventListener('pointermove',move,{passive:false});
+    addEventListener('pointerup',up);addEventListener('pointercancel',cancel);addEventListener('blur',cleanup);
+  });
 }
 /* таймеры отключены — тренировка без ограничения по времени */
 function mkTimer(sec,onEnd,onTick){
@@ -2331,7 +2399,7 @@ function quizTasks(proto,count){
 function makeQuiz(proto,count){
   return function(host,fin){
     const tasks=quizTasks(proto,count);
-    let i=0,ok=0,bad=0,done=false;
+    let i=0,ok=0,bad=0,done=false,sharedSignature='',sharedRendering=false;
     const hiddenStartedAt=Number(window.__PVZ_SHARED_GAME_STARTED_AT)||Date.now();
     let hiddenElapsed=0;
     const hiddenTimer=setInterval(()=>{hiddenElapsed=Math.max(0,Math.floor((Date.now()-hiddenStartedAt)/1000));},250);
@@ -2356,6 +2424,10 @@ function makeQuiz(proto,count){
     function hit(b){
       if(done)return;
       const t=tasks[i], val=parseFloat(b.dataset.v), good=Math.abs(val-t.ans)<1e-6;
+      if(window.__PVZ_CONTROL_V2__?.()) {
+        window.__PVZ_CONTROL_COMMIT_ANSWER__?.({index:i,value:val,good,total:count});
+        return;
+      }
       $('#qOpts').querySelectorAll('.opt').forEach(o=>{ o.disabled=true;
         if(Math.abs(parseFloat(o.dataset.v)-t.ans)<1e-6) o.classList.add('right'); });
       if(good){ ok++; sfx('shot'); } else { b.classList.add('wrong'); bad++; sfx('zombie'); }
@@ -2375,10 +2447,41 @@ function makeQuiz(proto,count){
       if(window.__PVZ_ACTIVE_GAME__?.token===token)window.__PVZ_ACTIVE_GAME__=null;
       fin(stars,ok,bad,{early:!!early,completed,totalPlanned:count,durationSeconds:hiddenElapsed,startedAt:hiddenStartedAt});
     }
+    function applySharedControl(nav){
+      if(done||sharedRendering||!nav||nav.controlProtocol!==2||nav.key!=='B'||nav.screen!=='station')return;
+      const index=Math.max(0,Math.min(count-1,Number(nav.questionIndex)||0));
+      const entry=nav.controlAnswers?.[index];
+      const signature=index+'|'+(entry?JSON.stringify(entry):'')+'|'+Object.values(nav.controlAnswers||{}).filter(Boolean).length;
+      if(signature===sharedSignature)return;
+      sharedSignature=signature;sharedRendering=true;
+      try{
+        i=index;
+        const entries=Object.values(nav.controlAnswers||{}).filter(Boolean);
+        ok=entries.filter(a=>a.good===true).length;bad=entries.filter(a=>a.good!==true).length;
+        draw();
+        if(entry){
+          const t=tasks[i],val=Number(entry.value),good=entry.good===true;
+          $('#qOpts').querySelectorAll('.opt').forEach(o=>{
+            o.disabled=true;
+            const v=Number(o.dataset.v);
+            if(Math.abs(v-t.ans)<1e-6)o.classList.add('right');
+            if(!good&&Math.abs(v-val)<1e-6)o.classList.add('wrong');
+          });
+          $('#qStat').textContent=`Верно: ${ok} · ошибок: ${bad} · осталось: ${count-i-1}`;
+          const d=explain($('#qEx'),good,good?'Верно 🌻':`Верный ответ: ${fmtNum(t.ans)} 🧟`,t.why,
+            i+1<count?'Следующая задача →':'Итог →',()=>{});
+          // Do not remove the explanation or reset the board until the next
+          // question's server commit is observed; losing a race is harmless.
+          d.querySelector('button').onclick=()=>window.__PVZ_CONTROL_COMMIT_NEXT__?.({index:i,total:count});
+          if(entry.assisted)d.querySelector('h4')?.append(' · Ответил учитель');
+        }
+      }finally{sharedRendering=false}
+    }
     const token='quiz-'+Date.now()+'-'+Math.random().toString(36).slice(2);
     window.__PVZ_ACTIVE_GAME__={
       token,kind:'quiz',startedAt:hiddenStartedAt,
-      forceFinish:()=>end(true),
+      forceFinish:()=>window.__PVZ_CONTROL_V2__?.()?window.__PVZ_CONTROL_COMMIT_FINISH__?.():end(true),
+      applySharedControl,dispose:()=>{done=true;clearInterval(hiddenTimer);if(window.__PVZ_ACTIVE_GAME__?.token===token)window.__PVZ_ACTIVE_GAME__=null},
       snapshot:()=>({ok,bad,completed:ok+bad,total:count,elapsedSeconds:Math.max(hiddenElapsed,Math.floor((Date.now()-hiddenStartedAt)/1000))})
     };
     draw();
@@ -2426,11 +2529,15 @@ IMPL['1A']=function(host,fin){
   const tm=mkTimer(T,()=>end(true),l=>$('#p3').textContent='⏱ '+l);
   $('#th').appendChild(tm.el);
   const P=IP([-5,5],[-4,4],460,300);
-  let x=0, drag=false;
+  let x=0, drag=null;
+  const stage=$('#stage');
+  stage.style.touchAction='none';
+  stage.innerHTML=`<svg viewBox="0 0 ${P.w} ${P.h}" id="sv"></svg>`;
+  const sv=$('#sv');
   function render(){
     const t=tasks[i], f=t.f, k=d1(f,x), y=f(x), dx=1.6, dy=k*dx;
     const hit=Math.abs(k-t.k)<.12;
-    $('#stage').innerHTML=`<svg viewBox="0 0 ${P.w} ${P.h}" id="sv">
+    sv.innerHTML=`
       ${P.frame()}${P.path(f)}
       <line x1="${P.px(x-3)}" y1="${P.py(y-3*k)}" x2="${P.px(x+3)}" y2="${P.py(y+3*k)}" stroke="#c94f2f" stroke-width="3"/>
       <path d="M${P.px(x)} ${P.py(y)} H${P.px(x+dx)} V${P.py(y+dy)}" fill="none" stroke="#2f6b1c" stroke-width="2.6" stroke-dasharray="6 4"/>
@@ -2438,24 +2545,46 @@ IMPL['1A']=function(host,fin){
       <text x="${P.px(x+dx)+6}" y="${P.py(y+dy/2)}" font-size="12" fill="#2f6b1c" font-family="Russo One">Δy=${fmtNum(Math.round(dy*100)/100)}</text>
       <circle cx="${P.px(x)}" cy="${P.py(y)}" r="9" fill="${hit?'#4a9c2d':'#c94f2f'}" stroke="#2f1c0d" stroke-width="3" style="cursor:grab"/>
       <line x1="${P.px(x)}" y1="${P.py(y)}" x2="${P.px(x)}" y2="${P.py(0)}" stroke="#c94f2f" stroke-width="1.6" stroke-dasharray="4 3"/>
-    </svg>`;
+    `;
     $('#ro').innerHTML=`<span class="chip">x = <b>${fmtNum(Math.round(x*100)/100)}</b></span>
       <span class="chip ${hit?'good':''}">f′(x) = Δy/Δx = <b>${fmtNum(Math.round(k*100)/100)}</b></span>
       <span class="chip">цель: <b>${fmtNum(tasks[i].k)}</b></span>`;
-    const sv=$('#sv');
-    sv.addEventListener('pointerdown',e=>{ drag=true; sv.setPointerCapture(e.pointerId); move(e); });
-    sv.addEventListener('pointermove',e=>{ if(drag) move(e); });
-    sv.addEventListener('pointerup',()=>{ if(!drag)return; drag=false; check(false); });
+
   }
-  function move(e){ const p=svgXY($('#sv'),e); x=clamp(Math.round(P.ix(p.x)*20)/20,-4.4,4.4); render(); }
+  function move(e){
+    // Use the stable SVG coordinate space throughout the entire gesture.
+    // The lines/point redraw, never the element that owns pointer capture.
+    const p=svgXY(sv,e);
+    x=clamp(Math.round(P.ix(p.x)*20)/20,-4.4,4.4); render();
+  }
+  const enabled=()=>!done&&!$('#btnAns')?.disabled&&
+    (!document.body.classList.contains('pvz-control-readonly')||window.PVZBridge?.isApplying?.());
+  stage.onpointerdown=e=>{
+    if(!enabled()||e.button!==0||(e.isTrusted&&e.isPrimary===false))return;
+    drag=e.pointerId;
+    if(e.isTrusted){try{stage.setPointerCapture(e.pointerId)}catch{}}
+    if(e.cancelable)e.preventDefault();
+    move(e);
+  };
+  stage.onpointermove=e=>{if(drag===e.pointerId&&enabled())move(e)};
+  stage.onpointerup=e=>{
+    if(drag!==e.pointerId)return;
+    // The capture/replay bridge throttles moves; always use the final point.
+    drag=null;
+    if(e.isTrusted){try{if(stage.hasPointerCapture(e.pointerId))stage.releasePointerCapture(e.pointerId)}catch{}}
+    if(!enabled())return;
+    move(e);check(false);
+  };
+  stage.onpointercancel=stage.onlostpointercapture=e=>{if(drag===e.pointerId)drag=null};
   function draw(){
     const t=tasks[i];
     $('#p1').textContent=`Задание ${i+1} / ${N}`;
     $('#p2').textContent=`Цель: f′ = ${fmtNum(t.k)}`;
     $('#q').innerHTML=`Тяни красную точку по графику. Касательная, треугольник Δy/Δx и значение производной пересчитываются вживую. <b>Останови точку там, где f′(x) = ${fmtNum(t.k)}</b>, и нажми «Ответить».`;
-    $('#fb').textContent=''; x=pickOne([-4,-3.5,3.5,4]); tries=0; render();
+    $('#fb').textContent=''; drag=null; x=pickOne([-4,-3.5,3.5,4]); tries=0; render();
   }
   function check(forced){
+    if(!enabled())return;
     const t=tasks[i], k=Math.round(d1(t.f,x)*100)/100, good=Math.abs(k-t.k)<.12;
     if(!good&&!forced){ tries++; $('#fb').innerHTML=`<span style="color:#7a1b1b">Сейчас f′ = ${fmtNum(k)}, а нужно ${fmtNum(t.k)}. ${k<t.k?'Двигай туда, где график круче вверх.':'Двигай туда, где график положе или идёт вниз.'}</span>`; return; }
     tm.pause(); $('#btnAns').disabled=true;
@@ -2852,10 +2981,11 @@ IMPL['5A']=function(host,fin){
       <span class="chip ${Math.abs(k-tasks[i].k)<.08?'good':''}">f′(x) = <b>${fmtNum(Math.round(k*100)/100)}</b></span>
       <span class="chip ${Math.abs(k-sec)<.15?'good':''}">f(x)/x = <b>${fmtNum(Math.round(sec*100)/100)}</b></span>
       <span class="chip">цель: <b>${fmtNum(tasks[i].k)}</b></span>`;
-    const sv=$('#sv');
-    sv.addEventListener('pointerdown',e=>{ drag=true; sv.setPointerCapture(e.pointerId); move(e); });
-    sv.addEventListener('pointermove',e=>{ if(drag) move(e); });
-    sv.addEventListener('pointerup',()=>{ if(!drag)return; drag=false; check(false); });
+    const stage=$('#stage');
+    stage.onpointerdown=e=>{drag=true;try{if(e.isTrusted)stage.setPointerCapture(e.pointerId)}catch{}move(e)};
+    stage.onpointermove=e=>{if(drag)move(e)};
+    stage.onpointerup=()=>{if(!drag)return;drag=false;check(false)};
+    stage.onpointercancel=()=>{drag=false};
   }
   function move(e){ const p=svgXY($('#sv'),e); x=clamp(Math.round(P.ix(p.x)*20)/20,.4,7.6); render(); }
   function draw(){ const t=tasks[i]; $('#p1').textContent=`Задание ${i+1} / ${N}`;
@@ -3026,7 +3156,7 @@ IMPL['4A']=function(host,fin){
   $('#btnHint').onclick=()=>{ hint=true; const r=R();
     $('#fb').innerHTML=`<span style="color:#8a5b00">💡 Приравняй правые части и потребуй <b>D = 0</b>. Здесь ax²${xtail(r.p-r.k)}${tail(r.q-r.b)} = 0, D = ${(r.p-r.k)**2} − ${4*(r.q-r.b)}·a.</span>`; };
   function draw(){
-    tries=0; hint=false; $('#btnHint').disabled=false;
+    tries=0; hint=false; $('#btnHint').disabled=false; $('#btnCheck').disabled=false;
     const r=R();
     $('#p0').textContent=`Задача ${i+1} / ${rounds.length}`;
     $('#p1').textContent='Попыток: 0';
@@ -3034,6 +3164,7 @@ IMPL['4A']=function(host,fin){
     set(1);
   }
   $('#btnCheck').onclick=()=>{
+    const check=$('#btnCheck');if(check.disabled)return;check.disabled=true;
     const r=R(); tries++; $('#p1').textContent='Попыток: '+tries;
     const good=Math.abs(a-r.a)<.01;
     if(good) sfx('win'); else sfx('zombie');
@@ -3041,7 +3172,7 @@ IMPL['4A']=function(host,fin){
       `Приравниваем: ax²${xtail(r.p)}${tail(r.q)} = ${kx(r.k)}${tail(r.b)} → ax²${xtail(r.p-r.k)}${tail(r.q-r.b)} = 0. Касание ⇔ D = 0:<br>
        D = (${r.p-r.k})² − 4·a·(${r.q-r.b}) = ${(r.p-r.k)**2} − ${4*(r.q-r.b)}·a = 0 → <b>a = ${r.a}</b>. Ваше значение: ${fmtNum(a)}.`,
       good?(i+1<rounds.length?'Следующая задача →':'Итог →'):'Ещё попытка →',
-      ()=>{ if(!good) return; if(tries>1||hint) bad++; okCount++; i++; if(i>=rounds.length){ end(); return; } draw(); });
+      ()=>{ if(!good){check.disabled=false;return} if(tries>1||hint) bad++; okCount++; i++; if(i>=rounds.length){ end(); return; } draw(); });
   };
   function end(){ if(done)return; done=true; fin(starsBy(bad),okCount,bad); }
   draw();
@@ -3228,18 +3359,18 @@ if(codeFromUrl&&!student){
       host.innerHTML=bar(2,`<span class="pill">Раунд <b>${round+1}</b> / ${N}</span><span class="pill" id="p1">Осталось карточек: 4</span><span class="pill">без таймера</span>`)+
       `<div class="field"><p class="qtext">Перед тобой четыре <b>области графика A–D</b>. Сопоставь каждую область с правильным описанием производной.</p>
         <div class="stage"><svg viewBox="0 0 ${P.w} ${P.h}">${P.frame()}
-          ${data.zones.map(z=>`<rect class="zone" data-z="${z.z}" x="${P.px(z.seg[0])}" y="0" width="${P.px(z.seg[1])-P.px(z.seg[0])}" height="${P.h}" fill="${cols[z.z]}"/>`).join('')}
-          ${P.path(data.f)}
-          ${data.zones.map(z=>`<text x="${(P.px(z.seg[0])+P.px(z.seg[1]))/2}" y="22" font-size="16" text-anchor="middle" font-family="Russo One" fill="#2f1c0d">${z.z}</text>`).join('')}
+          ${data.zones.map(z=>`<rect class="zone" data-z="${z.z}" data-sync-id="practice2-zone-${z.z}" x="${P.px(z.seg[0])}" y="0" width="${P.px(z.seg[1])-P.px(z.seg[0])}" height="${P.h}" fill="${cols[z.z]}"/>`).join('')}
+          <g pointer-events="none">${P.path(data.f)}
+          ${data.zones.map(z=>`<text x="${(P.px(z.seg[0])+P.px(z.seg[1]))/2}" y="22" font-size="16" text-anchor="middle" font-family="Russo One" fill="#2f1c0d">${z.z}</text>`).join('')}</g>
         </svg></div>
-        <div class="cards" id="cards">${shuf(Object.keys(CARDS)).map(k=>`<div class="dcard" data-c="${k}" style="font-size:13px;max-width:220px;text-align:center">${CARDS[k]}</div>`).join('')}</div>
+        <div class="cards" id="cards">${shuf(Object.keys(CARDS)).map(k=>`<div class="dcard" data-c="${k}" data-sync-id="practice2-card-${k}" style="font-size:13px;max-width:220px;text-align:center">${CARDS[k]}</div>`).join('')}</div>
         <div class="inline-fb" id="fb"></div><div id="ex"></div></div>`;
       const drop=(z,el)=>{if(el.classList.contains('used'))return;const zone=data.zones.find(v=>v.z===z.dataset.z),key=el.dataset.c,good=zone.ans===key;
         if(good){el.classList.add('used');z.setAttribute('fill','rgba(74,156,45,.52)');left--;ok++;sfx('plant')}else{bad++;sfx('zombie');z.setAttribute('fill','rgba(179,51,51,.45)');setTimeout(()=>z.setAttribute('fill',cols[zone.z]),650)}
         $('#p1').textContent='Осталось карточек: '+left;
         explain($('#ex'),good,good?`Область ${zone.z} верно`:`Для области ${zone.z} нужна другая карточка`,why(zone)+(good?'':`<br>Верно: <b>${CARDS[zone.ans]}</b>.`),left===0?(round+1<N?'Следующий раунд →':'Итог →'):'Продолжить →',()=>{if(left===0){round++;round<N?draw():fin(starsBy(bad),ok,bad)}});
       };
-      $('#cards').querySelectorAll('.dcard').forEach(c=>bindDrop(c,'.zone',drop));bindZones('.zone',drop);
+      $('#cards').querySelectorAll('.dcard').forEach(c=>bindPracticeDrop(c,'.zone',drop));bindZones('.zone',drop);
     }
     draw();
   };
@@ -3273,15 +3404,15 @@ if(codeFromUrl&&!student){
         <div class="stage"><svg viewBox="0 0 ${P.w} ${P.h}">${P.frame()}${P.path(data.g,'#7a3fb8')}<text x="${P.w-72}" y="22" font-size="14" font-family="Russo One" fill="#7a3fb8">y=f′(x)</text>
           ${items.map((m,j)=>`<g><line x1="${P.px(m.x)}" y1="${P.py(data.g(m.x))}" x2="${P.px(m.x)}" y2="${P.py(0)}" stroke="#5b4a22" stroke-width="1.4" stroke-dasharray="4 3"/><circle id="pt${j}" cx="${P.px(m.x)}" cy="${P.py(data.g(m.x))}" r="11" fill="#ffd23f" stroke="#2f1c0d" stroke-width="2.5"/><text x="${P.px(m.x)}" y="${P.py(data.g(m.x))+4}" font-size="10" text-anchor="middle" font-family="Russo One">${j+1}</text></g>`).join('')}
         </svg></div>
-        <div class="cards" id="cards">${items.map((m,j)=>`<div class="dcard" data-j="${j}">Точка ${j+1}</div>`).join('')}</div>
-        <div class="baskets">${['max','min','no'].map(t=>`<div class="basket" data-b="${t}">${BN[t]}<div class="items"></div></div>`).join('')}</div><div class="inline-fb"></div><div id="ex"></div></div>`;
+        <div class="cards" id="cards">${items.map((m,j)=>`<div class="dcard" data-j="${j}" data-sync-id="practice3-card-${j}">Точка ${j+1}</div>`).join('')}</div>
+        <div class="baskets">${['max','min','no'].map(t=>`<div class="basket" data-b="${t}" data-sync-id="practice3-basket-${t}">${BN[t]}<div class="items"></div></div>`).join('')}</div><div class="inline-fb"></div><div id="ex"></div></div>`;
       const drop=(basket,el)=>{if(el.classList.contains('used'))return;const j=+el.dataset.j,m=items[j],good=m.type===basket.dataset.b;
         if(good){el.classList.add('used');basket.querySelector('.items').innerHTML+=`<span>${j+1}</span>`;document.getElementById('pt'+j)?.setAttribute('fill','#2f8f1c');left--;ok++;sfx('plant')}else{bad++;sfx('zombie');basket.classList.add('hit');setTimeout(()=>basket.classList.remove('hit'),300)}
         $('#p1').textContent='Осталось точек: '+left;
         const why=m.type==='max'?`Слева от точки ${j+1} <b>f′ &gt; 0</b>, справа <b>f′ &lt; 0</b>. Функция сначала растёт, потом убывает — это максимум.`:m.type==='min'?`Слева <b>f′ &lt; 0</b>, справа <b>f′ &gt; 0</b>. Функция сначала убывает, потом растёт — это минимум.`:`В точке ${j+1} производная не меняет знак с «+» на «−» или с «−» на «+», поэтому это не экстремум.`;
         explain($('#ex'),good,good?`Точка ${j+1} на месте`:`Точка ${j+1} не в той корзине`,why,left===0?(round+1<N?'Следующий раунд →':'Итог →'):'Продолжить →',()=>{if(left===0){round++;round<N?draw():fin(starsBy(bad),ok,bad)}});
       };
-      $('#cards').querySelectorAll('.dcard').forEach(c=>bindDrop(c,'.basket',drop));bindZones('.basket',drop);
+      $('#cards').querySelectorAll('.dcard').forEach(c=>bindPracticeDrop(c,'.basket',drop));bindZones('.basket',drop);
     }
     draw();
   };
@@ -3325,6 +3456,7 @@ if(codeFromUrl&&!student){
        <div class="inline-fb" id="fb"></div><div id="ex"></div></div>`;
       $('#physSlider').oninput=e=>{t=+e.target.value;$('#physT').textContent=fmtNum(t);$('#physV').textContent=fmtNum(2*q.a*t+q.b);$('#physStage').innerHTML=viz(q)};
       $('#physCheck').onclick=()=>{
+        const check=$('#physCheck');if(check.disabled)return;check.disabled=true;
         const good=Math.abs(t-q.targetT)<.051;
         if(good){ok++;sfx('plant')}else{bad++;sfx('zombie')}
         explain($('#ex'),good,good?'Момент найден':'Не тот момент',
@@ -3353,7 +3485,7 @@ if(codeFromUrl&&!student){
       if(t.mode==='slope'){
         const z=slopeSvg();$('#antiStage').innerHTML=z.svg;$('#antiControls').innerHTML=`<input id="antiSlope" type="range" min="-1.5" max="2" step="0.05" value="${k}" style="flex:1;min-width:220px"><span class="pill">k=<b id="antiK">${fmtNum(k)}</b></span><span class="pill">F(4)−F(0)=<b id="antiSigned">${fmtNum(z.q.signed)}</b></span><button id="antiCheck">Проверить</button>`;$('#antiOpts').innerHTML=`<div class="signed-area-readout" style="grid-column:1/-1;width:100%"><div class="phys-chip">S₊<strong id="antiPos">${fmtNum(z.q.pos)}</strong></div><div class="phys-chip">S₋<strong id="antiNeg">${fmtNum(z.q.neg)}</strong></div><div class="phys-chip">S₊ − S₋<strong id="antiNet">${fmtNum(z.q.signed)}</strong></div></div><div class="relation-note" style="grid-column:1/-1"><b>F(4) − F(0) = ∫₀⁴ f(x) dx = S₊ − S₋</b>. Зелёную площадь прибавляем, красную вычитаем.</div>`;
         $('#antiSlope').oninput=e=>{k=+e.target.value;const q=slopeSvg();$('#antiStage').innerHTML=q.svg;$('#antiK').textContent=fmtNum(k);$('#antiSigned').textContent=fmtNum(q.q.signed);$('#antiPos').textContent=fmtNum(q.q.pos);$('#antiNeg').textContent=fmtNum(q.q.neg);$('#antiNet').textContent=fmtNum(q.q.signed)};
-        $('#antiCheck').onclick=()=>{const good=Math.abs(k-t.targetK)<.051;if(good){ok++;sfx('plant');explain($('#ex'),true,'Площадь настроена',`При <b>k = 1</b> получаем <b>f(x) = x − 1</b>. Площадь выше оси равна <b>4,5</b>, ниже — <b>0,5</b>, поэтому <b>F(4) − F(0) = 4,5 − 0,5 = 4</b>.`,'Следующая задача →',next)}else{bad++;sfx('zombie');explain($('#ex'),false,'Пока не 4',`Сейчас площадь со знаком равна <b>${fmtNum(signedParts(k).signed)}</b>. Меняй наклон: нужно получить ровно 4. Помни, что нижняя красная часть вычитается.`,'Попробовать ещё',()=>{})}};
+        $('#antiCheck').onclick=()=>{const check=$('#antiCheck');if(check.disabled)return;check.disabled=true;const good=Math.abs(k-t.targetK)<.051;if(good){ok++;sfx('plant');explain($('#ex'),true,'Площадь настроена',`При <b>k = 1</b> получаем <b>f(x) = x − 1</b>. Площадь выше оси равна <b>4,5</b>, ниже — <b>0,5</b>, поэтому <b>F(4) − F(0) = 4,5 − 0,5 = 4</b>.`,'Следующая задача →',next)}else{bad++;sfx('zombie');explain($('#ex'),false,'Пока не 4',`Сейчас площадь со знаком равна <b>${fmtNum(signedParts(k).signed)}</b>. Меняй наклон: нужно получить ровно 4. Помни, что нижняя красная часть вычитается.`,'Попробовать ещё',()=>{check.disabled=false})}};
       }else if(t.mode==='area'){
         $('#antiStage').innerHTML=areaSvg();$('#antiOpts').innerHTML=t.opts.map(v=>`<button class="opt" data-v="${v}">${fmtNum(v)}</button>`).join('')+`<div class="relation-note" style="grid-column:1/-1">Здесь график <b>f</b> весь выше <b>Ox</b>, поэтому достаточно найти обычную площадь под графиком: она равна <b>F(3) − F(1)</b>.</div>`;
       }else{
@@ -3394,27 +3526,50 @@ if(codeFromUrl&&!student){
 
 <script>
 (function(){
-  const original={go,openStation,startGame,finishGame};
-  let applying=false,nested=0,replayAuthorClient='',remoteOwnerClient='',remoteOwnerName='';
+  const original={go,openStation,startGame,finishGame,applyTheme:window.applyTheme};
+  let applying=false,nested=0,replayAuthorClient='',remoteOwnerClient='',remoteOwnerName='',turnBusy=false,controlError='';
   let current={screen:'home',stationId:0,gameId:0,key:'',runId:'',resultHTML:'',ownerClient:'',ownerName:'',ownerSavesResult:false};
   const makeId=()=>globalThis.crypto?.randomUUID?.()||('run-'+Date.now().toString(36)+Math.random().toString(36).slice(2));
   const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
   const copyProgress=()=>({stars:clone(GS.stars||{}),gstars:clone(GS.gstars||{}),done:clone(GS.done||{}),ok:+GS.ok||0,bad:+GS.bad||0});
   const localClient=()=>window.PVZSharedAPI?.getClientId?.()||'';
   const localName=()=>window.PVZSharedAPI?.getParticipantName?.()||'';
+  const teacher=()=>window.PVZSharedAPI?.getRole?.()==='teacher';
+  const shared=()=>!!window.__PVZ_SHARED_ACTIVE;
+  const managed=n=>n?.controlProtocol===2&&!!n?.runId;
+  const playing=n=>managed(n)&&n.screen==='station'&&+n.gameId>0;
+  const actor=n=>String(n?.actorClient||n?.ownerClient||'');
+  const owns=n=>!actor(n)||actor(n)===localClient();
+  const pickActor=(n,pl)=>n.teacherAssisting?n.teacherClient:pl?.clientId;
+  window.__PVZ_CONTROL_V2__=()=>playing(current)&&current.key==='B'&&current.controlShared===true;
+  async function commitControl(op,info){
+    if(turnBusy||!playing(current)||!current.controlShared)return;
+    const snap=clone(current);turnBusy=true;controlError='';applyControlReadonly();
+    try{
+      const changed=await window.PVZSharedAPI?.commitGameTurn?.(snap,op,info||{});
+      if(changed&&op==='next'&&current.runId===snap.runId)window.__PVZ_RESET_BOARD__?.();
+      if(!changed)controlError='Ход изменился. Дождитесь обновления.';
+    }catch{controlError='Не удалось подтвердить действие. Попробуйте ещё раз.'}
+    finally{turnBusy=false;applyControlReadonly()}
+  }
+  window.__PVZ_CONTROL_COMMIT_ANSWER__=info=>commitControl('answer',info);
+  window.__PVZ_CONTROL_COMMIT_NEXT__=info=>commitControl('next',info);
+  window.__PVZ_CONTROL_COMMIT_FINISH__=()=>commitControl('finish',{early:true});
   function emit(name,detail){if(!applying)window.dispatchEvent(new CustomEvent(name,{detail}));}
   function baseNav(screen){return{screen,stationId:0,gameId:0,key:'',runId:'',resultHTML:'',ownerClient:'',ownerName:'',ownerSavesResult:false,startedAt:0,early:false}}
 
   go=function(id){
+    if(!applying&&nested===0&&playing(current)&&current.controlShared&&!teacher()&&!owns(current))return;
     original.go(id);
     // Личный экран ввода кода не является состоянием общего урока.
     if(id==='login')return;
     current.screen=id;
-    if(id!=='station'&&id!=='result')current={...baseNav(id)};
+    if(id!=='station'&&id!=='result'){window.__PVZ_ACTIVE_GAME__?.dispose?.();current={...baseNav(id)};}
     if(!applying&&nested===0)emit('pvz-nav',clone(current));
   };
 
   openStation=function(id){
+    if(!applying&&playing(current)&&current.controlShared&&!teacher()&&!owns(current))return;
     const s=STATIONS.find(x=>x.id===+id);
     nested++;
     try{original.openStation(id)}finally{nested--}
@@ -3423,38 +3578,55 @@ if(codeFromUrl&&!student){
     if(!applying)emit('pvz-nav',clone(current));
   };
 
+  let paintingControl=false;
   function applyControlReadonly(){
-    const isB=current.screen==='station'&&current.key==='B'&&+current.gameId>0;
-    const card=document.getElementById('qCard');
-    const viewLag=!!(isB&&card?.dataset.questionIndex!==undefined&&Number(card.dataset.questionIndex)!==(+current.questionIndex||0));
-    const ro=!!(isB&&((current.ownerClient&&current.ownerClient!==localClient())||viewLag));
-    document.body.classList.toggle('pvz-control-readonly',!!ro);
-    const host=document.getElementById('stationBody');
-    if(host){
-      host.querySelectorAll('.pvz-control-watch').forEach(x=>x.remove());
-      if(isB){
-        const b=document.createElement('div');b.className='pvz-control-watch';
-        const q=Math.min((+current.questionIndex||0)+1,+current.controlTotal||20);
-        const total=+current.controlTotal||20;
-        const who=current.ownerName||'ученик';
-        const role=window.PVZSharedAPI?.getRole?.()||'';
-        if(viewLag&&current.ownerClient===localClient())b.textContent=`Синхронизируем задание ${q}/${total}…`;
-        else if(!ro&&role==='student')b.textContent=`Ваш ход · ${who} · задание ${q}/${total}`;
-        else b.textContent=`Сейчас отвечает ${who} · задание ${q}/${total}. Остальные участники наблюдают.`;
-        host.prepend(b);
+    if(paintingControl)return;
+    paintingControl=true;
+    try{
+      const isB=current.screen==='station'&&current.key==='B'&&+current.gameId>0;
+      const inGame=playing(current)&&current.controlShared;
+      if(isB&&inGame)window.__PVZ_ACTIVE_GAME__?.applySharedControl?.(current);
+      const card=document.getElementById('qCard');
+      const viewLag=!!(isB&&card?.dataset.questionIndex!==undefined&&Number(card.dataset.questionIndex)!==(+current.questionIndex||0)&&inGame);
+      const ro=!!((inGame&&(!owns(current)||turnBusy||viewLag))||(!managed(current)&&isB&&current.ownerClient&&current.ownerClient!==localClient()));
+      document.body.classList.toggle('pvz-control-readonly',ro);
+      const host=document.getElementById('stationBody');
+      if(!host)return;
+      document.querySelectorAll('.pvz-control-watch').forEach(x=>x.remove());
+      if(!inGame)return;
+      const b=document.createElement('div');b.className='pvz-control-watch';
+      const total=+current.controlTotal||20,q=Math.min((+current.questionIndex||0)+1,total);
+      const who=current.ownerName||'Учитель',part=isB?` · задание ${q}/${total}`:' · тренировка';
+      const own=owns(current);
+      const practice=current.ownerSavesResult===false;
+      const status=document.createElement('span');
+      if(current.teacherAssisting)status.textContent=`Учитель отвечает за ${who}${part}`;
+      else if(practice)status.textContent=`Тренировка без сохранения · отвечает ${current.actorName||who}${part}`;
+      else if(own&&!teacher())status.textContent=`Ваш ход · ${who}${part}`;
+      else status.textContent=`Сейчас отвечает ${who}${part}`;
+      if(turnBusy||viewLag)status.textContent+=' · синхронизация…';
+      if(controlError)status.textContent+=' · '+controlError;
+      b.append(status);
+      if(teacher()&&current.ownerClient&&current.ownerClient!==localClient()){
+        const btn=document.createElement('button');btn.type='button';btn.className='iconbtn';btn.dataset.controlAuthority='true';btn.style.marginLeft='10px';
+        btn.textContent=current.teacherAssisting?`Вернуть ход: ${who}`:`Ответить за ${who}`;
+        btn.disabled=turnBusy||viewLag;
+        btn.onclick=()=>commitControl(current.teacherAssisting?'return':'takeover');
+        b.append(btn);
       }
-    }
+      host.before(b);
+    }finally{paintingControl=false}
   }
-  window.__PVZ_CONTROL_SYNC_VIEW__=()=>{if(current.key==='B'&&current.screen==='station')applyControlReadonly()};
+  window.__PVZ_CONTROL_SYNC_VIEW__=()=>{if(current.screen==='station')applyControlReadonly()};
   function blockReadonlyControlEvent(e){
     if(applying||!e.isTrusted)return;
-    const ro=document.body.classList.contains('pvz-control-readonly');
-    if(!ro)return;
-    const t=e.target?.closest?.('#stationBody button,#stationBody input,#stationBody select,#stationBody textarea,#stationBody .dcard');
-    if(!t)return;
-    e.preventDefault();e.stopImmediatePropagation();
+    if(!document.body.classList.contains('pvz-control-readonly'))return;
+    if(e.target?.closest?.('[data-control-authority]'))return;
+    if(teacher()&&e.target?.closest?.('[data-go]'))return;
+    const t=e.target?.closest?.('#stationBody button,#stationBody input,#stationBody select,#stationBody textarea,#stationBody .dcard,#stationBody .stage,#stationBody .zone,#stationBody .basket,#stationBody .dropzone');
+    if(!t)return;e.preventDefault();e.stopImmediatePropagation();
   }
-  ['click','pointerdown','input','change','keydown'].forEach(type=>document.addEventListener(type,blockReadonlyControlEvent,true));
+  ['click','pointerdown','pointermove','pointerup','input','change','keydown','dragstart','dragover','drop'].forEach(type=>document.addEventListener(type,blockReadonlyControlEvent,true));
 
   function normalizeControlPlayers(list){
     return (Array.isArray(list)?list:[]).filter(x=>x&&x.clientId).map(x=>({
@@ -3462,64 +3634,54 @@ if(codeFromUrl&&!student){
       name:String(x.name||'Ученик'),slot:+x.slot||0
     }));
   }
-  function launchSharedGame(id,key,forcedPlayers=null){
-    const isB=key==='B';
-    const supplied=window.__pvzRemoteRunId||'';
-    const run=supplied||makeId();window.__pvzRemoteRunId='';
-    const suppliedStart=Number(window.__pvzRemoteStartedAt)||0;window.__pvzRemoteStartedAt=0;
-    const startedAt=suppliedStart||Date.now();
+  function launchSharedGame(id,key,forcedPlayers=null,practiceOnly=false){
+    window.__PVZ_ACTIVE_GAME__?.dispose?.();turnBusy=false;controlError='';
+    const isB=key==='B',isShared=shared(),run=makeId(),startedAt=Date.now();
     window.__PVZ_SHARED_GAME_STARTED_AT=startedAt;
-    let players=isB?normalizeControlPlayers(forcedPlayers):[];
-    if(isB&&!players.length){
-      const lc=localClient(),ln=localName()||currentResultStudent()?.name||'Ученик';
-      if(lc)players=[{clientId:lc,participantId:window.PVZSharedAPI?.getParticipantId?.()||'',name:ln,slot:1}];
-    }
-    const owner=isB?players[0]:null;
-    const ownerClient=owner?.clientId||'';
-    const ownerName=owner?.name||'';
-    const observer=isB&&ownerClient&&ownerClient!==localClient();
-    let oldCRS=null,oldStudent=null;
-    if(observer){
-      oldCRS=currentResultStudent;oldStudent=student;
-      const dummy={id:'__observer__',verifiedId:'__observer__',name:ownerName||'Ученик',code:'__observer__',verified:true};
-      currentResultStudent=()=>dummy;student=dummy;
-    }
-    nested++;
-    try{original.startGame(id,key)}finally{nested--;if(observer){currentResultStudent=oldCRS;student=oldStudent;activeRun=null}}
-    if(document.getElementById('screen-login')?.classList.contains('on'))return;
-    if(isB&&!observer&&activeRun){
-      activeRun.startedAt=startedAt;
-      activeRun.startedAtISO=new Date(startedAt).toISOString();
-    }
+    let players=normalizeControlPlayers(forcedPlayers);
+    if(isShared&&!players.length)players=[{clientId:localClient(),participantId:window.PVZSharedAPI?.getParticipantId?.()||'',name:localName()||'Учитель',slot:1}];
+    const owner=players[0],ownerClient=owner?.clientId||'',ownerName=owner?.name||'';
     const controlStats={},controlEventIds={};
-    if(isB)for(const pl of players){
+    const ownerSavesResult=isB&&isShared&&!practiceOnly;
+    if(ownerSavesResult)for(const pl of players){
       const pk=pl.participantId||pl.clientId;
-      controlStats[pk]={name:pl.name,correct:0,wrong:0,completed:0,activeMs:0};
+      controlStats[pk]={name:pl.name,correct:0,wrong:0,completed:0,activeMs:0,assisted:0};
       controlEventIds[pk]='EVT-EGE8-'+makeId();
     }
     current={screen:'station',stationId:+id||0,gameId:+id||0,key,runId:run,resultHTML:'',
-      ownerClient,ownerName,ownerSavesResult:isB,startedAt,early:false,
-      controlPlayers:players,controlStats,controlEventIds,controlTotal:isB?20:0,
-      turnIndex:0,turnStartedAt:startedAt,questionIndex:0,lastRecordedIndex:-1,controlRevision:0};
+      ownerClient,ownerName,ownerSavesResult,startedAt,early:false,controlProtocol:2,controlShared:isShared,
+      teacherClient:teacher()?localClient():'',actorClient:ownerClient,actorName:ownerName,teacherAssisting:false,
+      controlPracticeOnly:practiceOnly,controlPlayers:players,controlStats,controlEventIds,controlTotal:isB?20:0,
+      controlAnswers:{},turnIndex:0,turnStartedAt:startedAt,questionIndex:0,lastRecordedIndex:-1,controlRevision:0};
+    nested++;window.__PVZ_NO_RESULT_START__=isB&&(isShared||practiceOnly);
+    try{original.startGame(id,key)}finally{nested--;window.__PVZ_NO_RESULT_START__=false}
+    if(document.getElementById('screen-login')?.classList.contains('on'))return;
     applyControlReadonly();
-    if(!applying)emit('pvz-game-start',{nav:clone(current),progress:copyProgress()});
+    if(isShared&&!applying)emit('pvz-game-start',{nav:clone(current),progress:copyProgress()});
   }
 
   startGame=function(id,k){
-    const key=String(k||''),isB=key==='B';
-    if(isB&&!applying&&window.__PVZ_SHARED_ACTIVE){
-      const api=window.PVZSharedAPI;
-      if(api?.getRole?.()!=='teacher'){
-        api?.showTeacherStartsGame?.();
-        return;
+    const key=String(k||''),isB=key==='B',api=window.PVZSharedAPI;
+    if(!applying&&shared()){
+      if(!teacher()){
+        const players=api?.getOnlineStudents?.()||[];
+        if(!isB&&players.length===1&&players[0].clientId===localClient()){launchSharedGame(id,key,[players[0]],false);return}
+        api?.showTeacherStartsGame?.();return
       }
-      api?.chooseControlPlayers?.().then(players=>{
-        if(!players?.length||api?.getRole?.()!=='teacher'||!window.__PVZ_SHARED_ACTIVE)return;
-        launchSharedGame(id,key,normalizeControlPlayers(players));
+      api?.chooseGamePlayers?.(key).then(choice=>{
+        if(!choice||!teacher()||!shared())return;
+        launchSharedGame(id,key,choice.players,choice.practiceOnly);
       });
       return;
     }
-    launchSharedGame(id,key,null);
+    if(isB&&!applying&&!window.__PVZ_CONFIRMED_SOLO_LOGIN__){
+      api?.chooseSoloControl?.().then(choice=>{
+        if(choice==='practice')launchSharedGame(id,key,null,true);
+        else if(choice==='official'){if(currentResultStudent()?.verified)launchSharedGame(id,key,null,false);else openLogin('control:'+id+':'+key)}
+      });
+      return;
+    }
+    window.__PVZ_CONFIRMED_SOLO_LOGIN__=false;launchSharedGame(id,key,null,false);
   };
 
   function controlPlayerKey(pl){return String(pl?.participantId||pl?.clientId||'')}
@@ -3551,13 +3713,21 @@ if(codeFromUrl&&!student){
     window.PVZSharedAPI?.syncNav?.(clone(current));
   };
 
-  const sentControlResults=new Set();
+  const sentControlResults=new Set(),controlReceiptsKey='ege08PvzAcknowledgedControlEvents';
+  function completedReceipt(id,save=false){
+    try{
+      const data=JSON.parse(localStorage.getItem(controlReceiptsKey)||'[]'),items=Array.isArray(data)?data:[];
+      if(save&&!items.includes(id)){items.push(id);localStorage.setItem(controlReceiptsKey,JSON.stringify(items.slice(-200)))}
+      return items.includes(id);
+    }catch{return false}
+  }
   function submitLocalControlResult(nav){
     if((window.PVZSharedAPI?.getRole?.()||'')!=='student'||!nav||nav.key!=='B'||nav.screen!=='result')return;
     const pid=String(window.PVZSharedAPI?.getParticipantId?.()||'');if(!pid)return;
     const stats=nav.controlStats?.[pid];if(!stats||!(+stats.completed>0))return;
+    if(nav.ownerSavesResult===false||nav.controlPracticeOnly)return;
+    const ident=currentResultStudent();if(!ident?.code||!window.PVZSharedAPI?.isLocalStudentIdentity?.(ident))return;
     const once=String(nav.runId||'')+'|'+pid;if(sentControlResults.has(once))return;sentControlResults.add(once);
-    const ident=currentResultStudent();if(!ident?.code){sentControlResults.delete(once);return}
     const id=+nav.gameId||+nav.stationId||0,s=STATIONS.find(x=>x.id===id);if(!s)return;
     const completed=+stats.completed||0,correct=+stats.correct||0,wrong=+stats.wrong||0;
     const durationSeconds=Math.max(1,Math.round((+stats.activeMs||0)/1000));
@@ -3572,9 +3742,15 @@ if(codeFromUrl&&!student){
       durationSec:durationSeconds,durationSeconds,startedAt:new Date(+nav.startedAt||Date.now()).toISOString(),
       finishedAt:now,completedAt:now,answersCount:completed,attemptsCount:completed,
       mode:(nav.controlPlayers?.length>1?'shared-alternating-station-control':'individual-station-control'),
-      early:!!nav.early,completedCount:completed,schemaVersion:TEST_COMMON.schemaVersion
+      early:!!nav.early,completedCount:completed,schemaVersion:TEST_COMMON.schemaVersion,
+      ...(Number(stats.assisted)>0?{assistedCount:Number(stats.assisted),assistedByTeacher:true}:{})
     };
+    if(completedReceipt(eventId)){
+      const box=document.querySelector(`[data-control-submit="${CSS.escape(pid)}"]`);if(box){box.className='submit-state ok';box.textContent='✓ Ваш результат подтверждён таблицей.'}
+      return;
+    }
     submitTestResult(payload).then(state=>{
+      if(state.ok)completedReceipt(eventId,true);
       const box=document.querySelector(`[data-control-submit="${CSS.escape(pid)}"]`);
       if(box){box.className='submit-state '+(state.ok?'ok':'wait');box.textContent=state.ok?'✓ Ваш результат подтверждён таблицей.':'Результат отправлен, подтверждение ещё не получено — повторим автоматически.'}
     }).catch(()=>sentControlResults.delete(once));
@@ -3582,6 +3758,24 @@ if(codeFromUrl&&!student){
 
   finishGame=function(id,k,stars,ok,bad,meta={}){
     const key=String(k||''),isB=key==='B';
+    if(!shared()&&(!current.controlShared||!managed(current))){
+      nested++;try{original.finishGame(id,key,stars,ok,bad,meta||{})}finally{nested--}
+      if(isB&&current.controlPracticeOnly){
+        const box=document.getElementById('submitState');if(box){box.textContent='Тренировка без сохранения в таблицу.';box.className='submit-state'}
+      }
+      current={...current,screen:'result',resultHTML:document.getElementById('resultBody')?.innerHTML||''};
+      return;
+    }
+    if(managed(current)&&isB&&current.controlShared)return;
+    if(managed(current)&&!isB&&current.controlShared){
+      if(applying||!owns(current))return;
+      const snap=clone(current);
+      nested++;try{original.finishGame(id,key,stars,ok,bad,meta||{})}finally{nested--}
+      const resultBody=document.getElementById('resultBody');if(resultBody){const p=document.createElement('p');p.textContent='Результат тренировки: '+(snap.ownerName||'Учитель')+' · без записи в таблицу';resultBody.prepend(p)}
+      const next={...snap,screen:'result',stationId:+id||0,gameId:+id||0,key,early:!!meta?.early,resultHTML:document.getElementById('resultBody')?.innerHTML||'',controlRevision:(+snap.controlRevision||0)+1};
+      window.PVZSharedAPI?.commitPracticeFinish?.(snap,next,copyProgress());
+      return;
+    }
     const mirrorControl=isB&&current.ownerClient&&current.ownerClient!==localClient();
     if(mirrorControl){activeRun=null;return}
     if(!isB){
@@ -3627,8 +3821,32 @@ if(codeFromUrl&&!student){
     submitLocalControlResult(current);
   };
 
+  function presentCommittedResult(nav){
+    window.__PVZ_ACTIVE_GAME__?.dispose?.();activeRun=null;
+    const id=+nav.gameId||+nav.stationId,s=STATIONS.find(x=>x.id===id);
+    const players=normalizeControlPlayers(nav.controlPlayers),stats=nav.controlStats||{};
+    const entries=Object.values(nav.controlAnswers||{}).filter(Boolean);
+    const correct=entries.filter(a=>a.good===true).length,wrong=entries.length-correct,stars=entries.length?starsBy(wrong):0;
+    GS.gstars[id]=GS.gstars[id]||{};GS.gstars[id].B=Math.max(GS.gstars[id].B||0,stars);
+    gsave();renderLawn();updGame();
+    const rows=nav.ownerSavesResult===false?'':players.map(p=>{
+      const pk=controlPlayerKey(p),st=stats[pk]||{},done=+st.completed||0,sec=Math.max(0,Math.round((+st.activeMs||0)/1000));
+      return `<div class="card" style="margin-top:10px;text-align:left"><h3>${escapeHTML(p.name||'Ученик')}</h3>
+        <div class="statgrid"><div><b>${+st.correct||0}/${done}</b>верно</div><div><b>${+st.wrong||0}</b>ошибок</div><div><b>${sec}с</b>время хода</div></div>
+        ${+st.assisted>0?`<p>С помощью учителя: ${+st.assisted} из ${done}</p>`:''}
+        <div class="submit-state wait" data-control-submit="${escapeHTML(pk)}">${done?'Результат сохранит ученик со своим кодом.':'Нет решённых заданий — результат не отправляется.'}</div></div>`;
+    }).join('');
+    document.getElementById('resultBody').innerHTML=`<div class="stars">${starStr(stars)}</div>
+      <h3>Станция ${id} · ${escapeHTML(s?.name||'Отработка')}${nav.early?' · завершено досрочно':''}</h3>
+      <p>${nav.ownerSavesResult===false?'Тренировка без записи в таблицу.':'Результат относится к ученику, чей был ход.'}</p>
+      <div class="statgrid"><div><b>${correct}</b>верно</div><div><b>${wrong}</b>ошибок</div></div>${rows}
+      <div class="controls"><button class="bigbtn" id="btnAgain">↻ Ещё раз</button><button class="bigbtn iconbtn" data-go="hub" data-st="${id}">← К станции</button><button class="iconbtn" data-go="home">На газон</button></div>`;
+    nested++;try{original.go('result')}finally{nested--}
+    document.getElementById('btnAgain').onclick=()=>startGame(id,'B');
+  }
+
   function applyProgress(p){if(!p)return;applying=true;try{GS.stars=clone(p.stars||{});GS.gstars=clone(p.gstars||{});GS.done=clone(p.done||{});GS.ok=+p.ok||0;GS.bad=+p.bad||0;gsave();renderLawn();updGame()}finally{applying=false}}
-  function applyTheme(t){if(!t)return;applying=true;try{GS.theme=t;gsave();applyTheme()}finally{applying=false}}
+  function applyTheme(t){if(!t)return;applying=true;try{GS.theme=t;gsave();original.applyTheme?.()}finally{applying=false}}
   function applyNotes(v){applying=true;try{GS.notes=String(v||'');gsave();if(padText&&document.activeElement!==padText)padText.value=GS.notes}finally{applying=false}}
   function sameGame(n){return current.screen==='station'&&current.gameId===+n.gameId&&current.key===String(n.key||'')&&current.runId===String(n.runId||'')}
 
@@ -3638,7 +3856,12 @@ if(codeFromUrl&&!student){
     window.__pvzRemoteRunId=String(n.runId||'');
     window.__pvzRemoteStartedAt=Number(n.startedAt)||Date.now();
     window.__PVZ_SHARED_GAME_STARTED_AT=window.__pvzRemoteStartedAt;
-    if(isB&&!mine){
+    if(managed(n)){
+      window.__PVZ_ACTIVE_GAME__?.dispose?.();
+      current={...clone(n)};
+      nested++;window.__PVZ_NO_RESULT_START__=isB;try{original.startGame(+n.gameId,key)}finally{window.__PVZ_NO_RESULT_START__=false;nested--}
+      activeRun=null;
+    }else if(isB&&!mine){
       const oldCRS=currentResultStudent,oldStudent=student;
       const dummy={id:'__mirror__',verifiedId:'__mirror__',name:remoteOwnerName||'Ученик',code:'__mirror__',verified:true};
       try{
@@ -3659,9 +3882,10 @@ if(codeFromUrl&&!student){
   }
 
   function applyNav(n){if(!n)return;
-    if(n.key==='B'&&current.key==='B'&&n.runId&&n.runId===current.runId&&(+n.controlRevision||0)<(+current.controlRevision||0))return;
+    if(n.runId&&n.runId===current.runId&&(+n.controlRevision||0)<(+current.controlRevision||0))return;
     applying=true;window.__PVZ_KEEP_LOCAL_SCROLL=true;try{
     const target=clone(n);
+    if(target.runId!==current.runId||target.screen!=='station')window.__PVZ_ACTIVE_GAME__?.dispose?.();
     if(target.screen==='home'){
       renderLawn();nested++;try{original.go('home')}finally{nested--};current=baseNav('home');
     }else if(target.screen==='theory'){
@@ -3671,12 +3895,18 @@ if(codeFromUrl&&!student){
     }else if(target.screen==='station'&&target.stationId){
       nested++;try{original.openStation(+target.stationId)}finally{nested--};current={...target,screen:'station'};
     }else if(target.screen==='result'){
-      if(target.resultHTML)document.getElementById('resultBody').innerHTML=target.resultHTML;
-      nested++;try{original.go('result')}finally{nested--};current=target;setTimeout(()=>submitLocalControlResult(current),0);
+      if(managed(target)&&target.key==='B'){
+        if(current.screen!=='result'||current.runId!==target.runId)presentCommittedResult(target);
+      }else{
+        if(target.resultHTML)document.getElementById('resultBody').innerHTML=target.resultHTML;
+        nested++;try{original.go('result')}finally{nested--};
+        const again=document.getElementById('btnAgain');if(again)again.onclick=()=>startGame(+target.gameId,target.key);
+      }
+      current=target;setTimeout(()=>submitLocalControlResult(target),0);
     }else if(target.screen==='login'){
       // Экран личного входа никогда не навязываем другим участникам.
     }
-  }finally{window.__PVZ_KEEP_LOCAL_SCROLL=false;applying=false;applyControlReadonly()}}
+  }finally{window.__PVZ_KEEP_LOCAL_SCROLL=false;applying=false;applyControlReadonly();replayPracticeJournal(current)}}
 
   function cssPath(el){
     if(!el||el===document)return'';if(el.id)return'#'+CSS.escape(el.id);
@@ -3692,22 +3922,49 @@ if(codeFromUrl&&!student){
   }
   function targetFor(e){
     let t=e.target;
-    if(t?.closest?.('#lessonModal,#lessonMini,#lessonFab,#boardToolbar,.shared-board-layer,#studentPanel')||t?.id==='btnStudent')return null;
+    if(t?.closest?.('#lessonModal,#lessonMini,#lessonFab,#boardToolbar,.shared-board-layer,#studentPanel,[data-control-authority]')||t?.id==='btnStudent')return null;
     if(e.type==='click')t=t?.closest?.('button,[data-go],[data-open],[data-game],summary,.dcard,.basket,.zone')||t;
     return t&&t.nodeType===1?t:null;
   }
   function canRecord(e,t){
-    if(applying||!window.__PVZ_SHARED_ACTIVE||!t)return false;
+    if(applying||!e.isTrusted||!window.__PVZ_SHARED_ACTIVE||!t)return false;
+    if(playing(current)&&current.controlShared&&t.closest?.('#stationBody')){if(!owns(current)||turnBusy||current.key==='B')return false}
     if(t.closest?.('#lessonModal,#lessonMini,#lessonFab,#boardToolbar,.shared-board-layer,#studentPanel')||t.id==='btnStudent')return false;
     const screen=t.closest?.('.screen');
     if(screen&&screen.id!=='screen-login')return true;
     return t===padText||['btnMusic','musicVolume','arsBtn','arsClose','btnPad','padClose'].includes(t.id);
   }
   function pack(e,t){
-    const a={type:e.type,selector:cssPath(t),context:clone(current),at:Date.now()};
+    const a={type:e.type,selector:cssPath(t),context:actionContext(),at:Date.now()};
     if(e.type==='input'||e.type==='change'){a.value=t.value;a.checked=!!t.checked}
     if(e.type.startsWith('pointer')){const r=t.getBoundingClientRect();a.rx=r.width?(e.clientX-r.left)/r.width:0;a.ry=r.height?(e.clientY-r.top)/r.height:0;a.pointerId=e.pointerId||1;a.button=e.button||0}
     return a;
+  }
+  function validPracticeDrop(source,target){
+    return typeof source==='string'&&typeof target==='string'&&(
+       /^\[data-sync-id="practice2-card-(pos|neg|zero|none)"\]$/.test(source)&&/^\[data-sync-id="practice2-zone-[ABCD]"\]$/.test(target)||
+       /^\[data-sync-id="practice3-card-[0-9]+"\]$/.test(source)&&/^\[data-sync-id="practice3-basket-(max|min|no)"\]$/.test(target)
+    );
+  }
+  window.addEventListener('pvz-game-drop',e=>{
+    if(applying||!playing(current)||!current.controlShared||current.key!=='A'||!owns(current)||turnBusy)return;
+    const {sourceSelector,targetSelector}=e.detail||{};
+    if(!validPracticeDrop(sourceSelector,targetSelector))return;
+    window.PVZSharedAPI?.recordAction({type:'practice-drop',sourceSelector,targetSelector,context:actionContext()});
+  });
+  const practiceSeen=new Map();
+  function markPracticeLocal(run,id){let set=practiceSeen.get(run);if(!set)practiceSeen.set(run,set=new Set());set.add(id)}
+  function replayPracticeJournal(n){
+    if(n?.controlProtocol!==2||n.key!=='A'||n.screen!=='station')return;
+    let seen=practiceSeen.get(n.runId);if(!seen)practiceSeen.set(n.runId,seen=new Set());
+    for(const [id,a] of Object.entries(n.practiceActions||{}).sort((a,b)=>a[0].localeCompare(b[0]))){
+      if(seen.has(id))continue;seen.add(id);queueReplay(a,id);
+    }
+    for(const k of practiceSeen.keys())if(k!==n.runId)practiceSeen.delete(k);
+  }
+  function actionContext(){
+    const {practiceActions,controlAnswers,controlStats,resultHTML,...ctx}=current;
+    return clone(ctx)
   }
   let ptrSel='',lastPtr=0;
   document.addEventListener('click',e=>{
@@ -3723,20 +3980,21 @@ if(codeFromUrl&&!student){
   },true);
   document.addEventListener('change',e=>{const t=targetFor(e);if(!canRecord(e,t))return;window.PVZSharedAPI?.recordAction(pack(e,t))},true);
   document.addEventListener('toggle',e=>{
-    const t=e.target;if(t?.matches?.('details.theory')&&canRecord(e,t))window.PVZSharedAPI?.recordAction({type:'details',selector:cssPath(t),open:t.open,context:clone(current),at:Date.now()});
+    const t=e.target;if(t?.matches?.('details.theory')&&canRecord(e,t))window.PVZSharedAPI?.recordAction({type:'details',selector:cssPath(t),open:t.open,context:actionContext(),at:Date.now()});
   },true);
   document.addEventListener('pointerdown',e=>{
-    const t=targetFor(e);if(!canRecord(e,t)||!t.closest?.('#screen-station')||t.closest('button,input,textarea,select'))return;
-    ptrSel=cssPath(t);window.PVZSharedAPI?.recordAction(pack(e,t));
+    const t=targetFor(e);if(!canRecord(e,t)||!t.closest?.('#screen-station')||t.closest('button,input,textarea,select,.dcard'))return;
+    const stable=t.closest?.('#stage')||t;ptrSel=cssPath(stable);window.PVZSharedAPI?.recordAction(pack(e,stable));
   },true);
   document.addEventListener('pointermove',e=>{
-    if(!ptrSel||applying||!window.__PVZ_SHARED_ACTIVE||performance.now()-lastPtr<65)return;
+    if(!ptrSel||applying||!window.__PVZ_SHARED_ACTIVE||performance.now()-lastPtr<65||!e.isTrusted||!owns(current)||turnBusy)return;
     const t=document.querySelector(ptrSel);if(!t)return;lastPtr=performance.now();window.PVZSharedAPI?.recordAction(pack(e,t),true);
   },true);
   document.addEventListener('pointerup',e=>{
-    if(!ptrSel||applying||!window.__PVZ_SHARED_ACTIVE)return;const t=document.querySelector(ptrSel);if(t)window.PVZSharedAPI?.recordAction(pack(e,t));ptrSel='';
+    if(!ptrSel||applying||!window.__PVZ_SHARED_ACTIVE||!e.isTrusted)return;const t=document.querySelector(ptrSel);if(t&&owns(current)&&!turnBusy)window.PVZSharedAPI?.recordAction(pack(e,t));ptrSel='';
   },true);
 
+  document.addEventListener('pointercancel',e=>{if(!ptrSel||applying||!window.__PVZ_SHARED_ACTIVE)return;const t=document.querySelector(ptrSel);if(t&&owns(current)&&!turnBusy)window.PVZSharedAPI?.recordAction(pack(e,t));ptrSel=''},true);
   function replay(a){
     if(a?.type==='force-finish'){
       const isB=current.key==='B';
@@ -3746,10 +4004,19 @@ if(codeFromUrl&&!student){
       if(current.stationId){openStation(current.stationId);return true}
       return true;
     }
+    if(a?.type==='practice-drop'){
+      if(!validPracticeDrop(a.sourceSelector,a.targetSelector))return true;
+      const from=document.querySelector(a.sourceSelector),to=document.querySelector(a.targetSelector);
+      if(!from||!to)return false;
+      applying=true;try{
+        for(const t of [from,to]){if(typeof t.click==='function')t.click();else t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))}
+        return true;
+      }finally{applying=false}
+    }
     if(!a?.selector)return false;const t=document.querySelector(a.selector);if(!t||(a.type==='click'&&t.disabled))return false;
     applying=true;window.__PVZ_KEEP_LOCAL_SCROLL=true;replayAuthorClient=String(a.authorClient||'');
     try{
-      if(a.type==='click')t.click();
+      if(a.type==='click'){if(typeof t.click==='function')t.click();else t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}))}
       else if(a.type==='details')t.open=!!a.open;
       else if(a.type==='input'||a.type==='change'){
         if('value'in t)t.value=a.value??'';if('checked'in t)t.checked=!!a.checked;t.dispatchEvent(new Event(a.type,{bubbles:true}));
@@ -3766,7 +4033,11 @@ if(codeFromUrl&&!student){
   const actionQueue=[];let actionBusy=false;
   function contextStatus(c,nav,a){
     c=c||{};nav=nav||{};
-    if(c.key==='B'&&a?.type!=='force-finish'&&a?.authorClient&&c.ownerClient&&a.authorClient!==c.ownerClient)return'stale';
+    if(managed(c)){
+      if(c.key==='B')return'stale';
+      if(a?.authorClient!==actor(c)||a?.acceptedPractice!==true)return'stale';
+      if((+c.controlRevision||0)>(+nav.controlRevision||0))return'wait';
+    }else if(c.key==='B'&&a?.type!=='force-finish'&&a?.authorClient&&c.ownerClient&&a.authorClient!==c.ownerClient)return'stale';
     if(c.runId&&nav.runId&&c.runId!==nav.runId)return'stale';
     if(c.runId&&!nav.runId)return'stale';
     if(!c.runId&&nav.runId)return'stale';
@@ -3805,8 +4076,12 @@ if(codeFromUrl&&!student){
     }finally{actionBusy=false}
   }
   function resetActionQueue(){actionQueue.length=0}
+  function leaveSharedGame(){
+    resetActionQueue();window.__PVZ_ACTIVE_GAME__?.dispose?.();activeRun=null;turnBusy=false;controlError='';current=baseNav('home');
+    applying=true;try{original.go('home')}finally{applying=false;applyControlReadonly()}
+  }
 
-  window.PVZBridge={applyNav,applyProgress,applyTheme,applyNotes,replay,queueReplay,resetActionQueue,getProgress:copyProgress,getNav:()=>clone(current),isApplying:()=>applying,forceFinishLocal:()=>{const h=window.__PVZ_ACTIVE_GAME__;if(h?.forceFinish)return h.forceFinish();if(current.stationId)return openStation(current.stationId)}};
+  window.PVZBridge={applyNav,applyProgress,applyTheme,applyNotes,replay,queueReplay,resetActionQueue,getProgress:copyProgress,getNav:()=>clone(current),isApplying:()=>applying,markPracticeLocal,leaveSharedGame,retryControlResult:()=>submitLocalControlResult(clone(current)),forceFinishLocal:()=>{const h=window.__PVZ_ACTIVE_GAME__;if(h?.forceFinish)return h.forceFinish();if(current.stationId)return openStation(current.stationId)}};
   window.addEventListener('pvz-nav',e=>window.PVZSharedAPI?.syncNav(e.detail));
   window.addEventListener('pvz-game-start',e=>{resetActionQueue();window.PVZSharedAPI?.startSharedGame(e.detail.nav);window.PVZSharedAPI?.syncProgress(e.detail.progress)});
   window.addEventListener('pvz-progress',e=>{window.PVZSharedAPI?.syncProgress(e.detail.progress);window.PVZSharedAPI?.syncNav(e.detail.nav)});
@@ -3915,7 +4190,7 @@ async function validateLoop(code,key){
    participantName=identity.name;verifiedMemberId=identity.id;pvzSharedIdentity.save({...identity,verified:true});
    await transport.update(`${participantsPath}/${key}`,{name:identity.name,verified:true,verifiedStudentId:identity.id});
    if(connected&&run===validationRun)await publishPresence();
-   applyStudentApproval();return;
+   applyStudentApproval();window.PVZBridge?.retryControlResult?.();return;
   }catch(e){if(run!==validationRun)return;if(e.terminal){paintWho('код не найден · урок продолжается');return}paintWho('сервер не ответил · повторяем');await new Promise(r=>setTimeout(r,1500))}
  }
 }
@@ -3938,7 +4213,7 @@ function applyStudentApproval(){
    E('approvalTitle').textContent=p?.decision==='denied'?'Учитель отклонил заявку':'Ожидание допуска';
    E('approvalText').textContent=p?.decision==='denied'?'Вы пока не допущены. Учитель может изменить решение.':'Вы подключены, но пока не участвуете в уроке. Учитель видит вашу заявку.';
   }
-  paintWho(studentApproved?'✓ допущен':'ожидает допуска');
+  paintWho(studentApproved?'✓ допущен':'ожидает допуска');if(studentApproved)window.PVZBridge?.retryControlResult?.();
  }else if(connected)window.__PVZ_SHARED_ACTIVE=true;
 }
 async function setStudentAccess(key,allow){
@@ -3949,7 +4224,24 @@ async function setStudentAccess(key,allow){
   });
   if(!allow){
    await transport.transaction(navPath,nav=>{
-    if(!nav||nav.screen!=='station'||nav.key!=='B'||!Array.isArray(nav.controlPlayers))return;
+    if(!nav||nav.screen!=='station'||(nav.key!=='B'&&nav.controlProtocol!==2)||!Array.isArray(nav.controlPlayers))return;
+    if(nav.controlProtocol===2){
+      const before=nav.controlPlayers,removed=before.findIndex(p=>String(p?.participantId||'')===String(key));
+      if(removed<0)return;
+      const remaining=before.filter((_,i)=>i!==removed);
+      if(!remaining.length)return {...nav,screen:'result',early:true,finishedAt:Date.now(),controlRevision:(+nav.controlRevision||0)+1,controlPlayers:[]};
+      const currentIndex=+nav.turnIndex||0;
+      const active=before[currentIndex];
+      let questionIndex=+nav.questionIndex||0;
+      if(removed===currentIndex&&nav.controlAnswers?.[questionIndex]){
+        if(questionIndex+1>=(+nav.controlTotal||20))return {...nav,screen:'result',early:true,finishedAt:Date.now(),controlRevision:(+nav.controlRevision||0)+1,controlPlayers:remaining};
+        questionIndex++;
+      }
+      const turn=remaining.findIndex(p=>p.clientId===active?.clientId);
+      const i=turn>=0?turn:Math.min(currentIndex,remaining.length-1),owner=remaining[i];
+      return {...nav,controlPlayers:remaining,turnIndex:i,ownerClient:owner.clientId,ownerName:owner.name,actorClient:owner.clientId,actorName:owner.name,teacherAssisting:false,
+        turnStartedAt:turn<0?Date.now():nav.turnStartedAt,questionIndex,controlRevision:(+nav.controlRevision||0)+1};
+    }
     const before=nav.controlPlayers;
     const remaining=before.filter(p=>String(p?.participantId||'')!==String(key));
     if(remaining.length===before.length||remaining.length===0)return;
@@ -4099,7 +4391,7 @@ function participantsView(){
 }
 async function disconnect(removeParticipant=false){
  validationRun++;joinSerial++;stopWaitingSession();clearSubs();realtime?.session.stop();
- window.PVZBridge?.resetActionQueue?.();window.__PVZ_SHARED_ACTIVE=false;connected=false;
+ window.PVZBridge?.resetActionQueue?.();window.__PVZ_SHARED_ACTIVE=false;connected=false;window.PVZBridge?.leaveSharedGame?.();
  await presence?.stop();
  if(removeParticipant&&role==='student'&&participantId)try{await transport.remove(`${participantsPath}/${participantId}`)}catch{}
  role='';participantId='';participantName='';verifiedMemberId='';studentApproved=false;
@@ -4118,28 +4410,30 @@ function onlineStudents(){
     return {clientId:String(m.id||''),participantId:key,name:String(p.name||m.name||'Ученик'),slot:+p.slot||99};
   }).filter(x=>x.clientId&&participants?.[x.participantId]?.approved===true).sort((a,b)=>a.slot-b.slot||a.name.localeCompare(b.name,'ru'));
 }
-function chooseControlPlayers(){
- return new Promise(resolve=>{
-  if(role!=='teacher'||!connected){resolve(null);return}
-  const list=onlineStudents();
-  if(!list.length){
-   modalView('Некому проходить контроль','<p>Сначала подключите хотя бы одного ученика к совместному уроку.</p>');
-   addAction('Закрыть',()=>{closeModal();resolve(null)},true);return;
-  }
-  modalView('Выбор участников контроля','<p>Отметьте учеников, которые будут отвечать по очереди. Можно выбрать любое количество.</p>'+
-   '<div id="lessonControlPicker" style="display:grid;gap:9px;max-height:48vh;overflow:auto;margin:12px 0">'+list.map((p,i)=>
-    '<label style="display:flex;gap:9px;align-items:center;padding:10px;background:#fff7d8;border:1px solid #b99a52;border-radius:9px"><input type="checkbox" data-index="'+i+'" style="width:20px;height:20px"><b>'+esc(p.name)+'</b></label>'
-   ).join('')+'</div>');
-  addAction('Начать контроль',()=>{
-   const box=E('lessonControlPicker');
-   const chosen=[...box.querySelectorAll('input:checked')].map(el=>list[Number(el.dataset.index)]).filter(Boolean);
-   if(!chosen.length){msg('Отметьте хотя бы одного ученика.',true);return}
-   closeModal();resolve(chosen);
+ function chooseGamePlayers(key){
+  return new Promise(resolve=>{
+   if(role!=='teacher'||!connected){resolve(null);return}
+   const list=onlineStudents(),isB=key==='B';
+   modalView(isB?'Кто проходит контроль':'Кто играет?',`<p>${isB?'Ученики отвечают по очереди. Учитель в любой момент может ответить за текущего ученика.':'Выберите ученика, который управляет тренировкой. Учитель может перехватить управление.'}</p>`+
+     (list.length?'<div id="lessonControlPicker" style="display:grid;gap:9px;max-height:48vh;overflow:auto;margin:12px 0">'+list.map((p,i)=>
+      '<label style="display:flex;gap:9px;align-items:center;padding:10px;background:#fff7d8;border:1px solid #b99a52;border-radius:9px"><input '+(isB?'type="checkbox"':'type="radio" name="practicePlayer"')+' data-index="'+i+'" '+(i===0&&list.length===1?'checked':'')+' style="width:20px;height:20px"><b>'+esc(p.name)+'</b></label>').join('')+'</div>':'<p>Ученики пока не подключились. Можно сыграть самому без записи результата.</p>'));
+   if(list.length)addAction(isB?'Начать контроль':'Начать тренировку',()=>{
+     const picked=[...E('lessonControlPicker').querySelectorAll('input:checked')].map(el=>list[Number(el.dataset.index)]).filter(Boolean);
+     if(!picked.length){msg('Выберите ученика.',true);return}
+     closeModal();resolve({players:picked,practiceOnly:false});
+   });
+   addAction('Играть самому (без записи)',()=>{closeModal();resolve({players:[{clientId,participantId:'teacher',name:'Учитель',slot:1}],practiceOnly:true})});
+   addAction('Отмена',()=>{closeModal();resolve(null)},true);
   });
-  addAction('Отмена',()=>{closeModal();resolve(null)},true);
- });
-}
-async function chooseOnlineStudent(){const list=await chooseControlPlayers();return list?.[0]||null}
+ }
+ function chooseSoloControl(){return new Promise(resolve=>{
+   modalView('Режим отработки','<p>Тренировка доступна без входа. Для сохранения результата используйте личный код ученика.</p>');
+   addAction('Сыграть без записи',()=>{closeModal();resolve('practice')});
+   const ident=currentResultStudent();addAction(ident?.verified?'Сохранить как '+ident.name:'Сохранить результат ученика',()=>{closeModal();resolve('official')});
+   addAction('Отмена',()=>{closeModal();resolve(null)},true);
+ })}
+ async function chooseControlPlayers(){return (await chooseGamePlayers('B'))?.players||null}
+ async function chooseOnlineStudent(){const list=await chooseControlPlayers();return list?.[0]||null}
 function updateTeacherFinishButton(){
   const b=E('lessonFinishGame');if(b){
     const nav=window.PVZBridge?.getNav?.()||{};
@@ -4147,15 +4441,93 @@ function updateTeacherFinishButton(){
   }
   const sb=E('lessonScrollHere');if(sb)sb.style.display=connected&&role==='teacher'?'inline-block':'none';
 }
+ function sameTurn(prev,expected){
+   return !!prev&&prev.controlProtocol===2&&prev.screen==='station'&&prev.runId===expected.runId&&prev.key===expected.key&&(+prev.controlRevision||0)===(+expected.controlRevision||0)&&(+prev.questionIndex||0)===(+expected.questionIndex||0);
+ }
+ function navActor(n){return String(n?.actorClient||n?.ownerClient||'')}
+ function canTeacherChange(n){return role==='teacher'&&participantId==='teacher'}
+ function ownIdentity(ident){return connected&&role==='student'&&permitted()&&!!verifiedMemberId&&ident?.verifiedId===verifiedMemberId&&tempKey(ident.code)===participantId}
+ async function commitGameTurn(expected,op,info){
+   if(!connected||!transport||!permitted())return false;
+   const now=Date.now();
+   const tr=await transport.transaction(navPath,prev=>{
+     if(!sameTurn(prev,expected))return;
+     const isTeacher=canTeacherChange(prev),owns=navActor(prev)===clientId,n={...prev,controlRevision:(+prev.controlRevision||0)+1};
+     if(op==='takeover'||op==='return'){
+       if(!isTeacher||!prev.ownerClient||prev.ownerClient===clientId||!!prev.teacherAssisting===(op==='takeover'))return;
+       return {...n,teacherClient:clientId,teacherAssisting:op==='takeover',actorClient:op==='takeover'?clientId:prev.ownerClient,
+        actorName:op==='takeover'?'Учитель':prev.ownerName};
+     }
+     if(op==='finish'){
+       if(!isTeacher&&!owns)return;
+       if(prev.key!=='B')return;
+       return {...n,screen:'result',early:true,finishedAt:now};
+     }
+     if(!owns||prev.key!=='B')return;
+     if(role==='student'&&(!permitted()||!prev.controlPracticeOnly&&prev.controlPlayers?.[+prev.turnIndex||0]?.participantId!==participantId))return;
+     const idx=+prev.questionIndex||0,answers=clone(prev.controlAnswers||{}),entry=answers[idx];
+     if(op==='answer'){
+       if(entry||Number(info.index)!==idx||!Number.isFinite(Number(info.value))||typeof info.good!=='boolean')return;
+       const pl=prev.controlPlayers?.[+prev.turnIndex||0];
+       if(!pl||pl.clientId!==prev.ownerClient)return;
+       const assisted=!!prev.teacherAssisting&&role==='teacher';
+       const pk=String(pl.participantId||pl.clientId);
+       answers[idx]={index:idx,value:Number(info.value),good:info.good,actorClient:clientId,recipient:pk,assisted,at:now};
+       const stats=clone(prev.controlStats||{});
+       if(prev.ownerSavesResult!==false){
+         const st=stats[pk]||{name:pl.name,correct:0,wrong:0,completed:0,activeMs:0,assisted:0};
+         st.completed=(+st.completed||0)+1;st.correct=(+st.correct||0)+(info.good?1:0);st.wrong=(+st.wrong||0)+(info.good?0:1);
+         st.activeMs=(+st.activeMs||0)+Math.max(0,now-(+prev.turnStartedAt||now));st.assisted=(+st.assisted||0)+(assisted?1:0);stats[pk]=st;
+       }
+       return {...n,controlAnswers:answers,controlStats:stats,lastRecordedIndex:idx};
+     }
+     if(op==='next'){
+       if(!entry||Number(info.index)!==idx)return;
+       if(idx+1>=(+prev.controlTotal||20))return {...n,screen:'result',early:false,finishedAt:now};
+       const list=prev.controlPlayers||[],turn=((+prev.turnIndex||0)+1)%list.length,pl=list[turn];if(!pl)return;
+       return {...n,questionIndex:idx+1,turnIndex:turn,ownerClient:pl.clientId,ownerName:pl.name,actorClient:pl.clientId,actorName:pl.name,teacherAssisting:false,turnStartedAt:now};
+     }
+   },{applyLocally:false});
+   if(tr.committed&&tr.snapshot?.val?.()&&window.PVZBridge?.getNav?.()?.runId===expected.runId)window.PVZBridge?.applyNav?.(tr.snapshot.val());
+   const landed=tr.snapshot?.val?.();
+   if(tr.committed&&landed?.screen==='result'){
+     const entries=Object.values(landed.controlAnswers||{}).filter(Boolean);
+     const bad=entries.filter(a=>a.good!==true).length,stars=entries.length?starsBy(bad):0,id=+landed.gameId;
+     await transport.transaction(progressPath,prev=>{
+       const p=clone(prev||{});p.gstars=p.gstars||{};p.gstars[id]=p.gstars[id]||{};p.gstars[id].B=Math.max(+p.gstars[id].B||0,stars);return p
+     },{applyLocally:false}).catch(()=>{});
+   }
+   return tr.committed===true;
+ }
+ async function commitPracticeFinish(expected,next,p){
+   if(!connected||!transport||!permitted())return;
+   const tr=await transport.transaction(navPath,prev=>{
+      if(!sameTurn(prev,expected)||navActor(prev)!==clientId||prev.key!=='A')return;
+      return {...next,practiceActions:prev.practiceActions||{}}
+   },{applyLocally:false});
+   if(tr.committed)await transport.set(progressPath,p).catch(()=>{});
+   if(tr.snapshot?.val?.()&&window.PVZBridge?.getNav?.()?.runId===expected.runId)window.PVZBridge?.applyNav?.(tr.snapshot.val());
+ }
 let actionCounter=0;
 window.PVZSharedAPI={
  getClientId:()=>clientId,getParticipantId:()=>participantId,getParticipantName:()=>participantName,getRole:()=>role,
- getOnlineStudents:()=>onlineStudents(),chooseOnlineStudent,chooseControlPlayers,showTeacherStartsGame:()=>{modalView('Контроль запускает учитель','<p>Учитель выбирает, кто будет отвечать в контроле.</p>');addAction('Закрыть',closeModal,true)},showNoStudent:()=>{modalView('Некому проходить отработку','<p>Сначала подключите хотя бы одного ученика к совместному уроку. Учитель отвечать в отработке прототипов не может.</p>');addAction('Закрыть',closeModal,true)},
- async recordAction(a,fast=false){if(!connected||!transport||!permitted()||window.PVZBridge?.isApplying?.())return;const now=Date.now(),id=String(now).padStart(13,'0')+'_'+String(++actionCounter).padStart(6,'0')+'_'+clientId.replace(/[^A-Za-z0-9_-]/g,'').slice(-18),payload={...a,id,authorClient:clientId,author:participantId,authorName:participantName,at:now};seenActions.add(id);try{await transport.set(`state/actions/${id}`,payload)}catch{}},
+ getOnlineStudents:()=>onlineStudents(),chooseOnlineStudent,chooseControlPlayers,chooseGamePlayers,chooseSoloControl,commitGameTurn,commitPracticeFinish,isLocalStudentIdentity:ownIdentity,showTeacherStartsGame:()=>{modalView('Игру запускает учитель','<p>Учитель выбирает, кто будет отвечать.</p>');addAction('Закрыть',closeModal,true)},showNoStudent:()=>{modalView('Некому проходить отработку','<p>Сначала подключите хотя бы одного ученика к совместному уроку. Учитель отвечать в отработке прототипов не может.</p>');addAction('Закрыть',closeModal,true)},
+ async recordAction(a,fast=false){if(!connected||!transport||!permitted()||window.PVZBridge?.isApplying?.())return;const now=Date.now(),id=String(now).padStart(13,'0')+'_'+String(++actionCounter).padStart(6,'0')+'_'+clientId.replace(/[^A-Za-z0-9_-]/g,'').slice(-18),payload={...a,id,authorClient:clientId,author:participantId,authorName:participantName,at:now};seenActions.add(id);try{
+      if(a.context?.controlProtocol===2&&a.context?.key==='A'&&a.context?.screen==='station'){
+        window.PVZBridge?.markPracticeLocal?.(a.context.runId,id);
+        await transport.transaction(navPath,n=>{
+          if(!sameTurn(n,a.context)||navActor(n)!==clientId)return;
+          const entries=n.practiceActions||{};
+          return {...n,practiceActions:{...entries,[id]:{...payload,acceptedPractice:true}}}
+        },{applyLocally:false});
+      }else if(!(a.context?.controlProtocol===2&&a.context?.key==='B'&&a.context?.screen==='station'))await transport.set(`state/actions/${id}`,payload)
+    }catch{}},
  async syncNav(n){if(!connected||!transport||!permitted())return;currentRun=n?.runId||'';
    try{
-    const next=clone(n);
-    if(next?.key==='B'&&next.runId&&(next.screen==='station'||next.screen==='result')){
+     const next=clone(n);
+     if(next?.controlProtocol===2&&next.runId&&(next.screen==='station'||next.screen==='result'))return;
+     if(role==='student'&&window.PVZBridge?.getNav?.()?.controlProtocol===2&&window.PVZBridge?.getNav?.()?.controlShared)return;
+     if(next?.key==='B'&&next.runId&&(next.screen==='station'||next.screen==='result')){
       await transport.transaction(navPath,prev=>{
         if(!prev||prev.key!=='B'||String(prev.runId||'')!==String(next.runId))return;
         if((+prev.controlRevision||0)>=(+next.controlRevision||0))return;
@@ -4175,8 +4547,10 @@ E('lessonFinishGame').onclick=async()=>{
   const nav=window.PVZBridge?.getNav?.()||{};
   if(nav.screen!=='station'||!nav.gameId)return;
   if(!confirm('Завершить текущую игру сейчас? В результат ученика войдут только уже выполненные задания.'))return;
-  if(nav.key==='B'){
-    await window.PVZSharedAPI?.recordAction?.({type:'force-finish',context:nav,at:Date.now()});
+   if(nav.key==='B'&&nav.controlProtocol===2){
+     await window.PVZSharedAPI?.commitGameTurn?.(nav,'finish',{early:true});
+   }else if(nav.key==='B'){
+     await window.PVZSharedAPI?.recordAction?.({type:'force-finish',context:nav,at:Date.now()});
   }else{
     window.PVZBridge?.forceFinishLocal?.();
   }
