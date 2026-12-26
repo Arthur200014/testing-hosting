@@ -152,6 +152,42 @@ function Period({target,writes,close,changed,form,timeZone}:{target:ClassTarget;
  </Sheet>;
 }
 
+const LESSON_PAGE=6;
+type HistoryKind='unfinished'|'completed';
+function finalAttendance(lesson:TeacherLessonView,item:ClassCard):'Отменено'|'Перенесено'|'Отмены и переносы'|null{
+ const members=item.target?.kind==='individual'&&item.membershipId?
+  lesson.participants.filter(p=>p.membershipId===item.membershipId):lesson.participants;
+ if(members.length&&members.every(p=>p.attendanceStatus==='Canceled'))return 'Отменено';
+ if(members.length&&members.every(p=>p.attendanceStatus==='Rescheduled'))return 'Перенесено';
+ if(members.length&&members.every(p=>p.attendanceStatus==='Canceled'||p.attendanceStatus==='Rescheduled'))return 'Отмены и переносы';
+ return null;
+}
+function LessonPages({rows,item,navigation,history=false}:{
+ rows:readonly TeacherLessonView[];item:ClassCard;navigation:DetailNavigation;history?:boolean;
+}){
+ const [page,setPage]=useState(0);
+ const last=Math.max(0,Math.ceil(rows.length/LESSON_PAGE)-1),current=Math.min(page,last);
+ return <><LessonRows rows={rows.slice(current*LESSON_PAGE,(current+1)*LESSON_PAGE)}
+  item={item} navigation={navigation} history={history}/>
+  {last>0?<div className="tcd-row">
+    <button type="button" className="tcd-icon" aria-label="Предыдущая страница" disabled={current===0} onClick={()=>setPage(current-1)}><Icon name="left"/></button>
+    <span role="status">Страница {current+1} из {last+1}</span>
+    <button type="button" className="tcd-icon" aria-label="Следующая страница" disabled={current===last} onClick={()=>setPage(current+1)}><Icon name="right"/></button>
+  </div>:null}
+ </>;
+}
+function LessonRows({rows,item,navigation,history=false}:{
+ rows:readonly TeacherLessonView[];item:ClassCard;navigation:DetailNavigation;history?:boolean;
+}){
+ return <ul className="tcd-list tcd-lesson-rows">{rows.map(x=><li key={x.id}>
+   <div><time dateTime={x.lessonAt}>{moscowLabel(x.lessonAt)}</time>
+    {x.title&&x.title!==item.title?<strong>{x.title}</strong>:null}
+    {history&&finalAttendance(x,item)?<span>{finalAttendance(x,item)}</span>:null}
+   </div>
+   {navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(x.id,item.target!)}>Открыть занятие</button>:null}
+  </li>)}</ul>;
+}
+
 export function ClassSchedule({item,lessons,rules,navigation,transport,writes,allow,rulesStatus,rulesNotice,onRefresh,form}:
  {item:ClassCard;lessons:readonly TeacherLessonView[];rules:readonly TeacherScheduleRuleView[];navigation:DetailNavigation;
   transport?:ClassDetailTransport;writes?:ClassDetailWrites;allow:boolean;rulesStatus:'ready'|'loading'|'unavailable';rulesNotice?:ReactNode;
@@ -160,7 +196,9 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
  const trigger=useRef<HTMLButtonElement>(null),firstDay=useRef<HTMLButtonElement>(null),editorHeading=useRef<HTMLHeadingElement>(null);
  const [draft,setDraft]=useState<DraftRule[]|null>(null),[editing,setEditing]=useState<string|null>(null);
  const [overlays,setOverlays]=useState<ReadonlyMap<string,TeacherScheduleRuleView>>(()=>new Map());
- const [periodOpen,setPeriodOpen]=useState(false),[completed,setCompleted]=useState(false),[limit,setLimit]=useState(15),[note,setNote]=useState('');
+ const [periodOpen,setPeriodOpen]=useState(false),[note,setNote]=useState('');
+ const [historyOpen,setHistoryOpen]=useState(false),[futureOpen,setFutureOpen]=useState(false);
+ const [historyKind,setHistoryKind]=useState<HistoryKind|null>(null);
  const [uncertainCreate,setUncertainCreate]=useState<string|null>(null);
  const writer=useWrite(form.busy), permitted=allow&&!item.archived&&!!writes&&!!transport;
  const retained=new Map(rules.map(x=>[x.id,x]));
@@ -170,11 +208,20 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
  const pending=draft?.filter(changedRule)??[];
  const busy=writer.busy;
  const now=Date.now();
- const filtered=lessons.filter(x=>!!x.completedAt===completed).sort((a,b)=>{
-   const left=Date.parse(a.lessonAt),right=Date.parse(b.lessonAt);
-   if(completed)return right-left;
-   return (left>=now&&right>=now)?left-right:(left<now&&right<now)?right-left:left>=now?-1:1;
- });
+ const chronological=(a:TeacherLessonView,b:TeacherLessonView)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt)||a.id.localeCompare(b.id);
+ const future=lessons.filter(lesson=>{
+   if(lesson.completedAt||!(Date.parse(lesson.lessonAt)>=now))return false;
+   const participants=target.kind==='individual'&&item.membershipId?
+    lesson.participants.filter(p=>p.membershipId===item.membershipId):lesson.participants;
+   return !participants.length||participants.some(p=>p.attendanceStatus==='Unknown');
+ }).sort(chronological);
+ const futureIds=new Set(future.map(x=>x.id));
+ const completed=lessons.filter(x=>!!x.completedAt).sort((a,b)=>chronological(b,a));
+ const unfinished=lessons.filter(x=>!x.completedAt&&!futureIds.has(x.id)).sort((a,b)=>chronological(b,a));
+ const warnings=unfinished.filter(x=>Date.parse(x.lessonAt)<now&&!finalAttendance(x,item)).length;
+ const activeHistory=historyKind??(unfinished.length?'unfinished':'completed');
+ const historyRows=activeHistory==='unfinished'?unfinished:completed;
+ const next=future[0];
  useEffect(()=>{if(draft)firstDay.current?.focus({preventScroll:true});},[!!draft,editing]);
  function closeEditor() {
    if(!form.discard())return;
@@ -249,7 +296,7 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
      editorHeading.current?.focus({preventScroll:true});refresh(['scheduleRules'],onRefresh);
    });
  }
- return <>
+ return <div className="tcd-schedule">
   <section className="tcd-topic" aria-labelledby={editorId+'-title'}>
    <div className="tcd-row tcd-rule-bar">
     <div className="tcd-row"><Icon name="calendar"/><h3 id={editorId+'-title'}>Регулярное расписание</h3></div>
@@ -290,27 +337,40 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,writes,al
    {note?<p className="tcd-rule-notice" role="status">{note}</p>:null}
   </section>
   <section className="tcd-topic" aria-label="Занятия класса">
-   <div className="tcd-row tcd-lessons-toolbar">
-    <div className="tcd-row" role="group" aria-label="Фильтр занятий">
-     <button type="button" aria-pressed={!completed} onClick={()=>{setCompleted(false);setLimit(15);}}>Запланированные</button>
-     <button type="button" aria-pressed={completed} onClick={()=>{setCompleted(true);setLimit(15);}}>Завершённые</button>
+   <div className="tcd-next tcd-row tcd-lessons-toolbar" data-tas-tone="lesson">
+    <div>
+     <h3>Ближайшее занятие</h3>
+     {next?<><time dateTime={next.lessonAt}>{moscowLabel(next.lessonAt)}</time>
+      {next.title&&next.title!==item.title?<strong>{next.title}</strong>:null}</>:<p>Нет запланированных занятий</p>}
     </div>
-    <div className="tcd-row">
-     {permitted&&activeRules.length>0?<button type="button" className="tas-class-primary" onClick={()=>form.discard()&&setPeriodOpen(true)} disabled={!!draft}>+ Запланировать занятия</button>:null}
-     {allow&&!item.archived&&navigation.schedule?<button type="button" className={permitted&&activeRules.length>0?undefined:'tas-class-primary'}
-       onClick={()=>navigation.schedule?.(planningTarget(item))}>{permitted&&activeRules.length>0?'Разовое занятие':'+ Запланировать занятие'}</button>:null}
-    </div>
+    {next&&navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(next.id,target)}>Открыть занятие</button>:null}
    </div>
-   {filtered.length?<ul className="tcd-list tcd-lesson-rows">{filtered.slice(0,limit).map(x=><li key={x.id}>
-    <div><time dateTime={x.lessonAt}>{moscowLabel(x.lessonAt)}</time>
-     {x.title?<strong>{x.title}</strong>:null}
-     {!x.completedAt&&Date.parse(x.lessonAt)<now?<span>Дата прошла</span>:null}
-    </div>
-    {navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(x.id,target)}>Открыть занятие</button>:null}
-   </li>)}</ul>:<p>{completed?'Завершённых занятий пока нет.':'Запланированных занятий пока нет.'}</p>}
-   {filtered.length>limit?<button type="button" onClick={()=>setLimit(n=>n+15)}>Показать ещё</button>:null}
+   {(permitted&&activeRules.length>0||allow&&!item.archived&&navigation.schedule)?<div className="tcd-row">
+    {permitted&&activeRules.length>0?<button type="button" className="tas-class-primary" onClick={()=>form.discard()&&setPeriodOpen(true)} disabled={!!draft}>+ Запланировать занятия</button>:null}
+    {allow&&!item.archived&&navigation.schedule?<button type="button" className={permitted&&activeRules.length>0?undefined:'tas-class-primary'}
+      onClick={()=>navigation.schedule?.(planningTarget(item))}>{permitted&&activeRules.length>0?'Разовое занятие':'+ Запланировать занятие'}</button>:null}
+   </div>:null}
+   {future.length>1?<LessonRows rows={future.slice(1,3)} item={item} navigation={navigation}/>:null}
+   {future.length>3?<details className="tcd-history" onToggle={e=>setFutureOpen(e.currentTarget.open)}>
+    <summary>Ещё {future.length-3} запланировано</summary>
+    {futureOpen?<LessonPages rows={future.slice(3)} item={item} navigation={navigation}/>:null}
+   </details>:null}
+   {unfinished.length+completed.length>0?<details className="tcd-history" onToggle={e=>setHistoryOpen(e.currentTarget.open)}>
+    <summary><strong>История занятий ({unfinished.length+completed.length})</strong>
+     {warnings?<span className="tcd-warning"> · {warnings} без отметки</span>:null}</summary>
+    {historyOpen?<div className="tcd-topic">
+     <div className="tcd-row" role="group" aria-label="Фильтр истории занятий">
+      <button type="button" aria-pressed={activeHistory==='unfinished'} onClick={()=>setHistoryKind('unfinished')}>
+       <span className="tcd-warning">Без отметки завершения ({unfinished.length})</span></button>
+      <button type="button" aria-pressed={activeHistory==='completed'} onClick={()=>setHistoryKind('completed')}>
+       <span className="tcd-ok">Завершённые ({completed.length})</span></button>
+     </div>
+     {historyRows.length?<LessonPages key={activeHistory} rows={historyRows} item={item} navigation={navigation} history/>:
+      <p>{activeHistory==='completed'?'Завершённых занятий нет.':'Все занятия с отметкой завершения.'}</p>}
+    </div>:null}
+   </details>:null}
    {periodOpen&&permitted?<Period target={target} writes={writes!} timeZone={activeRules[0]?.timeZoneId??MOSCOW} changed={()=>refresh(['lessons','lessonTopicSets'],onRefresh)} form={form}
      close={()=>form.discard()&&setPeriodOpen(false)}/>:null}
   </section>
- </>;
+ </div>;
 }

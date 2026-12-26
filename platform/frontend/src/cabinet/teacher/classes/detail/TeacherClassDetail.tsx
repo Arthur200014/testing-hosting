@@ -92,7 +92,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const doneBack=()=>{if(form.discard())navigation.back();};
  const backLabel=navigation.backLabel??'К списку классов';
  const back=<div className="tcd-back"><BackButton label={backLabel} onBack={doneBack} disabled={writer.busy}/></div>;
- if(!item||!target)return <section ref={tabRef} className="tas-class-detail" data-tas-nested-page={classKey(requested)} aria-label="Класс">
+ if(!item||!target)return <section ref={tabRef} className="tas-class-detail tcd-detail tcd-root" data-tas-nested-page={classKey(requested)} aria-label="Класс">
   {back}
   <DetailPanel title={status==='loading'?'Открываем класс':'Класс недоступен'}>
    <p role={status==='error'?'alert':'status'} data-tas-read-state={status==='loading'?'loading':status==='error'?'error':undefined}>{status==='loading'?'Загружаем данные…':status==='error'?'Не удалось получить данные класса.':'Класс не найден или нет доступа.'}</p>
@@ -111,7 +111,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const canAnnounce=policy.announcements&&!item.archived&&!!transport;
  const edit=()=>setOpened({kind:'edit'}), openInvite=(membershipId?:string)=>setOpened({kind:'invite',...(membershipId?{membershipId}:{})});
  const canRepresent=policy.representatives&&!awaitingStudent&&!item.archived&&!!transport;
- const roster=<section className="tcd-topic" aria-label={group?'Участники класса':'Ученик'}>
+ const roster=<section className="tcd-roster" data-tas-tone="results" aria-label={group?'Участники класса':'Ученик'}>
    <div className="tcd-row tcd-lessons-toolbar">
     <h3>{group?'Участники':'Ученик'}{group?' · '+item.members.length+' из '+item.capacity:null}</h3>
     <div className="tcd-row">
@@ -130,7 +130,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    </li>)}</ul>:<p>{awaitingStudent?'Ученик появится после регистрации по ссылке.':'В классе пока нет учеников.'}</p>}
    {policy.invite&&!group&&saved.invitationStatus?<p>{inviteStatus(item)}</p>:null}
  </section>;
- return <section ref={tabRef} className="tas-class-detail" data-tas-nested-page={classKey(requested)} aria-label="Класс">
+ return <section ref={tabRef} className="tas-class-detail tcd-detail tcd-root" data-tas-nested-page={classKey(requested)} aria-label="Класс">
   {back}
   <header className="tcd-hero" data-tas-surface="">
    <div className="tcd-title"><ChapterTitle headingRef={heading} tabIndex={-1} icon="classes" tone="lesson">{item.title}</ChapterTitle>
@@ -151,7 +151,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   </nav>
   {item.archived?<p role="status">Класс в архиве. Сохранённая история остаётся доступной.</p>:null}
   {notice?<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
-  {showTab==='summary'?<section className="tas-class-detail-panel tcd-overview" data-tas-surface="" aria-label="Обзор класса">
+  {showTab==='summary'?<section className="tas-class-detail-panel tcd-panel tcd-overview" data-tas-surface="" aria-label="Обзор класса">
     <div className="tcd-row tcd-overview-meta">
      <strong>{item.format==='pair'?'Парный класс':group?'Групповой класс':'Индивидуальный класс'}</strong>
      {saved.durationMinutes!=null?<span>{saved.durationMinutes} мин</span>:null}
