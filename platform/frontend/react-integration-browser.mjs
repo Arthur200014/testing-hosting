@@ -1,3 +1,4 @@
+import {scheduleDateValue} from './schedule-field-browser-helpers.mjs';
 import {chooseSelect,selectValue} from "./select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -190,7 +191,7 @@ async function teacherPass(page){
  await assertTheme(planner,teacherTheme);
  await planner.getByRole('button',{name:'Разовое занятие',exact:true}).click();
  await planner.getByLabel('Название',{exact:true}).fill('Синтетический несохранённый урок');
- assert.equal(await planner.getByLabel('Дата',{exact:true}).inputValue(),fixture.tomorrow);
+ assert.equal(await scheduleDateValue(planner,'Дата'),fixture.tomorrow);
  const beforeCancel=posts('teacher/lessons');await page.keyboard.press('Escape');
  await planner.waitFor({state:'hidden'});
  assert.equal(posts('teacher/lessons'),beforeCancel);
@@ -448,7 +449,7 @@ async function legacyPupilPass(){
    const plan=page.getByRole('dialog');await plan.getByRole('checkbox',{name:/Fixture Group Pupil/}).waitFor();
    assert.ok(await plan.getByRole('checkbox',{name:/Fixture Group Pupil/}).isChecked());assert.equal(await plan.locator('input[type=checkbox]:checked').count(),1);
    assert.equal(await plan.getByRole('group',{name:'Формат занятия'}).getByRole('button',{name:'Разовое занятие',exact:true}).getAttribute('aria-pressed'),'true');
-   assert.equal(await plan.getByLabel('Дата',{exact:true}).inputValue(),isolated.today);
+   assert.equal(await scheduleDateValue(plan,'Дата'),isolated.today);
    await plan.getByRole('button',{name:'Отменить',exact:true}).click();await openLegacy();
   }
   await legacy.getByRole('button',{name:'Открыть занятие',exact:true}).click();await page.locator('[data-tas-react-lesson-journal]').waitFor();

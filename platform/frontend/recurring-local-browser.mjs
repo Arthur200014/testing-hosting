@@ -1,3 +1,4 @@
+import {scheduleDateValue,scheduleDateButton,openScheduleDate,chooseScheduleDate,scheduleDayButton} from './schedule-field-browser-helpers.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdtemp,writeFile,mkdir} from 'node:fs/promises';
@@ -100,8 +101,9 @@ const screenshot=(p,name)=>p.screenshot({path:join(output,name+'.png')});
 async function sampleContrast(p,name,selectors){
  // Inspect the actual composited background beneath key labels/controls, with text hidden just for the second snapshot.
  const samples=await p.evaluate(selectors=>selectors.flatMap(q=>[...document.querySelectorAll(q)].slice(0,4).map((el,i)=>{const rect=el.getBoundingClientRect(),cs=getComputedStyle(el);if(rect.width<2||rect.height<2||rect.y<1||rect.bottom>innerHeight-1)return null;return {q,i,x:rect.x,y:rect.y,w:rect.width,h:rect.height,color:cs.color,font:parseFloat(cs.fontSize),weight:cs.fontWeight,caption:el.textContent?.trim().slice(0,50)};})).filter(Boolean),selectors);
- await p.evaluate(selectors=>selectors.forEach(q=>[...document.querySelectorAll(q)].slice(0,4).forEach(el=>{el.dataset.qaOldColor=el.style.color;el.style.setProperty('color','transparent','important');})),selectors);
+ await p.evaluate(selectors=>[...new Set(selectors.flatMap(q=>[...document.querySelectorAll(q)].slice(0,4)))].forEach(el=>{el.dataset.qaOldColor=el.style.color;el.style.setProperty('color','transparent','important');}),selectors);
  await screenshot(p,name+'-bg');await p.evaluate(()=>document.querySelectorAll('[data-qa-old-color]').forEach(el=>{el.style.color=el.dataset.qaOldColor;delete el.dataset.qaOldColor;}));
+ const restored=await p.evaluate(samples=>samples.every(x=>getComputedStyle(document.querySelectorAll(x.q)[x.i]).color===x.color),samples);assert.ok(restored,'contrast capture restored every measured foreground exactly');
  await writeFile(join(output,name+'-colors.json'),JSON.stringify(samples,null,2));
 }
 async function fits(p,width,height){const dim=await p.evaluate(()=>({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight,x:scrollX,y:scrollY,iw:innerWidth,ih:innerHeight}));assert.ok(dim.w<=width+1&&dim.h<=height+1&&dim.x===0&&dim.y===0,JSON.stringify(dim));}
@@ -124,7 +126,7 @@ async function nearAndCalendar(p,f,zone,state){
  await btn(p,'Месяц').click();await p.locator('[data-tas-react-calendar-period=month]').waitFor();assert.ok((await p.locator('[data-month-day="'+date+'"]').innerText()).includes(n.pupil),'month places event on viewer day');await assertNoMsk(p,shell(p));
  await p.getByRole('button',{name:'День',exact:true}).click();await grid.waitFor();await event.waitFor();
  const before=state.writes.length; await grid.locator('[data-slot-minute="540"]').click(); const dialog=planner(p);await dialog.waitFor();
- assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),date);assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'09:00');await assertNoMsk(p,dialog);
+ assert.equal(await scheduleDateValue(dialog,'Дата'),date);assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'09:00');await assertNoMsk(p,dialog);
  await p.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(state.writes.length,before);
  await screenshot(p,zoneName(zone)+'-calendar');
  // Saved group lesson on the spring transition must be placed at actual local wall hour after DST jump.
@@ -141,15 +143,50 @@ async function studentCheck(browser,f,state,zone){const {ctx,p}=await contextFor
 const weeklySwitch=p=>p.getByRole('switch',{name:'Повторять еженедельно',exact:true});
 const switchChecked=async p=>weeklySwitch(p).evaluate(el=>el instanceof HTMLInputElement?el.checked:el.getAttribute('aria-checked')==='true');
 async function ruleEditor(p){const trigger=btn(schedule(p),'Настроить регулярное расписание');await trigger.focus();await p.keyboard.press('Enter');const e=editor(p);await e.waitFor();return {e,trigger};}
-async function weeklyDraft(e,{days=['Пн'],start='09:00',end='10:00',until='2030-03-18'}={}){
- assert.equal(await switchChecked(e),true,'weekly on by default');
- const group=e.getByRole('group',{name:'Дни недели',exact:true});
- for(const name of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']){const b=btn(group,name);if((await b.getAttribute('aria-pressed')==='true')!==days.includes(name))await b.click();}
- await e.getByLabel('Начало',{exact:true}).fill(start);await e.getByLabel('Конец',{exact:true}).fill(end);
- await e.getByLabel('Повторять до',{exact:true}).fill(until);
- await btn(e,'Добавить слот').click();
+const slots=e=>e.getByRole('group',{name:/^Время занятий \d+$/});
+async function extraTime(e){const count=await slots(e).count();await btn(e,/^\+?\s*Ещё время$/).click();await slots(e).nth(count).waitFor();assert.equal(await slots(e).count(),count+1,'only an optional extra interval is added');return slots(e).nth(count);}
+async function rowByStart(e,value){const all=slots(e);for(let i=0;i<await all.count();i++){const row=all.nth(i);if(await row.getByLabel('Начало',{exact:true}).inputValue()===value)return row;}throw Error('Missing editable slot '+value);}
+async function weeklyDraft(p,row,{days=['Пн'],start='09:00',end='10:00',until='2030-03-18'}={}){
+ assert.equal(await switchChecked(row),true,'weekly on by default for each new interval');
+ const group=row.getByRole('group',{name:'Дни недели',exact:true});
+ for(const name of ['Пн','Вт','Ср','Чт','Пт','Сб','Вс']){const b=btn(group,new RegExp('^'+name+' —')); if((await b.getAttribute('aria-pressed')==='true')!==days.includes(name))await b.click();}
+ await row.getByLabel('Начало',{exact:true}).fill(start);await row.getByLabel('Конец',{exact:true}).fill(end);
+ await chooseScheduleDate(p,row,'Повторять до',until);
 }
-async function saveEditor(p,e,state,expectedWrites){await btn(e,'Сохранить').click();await p.waitForFunction(()=>!/Сохраняем/.test(document.querySelector('.tcd-rule-editor')?.innerText??''));assert.equal(state.writes.length,expectedWrites);}
+async function checkTimeDateGeometry(row,dateLabel,endLabel,width){
+ for(const target of [row.getByLabel('Начало',{exact:true}),row.getByLabel(endLabel,{exact:true}),scheduleDateButton(row,dateLabel)]){
+  const b=await target.boundingBox(),font=await target.evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  assert.ok(b.width>=43&&b.height>=43,'time/date target 44px at '+width+': '+JSON.stringify(b));
+  assert.ok(font>=18,'important date/time value >=18px at '+width+': '+font);
+  assert.ok(await target.evaluate(el=>{const wrapper=el.closest('[data-schedule-time-field],[data-schedule-date-field]'),label=wrapper?.querySelector('.tsdl');return !!label&&label.getBoundingClientRect().bottom<=el.getBoundingClientRect().top+1;}),'label above corresponding control at '+width);
+ }
+ assert.equal(await row.locator('input[type=date],input[type=time]').count(),0,'no native system date or time picker in new schedule form');
+}
+async function daysLayout(row,width){
+ const buttons=row.getByRole('group',{name:'Дни недели',exact:true}).getByRole('button');assert.equal(await buttons.count(),7);
+ const geometry=await buttons.evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect(),s=getComputedStyle(el);return {x:r.x,y:r.y,w:r.width,h:r.height,color:s.color,font:parseFloat(s.fontSize),opacity:+s.opacity,text:el.innerText.trim()};}));
+ const minWidth=width===320?33:width===390?39:43;
+ assert.ok(geometry.every(x=>x.w>=minWidth&&x.h>=43&&x.font>=16&&x.opacity>.5&&!/rgba\([^)]*,\s*0\)/.test(x.color)&&x.text),'weekday labels visible, compact width exception on phone only: '+JSON.stringify(geometry));
+ assert.ok(Math.max(...geometry.map(x=>x.y))-Math.min(...geometry.map(x=>x.y))<2,'seven weekdays on one row, no orphan day/trash');
+ const remove=row.getByRole('button',{name:/^Убрать время/});if(await remove.count()){const trash=await remove.boundingBox(),field=await row.getByLabel('Начало',{exact:true}).boundingBox();assert.ok(trash.height>=43&&trash.width>=43&&Math.abs(trash.y+trash.height/2-(field.y+field.height/2))<35,'trash alongside time inputs, not separate row: '+JSON.stringify({trash,field}));}
+}
+async function switchVisual(row){const s=weeklySwitch(row);assert.ok(await s.evaluate(el=>{const svg=el instanceof HTMLInputElement?el.parentElement?.querySelector('svg'):el.querySelector('svg'),r=svg?.getBoundingClientRect(),knob=svg?.querySelector('circle');return !!r&&r.width>=30&&r.height>=16&&!!knob&&+knob.getAttribute('cx')>svg.viewBox.baseVal.width/2&&getComputedStyle(svg).visibility==='visible';}),'repeat ON visually rendered as a real switch track with knob on right');}
+async function stickySave(p,e,height){const save=await btn(e,'Сохранить').boundingBox();assert.ok(save&&save.height>=43&&save.y>=0&&save.y+save.height<=height+1,'primary Save stays reachable inside viewport when editor scrolls: '+JSON.stringify(save));}
+async function inspectPicker(p,row,label,width,height,name){
+ const {trigger,picker}=await openScheduleDate(p,row,label);
+ const bounds=await picker.boundingBox();assert.ok(bounds.x>=-1&&bounds.y>=-1&&bounds.x+bounds.width<=width+1&&bounds.y+bounds.height<=height+1,'calendar contained in viewport '+width+': '+JSON.stringify(bounds));
+ const day=picker.locator('button[data-schedule-day]').or(picker.getByRole('button',{name:/^\d{4}-\d{2}-\d{2}$/})).first();await day.waitFor();const size=await day.boundingBox();assert.ok(size.width>=35&&size.height>=35,'calendar days usable at '+width+': '+JSON.stringify(size));
+ await fits(p,width,height);await screenshot(p,name);
+ if(width===1440)await sampleContrast(p,name,['[role=dialog][aria-label$=": выбрать дату"] button:not([disabled])','[role=dialog][aria-label$=": выбрать дату"] button[aria-pressed=true]','[role=dialog][aria-label$=": выбрать дату"] button[aria-selected=true]','[role=dialog][aria-label$=": выбрать дату"] [role=heading]']);
+ await p.keyboard.press('Escape');await picker.waitFor({state:'hidden'});assert.equal(await trigger.getAttribute('aria-expanded'),'false');assert.ok(await trigger.evaluate(el=>el===document.activeElement),'calendar Escape returns focus to exact field');
+}
+async function keyboardDate(p,row,label,date){
+ const original=await scheduleDateValue(row,label),{trigger,picker}=await openScheduleDate(p,row,label);
+ // The selected date receives focus. Move one calendar day, then commit with keyboard.
+ const originalButton=scheduleDayButton(picker,original);await originalButton.waitFor();assert.ok(await originalButton.evaluate(el=>el===document.activeElement),'selected date focused on opening');
+ await p.keyboard.press('ArrowLeft');const next=scheduleDayButton(picker,date);await next.waitFor();assert.ok(await next.evaluate(el=>el===document.activeElement),'arrow moves to adjacent date');await p.keyboard.press('Enter');await picker.waitFor({state:'hidden'});
+ assert.equal(await scheduleDateValue(row,label),date);assert.ok(await trigger.evaluate(el=>el===document.activeElement),'keyboard selection restores focus');
+}
 async function scheduleTests(p,f,zone,state,theme='mirror'){
  await openClass(p,f);await nearest(p).getByText('Нет запланированных занятий',{exact:true}).waitFor();
  assert.equal(await detail(p).getByRole('button',{name:/\+ Запланировать заняти|Разовое занятие/}).count(),0,'no leftover period/split planner action');
@@ -158,15 +195,26 @@ async function scheduleTests(p,f,zone,state,theme='mirror'){
  await sampleContrast(p,zoneName(zone)+'-'+theme+'-class-default',['.tcd-rule-summary strong','.tcd-rule-summary time','.tcd-schedule .tcd-lessons-toolbar p','.tcd-schedule .tcd-lessons-toolbar button','.tcd-next button','.tcd-next h3']);
  await assertNoMsk(p,detail(p));
  let {e,trigger}=await ruleEditor(p);assert.doesNotMatch(await e.innerText(),/Отключён|22:00|Вернуть слот/,'disabled slot not rendered in editor');
- await weeklyDraft(e);assert.equal(state.writes.length,0,'draft Add does not persist');await p.keyboard.press('Escape');await e.waitFor({state:'hidden'});
- assert.equal(state.writes.length,0,'cancel no persistence');assert.ok(await trigger.evaluate(el=>document.activeElement===el),'focus returns to editor trigger');
- ({e,trigger}=await ruleEditor(p));await weeklyDraft(e);await weeklyDraft(e,{days:['Чт'],start:'18:00',end:'19:00',until:'2030-03-07'});
+ assert.equal(await slots(e).count(),1,'one existing editable row, no separate summary or edit form');assert.equal(await schedule(p).getByRole('button',{name:'Настроить регулярное расписание',exact:true}).count(),0,'no duplicate outer settings button while editor open');assert.equal(await schedule(p).getByText('Постоянные занятия',{exact:true}).count(),0,'no duplicate section caption while editing');const existing=await rowByStart(e,'10:00');assert.equal(await existing.getByLabel('Конец',{exact:true}).inputValue(),'11:00');assert.equal(await switchChecked(existing),true);assert.equal(await btn(existing,/^Пн —/).getAttribute('aria-pressed'),'true');assert.equal(await btn(existing,/^Вт —/).getAttribute('aria-pressed'),'true');assert.equal(await scheduleDateValue(existing,'Повторять до'),'2030-03-31');
+ assert.equal(await e.getByRole('button',{name:/Добавить слот|Изменить слот|Вернуть слот|Готово/}).count(),0,'no staged Add or edit-mode buttons');
+ for(const [w,h] of [[1440,900],[768,800],[390,844],[320,600]]){await p.setViewportSize({width:w,height:h});await e.evaluate(el=>el.scrollIntoView({block:'start'}));await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await fits(p,w,h);await daysLayout(slots(e).first(),w);await checkTimeDateGeometry(slots(e).first(),'Повторять до','Конец',w);await switchVisual(slots(e).first());await stickySave(p,e,h);await screenshot(p,zoneName(zone)+'-'+theme+'-single-editor-'+w);}
+ await p.setViewportSize({width:1440,height:900});await keyboardDate(p,existing,'Повторять до','2030-03-30');
+ const cancelRow=await extraTime(e);await weeklyDraft(p,cancelRow);assert.equal(state.writes.length,0,'add/edit/keyboard date remain local draft');
+ // Incomplete/invalid time is never sent. Explicit save may be disabled or show accessible error.
+ await cancelRow.getByLabel('Начало',{exact:true}).fill('25:00');if(await btn(e,'Сохранить').isEnabled()){await btn(e,'Сохранить').click();await e.getByRole('alert').first().waitFor();}assert.equal(state.writes.length,0,'invalid time must not write');
+ await p.keyboard.press('Escape');await e.waitFor({state:'hidden'});
+ assert.equal(state.writes.length,0,'cancel no persistence');await p.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Настроить регулярное расписание');assert.ok(await trigger.evaluate(el=>document.activeElement===el),'focus returns to editor trigger');
+ ({e,trigger}=await ruleEditor(p));assert.equal(await slots(e).count(),1);assert.equal(await scheduleDateValue(slots(e).first(),'Повторять до'),'2030-03-31','cancel restores original date');
+ const mondayRow=await extraTime(e);await weeklyDraft(p,mondayRow);const thursdayRow=await extraTime(e);await weeklyDraft(p,thursdayRow,{days:['Чт'],start:'18:00',end:'19:00',until:'2030-03-07'});assert.equal(await slots(e).count(),3);assert.equal(state.writes.length,0);
  // Four sizes and two themes of exact DOM; layout never overflows page. Use keyboard and zoom-independent target boxes.
  for(const [w,h] of [[1440,900],[768,800],[390,844],[320,600]]){
   await p.setViewportSize({width:w,height:h});await e.evaluate(el=>el.scrollIntoView({block:'start'}));await fits(p,w,h);
-  for(const ctl of [weeklySwitch(e),btn(e,'Добавить слот'),btn(e,'Сохранить'),btn(e,'Закрыть настройку расписания')]){const r=await ctl.boundingBox();assert.ok(r.width>=43&&r.height>=43,'touch target near 44 at '+w+': '+JSON.stringify(r)+' '+await ctl.innerText());}
+  for(const ctl of [weeklySwitch(slots(e).first()),btn(e,/^\+?\s*Ещё время$/),btn(e,'Сохранить'),btn(e,'Закрыть настройку расписания')]){const r=await ctl.boundingBox();assert.ok(r.width>=43&&r.height>=43,'touch target near 44 at '+w+': '+JSON.stringify(r)+' '+await ctl.innerText());}
+  assert.equal(await e.getByRole('button',{name:'Сохранить',exact:true}).count(),1,'one primary save for all intervals');
+  for(const row of await slots(e).all()){await checkTimeDateGeometry(row,'Повторять до','Конец',w);await daysLayout(row,w);}await stickySave(p,e,h);
   const overflow=await e.evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth}));assert.ok(overflow.scrollWidth<=overflow.width+1,JSON.stringify(overflow));
-  await screenshot(p,zoneName(zone)+'-'+theme+'-class-editor-'+w);if(w===1440)await sampleContrast(p,zoneName(zone)+'-'+theme+'-editor',['.tcd-rule-editor h4','.tcd-rule-fields .tcd-repeat strong','.tcd-rule-fields label','.tcd-rule-fields button[aria-pressed=true]','.tcd-rule-fields button[aria-pressed=false]','.tcd-rule-fields button[type=submit]','.tcd-draft-rules li strong','.tcd-draft-rules li span','.tcd-rule-editor > button']);
+  await screenshot(p,zoneName(zone)+'-'+theme+'-class-editor-'+w);if(w===1440)await sampleContrast(p,zoneName(zone)+'-'+theme+'-editor',['.tcd-rule-editor h4','.tcd-slot-edit [role=switch]','.tcd-slot-edit [data-schedule-date-field] button','.tcd-slot-edit [data-schedule-time-field] input','.tcd-slot-edit button[aria-pressed=true]','.tcd-slot-edit button[aria-pressed=false]','.tcd-rule-editor button']);
+  await inspectPicker(p,slots(e).first(),'Повторять до',w,h,zoneName(zone)+'-'+theme+'-class-picker-'+w);
  }
  await p.setViewportSize({width:1440,height:900});state.dropNext=true;
  await btn(e,'Сохранить').click();await e.getByRole('alert').waitFor();assert.equal(state.writes.length,1);const first=state.writes[0].body;
@@ -183,13 +231,14 @@ async function scheduleTests(p,f,zone,state,theme='mirror'){
  await screenshot(p,zoneName(zone)+'-'+theme+'-class-after-save');
  await sampleContrast(p,zoneName(zone)+'-'+theme+'-class-saved',['.tcd-rule-summary strong','.tcd-rule-summary time','.tcd-rule-summary small','.tcd-next time','.tcd-next button','.tcd-next h3','.tcd-next p','.tcd-schedule [role=status]']);
  // Removing active rule is an explicit atomic change, never showing disabled rows or deleting existing lessons.
- ({e,trigger}=await ruleEditor(p));const old=btn(e,/Убрать слот:.*10:00–11:00/);await old.waitFor();await old.click();assert.equal(await old.count(),0,'removed draft row disappears immediately');await p.keyboard.press('Escape');await e.waitFor({state:'hidden'});assert.equal(state.writes.length,2,'remove cancel still no write');
- ({e,trigger}=await ruleEditor(p));await btn(e,/Убрать слот:.*10:00–11:00/).click();await btn(e,'Сохранить').click();await e.waitFor({state:'hidden'});assert.equal(state.writes.length,3);assert.deepEqual(state.writes[2].body.changes,[{ruleId:uuid(700),expectedRevision:1,remove:true}]);assert.equal(state.lessons.length,4,'no saved lesson deleted');
- ({e,trigger}=await ruleEditor(p));assert.doesNotMatch(await e.innerText(),/Отключён|22:00|10:00–11:00/);await p.keyboard.press('Escape');await e.waitFor({state:'hidden'});
+ ({e,trigger}=await ruleEditor(p));const old=await rowByStart(e,'10:00'),oldCount=await slots(e).count();await old.getByRole('button',{name:/^Убрать время/}).click();assert.equal(await slots(e).count(),oldCount-1,'removed draft row disappears immediately');assert.ok(await e.evaluate(el=>el.contains(document.activeElement)),'focus transferred to remaining row synchronously');await p.keyboard.press('Escape');await e.waitFor({state:'hidden'});assert.equal(state.writes.length,2,'remove cancel still no write');
+ ({e,trigger}=await ruleEditor(p));await (await rowByStart(e,'10:00')).getByRole('button',{name:/^Убрать время/}).click();await btn(e,'Сохранить').click();await e.waitFor({state:'hidden'});assert.equal(state.writes.length,3);assert.deepEqual(state.writes[2].body.changes,[{ruleId:uuid(700),expectedRevision:1,remove:true}]);assert.equal(state.lessons.length,4,'no saved lesson deleted');
+ ({e,trigger}=await ruleEditor(p));assert.doesNotMatch(await e.innerText(),/Отключён|22:00/);assert.equal(await slots(e).count(),2);assert.ok(!(await Promise.all((await slots(e).all()).map(row=>row.getByLabel('Начало',{exact:true}).inputValue()))).includes('10:00'),'removed old rule never rendered');await p.keyboard.press('Escape');await e.waitFor({state:'hidden'});
  // Switch off: one date, no weekday marking required; actual one-shot group lesson through same endpoint.
- await openClass(p,f,'group');({e,trigger}=await ruleEditor(p));assert.equal(await switchChecked(e),true);await weeklySwitch(e).click();assert.equal(await switchChecked(e),false);
- await e.getByLabel('Дата занятия',{exact:true}).fill('2030-03-05');assert.equal(await e.getByLabel('Повторять до',{exact:true}).count(),0);assert.equal(await e.getByRole('group',{name:'Дни недели'}).count(),0);
- await e.getByLabel('Начало',{exact:true}).fill('14:00');await e.getByLabel('Конец',{exact:true}).fill('15:00');
+ await openClass(p,f,'group');({e,trigger}=await ruleEditor(p));assert.equal(await slots(e).count(),1,'single blank interval opens directly');const once=slots(e).first();assert.equal(await switchChecked(once),true);await weeklySwitch(once).click();assert.equal(await switchChecked(once),false);
+ const preMissingDate=state.writes.length;await btn(e,'Сохранить').click();await e.getByRole('alert').filter({hasText:/Выберите дату/}).waitFor();assert.equal(state.writes.length,preMissingDate,'off mode requires an explicit date before any write');
+ await chooseScheduleDate(p,once,'Дата занятия','2030-03-05');assert.equal(await scheduleDateButton(once,'Повторять до').count(),0);assert.equal(await once.getByRole('group',{name:'Дни недели'}).count(),0);
+ const typed=once.getByLabel('Начало',{exact:true});await typed.fill('');await typed.pressSequentially('1400');assert.equal(await typed.inputValue(),'14:00','numeric typing formats local 24-hour time');await once.getByLabel('Конец',{exact:true}).fill('15:00');
  // A user adding just one date doesn't have to stage it: one direct save.
  await btn(e,'Сохранить').click();await nearest(p).locator('time').waitFor();
  assert.equal(state.writes.length,4);const off=state.writes[3].body;assert.equal(off.classId,g);assert.equal(off.classKind,'group');assert.equal(off.changes.length,1);assert.equal(off.changes[0].repeatWeekly,false);assert.equal(off.changes[0].startsOn,'2030-03-05');
@@ -202,14 +251,16 @@ async function calendarRepeat(p,f,zone,state){
  const date='2030-03-11';await p.goto(f.url+'teacher.html?tas-view=lessons&tas-mode=day&tas-day='+date);
  const grid=p.locator('[data-tas-react-calendar-day]');await grid.waitFor();const before=state.writes.length;
  await grid.locator('[data-slot-minute="660"]').click();const d=planner(p);await d.waitFor();
- assert.equal(await switchChecked(d),true);assert.equal(await d.getByLabel('Дата',{exact:true}).inputValue(),date);assert.equal(await d.getByLabel('Начало',{exact:true}).inputValue(),'11:00');
- await chooseSelect(d.getByRole('combobox'), 'group:'+g);await d.getByLabel(/Повторять до/).fill('2030-03-18');await assertNoMsk(p,d);await screenshot(p,zoneName(zone)+'-calendar-weekly');
+ assert.equal(await switchChecked(d),true);assert.equal(await scheduleDateValue(d,'Дата'),date);assert.equal(await d.getByLabel('Начало',{exact:true}).inputValue(),'11:00');
+ await chooseSelect(d.getByRole('combobox'), 'group:'+g);await switchVisual(d);await chooseScheduleDate(p,d,'Повторять до (включительно)','2030-03-18');assert.equal(await d.getByRole('button',{name:/^(30|60|90|120) мин$/}).count(),0,'no redundant duration buttons when end time is directly editable');await assertNoMsk(p,d);
+ for(const [w,h] of [[1440,900],[768,800],[390,844],[320,600]]){await p.setViewportSize({width:w,height:h});await checkTimeDateGeometry(d,'Дата','Окончание',w);await fits(p,w,h);await screenshot(p,zoneName(zone)+'-global-calendar-weekly-'+w);await inspectPicker(p,d,'Повторять до (включительно)',w,h,zoneName(zone)+'-global-calendar-picker-'+w);}
+ await p.setViewportSize({width:1440,height:900});await screenshot(p,zoneName(zone)+'-calendar-weekly');
  await btn(d,'Сохранить занятия').click();await d.waitFor({state:'hidden'});assert.equal(state.writes.length,before+1);
  const saved=state.writes.at(-1);assert.equal(saved.path,'teacher/schedule-rules/apply');assert.equal(saved.body.classId,g);assert.equal(saved.body.classKind,'group');assert.equal(saved.body.changes.length,1);assert.equal(saved.body.changes[0].timeZoneId,zone);assert.equal(saved.body.changes[0].repeatWeekly,true);assert.equal(saved.body.changes[0].startMinute,660);assert.equal(saved.body.changes[0].endsOn,'2030-03-18');
  const matches=state.lessons.filter(l=>l.groupClassId===g&&time(l.lessonAt,zone)==='11:00');assert.deepEqual(matches.map(l=>l.lessonAt).sort(),['2030-03-11','2030-03-18'].map(day=>mockLocalInstant(day,660,zone)));
  await grid.locator('[data-calendar-occurrence="'+matches[0].id+'"]').waitFor();assert.equal(await grid.locator('[data-calendar-occurrence]').filter({hasText:'11:00–12:00'}).count(),1,'finite saved recurrence does not create virtual duplicate');
  // Toggle off to use the ordinary supported single-lesson path, retaining local input conversion.
- state.allowSingle=true;await grid.locator('[data-slot-minute="960"]').click();await d.waitFor();await chooseSelect(d.getByRole('combobox'),'group:'+g);await weeklySwitch(d).click();assert.equal(await switchChecked(d),false);assert.equal(await d.getByLabel(/Повторять до/).count(),0);await d.getByLabel('Название',{exact:true}).fill('Синтетическое разовое занятие');await btn(d,'Запланировать').click();await d.waitFor({state:'hidden'});
+ state.allowSingle=true;await grid.locator('[data-slot-minute="960"]').click();await d.waitFor();await chooseSelect(d.getByRole('combobox'),'group:'+g);await weeklySwitch(d).click();assert.equal(await switchChecked(d),false);assert.equal(await scheduleDateButton(d,'Повторять до (включительно)').count(),0);await d.getByLabel('Название',{exact:true}).fill('Синтетическое разовое занятие');await btn(d,'Запланировать').click();await d.waitFor({state:'hidden'});
  assert.equal(state.writes.length,before+2);const single=state.writes.at(-1);assert.equal(single.path,'teacher/lessons');assert.equal(single.body.groupClassId,g);assert.equal(Date.parse(single.body.lessonAt),Date.parse(mockLocalInstant(date,960,zone)));assert.deepEqual(single.body.participants.map(x=>x.membershipId).sort(),[n.memberId,uuid(23)].sort());
 }
 
@@ -221,7 +272,10 @@ try{
   const {ctx,p}=await contextFor(browser,fixture,state,{zone});
   try{
    if(process.env.TAS_BASELINE==='1'){
-    await openClass(p,fixture);await nearest(p).locator('time').waitFor();const original=await nearest(p).innerText();await btn(schedule(p),'Настроить регулярное расписание').click();await editor(p).waitFor();const old=await editor(p).innerText();assert.ok(old.includes('Отключён'),'old disabled entries exposed');await screenshot(p,zoneName(zone)+'-baseline-editor');console.log('BASELINE',zone,JSON.stringify({original,expected:timeRange(FIRST,zone),disabled:old.includes('Отключён'),oldLabelMsk:old.includes('МСК')}));
+    await openClass(p,fixture);await nearest(p).locator('time').waitFor();await btn(schedule(p),'Настроить регулярное расписание').click();const old=editor(p);await old.waitFor();assert.equal(await old.locator('input[type=date],input[type=time]').count(),3,'prior form uses three system date/time inputs');assert.equal(await btn(old,'Добавить слот').count(),1,'prior staging button beside time fields');assert.ok(await old.locator('.tcd-draft-rules').count(),'prior existing intervals separate from edit controls');
+    const oldFont=await old.getByLabel('Начало',{exact:true}).evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+    for(const [w,h] of [[1440,900],[768,800],[390,844],[320,600]]){await p.setViewportSize({width:w,height:h});await old.evaluate(el=>el.scrollIntoView({block:'start'}));await screenshot(p,zoneName(zone)+'-baseline-editor-'+w);}
+    console.log('BASELINE',zone,JSON.stringify({nativeControls:3,stagedButton:true,oldTimeFont:oldFont}));
    }else{
     await nearAndCalendar(p,fixture,zone,state);await studentCheck(browser,fixture,state,zone);
     report.push(zone+' day boundary and same instant class/calendar/student local time, local input+cancel');

@@ -1,3 +1,4 @@
+import {scheduleDateValue} from '../../../schedule-field-browser-helpers.mjs';
 import {chooseSelect,selectValue} from "../../../select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -73,7 +74,7 @@ try{
  await dialog.waitFor();
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
  assert.doesNotMatch(await dialog.innerText(),/МСК|по Москве/);assert.equal(await dialog.getByRole('switch',{name:'Повторять еженедельно'}).isChecked(),true);
- assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-06-02');assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
+ assert.equal(await scheduleDateValue(dialog,'Дата'),'2030-06-02');assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
  assert.equal(await dialog.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom),true);
  await dialog.getByRole('button',{name:'Разовое занятие',exact:true}).click();await dialog.getByLabel('Название').fill('Отмена');
  await dialog.getByRole('button',{name:'Отменить'}).click();
@@ -92,7 +93,7 @@ try{
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'15:45');
  await dialog.getByRole('button',{name:'Занятие класса',exact:true}).click();
  await chooseSelect(dialog.getByRole('combobox'), 'individual:one');
- const repeat=dialog.getByRole('switch',{name:'Повторять еженедельно'});assert.equal(await repeat.isChecked(),true);assert.ok(await dialog.getByLabel(/Повторять до/).inputValue());await repeat.uncheck();
+ const repeat=dialog.getByRole('switch',{name:'Повторять еженедельно'});assert.equal(await repeat.isChecked(),true);assert.ok(await scheduleDateValue(dialog,'Повторять до (включительно)'));await repeat.uncheck();
  assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'17:15');
  await dialog.getByRole('button',{name:'Запланировать'}).click();
  await dialog.getByRole('alert').waitFor();

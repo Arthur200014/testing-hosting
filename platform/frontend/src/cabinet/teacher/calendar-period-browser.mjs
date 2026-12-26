@@ -1,3 +1,4 @@
+import {scheduleDateValue} from '../../../schedule-field-browser-helpers.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {build} from 'esbuild';
@@ -88,7 +89,7 @@ try{
  await page.locator('[data-period-cell="18"]').focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
  const dialog=page.getByRole('dialog',{name:'Добавить занятие'});
  await dialog.waitFor();
- assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-05-27');
+ assert.equal(await scheduleDateValue(dialog,'Дата'),'2030-05-27');
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'09:30');
  await dialog.getByRole('button',{name:'Отменить'}).click();await dialog.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.sends.length),0);
@@ -102,7 +103,7 @@ try{
  const other=page.locator('[data-month-day="2030-06-03"] .tas-period-month-add');
  assert.equal(await other.evaluate(e=>getComputedStyle(e).opacity),'0');
  await selected.locator('.tas-period-month-add').click();await dialog.waitFor();
- assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-06-02');
+ assert.equal(await scheduleDateValue(dialog,'Дата'),'2030-06-02');
  await dialog.getByRole('button',{name:'Отменить'}).click();await dialog.waitFor({state:'hidden'});
  await page.locator('[data-month-day="2030-06-02"]').getByRole('button',{name:'Ещё 1'}).click();
  assert.deepEqual(await page.evaluate(()=>window.actions.at(-1)),{kind:'mode',mode:'day',day:'2030-06-02'});

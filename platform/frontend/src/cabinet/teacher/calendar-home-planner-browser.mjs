@@ -1,3 +1,4 @@
+import {scheduleDateValue} from '../../../schedule-field-browser-helpers.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {makeIntegrationFixture} from '../../../react-integration-fixture.mjs';
@@ -55,7 +56,7 @@ try{
   await plan.getByRole('button',{name:'Повторить',exact:true}).click();
   await plan.getByText('Загружаем классы и учеников…').waitFor();releaseError();
   await plan.getByRole('switch',{name:'Повторять еженедельно'}).waitFor();assert.equal(await plan.getByRole('switch',{name:'Повторять еженедельно'}).isChecked(),true);await plan.getByRole('button',{name:'Разовое занятие',exact:true}).click();await plan.getByLabel('Название',{exact:true}).waitFor();
-  assert.equal(await plan.getByLabel('Дата',{exact:true}).inputValue(),fixture.tomorrow,'home day selection must not reset');
+  assert.equal(await scheduleDateValue(plan,'Дата'),fixture.tomorrow,'home day selection must not reset');
   await plan.getByLabel('Название',{exact:true}).fill(title);
   await page.keyboard.press('Escape');
   await backOnHome(before);assert.equal(writes.length,0);
