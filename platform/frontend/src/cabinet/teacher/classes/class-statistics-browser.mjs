@@ -50,8 +50,8 @@ export async function checkClassCatalog(page,env){
  await page.waitForFunction(()=>document.activeElement?.matches('.tas-class-detail h1'));
  assert.equal(await page.getByRole('dialog').count(),0);
  assert.equal(new URL(page.url()).searchParams.get('tas-class'),env.dimensions.classId);
- await detail.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Информация',exact:true}).click();
- await detail.getByRole('heading',{name:'О классе',exact:true}).waitFor();
+ await detail.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Материалы',exact:true}).click();
+ await detail.getByRole('heading',{name:'Материалы класса',exact:true}).waitFor();
  await detail.getByRole('button',{name:'К списку классов',exact:true}).click();
  await catalog.getByText('1 класс',{exact:true}).waitFor();
  assert.equal(await search.inputValue(),'fixture class');
@@ -63,7 +63,13 @@ export async function checkClassCatalog(page,env){
  const groupOpen=catalog.getByRole('button',{name:'Открыть: Fixture Group',exact:true});
  await groupOpen.click();
  await detail.getByRole('heading',{name:'Fixture Group',exact:true,level:1}).waitFor();
- await detail.getByRole('heading',{name:'Участники класса',exact:true}).waitFor();
+ const roster=detail.getByRole('region',{name:'Участники класса',exact:true});
+ await roster.getByRole('heading',{name:'Участники · 2 из 2',exact:true}).waitFor();
+ await roster.getByRole('button',{name:env.dimensions.pupilName+' ↗',exact:true}).waitFor();
+ await roster.getByRole('button',{name:'Fixture Group Pupil ↗',exact:true}).waitFor();
+ const lessons=detail.getByRole('region',{name:'Занятия класса',exact:true});
+ await lessons.getByRole('button',{name:'Завершённые',exact:true}).click();
+ await lessons.getByText('Fixture group statistics',{exact:true}).waitFor();
  assert.equal(new URL(page.url()).searchParams.get('tas-kind'),'group');
  assert.equal(new URL(page.url()).searchParams.get('tas-class'),env.dimensions.groupId);
  await page.reload();

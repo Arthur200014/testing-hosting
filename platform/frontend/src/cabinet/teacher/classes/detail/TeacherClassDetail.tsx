@@ -9,7 +9,7 @@ import {InviteSheet} from '../InviteSheet.js';
 import {Sheet} from '../Sheet.js';
 import {buildClasses,initials} from '../model.js';
 import type {ClassCard,SavedClass} from '../types.js';
-import {ClassSchedule,Upcoming,ruleLabel} from './Schedule.js';
+import {ClassSchedule} from './Schedule.js';
 import {ClassCurriculum,ClassHomework,ClassMaterials} from './Content.js';
 import {Announcements,Representatives} from './Communications.js';
 import {classKey,classTabs,isId,moscowLabel,owns} from './contract.js';
@@ -20,7 +20,7 @@ import '../classes.css';
 import './detail.css';
 
 type Open={kind:'edit'|'archive'|'announcements'|'representatives'}|{kind:'invite';membershipId?:string}|{kind:'approve';membershipId:string}|null;
-const validTab=(value:ClassDetailTab|undefined)=>classTabs.some(([id])=>id===value)?value!:'summary';
+const validTab=(value:unknown):ClassDetailTab=>classTabs.find(([id])=>id===value)?.[0]??'summary';
 const newEmpty={};
 
 function price(item:ClassCard):string {
@@ -62,7 +62,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  },[contextReady]);
  const showTab=tab==='payment'&&!policy.finance?'summary':tab;
  const tabRef=useRef<HTMLElement>(null);useSectionMotion(showTab,tabRef,{kind:'panel'});
- const wantRules=contextReady&&(showTab==='summary'||showTab==='schedule');
+ const wantRules=contextReady&&showTab==='summary';
  const wantMaterials=contextReady&&showTab==='materials';
  const wantProgram=contextReady&&showTab==='program';
  const wantLibrary=(wantMaterials||wantProgram)&&policy.materials;
@@ -77,7 +77,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const templates=useScoped({key:k+' templates',cached:cached.templates,load:wantProgram&&policy.homework&&reads?s=>reads.listNativeTasks(s):undefined});
  const hw=useScoped({key:k+' homework',version:revision,cached:cached.homework?.key===classKey(requested)?cached.homework.rows:undefined,
   load:wantHomework&&reads?s=>requested.kind==='group'?reads.listGroupHomework(requested.id,s):reads.listClassHomework(requested.id,s):undefined});
- const tabReads=showTab==='summary'||showTab==='schedule'?[rules]:showTab==='materials'?[materials,...(wantLibrary?[library]:[])]:showTab==='program'?[topics,topicMaterials,topicTasks,...(wantLibrary?[library]:[]),...(policy.homework?[templates]:[])]:showTab==='homework'?[hw]:[];
+ const tabReads=showTab==='summary'?[rules]:showTab==='materials'?[materials,...(wantLibrary?[library]:[])]:showTab==='program'?[topics,topicMaterials,topicTasks,...(wantLibrary?[library]:[]),...(policy.homework?[templates]:[])]:showTab==='homework'?[hw]:[];
  const firstPending=contextReady&&tabReads.some(r=>r.loading&&!r.data);
  useReadReveal(firstPending?'loading':tabReads.some(r=>r.error&&!r.data)?'error':'ready',tabRef,showTab);
  function switchTab(next:ClassDetailTab) {
@@ -103,15 +103,22 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  const group=target.kind==='group', managed=policy.manage&&!!commands, editable=managed&&!item.archived;
  const canInvite=policy.invite&&!!commands&&!item.archived, awaitingStudent=!group&&!item.membershipId;
  const ownedRules=(rules.data??[]).filter(row=>row.classId===target.id&&row.classKind===target.kind);
- const ownedLessons=data.lessons.filter(row=>owns(target,row)||target.kind==='individual'&&!row.individualClassId&&!row.groupClassId&&row.participants.some(x=>x.membershipId===item.membershipId));
+ const ownedLessons=data.lessons.filter(row=>owns(target,row)||target.kind==='individual'&&item.membershipId&&!row.individualClassId&&!row.groupClassId&&row.participants.some(x=>x.membershipId===item.membershipId));
  const names=new Map(item.members.map(m=>[m.membershipId,m.name]));
  const programIds=new Set(data.students.filter(s=>names.has(s.membershipId)&&item.members.some(m=>m.membershipId===s.membershipId&&m.approved)).map(x=>x.programId));
  if('programId' in saved&&saved.programId)programIds.add(saved.programId);
  const canOpenBoard=policy.board&&!item.archived&&!!navigation.board;
  const canAnnounce=policy.announcements&&!item.archived&&!!transport;
  const edit=()=>setOpened({kind:'edit'}), openInvite=(membershipId?:string)=>setOpened({kind:'invite',...(membershipId?{membershipId}:{})});
- const roster=<DetailPanel title={group?'Участники класса':'Ученик'} action={group&&editable?<button type="button" onClick={edit}>Изменить состав</button>:null}>
-   {group?<p>{item.members.length} из {item.capacity} мест · допущены: {item.members.filter(x=>x.approved).length}</p>:null}
+ const canRepresent=policy.representatives&&!awaitingStudent&&!item.archived&&!!transport;
+ const roster=<section className="tcd-topic" aria-label={group?'Участники класса':'Ученик'}>
+   <div className="tcd-row tcd-lessons-toolbar">
+    <h3>{group?'Участники':'Ученик'}{group?' · '+item.members.length+' из '+item.capacity:null}</h3>
+    <div className="tcd-row">
+     {group&&editable?<button type="button" onClick={edit}>Изменить состав</button>:null}
+     {canRepresent?<button type="button" onClick={()=>setOpened({kind:'representatives'})}>Представители</button>:null}
+    </div>
+   </div>
    {item.members.length?<ul className="tcd-list">{item.members.map(m=><li key={m.membershipId}><div className="tcd-identity">
     <i aria-hidden="true">{initials(m.name)}</i><div>{navigation.student?<button type="button" className="tcd-text" onClick={()=>navigation.student?.(m.membershipId,target)}>{m.name} ↗</button>:<strong>{m.name}</strong>}
     <span>{m.programName}{group?' · '+(m.approved?'Допущен':'Ожидает подтверждения'):''}</span></div></div>
@@ -121,12 +128,12 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
      {group&&canInvite?<button type="button" onClick={()=>openInvite(m.membershipId)}>Личная ссылка</button>:null}
     </div>:null}
    </li>)}</ul>:<p>{awaitingStudent?'Ученик появится после регистрации по ссылке.':'В классе пока нет учеников.'}</p>}
- </DetailPanel>;
+   {policy.invite&&!group&&saved.invitationStatus?<p>{inviteStatus(item)}</p>:null}
+ </section>;
  return <section ref={tabRef} className="tas-class-detail" data-tas-nested-page={classKey(requested)} aria-label="Класс">
   {back}
   <header className="tcd-hero" data-tas-surface="">
    <div className="tcd-title"><ChapterTitle headingRef={heading} tabIndex={-1} icon="classes" tone="lesson">{item.title}</ChapterTitle>
-    {item.description?<p className="tcd-description">{item.description}</p>:null}
    </div>
    <div className="tcd-hero-actions">
     {canInvite?<button type="button" className="tas-class-primary" onClick={()=>openInvite()}>Пригласить ученика</button>:null}
@@ -144,19 +151,19 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   </nav>
   {item.archived?<p role="status">Класс в архиве. Сохранённая история остаётся доступной.</p>:null}
   {notice?<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
-  {showTab==='summary'?<div className="tcd-summary">
-    <Upcoming item={item} lessons={ownedLessons} navigation={policy.planning&&!awaitingStudent?navigation:{...navigation,schedule:undefined}} changeTab={()=>switchTab('schedule')}/>
+  {showTab==='summary'?<section className="tas-class-detail-panel tcd-overview" data-tas-surface="" aria-label="Обзор класса">
+    <div className="tcd-row tcd-overview-meta">
+     <strong>{item.format==='pair'?'Парный класс':group?'Групповой класс':'Индивидуальный класс'}</strong>
+     {saved.durationMinutes!=null?<span>{saved.durationMinutes} мин</span>:null}
+     {item.programs.length?<span>{item.programs.join(', ')}</span>:null}
+     {group?<span>{item.autoApproveInvites?'Вход по ссылке сразу':'Вход по ссылке с подтверждением'}</span>:null}
+    </div>
+    {item.description?<p className="tcd-description">{item.description}</p>:null}
+    <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport} writes={writes}
+      allow={policy.planning&&!awaitingStudent} rulesStatus={rules.data?'ready':rules.loading?'loading':'unavailable'}
+      rulesNotice={rules.loading||rules.error||!rules.available?<LoadState {...rules}/>:undefined} onRefresh={onRefresh} form={form}/>
     {roster}
-    <DetailPanel title="Регулярные слоты"><LoadState {...rules}/>
-     {rules.data?<ul className="tcd-list">{ownedRules.filter(x=>x.isActive).map(x=><li key={x.id}><strong>{ruleLabel(x)}</strong><span>{x.timeZoneId}</span></li>)}
-       {!ownedRules.some(x=>x.isActive)?<li>Активных слотов пока нет.</li>:null}</ul>:null}
-    </DetailPanel>
-  </div>:null}
-  {showTab==='schedule'?<>
-   <LoadState {...rules}/>
-   <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport} writes={writes}
-     allow={policy.planning&&!awaitingStudent} rulesStatus={rules.data?'ready':rules.loading?'loading':'unavailable'} onRefresh={onRefresh} form={form}/>
-  </>:null}
+  </section>:null}
   {showTab==='materials'?<>
     <LoadState {...materials}/>{wantLibrary&&(!library.data||library.error)?<LoadState {...library}/>:null}
     {materials.data?<ClassMaterials item={item} links={materials.data} library={library.data??[]} writable={policy.materials}
@@ -179,25 +186,6 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    <p>{price(item)}</p><p>Это условие оплаты класса. Счета и поступления учитываются отдельно.</p>
    {navigation.invoices?<button type="button" onClick={()=>navigation.invoices?.(group?undefined:item.membershipId??undefined)}>{group?'Открыть счета':'Счета ученика'} ↗</button>:null}
   </DetailPanel>:null}
-  {showTab==='information'?<>
-   <DetailPanel title="О классе"><dl className="tcd-properties">
-     <dt>Формат</dt><dd>{item.format==='pair'?'Парное обучение':group?'Групповое обучение':'Индивидуальное обучение'}</dd>
-     <dt>Длительность</dt><dd>{saved.durationMinutes!=null?saved.durationMinutes+' мин':'Не задана'}</dd>
-     {policy.finance?<><dt>Стоимость</dt><dd>{price(item)}</dd></>:null}
-     {item.programs.length?<><dt>Программы</dt><dd>{item.programs.join(', ')}</dd></>:null}
-     {group?<><dt>Допуск по ссылке</dt><dd>{item.autoApproveInvites?'Автоматический':'После подтверждения'}</dd></>:null}
-     {item.description?<><dt>Описание</dt><dd className="tcd-long">{item.description}</dd></>:null}
-   </dl>{editable?<button type="button" onClick={edit}>Редактировать класс</button>:null}</DetailPanel>
-   {roster}
-   {policy.invite?<DetailPanel title="Приглашение ученика">
-    <p>{inviteStatus(item)}</p><p>Ссылка позволяет ученику войти в свой кабинет. Вы можете скопировать и передать её самостоятельно.</p>
-    {canInvite?<button type="button" onClick={()=>openInvite()}>Управлять ссылкой</button>:null}
-   </DetailPanel>:null}
-   {policy.representatives&&!awaitingStudent&&!item.archived&&transport?<DetailPanel title="Представители">
-    <p>Доступ представителя относится к конкретному ученику этого класса.</p>
-    <button type="button" onClick={()=>setOpened({kind:'representatives'})}>Представители</button>
-   </DetailPanel>:null}
-  </>:null}
   {opened?.kind==='edit'&&editable?<ClassForm kind={target.kind} data={data} existing={item} commands={commands!}
    onClose={()=>setOpened(null)} onSaved={result=>updated(result,'Класс обновлён.')}/>:null}
   {opened?.kind==='invite'&&canInvite?<InviteSheet item={item} data={data} commands={commands!} membershipId={opened.membershipId}

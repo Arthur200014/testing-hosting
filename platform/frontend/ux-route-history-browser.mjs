@@ -53,7 +53,19 @@ try{
  await page.setViewportSize({width:1440,height:900});
  const invalid=new URL(fixture.url+'teacher.html');invalid.searchParams.set('tas-view','students');invalid.searchParams.set('tas-member',teacherRows.south.memberId);
  await page.goto(invalid.href);await students.getByRole('heading',{name:'Ученики',exact:true}).waitFor();assert.equal(query().get('tas-member'),null);await page.getByText('Раздел или запись недоступны.',{exact:true}).waitFor();assert.equal(await students.getByRole('heading',{name:teacherRows.south.pupil}).count(),0);
- const directClass=new URL(fixture.url+'teacher.html?tas-view=overview&tas-class='+north.classId+'&tas-kind=individual&tas-class-tab=summary');await page.goto(directClass.href);await page.getByRole('heading',{name:north.className,exact:true}).waitFor();assert.equal(query().get('tas-class'),north.classId);
+ const directClass=new URL(fixture.url+'teacher.html?tas-view=overview&tas-class='+north.classId+'&tas-kind=individual&test-keep=1');
+ for(const legacyTab of ['summary','schedule','information']){
+  directClass.searchParams.set('tas-class-tab',legacyTab);
+  await page.goto(directClass.href);
+  await page.getByRole('heading',{name:north.className,exact:true}).waitFor();
+  await sameQuery('tas-class-tab','summary');
+  assert.equal(query().get('tas-class'),north.classId);
+  assert.equal(query().get('tas-kind'),'individual');
+  assert.equal(query().get('test-keep'),'1');
+  const detail=page.locator('section.tas-class-detail');
+  assert.equal(await detail.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Обзор',exact:true}).getAttribute('aria-current'),'page');
+  await detail.getByRole('region',{name:'Обзор класса',exact:true}).getByRole('heading',{name:'Регулярное расписание',exact:true}).waitFor();
+ }
  await nav('home').click();await view('home');await nav('students').click();await students.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();await students.getByRole('heading',{name:north.pupil,exact:true}).waitFor();
  await page.getByRole('button',{name:'Выйти',exact:true}).click();await page.getByLabel('Почта преподавателя',{exact:true}).waitFor();assert.equal(query().get('tas-member'),null);await login('south');await view('home');assert.equal(await page.getByText(north.className,{exact:true}).count(),0);const southIndex=await historyIndex();await back();await page.waitForTimeout(300);assert.equal(await historyIndex(),southIndex);await view('home');assert.equal(await page.getByText(north.pupil,{exact:true}).count(),0);
  assert.deepEqual(dialogs,[]);assert.deepEqual(errors,[]);assert.deepEqual(fixture.failures,[]);

@@ -1,5 +1,8 @@
-import {useId,useState} from 'react';
-import type {FormEvent} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
+import type {FormEvent,ReactNode,Ref} from 'react';
+import {Icon} from '../../../shared/Icon';
+// @ts-expect-error Share the existing calendar date projection.
+import {calendarDay,shiftCalendarDay} from '../../../../../../teacher-calendar.mjs';
 import type {
  TeacherLessonView,TeacherPeriodCandidate,TeacherPeriodPlanResponse,TeacherPeriodPreviewRequest,
  TeacherScheduleRuleUpdateRequest,TeacherScheduleRuleView,
@@ -7,72 +10,102 @@ import type {
 import {Sheet} from '../Sheet.js';
 import type {ClassCard,ClassTarget} from '../types.js';
 import type {ClassDetailTransport,ClassDetailWrites,DetailNavigation} from './contract.js';
-import {formValue,moscowDay,moscowLabel} from './contract.js';
-import {DetailPanel,refresh,useWrite} from './shared.js';
+import {formValue,moscowLabel} from './contract.js';
+import {refresh,useWrite} from './shared.js';
 import type {FormControl} from './shared.js';
 
 const weekdays=[['Пн',1],['Вт',2],['Ср',4],['Чт',8],['Пт',16],['Сб',32],['Вс',64]] as const;
-const zones=['Europe/Moscow','Europe/Berlin','UTC','Asia/Yekaterinburg','Asia/Novosibirsk','Asia/Omsk','Asia/Krasnoyarsk','Asia/Irkutsk','Asia/Vladivostok'];
+const MOSCOW='Europe/Moscow';
+function validZone(zone:string) {
+ try {new Intl.DateTimeFormat('ru-RU',{timeZone:zone});return !!zone&&zone.length<=64;}catch{return false;}
+}
 const clock=(value:number)=>String(Math.floor(value/60)).padStart(2,'0')+':'+String(value%60).padStart(2,'0');
-const nowStamp=()=>Date.now();
-export function ruleLabel(r:TeacherScheduleRuleView){
- const days=weekdays.filter(([,bit])=>r.daysMask&bit).map(([name])=>name).join(' · ');
- return days+' · '+clock(r.startMinute)+'–'+clock(r.startMinute+r.durationMinutes);
+const minute=(value:string)=>/^\d{2}:\d{2}$/.test(value)?Number(value.slice(0,2))*60+Number(value.slice(3)):NaN;
+type RuleInput=Omit<TeacherScheduleRuleUpdateRequest,'expectedRevision'>;
+type DraftRule={key:string;base?:TeacherScheduleRuleView;value:RuleInput};
+function ruleLabel(rule:RuleInput) {
+ const days=weekdays.filter(([,bit])=>rule.daysMask&bit).map(([name])=>name).join(', ');
+ return days+' '+clock(rule.startMinute)+'–'+clock(rule.startMinute+rule.durationMinutes);
 }
-export function Upcoming({item,lessons,navigation,changeTab}:{item:ClassCard;lessons:readonly TeacherLessonView[];navigation:DetailNavigation;changeTab:()=>void}){
- const now=nowStamp(),next=[...lessons].filter(x=>!x.completedAt&&Date.parse(x.lessonAt)>=now).sort((a,b)=>Date.parse(a.lessonAt)-Date.parse(b.lessonAt))[0];
- const target=item.target!;
- return <DetailPanel title="Ближайшее занятие" action={next&&navigation.lesson
-  ?<button className="tas-class-primary" type="button" onClick={()=>navigation.lesson?.(next.id,target)}>Открыть занятие</button>
-  :!item.archived&&navigation.schedule?<button className="tas-class-primary" type="button" onClick={()=>navigation.schedule?.(planningTarget(item))}>Запланировать</button>:null}>
-   <p>{next?moscowLabel(next.lessonAt):'Пока не запланировано.'}</p>
-   <button type="button" onClick={changeTab}>Расписание класса ↗</button>
- </DetailPanel>;
-}
+const zoneLabel=(rule:RuleInput)=>rule.timeZoneId===MOSCOW?'МСК':rule.timeZoneId;
 function planningTarget(item:ClassCard) {
  return {classId:item.target?.id,classKind:item.target?.kind,memberIds:item.members.filter(x=>x.approved).map(x=>x.membershipId)};
 }
+const changedRule=({base,value}:DraftRule)=>!base||base.daysMask!==value.daysMask||
+ base.startMinute!==value.startMinute||base.durationMinutes!==value.durationMinutes||
+ base.isActive!==value.isActive||base.timeZoneId!==value.timeZoneId;
+const ruleCompare=(a:RuleInput,b:RuleInput)=>
+ weekdays.findIndex(([,bit])=>!!(a.daysMask&bit))-weekdays.findIndex(([,bit])=>!!(b.daysMask&bit))||a.startMinute-b.startMinute;
+const draftOf=(rule:TeacherScheduleRuleView):DraftRule=>({key:rule.id,base:rule,value:rule});
+const overlap=(a:RuleInput,b:RuleInput)=>a.daysMask&b.daysMask&&
+ a.startMinute<b.startMinute+b.durationMinutes&&b.startMinute<a.startMinute+a.durationMinutes;
+const conflicting=(a:RuleInput,b:RuleInput)=>a.isActive&&b.isActive&&(a.timeZoneId!==b.timeZoneId||!!overlap(a,b));
 
-type RuleInput=Omit<TeacherScheduleRuleUpdateRequest,'expectedRevision'>;
-function RuleEditor({previous,item,onSave,form}:{previous:TeacherScheduleRuleView|null;item:ClassCard;onSave:(value:RuleInput)=>Promise<TeacherScheduleRuleView>;form:FormControl}){
- const zoneId=useId(), writer=useWrite(form.busy);
- return <form className="tas-class-detail-form" onChange={()=>form.dirty(true)} onSubmit={(e)=>{
-   e.preventDefault();
-   const draft=new FormData(e.currentTarget), daysMask=draft.getAll('weekday').reduce<number>((sum,value)=>sum|Number(value),0);
-   const start=formValue(draft,'time').split(':').map(Number), startMinute=start[0]*60+start[1],durationMinutes=Number(formValue(draft,'duration'));
-   const timeZoneId=formValue(draft,'timeZone');
-   if(!daysMask||!Number.isInteger(startMinute)||startMinute<0||startMinute>=1440||startMinute%5||
-     !Number.isInteger(durationMinutes)||durationMinutes<15||durationMinutes>240||durationMinutes%5||startMinute+durationMinutes>1440||
-     !timeZoneId||timeZoneId.length>64){writer.setError('Отметьте дни. Проверьте начало, длительность и часовой пояс. Слот должен закончиться не позже полуночи.');return;}
-   void writer.run(()=>onSave({daysMask,startMinute,durationMinutes,timeZoneId,isActive:draft.has('active')}),()=>form.dirty(false));
+function RuleFields({editing,activeZone,canChooseZone,duration,onFill,onCancel,disabled,locked,firstDay}:{
+ editing?:DraftRule;activeZone?:string;canChooseZone:boolean;duration:number;onFill:(value:RuleInput)=>string|void;onCancel:()=>void;
+ disabled:boolean;locked?:boolean;firstDay:Ref<HTMLButtonElement>;
+}) {
+ const [days,setDays]=useState(editing?.value.daysMask??0),[error,setError]=useState(''),[chooseZone,setChooseZone]=useState(false);
+ const zone=editing?.value.timeZoneId??activeZone??MOSCOW;
+ const start=editing?.value.startMinute??900,end=(start+(editing?.value.durationMinutes??Math.min(240,Math.max(15,duration))))%1440;
+ return <form className="tcd-rule-fields" onSubmit={e=>{
+    e.preventDefault();
+    const draft=new FormData(e.currentTarget),startMinute=minute(formValue(draft,'from')),until=minute(formValue(draft,'to'));
+    const durationMinutes=(until===0?1440:until)-startMinute;
+    if(!days){setError('Выберите день недели.');return;}
+    if(!Number.isInteger(startMinute)||startMinute<0||startMinute>=1440||startMinute%5||
+        !Number.isInteger(durationMinutes)||durationMinutes<15||durationMinutes>240||durationMinutes%5){
+      setError('Выберите время с шагом 5 минут. Слот должен длиться от 15 минут до 4 часов и закончиться не позже полуночи.');return;
+    }
+    const timeZoneId=canChooseZone&&chooseZone?formValue(draft,'timeZone'):zone;
+    if(!validZone(timeZoneId)&&timeZoneId!==editing?.base?.timeZoneId){setError('Укажите часовой пояс, например Europe/Moscow.');return;}
+    const value={daysMask:days,startMinute,durationMinutes,timeZoneId,isActive:editing?.value.isActive??true};
+    const issue=onFill(value);setError(issue??'');
+    if(!issue&&!editing){setDays(0);setChooseZone(false);}
  }}>
-   <fieldset disabled={writer.busy}>
-     <legend>{previous?'Изменить слот':'Добавить слот'}</legend>
-     <div className="tcd-days" role="group" aria-label="Дни недели">{weekdays.map(([day,mask])=><label key={day}>
-       <input type="checkbox" name="weekday" value={mask} defaultChecked={!!((previous?.daysMask??0)&mask)}/>{day}
-     </label>)}</div>
-     <div className="tcd-form-columns">
-       <label>Начало<input type="time" name="time" step={300} defaultValue={clock(previous?.startMinute??900)} required/></label>
-       <label>Длительность, мин<input type="number" name="duration" min={15} max={240} step={5} defaultValue={previous?.durationMinutes??item.saved?.durationMinutes??60} required/></label>
-       <label>Часовой пояс<input name="timeZone" list={zoneId} maxLength={64} defaultValue={previous?.timeZoneId??'Europe/Moscow'} required/>
-        <datalist id={zoneId}>{zones.map(zone=><option key={zone} value={zone}/>)}</datalist></label>
-     </div>
-     <label className="tcd-check"><input type="checkbox" name="active" defaultChecked={previous?.isActive??true}/>Активен</label>
-     {writer.error?<p role="alert">{writer.error}</p>:null}
-     <button className="tas-class-primary" disabled={writer.busy} type="submit">{writer.busy?'Сохраняем…':'Сохранить слот'}</button>
+   <fieldset disabled={disabled||locked} className="tcd-rule-inputs">
+    <div className="tcd-row" role="group" aria-label="Дни недели">
+     {weekdays.map(([day,mask],index)=><button type="button" ref={index===0?firstDay:undefined} key={day} aria-pressed={!!(days&mask)} onClick={()=>{setDays(value=>value^mask);setError('');}}>{day}</button>)}
+    </div>
+    <div className="tcd-row tcd-rule-time">
+     <label>Начало<input type="time" name="from" step={300} defaultValue={clock(start)} required onChange={()=>setError('')}/></label>
+     <label>Конец<input type="time" name="to" step={300} defaultValue={clock(end)} required onChange={()=>setError('')}/></label>
+     <button type="submit">{editing?'Готово':'Добавить'}</button>
+     {editing?<button type="button" className="tcd-icon" aria-label="Отменить редактирование слота" onClick={onCancel}><Icon name="close"/></button>:null}
+    </div>
+    <div className="tcd-row">
+     {canChooseZone?<button type="button" aria-expanded={chooseZone} onClick={()=>setChooseZone(x=>!x)}>Время: {zone===MOSCOW?'МСК':zone}</button>:
+      <span className="tcd-rule-zone">Время: {zone===MOSCOW?'МСК':zone}</span>}
+     {canChooseZone&&chooseZone?<label>Часовой пояс<input name="timeZone" maxLength={64} defaultValue={zone} required/></label>:null}
+    </div>
    </fieldset>
+   {error?<p role="alert">{error}</p>:null}
  </form>;
 }
+
 type PeriodReceipt={requestId:string;period:TeacherPeriodPreviewRequest;candidates:TeacherPeriodCandidate[]};
-function Period({target,writes,close,changed,form}:{target:ClassTarget;writes:ClassDetailWrites;close:()=>void;changed:()=>void;form:FormControl}){
- const [mode,setMode]=useState<'period'|'count'>('period');
+const weekDate=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'numeric',month:'short'});
+const shortDate=(value:string)=>weekDate.format(new Date(value+'T12:00:00Z'));
+function Period({target,writes,close,changed,form,timeZone}:{target:ClassTarget;writes:ClassDetailWrites;close:()=>void;changed:()=>void;form:FormControl;timeZone:string}){
+ const [mode,setMode]=useState<'week'|'period'|'count'>(()=>validZone(timeZone)?'week':'period');
  const [preview,setPreview]=useState<PeriodReceipt|null>(null),[saved,setSaved]=useState<TeacherPeriodPlanResponse|null>(null);
  const [confirm,setConfirm]=useState(false);
  const writer=useWrite(form.busy);
- const today=moscowDay(), defaultTo=moscowDay(Date.now()+30*86_400_000);
+ const weekly=validZone(timeZone);
+ const today=calendarDay(Date.now(),weekly?timeZone:MOSCOW),defaultTo=shiftCalendarDay(today,30);
+ const weekday=(new Date(today+'T12:00:00Z').getUTCDay()+6)%7;
+ const [week,setWeek]=useState(weekday===6?1:0);
+ const weekStart=shiftCalendarDay(today,week*7-weekday),weekEnd=shiftCalendarDay(weekStart,6);
+ // Previewing a complete calendar week must not create today's elapsed slots.
+ const fromWeek=week===0?shiftCalendarDay(today,1):weekStart;
+ function reset(){setPreview(null);setSaved(null);setConfirm(false);writer.setError('');}
+ function select(next:typeof mode){setMode(next);reset();}
+ function shiftWeek(delta:number){setWeek(value=>value+delta);reset();}
  function request(e:FormEvent<HTMLFormElement>) {
    e.preventDefault();
-   const d=new FormData(e.currentTarget), from=mode==='count'?today:formValue(d,'from'), to=mode==='count'?today:formValue(d,'to');
+   const d=new FormData(e.currentTarget);
+   const from=mode==='week'?fromWeek:mode==='count'?today:formValue(d,'from');
+   const to=mode==='week'?weekEnd:mode==='count'?today:formValue(d,'to');
    const count=mode==='count'?Number(formValue(d,'count')):null;
    const interval=(Date.parse(to)-Date.parse(from))/86_400_000;
    if(!Number.isFinite(interval)||interval<0||interval>30||(count!==null&&(!Number.isInteger(count)||count<1||count>31))){
@@ -85,13 +118,18 @@ function Period({target,writes,close,changed,form}:{target:ClassTarget;writes:Cl
  const newCount=preview?.candidates.filter(x=>!x.existingLessonIds.length).length??0;
  return <Sheet title="Запланировать несколько занятий" busy={writer.busy} onClose={close}>
    <div role="group" aria-label="Режим планирования" className="tcd-row">
-     <button type="button" disabled={writer.busy} aria-pressed={mode==='period'} onClick={()=>{setMode('period');setPreview(null);setSaved(null);setConfirm(false);}}>Период</button>
-     <button type="button" disabled={writer.busy} aria-pressed={mode==='count'} onClick={()=>{setMode('count');setPreview(null);setSaved(null);setConfirm(false);}}>Количество</button>
+     <button type="button" disabled={writer.busy||!weekly} aria-pressed={mode==='week'} onClick={()=>select('week')}>На неделю</button>
+     <button type="button" disabled={writer.busy} aria-pressed={mode==='period'} onClick={()=>select('period')}>Период</button>
+     <button type="button" disabled={writer.busy} aria-pressed={mode==='count'} onClick={()=>select('count')}>Количество</button>
    </div>
-   <p>Проверьте слоты. Уже созданные занятия будут пропущены. Время в предпросмотре московское.</p>
+   <p>{mode==='week'?'Дни и время возьмём из регулярного расписания. ':'Уже созданные занятия будут пропущены.'}</p>
    <form className="tas-class-detail-form" onSubmit={request} onChange={()=>{setPreview(null);setSaved(null);setConfirm(false);form.dirty(true);}}>
     <fieldset disabled={writer.busy}>
-      {mode==='count'?<label>Количество слотов<input type="number" name="count" min={1} max={31} step={1} autoFocus required/></label>:
+      {mode==='week'?<div className="tcd-row">
+       <button className="tcd-icon" type="button" aria-label="Предыдущая неделя" disabled={week<=(weekday===6?1:0)} onClick={()=>shiftWeek(-1)}><Icon name="left"/></button>
+       <strong aria-live="polite">{shortDate(fromWeek)} – {shortDate(weekEnd)}</strong>
+       <button className="tcd-icon" type="button" aria-label="Следующая неделя" onClick={()=>shiftWeek(1)}><Icon name="right"/></button>
+      </div>:mode==='count'?<label>Количество слотов<input type="number" name="count" min={1} max={31} step={1} autoFocus required/></label>:
       <div className="tcd-form-columns"><label>С<input name="from" type="date" defaultValue={today} autoFocus required/></label><label>По<input name="to" type="date" defaultValue={defaultTo} required/></label></div>}
       <button type="submit">{writer.busy&&!preview?'Загружаем…':'Показать слоты'}</button>
     </fieldset>
@@ -114,59 +152,165 @@ function Period({target,writes,close,changed,form}:{target:ClassTarget;writes:Cl
  </Sheet>;
 }
 
-export function ClassSchedule({item,lessons,rules,navigation,transport,writes,allow,rulesStatus,onRefresh,form}:
+export function ClassSchedule({item,lessons,rules,navigation,transport,writes,allow,rulesStatus,rulesNotice,onRefresh,form}:
  {item:ClassCard;lessons:readonly TeacherLessonView[];rules:readonly TeacherScheduleRuleView[];navigation:DetailNavigation;
-  transport?:ClassDetailTransport;writes?:ClassDetailWrites;allow:boolean;rulesStatus:'ready'|'loading'|'unavailable';onRefresh?:(keys:readonly string[])=>void|Promise<void>;form:FormControl}) {
- const target=item.target!;
- const [editor,setEditor]=useState<'new'|TeacherScheduleRuleView|null>(null),[newRules,setNewRules]=useState<ReadonlyMap<string,TeacherScheduleRuleView>>(()=>new Map());
+  transport?:ClassDetailTransport;writes?:ClassDetailWrites;allow:boolean;rulesStatus:'ready'|'loading'|'unavailable';rulesNotice?:ReactNode;
+  onRefresh?:(keys:readonly string[])=>void|Promise<void>;form:FormControl}) {
+ const target=item.target!, editorId=useId();
+ const trigger=useRef<HTMLButtonElement>(null),firstDay=useRef<HTMLButtonElement>(null),editorHeading=useRef<HTMLHeadingElement>(null);
+ const [draft,setDraft]=useState<DraftRule[]|null>(null),[editing,setEditing]=useState<string|null>(null);
+ const [overlays,setOverlays]=useState<ReadonlyMap<string,TeacherScheduleRuleView>>(()=>new Map());
  const [periodOpen,setPeriodOpen]=useState(false),[completed,setCompleted]=useState(false),[limit,setLimit]=useState(15),[note,setNote]=useState('');
- const [disable,setDisable]=useState<TeacherScheduleRuleView|null>(null);
- const writer=useWrite(form.busy), writable=rulesStatus==='ready'&&allow&&!item.archived&&!!writes&&!!transport;
+ const [uncertainCreate,setUncertainCreate]=useState<string|null>(null);
+ const writer=useWrite(form.busy), permitted=allow&&!item.archived&&!!writes&&!!transport;
  const retained=new Map(rules.map(x=>[x.id,x]));
- for(const [id,value] of newRules)if((retained.get(id)?.revision??0)<value.revision)retained.set(id,value);
- const localRules=[...retained.values()].sort((a,b)=>Number(b.isActive)-Number(a.isActive)||a.startMinute-b.startMinute);
- const filtered=lessons.filter(x=>!completed||x.completedAt).sort((a,b)=>Date.parse(b.lessonAt)-Date.parse(a.lessonAt));
- const update=(value:TeacherScheduleRuleView)=>{
-   if(value.classId!==target.id||value.classKind!==target.kind)throw new Error('Сервер вернул слот другого класса.');
-   setNewRules(map=>new Map(map).set(value.id,value));setEditor(null);setDisable(null);setNote('Расписание обновлено.');
-   refresh(['scheduleRules'],onRefresh);
- };
+ for(const [id,value] of overlays)if((retained.get(id)?.revision??0)<value.revision)retained.set(id,value);
+ const localRules=[...retained.values()].sort(ruleCompare),activeRules=localRules.filter(x=>x.isActive);
+ const draftActive=draft?.filter(row=>row.value.isActive)??[],selected=draft?.find(row=>row.key===editing);
+ const pending=draft?.filter(changedRule)??[];
+ const busy=writer.busy;
+ const now=Date.now();
+ const filtered=lessons.filter(x=>!!x.completedAt===completed).sort((a,b)=>{
+   const left=Date.parse(a.lessonAt),right=Date.parse(b.lessonAt);
+   if(completed)return right-left;
+   return (left>=now&&right>=now)?left-right:(left<now&&right<now)?right-left:left>=now?-1:1;
+ });
+ useEffect(()=>{if(draft)firstDay.current?.focus({preventScroll:true});},[!!draft,editing]);
+ function closeEditor() {
+   if(!form.discard())return;
+   setDraft(null);setEditing(null);setUncertainCreate(null);writer.setError('');
+   trigger.current?.focus({preventScroll:true});
+ }
+ function changeDraft(next:DraftRule[]){
+   setDraft(next);form.dirty(next.some(changedRule));writer.setError('');
+ }
+ function queue(value:RuleInput) {
+   if(!draft)return;
+   if(draft.some(other=>other.key!==editing&&conflicting(other.value,value)))
+     return 'Слот пересекается с другим или указан в другом часовом поясе.';
+   changeDraft(editing?draft.map(row=>row.key===editing?{...row,value}:row):[...draft,{key:crypto.randomUUID(),value}]);
+   setEditing(null);
+ }
+ function toggle(row:DraftRule) {
+   if(!draft)return;
+   const value={...row.value,isActive:!row.value.isActive};
+   if(draft.some(other=>other.key!==row.key&&conflicting(other.value,value))){
+     writer.setError('Этот слот пересекается с другим или указан в другом часовом поясе.');return;
+   }
+   changeDraft(row.base?draft.map(entry=>entry.key===row.key?{...entry,value}:entry):draft.filter(entry=>entry.key!==row.key));
+   if(editing===row.key)setEditing(null);
+   firstDay.current?.focus({preventScroll:true});
+ }
+ function apply(){
+   if(!draft||!pending.length||busy||!permitted||editing)return;
+   setNote('');
+   // Rule endpoints are individually atomic. Process safe changes first, and
+   // commit each acknowledgement locally so a retry never repeats them.
+   void writer.run(async()=>{
+     const live=new Map(localRules.map(rule=>[rule.id,rule]));
+     const todo=[...pending];let done=0,retryKey=uncertainCreate;
+     try {
+       while(todo.length) {
+         const index=retryKey?todo.findIndex(row=>row.key===retryKey):todo.findIndex(row=>!row.value.isActive||
+           [...live.values()].every(rule=>rule.id===row.base?.id||!conflicting(rule,row.value)));
+         if(index<0)throw new Error('Для такого изменения сначала уберите пересекающиеся слоты и примените изменения.');
+         const row=todo.splice(index,1)[0],base=row.base;
+         let value:TeacherScheduleRuleView;
+         if(base) value=row.value.isActive||!base.isActive?
+             await writes!.updateScheduleRule(base.id,{...row.value,expectedRevision:base.revision}):
+             await writes!.disableScheduleRule(base.id,{expectedRevision:base.revision});
+         else {
+           try {
+             value=await transport!.mutation<TeacherScheduleRuleView>('classRule:'+target.id+':'+row.key,'schedule-rules',()=>({...row.value,classId:target.id,classKind:target.kind}));
+           }catch(error){
+             // The existing controller keeps its requestId if the result is
+             // uncertain. Keep draft key + payload until that request resolves.
+             const uncertain=error instanceof Error&&'retrySameRequest' in error&&error.retrySameRequest===true;
+             setUncertainCreate(uncertain?row.key:null);
+             if(uncertain)throw new Error('Не удалось подтвердить сохранение. Нажмите «Применить» ещё раз или закройте и проверьте расписание.');
+             throw error;
+           }
+           retryKey=null;setUncertainCreate(null);
+         }
+         if(value.classId!==target.id||value.classKind!==target.kind||base&&value.id!==base.id)
+           throw new Error('Сервер вернул слот другого класса.');
+         live.set(value.id,value);done++;
+         setOverlays(previous=>new Map(previous).set(value.id,value));
+         setDraft(previous=>previous?.map(entry=>entry.key===row.key?draftOf(value):entry)??null);
+       }
+     } catch(error) {
+       const conflict=error instanceof Error&&'status' in error&&error.status===409;
+       if(done||conflict)refresh(['scheduleRules'],onRefresh);
+       throw new Error((done?'Часть изменений сохранена. ':'')+(conflict?'Расписание изменилось. Закройте настройку и проверьте актуальные слоты.':error instanceof Error?error.message:'Не удалось сохранить расписание.'));
+     }
+     return done;
+   },()=>{
+     form.dirty(false);setNote('Расписание обновлено.');
+     editorHeading.current?.focus({preventScroll:true});refresh(['scheduleRules'],onRefresh);
+   });
+ }
  return <>
-  <DetailPanel title="Регулярное расписание" action={writable&&!editor?<button type="button" onClick={()=>setEditor('new')}>Добавить слот</button>:null}>
-   <p>Правила повторения сами по себе не создают занятия.</p>
-   {localRules.length?<ul className="tcd-list">{localRules.map(rule=><li key={rule.id}>
-    <div><strong>{ruleLabel(rule)}</strong><span>{rule.timeZoneId} · {rule.isActive?'Действует':'Отключён'}</span></div>
-    {writable?<div className="tcd-row"><button type="button" onClick={()=>form.discard()&&setEditor(rule)}>Изменить</button>
-     {rule.isActive?<button type="button" onClick={()=>form.discard()&&setDisable(rule)}>Отключить</button>:null}</div>:null}
-   </li>)}</ul>:rulesStatus==='ready'?<p>Повторяющихся слотов пока нет.</p>:null}
-   {editor&&writable?<Sheet title={editor==='new'?'Новый слот':'Изменить слот'} onClose={()=>form.discard()&&setEditor(null)}>
-    <RuleEditor key={editor==='new'?'new':editor.id} previous={editor==='new'?null:editor} item={item} form={form} onSave={async input=>{
-      const result=editor==='new'?await transport!.mutation<TeacherScheduleRuleView>('classRule:'+target.id,'schedule-rules',()=>({...input,classId:target.id,classKind:target.kind})):
-        await writes!.updateScheduleRule(editor.id,{...input,expectedRevision:editor.revision});
-      update(result);return result;
-    }}/>
-   </Sheet>:null}
-   {writable?<button type="button" onClick={()=>form.discard()&&setPeriodOpen(true)}>Запланировать несколько занятий</button>:null}
-   {periodOpen&&writable?<Period target={target} writes={writes!} changed={()=>refresh(['lessons','lessonTopicSets'],onRefresh)} form={form}
-    close={()=>form.discard()&&setPeriodOpen(false)}/>:null}
-   {disable&&writable?<Sheet title="Отключить регулярный слот?" busy={writer.busy} onClose={()=>setDisable(null)}>
-    <p>{ruleLabel(disable)}. Уже созданные занятия сохранятся.</p>
+  <section className="tcd-topic" aria-labelledby={editorId+'-title'}>
+   <div className="tcd-row tcd-rule-bar">
+    <div className="tcd-row"><Icon name="calendar"/><h3 id={editorId+'-title'}>Регулярное расписание</h3></div>
+    {activeRules.length?<ul className="tcd-rule-summary">{activeRules.map(rule=><li key={rule.id}><strong>{ruleLabel(rule)}</strong>{rule.timeZoneId!==MOSCOW?<span>{zoneLabel(rule)}</span>:null}</li>)}</ul>:
+      rulesStatus==='ready'?<p>Нет регулярных слотов</p>:<div className="tcd-rule-notice">{rulesNotice}</div>}
+    {activeRules.length&&rulesNotice?<div className="tcd-rule-notice">{rulesNotice}</div>:null}
+    {permitted&&(rulesStatus==='ready'||draft)?<button ref={trigger} className="tcd-icon tcd-rule-settings" type="button"
+      aria-expanded={!!draft} aria-controls={draft?editorId:undefined} aria-label="Настроить регулярное расписание" title="Настроить регулярное расписание"
+      disabled={busy} onClick={()=>{
+        if(draft){closeEditor();return;}
+        setNote('');setDraft(localRules.map(draftOf));
+      }}><Icon name="settings"/></button>:null}
+   </div>
+   {draft&&permitted?<section id={editorId} className="tcd-rule-editor" aria-label="Настройка регулярного расписания" onKeyDown={event=>{
+     if(event.key==='Escape'&&!busy){event.stopPropagation();closeEditor();}
+   }}>
+    <header>
+     <h4 ref={editorHeading} tabIndex={-1}>{selected?'Редактировать слот':'Настройка расписания'}</h4>
+     <button type="button" className="tcd-icon" aria-label="Закрыть настройку расписания" onClick={closeEditor} disabled={busy}><Icon name="close"/></button>
+    </header>
+    <RuleFields key={editing??'new'} editing={selected} activeZone={draftActive[0]?.value.timeZoneId??localRules[0]?.timeZoneId}
+      canChooseZone={!draftActive.some(row=>row.key!==editing)} duration={item.saved?.durationMinutes??60}
+      onFill={queue} onCancel={()=>setEditing(null)} disabled={busy} locked={!!uncertainCreate} firstDay={firstDay}/>
+    {draft.length?<ul className="tcd-list tcd-draft-rules">{[...draft].sort((a,b)=>ruleCompare(a.value,b.value)).map(row=><li key={row.key}>
+     <div><strong>{ruleLabel(row.value)}</strong>
+      {!row.value.isActive?<span>{row.base?.isActive?'Будет отключён':'Отключён'}</span>:!row.base?<span>Новый слот</span>:null}</div>
+     <div className="tcd-row">
+      {row.value.isActive?<button type="button" className="tcd-icon" aria-label={'Изменить слот: '+ruleLabel(row.value)} disabled={busy||!!uncertainCreate}
+        onClick={()=>setEditing(row.key)}><Icon name="edit"/></button>:null}
+      <button type="button" className="tcd-icon" aria-label={(row.value.isActive?'Убрать слот: ':'Вернуть слот: ')+ruleLabel(row.value)}
+        disabled={busy||!!uncertainCreate} onClick={()=>toggle(row)}><Icon name={row.value.isActive?'trash':'refresh'}/></button>
+     </div>
+    </li>)}</ul>:null}
+    {pending.some(row=>row.base?.isActive&&!row.value.isActive)?<p>Уже запланированные занятия сохранятся.</p>:null}
     {writer.error?<p role="alert">{writer.error}</p>:null}
-    <button className="tas-class-primary" type="button" disabled={writer.busy} onClick={()=>void writer.run(
-      ()=>writes!.disableScheduleRule(disable.id,{expectedRevision:disable.revision}),update)}>Отключить</button>
-   </Sheet>:null}
-   {note?<p role="status">{note}</p>:null}
-  </DetailPanel>
-  <DetailPanel title="Сохранённые занятия" action={allow&&!item.archived&&navigation.schedule?
-   <button type="button" className="tas-class-primary" onClick={()=>navigation.schedule?.(planningTarget(item))}>+ Добавить занятие</button>:null}>
-   <div className="tcd-row" role="group" aria-label="Фильтр занятий"><button type="button" aria-pressed={!completed} onClick={()=>{setCompleted(false);setLimit(15);}}>Все занятия</button>
-    <button type="button" aria-pressed={completed} onClick={()=>{setCompleted(true);setLimit(15);}}>Завершённые</button></div>
-   {filtered.length?<ul className="tcd-list">{filtered.slice(0,limit).map(x=><li key={x.id}><div>
-    <strong>{x.title||'Занятие'} · {moscowLabel(x.lessonAt)}</strong>
-    <span>{x.completedAt?'Завершено':Date.parse(x.lessonAt)>Date.now()?'Запланировано':'Дата прошла'}</span></div>
-    {navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(x.id,target)}>Открыть занятие ↗</button>:null}
-   </li>)}</ul>:<p>Занятий по этому фильтру пока нет.</p>}
+    {pending.length?<button type="button" className="tas-class-primary" disabled={busy||!!editing} onClick={apply}>{busy?'Сохраняем…':'Применить'}</button>:null}
+   </section>:null}
+   {note?<p className="tcd-rule-notice" role="status">{note}</p>:null}
+  </section>
+  <section className="tcd-topic" aria-label="Занятия класса">
+   <div className="tcd-row tcd-lessons-toolbar">
+    <div className="tcd-row" role="group" aria-label="Фильтр занятий">
+     <button type="button" aria-pressed={!completed} onClick={()=>{setCompleted(false);setLimit(15);}}>Запланированные</button>
+     <button type="button" aria-pressed={completed} onClick={()=>{setCompleted(true);setLimit(15);}}>Завершённые</button>
+    </div>
+    <div className="tcd-row">
+     {permitted&&activeRules.length>0?<button type="button" className="tas-class-primary" onClick={()=>form.discard()&&setPeriodOpen(true)} disabled={!!draft}>+ Запланировать занятия</button>:null}
+     {allow&&!item.archived&&navigation.schedule?<button type="button" className={permitted&&activeRules.length>0?undefined:'tas-class-primary'}
+       onClick={()=>navigation.schedule?.(planningTarget(item))}>{permitted&&activeRules.length>0?'Разовое занятие':'+ Запланировать занятие'}</button>:null}
+    </div>
+   </div>
+   {filtered.length?<ul className="tcd-list tcd-lesson-rows">{filtered.slice(0,limit).map(x=><li key={x.id}>
+    <div><time dateTime={x.lessonAt}>{moscowLabel(x.lessonAt)}</time>
+     {x.title?<strong>{x.title}</strong>:null}
+     {!x.completedAt&&Date.parse(x.lessonAt)<now?<span>Дата прошла</span>:null}
+    </div>
+    {navigation.lesson?<button type="button" onClick={()=>navigation.lesson?.(x.id,target)}>Открыть занятие</button>:null}
+   </li>)}</ul>:<p>{completed?'Завершённых занятий пока нет.':'Запланированных занятий пока нет.'}</p>}
    {filtered.length>limit?<button type="button" onClick={()=>setLimit(n=>n+15)}>Показать ещё</button>:null}
-  </DetailPanel>
+   {periodOpen&&permitted?<Period target={target} writes={writes!} timeZone={activeRules[0]?.timeZoneId??MOSCOW} changed={()=>refresh(['lessons','lessonTopicSets'],onRefresh)} form={form}
+     close={()=>form.discard()&&setPeriodOpen(false)}/>:null}
+  </section>
  </>;
 }

@@ -7,8 +7,8 @@ import type {ReactNode} from 'react';
 import type {AuthorizedClassesTransport} from '../commands.js';
 import type {ClassCommands,ClassKind,ClassNavigation,ClassTarget,ClassesData,SavedClass} from '../types.js';
 
-export const classTabs=[['summary','Сводка'],['schedule','Расписание'],['materials','Материалы'],['program','Программа'],
- ['homework','Задания'],['payment','Оплата'],['information','Информация']] as const;
+export const classTabs=[['summary','Обзор'],['materials','Материалы'],['program','Программа'],
+ ['homework','Задания'],['payment','Оплата']] as const;
 export type ClassDetailTab=typeof classTabs[number][0];
 export type ClassDetailReads=Pick<TasReadClient,'listScheduleRules'|'listMaterials'|'listClassMaterials'|'listClassTopics'|
  'listTopicMaterials'|'listTopicTasks'|'listNativeTasks'|'listClassHomework'|'listGroupHomework'|'listClassAnnouncements'>;
