@@ -4,7 +4,7 @@ import {build} from 'esbuild';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {dirname} from 'node:path';
-const {chromium}=createRequire(import.meta.url)('playwright');
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
@@ -71,7 +71,7 @@ async function checkMonthDensity(page,width){
 }
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
- const page=await browser.newPage({viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
+ const page=await browser.newPage({timezoneId:'Europe/Moscow',viewport:{width:1440,height:900}});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.clock.setFixedTime(new Date('2030-06-02T09:30:00+03:00'));
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('[data-period-event=saved]').click();
@@ -138,7 +138,7 @@ try{
   assert.equal(await page.evaluate(()=>window.sends.length),0);
  }
  for(const width of [320,390,768]){
-  const phone=await browser.newPage({viewport:{width,height:844},hasTouch:true,isMobile:true});
+  const phone=await browser.newPage({timezoneId:'Europe/Moscow',viewport:{width,height:844},hasTouch:true,isMobile:true});
   await phone.goto('http://127.0.0.1:'+server.address().port);
   const week=phone.locator('.tas-period-week-scroll');await week.waitFor();
   const visibleDay=day=>week.evaluate((el,day)=>{

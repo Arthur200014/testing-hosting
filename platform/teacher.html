@@ -737,7 +737,7 @@
         $('loginScreen').querySelector('.subtitle').textContent = 'Войдите как преподаватель TAS, чтобы открыть или создать занятие.';
       }
       const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-      const date = value => value ? new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—';
+      const date = value => value ? new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value)) : '—';
       const money = value => value == null ? '—' : new Intl.NumberFormat('ru-RU').format(Number(value)) + ' ₽';
       const nowLocal = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
       const billingFilters = {query:'', status:''};
@@ -890,9 +890,9 @@
           const reason = response.status === 401 ? 'Неверные данные для входа или сессия истекла.'
             : response.status === 403 ? 'Нет разрешения на это действие.'
             : response.status === 404 ? (path.startsWith('teacher/board-prototype/') ? 'Доски недоступны для этого рабочего пространства. Проверьте доступ к пилоту.' : 'Запись или программа не найдена в вашем пространстве.')
-            : response.status === 409 ? (path.startsWith('teacher/tuition-invoices') || path.startsWith('teacher/workspace-access') ? data?.title : null) ||
+            : response.status === 409 ? (path.startsWith('teacher/tuition-invoices') || path.startsWith('teacher/workspace-access') || path==='teacher/schedule-rules/apply' ? data?.title : null) ||
               'Конфликт с уже сохранённой записью. Обновите данные.'
-            : response.status === 400 ? Object.values(data?.errors || {}).flat().join(' ') || 'Проверьте заполненные поля.'
+            : response.status === 400 ? (path==='teacher/schedule-rules/apply'?data?.title:null) || Object.values(data?.errors || {}).flat().join(' ') || 'Проверьте заполненные поля.'
             : data?.title || 'Сервер временно недоступен.';
           const error = new Error(reason); error.status = response.status; error.reason = data?.reason; throw error;
         }
@@ -1021,14 +1021,14 @@
         return refresh();
       }
       const dayKey = value => new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit'
+        year: 'numeric', month: '2-digit', day: '2-digit'
       }).format(new Date(value));
       const lessonLabel = value => {
         if (!value) return ['Дата не задана', ''];
         const source = new Date(value);
         return [
-          new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' }).format(source),
-          new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' }).format(source)
+          new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }).format(source),
+          new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(source)
         ];
       };
       const initials = value => String(value || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
@@ -1137,11 +1137,28 @@
         .filter(x=>x.classId===item.id && x.classKind===item.kind)
         .sort((a,b)=>Number(b.isActive)-Number(a.isActive)||a.startMinute-b.startMinute);
       const ruleDayNames = mask => scheduleDays.filter(([,bit])=>mask&bit).map(([day])=>day).join(' · ');
+      function localRuleDisplay(rule) {
+        const today=calendarDay(Date.now(),rule.timeZoneId);
+        const sourceDay=rule.startsOn&&rule.startsOn>today?rule.startsOn:today;
+        const slots=[];const seen=new Set();
+        for(let i=0;i<14&&seen.size<7;i++) {
+          const day=shiftCalendarDay(sourceDay,i);
+          const bit=1<<((new Date(day+'T12:00:00Z').getUTCDay()+6)%7);
+          if(!(rule.daysMask&bit)||seen.has(bit))continue;
+          const at=localSlotInstant(day,rule.startMinute,rule.timeZoneId);
+          if(at===null)continue;
+          seen.add(bit);const localDay=calendarDay(at);
+          const localBit=1<<((new Date(localDay+'T12:00:00Z').getUTCDay()+6)%7);
+          slots.push({bit:localBit,start:calendarTime(at),end:calendarTime(at+rule.durationMinutes*60000)});
+        }
+        const groups=new Map();for(const slot of slots){const key=slot.start+'–'+slot.end;groups.set(key,(groups.get(key)||0)|slot.bit);}
+        return {daysMask:slots.reduce((mask,row)=>mask|row.bit,0),startTime:slots[0]?.start||'15:00',title:[...groups].map(([time,mask])=>ruleDayNames(mask)+' · '+time).join('; '),consistent:groups.size===1};
+      }
+      const visibleRule=rule=>rule.isActive&&(!rule.endsOn||rule.endsOn>=calendarDay(Date.now(),rule.timeZoneId));
+      const localRuleDate=(rule,day)=>{if(!day)return '';const instant=localSlotInstant(day,rule.startMinute,rule.timeZoneId);return instant===null?day:calendarDay(instant);};
       function scheduleSummary(item) {
-        const active = classRules(item).filter(x=>x.isActive);
-        return active.length ? active.map(x=>`<span class="class-rule-pill">${safe(ruleDayNames(x.daysMask))} ·
-          ${safe(scheduleTime(x.startMinute))}–${safe(scheduleTime(x.startMinute+x.durationMinutes))}
-          · ${safe(x.timeZoneId)}</span>`).join('') :
+        const active = classRules(item).filter(visibleRule);
+        return active.length ? active.map(x=>`<span class="class-rule-pill">${safe(localRuleDisplay(x).title)}</span>`).join('') :
           '<span class="muted small">Регулярное расписание пока не настроено.</span>';
       }
       function classPeriodPreview(item) {
@@ -1152,7 +1169,7 @@
         const opener=`<button type="button" class="secondary" data-open-count-plan="${safe(item.id)}" data-class-kind="${safe(item.kind)}">Запланировать несколько занятий</button>`;
         return `${opener}${modal?'<div class="modal-backdrop"><section class="learning-modal count-plan-modal" role="dialog" aria-modal="true" aria-labelledby="countPlanTitle"><div class="modal-head"><h2 id="countPlanTitle">Запланировать занятия</h2><button type="button" class="modal-close" data-close-period-preview aria-label="Закрыть планирование">×</button></div><p>Запланируйте несколько занятий в рамках расписания</p>':`<details class="class-period-preview" ${selected?'open':''}><summary>Предпросмотр занятий на период</summary>`}
           ${modal?`<div class="class-rule-summary">${scheduleSummary(item)}</div><div class="class-tabs"><button type="button" data-plan-mode="period" class="${mode==='period'?'active':''}">Период</button><button type="button" data-plan-mode="count" class="${mode==='count'?'active':''}">Количество</button></div>`:''}
-          <p class="muted small">Проверьте слоты перед созданием занятий. Уже существующие занятия будут пропущены. ${mode==='count'?'До 31 слота по расписанию':'Период — до 31 дня'}, время по Москве.</p>
+          <p class="muted small">Проверьте слоты перед созданием занятий. Уже существующие занятия будут пропущены. ${mode==='count'?'До 31 слота по расписанию':'Период — до 31 дня'}, </p>
           <form id="classPeriodPreviewForm" class="stack" data-class-id="${safe(item.id)}" data-class-kind="${safe(item.kind)}" data-mode="${mode}" data-modal="${modal?'true':'false'}">
             ${mode==='count'?`<label>Количество занятий<input name="count" type="number" min="1" max="31" step="1" placeholder="Количество занятий" value="${safe(selected?.count || '')}" required></label><p class="muted small">Следующие 1–31 слотов с сегодняшнего дня; уже созданные будут пропущены.</p>`:`<div class="form-row"><label>Дата с<input name="startDate" type="date" value="${safe(from)}" required></label><label>Дата по<input name="endDate" type="date" value="${safe(to)}" required></label></div>`}
             <div class="row"><button type="submit" class="secondary" ${selected?.loading || (mode==='count' && !selected?.count)?'disabled':''}>${selected?.loading?'Загружаем…':'Показать слоты'}</button><button type="button" class="secondary" data-close-period-preview>${modal?'Отменить':'Свернуть'}</button></div></form>
@@ -1170,39 +1187,37 @@
         const writable = !item.isArchived && item.persistent!==false;
         const draft = state.scheduleEdit?.classId===item.id ? state.scheduleEdit : null;
         const edit = draft?.ruleId ? rows.find(x=>x.id===draft.ruleId) : null;
-        const zones = ['Europe/Moscow','Europe/Berlin','UTC','Asia/Yekaterinburg','Asia/Novosibirsk',
-          'Asia/Omsk','Asia/Krasnoyarsk','Asia/Irkutsk','Asia/Vladivostok'];
-        const zone = edit?.timeZoneId || 'Europe/Moscow';
-        const ruleModel={writable,rows:rows.map(x=>({id:x.id,active:Boolean(x.isActive),title:ruleDayNames(x.daysMask)+' · '+scheduleTime(x.startMinute)+'–'+scheduleTime(x.startMinute+x.durationMinutes),detail:x.durationMinutes+' мин · '+x.timeZoneId+' · '+(x.isActive?'Действует':'Отключено')}))};
+        const localEdit=edit?localRuleDisplay(edit):null;
+        const from=edit?.startsOn?localRuleDate(edit,edit.startsOn):calendarDay();
+        const until=edit?.endsOn?localRuleDate(edit,edit.endsOn):shiftCalendarDay(from,27);
+        const ruleModel={writable,rows:rows.filter(visibleRule).map(x=>({id:x.id,active:true,title:localRuleDisplay(x).title,detail:x.durationMinutes+' мин'+(x.endsOn?' · до '+localRuleDate(x,x.endsOn):'')}))};
         if(sa06DetailModel&&state.classDetailTab==='schedule')sa06DetailModel.rules=ruleModel;
         return `<section class="class-rule-section">
           <div class="section-head"><div><h3>Регулярное расписание</h3>
-            <p class="muted small">Правила повторения не создают уроки и не отмечают посещаемость.</p></div>
-            ${writable&&!draft?`<button type="button" class="primary" data-new-schedule-rule="${safe(item.id)}">＋ Добавить слот</button>`:''}
+            <p class="muted small">Занятия создаются сразу на выбранный срок.</p></div>
+            ${writable&&!draft?`<button type="button" class="primary" data-new-schedule-rule="${safe(item.id)}">＋ Добавить занятие</button>`:''}
           </div>
           ${ruleModel.rows.length?`<div class="class-rule-list" data-sa06-rule-root>${ruleModel.rows.map(x=>`<div class="class-rule-row ${x.active?'':'is-disabled'}"><div><strong>${safe(x.title)}</strong><small>${safe(x.detail)}</small></div>${writable?`<button type="button" class="secondary small-button" data-edit-schedule-rule="${safe(x.id)}">Изменить</button>${x.active?`<button type="button" class="secondary small-button" data-disable-schedule-rule="${safe(x.id)}">Отключить</button>`:''}`:''}</div>`).join('')}</div>`:'<div class="empty" data-sa06-rule-root>У класса нет повторяющихся слотов.</div>'}
           ${draft&&writable?`<form id="classScheduleRuleForm" class="class-rule-form" data-class-id="${safe(item.id)}"
             data-class-kind="${safe(item.kind)}" data-rule-id="${safe(edit?.id||'')}">
-            <h4>${edit?'Изменить слот':'Новый слот'}</h4>
-            <fieldset class="class-rule-days"><legend>Дни недели</legend>
+            <h4>${edit?'Изменить расписание':'Новое занятие'}</h4>
+            <label class="class-rule-active"><input type="checkbox" name="repeatWeekly" checked> Повторять еженедельно</label>
+            <div class="class-rule-fields"><label><span>Дата начала</span><input type="date" name="startsOn" value="${safe(from)}" required></label>
+              <label data-repeat-until><span>Повторять до</span><input type="date" name="endsOn" value="${safe(until)}" required></label></div>
+            <fieldset class="class-rule-days" data-repeat-days><legend>Дни недели</legend>
               ${scheduleDays.map(([day,bit])=>`<label><input type="checkbox" name="scheduleDay" value="${bit}"
-                ${((edit?.daysMask??0)&bit)?'checked':''}>${day}</label>`).join('')}
+                ${((localEdit?.daysMask??0)&bit)?'checked':''}>${day}</label>`).join('')}
             </fieldset>
             <div class="class-rule-fields">
               <label><span>Начало</span><input type="time" name="startTime" step="300"
-                value="${safe(scheduleTime(edit?.startMinute??900))}" required></label>
+                value="${safe(localEdit?.startTime??"15:00")}" required></label>
               <label><span>Длительность, мин</span><input type="number" name="durationMinutes"
                 min="15" max="240" step="5" value="${safe(edit?.durationMinutes??item.durationMinutes??60)}" required></label>
-              <label><span>Часовой пояс (IANA)</span><input name="timeZoneId" list="classScheduleZones"
-                maxlength="64" value="${safe(zone)}" required>
-                <datalist id="classScheduleZones">${zones.map(t=>`<option value="${safe(t)}"></option>`).join('')}</datalist></label>
             </div>
-            <label class="class-rule-active"><input type="checkbox" name="isActive" ${edit?.isActive===false?'':'checked'}>Активен</label>
-            <p class="muted small">Локальное время класса; слот должен завершиться до полуночи и не пересекать другой активный слот этого класса.</p>
-            <div class="row"><button type="submit" class="primary">Сохранить слот</button>
+            <p class="muted small">Занятия не должны пересекаться.</p>
+            <div class="row"><button type="submit" class="primary">Сохранить</button>
               <button type="button" class="secondary" data-cancel-schedule-rule>Отмена</button></div>
           </form>`:''}
-          ${writable?classPeriodPreview(item):''}
           ${item.isArchived?'<p class="muted small">Расписание архивного класса доступно только для просмотра.</p>':''}
         </section>`;
       }
@@ -2053,7 +2068,7 @@
         const c=workClassModel(item);
         return `<article class="class-card work-class-card">
           <div class="work-class-identity"><span class="work-avatar ${c.group?'lavender':'neutral'}">${safe(c.initial)}</span><div><h2>${safe(c.title)}</h2><p>${safe(c.student)}</p><span class="work-tag">${c.label}</span></div></div>
-          <div class="work-class-next"><div><small>Следующее занятие · МСК</small><strong>${safe(c.next)}</strong></div><button class="secondary" type="button" data-schedule-class="${safe(c.id)}" aria-label="Запланировать занятие: ${safe(c.title)}">${c.scheduled?'К расписанию':'Запланировать'}</button></div>
+          <div class="work-class-next"><div><small>Следующее занятие</small><strong>${safe(c.next)}</strong></div><button class="secondary" type="button" data-schedule-class="${safe(c.id)}" aria-label="Запланировать занятие: ${safe(c.title)}">${c.scheduled?'К расписанию':'Запланировать'}</button></div>
           <footer class="work-class-actions">${c.board?`<button class="secondary" type="button" data-open-class-board="${safe(c.id)}" data-class-kind="${c.group?'group':'individual'}" aria-label="Доска: ${safe(c.title)}">Доска</button>`:''}<button class="class-open primary" type="button" data-open-class="${safe(c.id)}" aria-label="Открыть: ${safe(c.title)}">Открыть класс <span aria-hidden="true">↗</span></button></footer>
         </article>`;
       }
@@ -2220,7 +2235,7 @@
                 <label>Окончание<input name="lessonEnd" type="time" value="${end}" required></label>
               </div>
               <div class="lesson-duration-options">${[30,60,90,120].map(n=> `<button type="button" data-plan-duration="${n}">${n===90?'1 ч 30 мин':n===120?'2 ч':n+' мин'}</button>`).join('')}</div>
-              <p class="muted small">${plan.timeZone?'Время по Москве ('+safe(plan.timeZone)+').':'Время определяется часовым поясом устройства.'} Сохранится одно занятие, без повторяющегося расписания.</p>
+              <p class="muted small">Сохранится одно занятие, без повторяющегося расписания.</p>
             </section>
             <section class="class-ref-section class-record-section"><div class="class-section-top">
               <label class="class-switch"><input type="checkbox" disabled> Записывать занятие</label>
@@ -2314,7 +2329,7 @@
                 <label>Начало<input name="lessonStart" type="time" value="${safe(draft.lessonStart || calendarTime(startAt))}" required></label>
                 <label>Окончание<input name="lessonEnd" type="time" value="${safe(draft.lessonEnd || calendarTime(endAt))}" required></label></div>
                 <div class="lesson-duration-options">${[30,60,90,120].map(n=>`<button type="button" data-plan-duration="${n}">${n===90?'1 ч 30 мин':n===120?'2 ч':n+' мин'}</button>`).join('')}</div>
-                <p class="muted small">Время по Москве (${calendarZone}). Сохранится одно занятие.</p>
+                <p class="muted small">Сохранится одно занятие.</p>
                 ${item?`<p class="small" data-calendar-class-policy>Длительность класса: ${item.durationMinutes || 60} мин · Подтверждённых участников: ${memberIds.length}</p>`:''}</section>
               ${classMode?`<details><summary>Описание занятия</summary><label>Описание<textarea name="description" maxlength="1000" rows="3">${safe(draft.description || '')}</textarea></label></details>`:''}
               <details ${!classMode?'open':''}><summary>Участники${classMode?' класса':''}</summary>
@@ -2329,7 +2344,7 @@
       }
       function calendarEventModel(entry) {
         const saved=entry.kind==='lesson';
-        return {id:String(entry.id),kind:entry.kind,start:entry.start,title:String(saved?entry.lesson.title||'Занятие':entry.item.title),time:calendarTime(entry.start)+'–'+calendarTime(entry.end),weekTime:calendarTime(entry.start)+' – '+calendarTime(entry.end),detail:saved?(entry.lesson.participants||[]).map(p=>studentName(p.membershipId)).join(' · '):'По расписанию · '+scheduleTime(entry.rule.startMinute)+' · '+entry.rule.timeZoneId};
+        return {id:String(entry.id),kind:entry.kind,start:entry.start,title:String(saved?entry.lesson.title||'Занятие':entry.item.title),time:calendarTime(entry.start)+'–'+calendarTime(entry.end),weekTime:calendarTime(entry.start)+' – '+calendarTime(entry.end),detail:saved?(entry.lesson.participants||[]).map(p=>studentName(p.membershipId)).join(' · '):'По расписанию'};
       }
       function calendarCard(entry) {
         const e=calendarEventModel(entry);
@@ -2364,7 +2379,7 @@
         return `<div class="calendar-week-scroll" tabindex="0" role="region" aria-label="Недельная сетка, прокрутка по дням и часам">
           <table class="calendar-week-grid"><caption class="sr-only">Занятия и регулярные слоты по дням недели. Нажмите свободное время для создания занятия.</caption>
             <colgroup><col class="calendar-week-time-col">${days.map(()=>'<col>').join('')}</colgroup>
-            <thead><tr><th scope="col"><span class="calendar-zone-label">МСК</span></th>${days.map(({date},index)=>`<th scope="col" class="${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}">
+            <thead><tr><th scope="col"><span class="calendar-zone-label">Время</span></th>${days.map(({date},index)=>`<th scope="col" class="${date===today?'is-today':''} ${date===state.calendarDate?'is-selected':''}">
               <button type="button" class="calendar-week-day" data-calendar-open-day="${date}" aria-label="Открыть ${safe(calendarDayName(date))}" ${date===today?'aria-current="date"':''}><span>${Number(date.slice(8))}</span><small>${calendarShortDays[index].toLowerCase()}</small></button>
               <button type="button" class="calendar-add-day calendar-sr-action" data-calendar-add-day="${date}" aria-label="Запланировать на ${safe(calendarDayName(date))}">＋ Занятие</button></th>`).join('')}</tr></thead>
             <tbody>${Array.from({length:24},(_,hour)=>`<tr data-calendar-hour="${hour}"><th scope="row"><span>${String(hour).padStart(2,'0')}:00</span></th>
@@ -2403,7 +2418,7 @@
           line.className = 'calendar-now-line'; line.style.top = minute/60*100+'%';
           if (cell.dataset.calendarCell===today) {
             line.dataset.calendarNow = '1'; line.setAttribute('role','img');
-            line.setAttribute('aria-label','Текущее время по Москве: '+time);
+            line.setAttribute('aria-label','Текущее время: '+time);
           } else line.setAttribute('aria-hidden','true');
           cell.append(line);
         }
@@ -2460,7 +2475,7 @@
             <div class="calendar-reference-tools"><button type="button" class="calendar-tool-circle" data-calendar-side="mini" aria-label="Мини-календарь" title="Мини-календарь" aria-pressed="${state.calendarSide!=='add'&&(!monthMode||state.calendarSide==='mini')}">${calIcons.calendar}</button><button type="button" class="calendar-tool-circle" data-calendar-side="add" aria-label="Добавить событие" title="Добавить событие" aria-pressed="${state.calendarSide==='add'}">${calIcons.menu}</button><button type="button" class="calendar-tool-circle" data-class-section="profile" aria-label="Настройки кабинета" title="Настройки кабинета">${calIcons.settings}</button><button type="button" class="calendar-reference-add" data-create-one-time data-calendar-new>Добавить ${calIcons.plus}</button></div></div>
           <div class="calendar-reference-body"><div class="calendar-reference-main">${!ready?'<p class="empty" role="status">Данные календаря ещё не загружены. При ошибке нажмите «Обновить».</p>':
           monthMode?calendarMonthGrid(days):weekMode?calendarWeekGrid(days):`<div class="calendar-hours" data-all-hours="${Boolean(state.calendarAllHours)}"><button class="secondary small-button ${firstHour===0?'calendar-mobile-only':''}" type="button" data-calendar-all-hours aria-pressed="${Boolean(state.calendarAllHours)}"><span class="calendar-desktop-label">${state.calendarAllHours?'Скрыть пустые ранние часы':'Показать часы 00:00–'+String(Math.max(0,firstHour-1)).padStart(2,'0')+':00'}</span><span class="calendar-mobile-label">${state.calendarAllHours?'Только занятия':'Показать все часы'}</span></button>${!entries.length?'<p class="calendar-day-empty" data-calendar-empty>Нет занятий. Выберите время, чтобы добавить урок.</p>':''}${dayHours.map(hour=>`<div class="calendar-hour" data-has-event="${entries.some(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour)}"><time>${String(hour).padStart(2,'0')}:00</time><div>${entries.filter(e=>Number(calendarTime(e.visibleStart).slice(0,2))===hour).map(calendarCard).join('')}<div class="calendar-day-slots">${calendarSlot(day,hour*60)}${calendarSlot(day,hour*60+30)}</div></div></div>`).join('')}</div>`}</div>${calendarSide(getEntries,getEntries(day))}</div>
-          <p class="calendar-reference-caption">МСК · Сохранённые занятия и регулярные слоты. Регулярный слот сам по себе не создаёт занятие.</p>
+          <p class="calendar-reference-caption">Сохранённые занятия и регулярные слоты. Регулярный слот сам по себе не создаёт занятие.</p>
         </section>`;
       }
 
@@ -3486,6 +3501,12 @@
         }
         const editor = event.target.closest('#classEditForm, #groupEditForm, #lessonPlannerForm, #classScheduleRuleForm, #classNativeTaskForm, #classNativeAssignForm, #groupNativeAssignForm, #classMaterialLinkForm, #classMaterialAttachForm, #lessonMaterialAttachForm, #classTopicForm, #topicMaterialAttachForm, #topicTaskAttachForm, #topicLessonAttachForm, #lessonTopicSetForm, #libraryAttachForm, #libraryRenameForm, #libraryMoveForm, #libraryFolderForm, #recordingForm, #studentEditForm, #pupilFeedbackForm, [data-student-grade], [data-context-task], [data-context-assign]');
         if (editor) editor.dataset.dirty = '1';
+        if(editor?.id==='classScheduleRuleForm'&&event.target.name==='repeatWeekly') {
+          const repeat=event.target.checked;
+          editor.querySelector('[data-repeat-days]').hidden=!repeat;
+          editor.querySelector('[data-repeat-until]').hidden=!repeat;
+          editor.elements.endsOn.disabled=!repeat;
+        }
         if(editor?.id==='pupilFeedbackForm' && state.studentCard?.feedbackEditor) {
           state.studentCard.feedbackEditor.title=formValue(editor,'title');state.studentCard.feedbackEditor.body=formValue(editor,'body');
         }
@@ -4895,31 +4916,37 @@
           form.reset();
         });
         if (form.id === 'classScheduleRuleForm') onForm(form, async () => {
-          const item = teacherClasses().find(x=>x.id===form.dataset.classId &&
-            x.kind===form.dataset.classKind);
-          if (!item || item.isArchived || item.persistent===false)
-            throw new Error('Класс недоступен для изменения расписания.');
-          const mask = [...form.querySelectorAll('[name="scheduleDay"]:checked')]
-            .reduce((acc,x)=>acc|Number(x.value),0);
-          if (!mask) throw new Error('Выберите хотя бы один день недели.');
-          const [hours,minutes] = formValue(form,'startTime').split(':').map(Number);
-          const fields = {daysMask:mask,startMinute:hours*60+minutes,
-            durationMinutes:Number(formValue(form,'durationMinutes')),
-            timeZoneId:formValue(form,'timeZoneId'),isActive:form.elements.isActive.checked};
-          if (fields.startMinute+fields.durationMinutes>1440)
-            throw new Error('Слот должен завершиться до полуночи.');
-          const id = form.dataset.ruleId;
-          if (id) {
-            const rule = state.data.scheduleRules?.find(x=>x.id===id);
-            if (!rule || rule.classId!==item.id) throw new Error('Обновите список слотов.');
-            await api('teacher/schedule-rules/'+encodeURIComponent(id),
-              {method:'PATCH',body:{expectedRevision:rule.revision,...fields}});
-          } else {
-            form.dataset.requestId ||= crypto.randomUUID();
-            await api('teacher/schedule-rules',{method:'POST',
-              body:{requestId:form.dataset.requestId,classId:item.id,classKind:item.kind,...fields}});
+          const item = teacherClasses().find(x=>x.id===form.dataset.classId && x.kind===form.dataset.classKind);
+          if (!item || item.isArchived || item.persistent===false) throw new Error('Класс недоступен для изменения расписания.');
+          const repeatWeekly=form.elements.repeatWeekly.checked;
+          let startsOn=formValue(form,'startsOn'),endsOn=repeatWeekly?formValue(form,'endsOn'):null;
+          if(!shiftCalendarDay(startsOn,0)||repeatWeekly&&(!shiftCalendarDay(endsOn,0)||endsOn<startsOn))throw new Error('Проверьте даты занятий.');
+          const mask=repeatWeekly?[...form.querySelectorAll('[name="scheduleDay"]:checked')].reduce((acc,x)=>acc|Number(x.value),0):1<<((new Date(startsOn+'T12:00:00Z').getUTCDay()+6)%7);
+          if(!mask)throw new Error('Выберите хотя бы один день недели.');
+          const [hours,minutes]=formValue(form,'startTime').split(':').map(Number);
+          const change={repeatWeekly,daysMask:mask,startMinute:hours*60+minutes,durationMinutes:Number(formValue(form,'durationMinutes')),timeZoneId:calendarZone,startsOn,endsOn};
+          const id=form.dataset.ruleId;
+          if(id){
+            const rule=state.data.scheduleRules?.find(x=>x.id===id);
+            if(!rule||rule.classId!==item.id||!rule.isActive)throw new Error('Обновите расписание.');
+            change.ruleId=id;change.expectedRevision=rule.revision;
+            const displayed=localRuleDisplay(rule);
+            // An unchanged recurrence keeps its source-zone wall clock and date bounds.
+            if(repeatWeekly&&displayed.daysMask===mask&&displayed.startTime===formValue(form,'startTime')){
+              change.daysMask=rule.daysMask;change.startMinute=rule.startMinute;change.timeZoneId=rule.timeZoneId;
+              const sourceBound=(day,prior)=>{
+                if(prior&&localRuleDate(rule,prior)===day)return prior;
+                const instant=localSlotInstant(day,hours*60+minutes,calendarZone);
+                if(instant===null)throw new Error('Проверьте выбранное местное время.');
+                return calendarDay(instant,rule.timeZoneId);
+              };
+              change.startsOn=sourceBound(startsOn,rule.startsOn);change.endsOn=sourceBound(endsOn,rule.endsOn);
+            }
           }
-          state.scheduleEdit = null;
+          if(change.startMinute+change.durationMinutes>1440)throw new Error('Занятие должно завершиться до полуночи.');
+          await mutation('scheduleApply','schedule-rules/apply',()=>({classId:item.id,classKind:item.kind,changes:[change]}));
+          form.libraryKeys=['scheduleRules','lessons'];
+          state.scheduleEdit=null;
         });
         if (form.id === 'lessonPlannerForm') onForm(form, async () => {
           if(state.restrictedPilot&&!form.dataset.classId)throw new Error('Выберите назначенный класс.');

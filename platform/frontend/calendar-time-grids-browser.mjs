@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const browser=await chromium.launch();
 try{
- const page=await browser.newPage();
+ const page=await browser.newPage({timezoneId:'Europe/Moscow'});
  await page.goto('http://127.0.0.1:8766/platform/');
  const result=await page.evaluate(async()=>{
   const {mountDay,mountWeek}=await import('/platform/sa06-agenda-bundle.mjs');
@@ -21,11 +21,11 @@ try{
   const unmount=mountWeek(root,{days});
   const first=root.querySelector('[data-calendar-lesson="overnight"]'),second=root.querySelector('[data-calendar-lesson="overlap"]');
   root.querySelector('[data-calendar-slot]').click();
-  const w={cells:root.querySelectorAll('[data-calendar-cell]').length,slots:root.querySelectorAll('[data-calendar-slot]').length,firstHour:first.closest('tr').dataset.calendarHour,firstDuration:first.style.getPropertyValue('--slot-hours'),lanes:[first.style.getPropertyValue('--lane'),second.style.getPropertyValue('--lane')],unsafe:root.querySelectorAll('img,script').length};
+  const w={zone:root.querySelector('.calendar-zone-label').textContent,cells:root.querySelectorAll('[data-calendar-cell]').length,slots:root.querySelectorAll('[data-calendar-slot]').length,firstHour:first.closest('tr').dataset.calendarHour,firstDuration:first.style.getPropertyValue('--slot-hours'),lanes:[first.style.getPropertyValue('--lane'),second.style.getPropertyValue('--lane')],unsafe:root.querySelectorAll('img,script').length};
   unmount();return {d,w,actions,dayCleared,weekCleared:!root.childElementCount&&!root.hasAttribute('data-sa06-week')};
  });
  assert.deepEqual(result.d,{hours:24,slots:48,events:3,unsafe:0});
- assert.deepEqual(result.w,{cells:168,slots:336,firstHour:'0',firstDuration:'1',lanes:['0','1'],unsafe:0});
+ assert.deepEqual(result.w,{zone:'Время',cells:168,slots:336,firstHour:'0',firstDuration:'1',lanes:['0','1'],unsafe:0});
  assert.equal(result.actions,3);assert.equal(result.dayCleared,true);assert.equal(result.weekCleared,true);
  console.log('PASS day/week grid slots, overnight clipping, overlap lanes, rule actions, escaping and unmount');
 }finally{await browser.close();}

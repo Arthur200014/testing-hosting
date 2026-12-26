@@ -1,3 +1,4 @@
+import {localZone,localInstant,localDateTime} from '../../shared/local-time';
 import type {TeacherStudentView,TeacherLessonView,TeacherGroupClassView,TeacherSubscriptionView,TeacherClassView,PriceRow,Invoice,Payment} from '../../../../../contracts/teacher-read.generated';
 // @ts-expect-error Existing finance projections preserve cents, scope, and incomplete payment history.
 import {financeStats,financeRange,financeChartModel,financeHistoryModel,financeHeatModel,invoiceListModel,subscriptionListModel,invoicePaymentsModel,shiftFinanceDate} from '../../../../../teacher-finance.mjs';
@@ -13,7 +14,7 @@ export const invoiceStatuses={open:'К оплате',partial:'Частично �
 export const remaining=(invoice:Invoice)=>(Math.round(invoice.amount*100)-Math.round(invoice.paid*100))/100;
 export const invoiceStatus=(invoice:Invoice,today:string):keyof typeof invoiceStatuses=>invoice.cancelledAt?'cancelled':remaining(invoice)===0?'paid':invoice.dueOn&&invoice.dueOn<today?'overdue':invoice.paid>0?'partial':'open';
 const invoiceDay=(d:string|null)=>d?d.split('-').reverse().join('.'):'—';
-const date=(d:string)=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:'Europe/Moscow'}).format(new Date(d));
+const date=(d:string)=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'short',timeZone:/^\d{4}-\d{2}-\d{2}$/.test(d)?'UTC':localZone}).format(new Date(d));
 type List={page:{page:number;pages:number;total:number};rows:{id:string;title:string;details:string[];action:string|null;aria:string}[];empty:string};
 export function invoiceModel(d:FinanceData,ledger:Ledger,page:number,today:string){return invoiceListModel(d.invoices,ledger,{invoices:page},{today,status:invoiceStatus,statuses:invoiceStatuses,money:currency,remaining,invoiceDay}) as List;}
 export function subscriptionModel(d:FinanceData,filters:{query:string;status:string},page:number,canWrite:boolean){return subscriptionListModel(d,filters,{subscriptions:page},{money:currency,date,canWrite}) as List;}
@@ -51,7 +52,8 @@ export function subscriptionCommand(d:FinanceData,v:{membershipId:string;package
  if(!d.students?.some(s=>s.membershipId===v.membershipId)||!Number.isInteger(v.packageSize)||v.packageSize<1||v.packageSize>1000)throw Error('Выберите ученика и размер пакета.');
  const price=v.lessonPrice===''?null:Number(v.lessonPrice),count=v.baseLessonCount===''?null:Number(v.baseLessonCount);
  if(price!==null&&price<0||price!==null&&!Number.isFinite(price)||count!==null&&(!Number.isInteger(count)||count<0))throw Error('Проверьте стоимость и число занятий.');
- const reset=v.resetAt?new Date(v.resetAt):null;if(reset&&!Number.isFinite(+reset))throw Error('Проверьте дату.');
+ const previousReset=d.subscriptions?.find(s=>s.membershipId===v.membershipId)?.resetAt;
+ const reset=v.resetAt?(previousReset&&localDateTime(previousReset).slice(0,16)===v.resetAt?previousReset:localInstant(v.resetAt)):null;
  const updatedAt=v.expectedUpdatedAt!==undefined?v.expectedUpdatedAt:d.subscriptions?.find(s=>s.membershipId===v.membershipId)?.updatedAt??null;
- return {kind:'subscription:'+v.membershipId,path:'subscriptions/'+encodeURIComponent(v.membershipId),body:{packageSize:v.packageSize,lessonPrice:price,baseLessonCount:count,resetAt:reset?.toISOString()??null,expectedUpdatedAt:updatedAt},keys:['subscriptions'],mode:'direct'};
+ return {kind:'subscription:'+v.membershipId,path:'subscriptions/'+encodeURIComponent(v.membershipId),body:{packageSize:v.packageSize,lessonPrice:price,baseLessonCount:count,resetAt:reset,expectedUpdatedAt:updatedAt},keys:['subscriptions'],mode:'direct'};
 }

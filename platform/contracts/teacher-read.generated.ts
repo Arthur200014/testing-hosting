@@ -114,6 +114,8 @@ export interface TeacherScheduleRuleView {
   timeZoneId: string;
   isActive: boolean;
   revision: number;
+  startsOn?: string | null;
+  endsOn?: string | null;
 }
 
 export interface TeacherSubscriptionView {
@@ -909,6 +911,32 @@ export interface TeacherPeriodPlanRequest {
 }
 
 export interface TeacherPeriodPlanResponse {
+  createdLessonIds: Array<string>;
+  skippedCount: number;
+}
+
+export interface TeacherScheduleApplyChange {
+  ruleId?: string | null;
+  expectedRevision?: number | null;
+  remove?: boolean;
+  repeatWeekly?: boolean;
+  daysMask?: number;
+  startMinute?: number;
+  durationMinutes?: number;
+  timeZoneId?: string | null;
+  startsOn?: string | null;
+  endsOn?: string | null;
+}
+
+export interface TeacherScheduleApplyRequest {
+  requestId: string;
+  classId: string;
+  classKind: "individual" | "group";
+  changes: Array<TeacherScheduleApplyChange>;
+}
+
+export interface TeacherScheduleApplyResponse {
+  rules: Array<TeacherScheduleRuleView>;
   createdLessonIds: Array<string>;
   skippedCount: number;
 }
@@ -1732,6 +1760,28 @@ const schemas: Readonly<Record<string, Schema>> = {
       "revision": {
         "type": "integer",
         "format": "int32"
+      },
+      "startsOn": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "endsOn": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -5925,6 +5975,148 @@ const schemas: Readonly<Record<string, Schema>> = {
     ],
     "description": "IDs of newly created lessons and the count of existing starts skipped."
   },
+  "TeacherScheduleApplyChange": {
+    "type": "object",
+    "properties": {
+      "ruleId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "expectedRevision": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "remove": {
+        "type": "boolean"
+      },
+      "repeatWeekly": {
+        "type": "boolean"
+      },
+      "daysMask": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "startMinute": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "durationMinutes": {
+        "type": "integer",
+        "format": "int32"
+      },
+      "timeZoneId": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "startsOn": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "endsOn": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      }
+    },
+    "required": [],
+    "description": "Remove uses existing ruleId/expectedRevision. Otherwise days/time/zone/start required; weekly needs inclusive endsOn. One-off requires start plus matching weekday, no recurring rule."
+  },
+  "TeacherScheduleApplyRequest": {
+    "type": "object",
+    "properties": {
+      "requestId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "classKind": {
+        "type": "string",
+        "enum": [
+          "individual",
+          "group"
+        ]
+      },
+      "changes": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherScheduleApplyChange"
+        },
+        "minItems": 1,
+        "maxItems": 32
+      }
+    },
+    "required": [
+      "requestId",
+      "classId",
+      "classKind",
+      "changes"
+    ],
+    "description": "Apply only submitted changes. Future concrete lessons only, at most 366 days and 512 occurrences; same request ID/body returns same receipt. No deletion or silent correction of stored lessons."
+  },
+  "TeacherScheduleApplyResponse": {
+    "type": "object",
+    "properties": {
+      "rules": {
+        "type": "array",
+        "items": {
+          "$ref": "#/components/schemas/TeacherScheduleRuleView"
+        }
+      },
+      "createdLessonIds": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "skippedCount": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0
+      }
+    },
+    "required": [
+      "rules",
+      "createdLessonIds",
+      "skippedCount"
+    ]
+  },
   "TeacherClassTopicCreateRequest": {
     "type": "object",
     "properties": {
@@ -7027,6 +7219,12 @@ export class TasWriteClient extends TasTransport {
     const body = requestBody(input, schema);
     if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
     return this.request<TeacherPeriodPlanResponse>("/api/v1/teacher/schedule-rules/period-plan", {"$ref":"#/components/schemas/TeacherPeriodPlanResponse"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
+  }
+  async applySchedule(input: TeacherScheduleApplyRequest, signal?: AbortSignal): Promise<TeacherScheduleApplyResponse> {
+    const schema = {"$ref":"#/components/schemas/TeacherScheduleApplyRequest"};
+    const body = requestBody(input, schema);
+    if (!matches(body, schema)) throw new TypeError("Invalid TAS request body");
+    return this.request<TeacherScheduleApplyResponse>("/api/v1/teacher/schedule-rules/apply", {"$ref":"#/components/schemas/TeacherScheduleApplyResponse"}, signal, { method: "POST", json: JSON.stringify(body), success: [200] });
   }
   async moveClassTopic(input: TeacherTopicMoveRequest, signal?: AbortSignal): Promise<TeacherClassTopicView> {
     const schema = {"$ref":"#/components/schemas/TeacherTopicMoveRequest"};

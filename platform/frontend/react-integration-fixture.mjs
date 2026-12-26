@@ -16,7 +16,7 @@ export const pupilPassword='synthetic-pupil-pass';
 export const teacherPassword='synthetic-teacher-pass';
 export const invite='acf124e9'.repeat(8);
 export const programId=uuid(90);
-const day=calendarDay(new Date()),tomorrow=shiftCalendarDay(day,1);
+const day=calendarDay(new Date(),'Europe/Moscow'),tomorrow=shiftCalendarDay(day,1);
 export const teacherRows=Object.fromEntries(['north','south'].map((side,i)=>[side,{
  side,teacherId:uuid(i+1),workspaceId:uuid(i+11),memberId:uuid(i+21),lessonId:uuid(i+31),nextLessonId:uuid(i+41),classId:uuid(i+51),
  teacher:i===0?'Fixture Teacher':'Fixture Other Teacher',pupil:i===0?'Fixture Pupil':'Fixture Other Pupil',

@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {useEffect,useRef,useState,type FormEvent} from 'react';
 import {Button} from '../../shared/Button';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
@@ -10,7 +11,7 @@ type Destination={id:string;label:string;members:readonly string[]};
 type AssignmentInput={studioLessonId:string;version:number;classKind:ClassTarget['kind'];classId:string;recipientMembershipId:string;lessonId?:string};
 type Pending={id:string;input:AssignmentInput};
 const classKey=(c:ClassTarget)=>c.kind+':'+c.id;
-const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 
 export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBusy}:{
  host:TeacherCabinetController;studioLessonId:string;latestVersion:number;

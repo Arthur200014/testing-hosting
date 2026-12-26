@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {chromium} from 'playwright';
-import {calendarDay} from '../teacher-calendar.mjs';
+import {calendarDay,localSlotInstant} from '../teacher-calendar.mjs';
 
 // Real isolated API and hosted cabinet, not a mock and never a public host.
 export async function runAgendaReal({api,accounts,call,password,output}){
@@ -11,8 +11,8 @@ export async function runAgendaReal({api,accounts,call,password,output}){
   assert.equal(process.env.POSTGRES_DB,'platform_tests');
   assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-calendar-browser-[a-zA-Z0-9-]+$/);
   const title={north:'SA06 North agenda',south:'SA06 South agenda'};
-  const today=calendarDay(new Date());
-  const lessonAt=today+'T12:00:00+03:00';
+  const today=calendarDay(new Date(),'America/Los_Angeles');
+  const lessonAt=new Date(localSlotInstant(today,720,'America/Los_Angeles')).toISOString();
   const lessons={};
   for(const [side,a] of Object.entries(accounts)){
     lessons[side]=await call('teacher/lessons',a.token,{requestId:randomUUID(),title:title[side],lessonAt,individualClassId:a.item.id,participants:[{membershipId:a.students[0].membershipId,durationMinutes:60,attendanceStatus:'Unknown'}]},201);

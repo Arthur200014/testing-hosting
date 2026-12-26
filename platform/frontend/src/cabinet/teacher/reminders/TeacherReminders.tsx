@@ -1,9 +1,10 @@
+import {localZone} from '../../shared/local-time';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Button} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import type {Reminder,ReminderApi,ReminderPage} from './reminders-api';
-const fmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
-const dayFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'long'});
+const fmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const dayFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'});
 export function TeacherReminders({api,open}:{api:ReminderApi;open:(row:Reminder)=>Promise<void>}){
  const [page,setPage]=useState<ReminderPage|null>(null),[offset,setOffset]=useState(0),[expanded,setExpanded]=useState(false),[busy,setBusy]=useState(false),[readId,setReadId]=useState<string|null>(null),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const request=useRef<AbortController|null>(null),write=useRef<AbortController|null>(null),last=useRef(0),alive=useRef(true);
@@ -45,7 +46,7 @@ export function TeacherReminders({api,open}:{api:ReminderApi;open:(row:Reminder)
   {error?<ErrorState>{error} <Button disabled={disabled} onClick={()=>void load(offset,true)}>Повторить</Button></ErrorState>:!page?<LoadingState>Проверяем напоминания…</LoadingState>:<>
    {!page.lessonReminders&&!page.overdueInvoiceReminders?<p className="tap-muted">Напоминания выключены. Их можно включить ниже.</p>:rows.length===0?<p className="tap-muted">Сейчас нет актуальных напоминаний.</p>:
     <ul className="tap-list">{(expanded?rows:rows.slice(0,3)).map(row=><li key={row.id} data-status={row.readAt?'pending':row.kind==='lesson'?'review':'late'}>
-     <div className="tap-reminder-copy"><strong>{row.kind==='lesson'?'Скоро занятие':'Просрочен счёт'}</strong><span>{row.title}</span><small>{row.kind==='lesson'?fmt.format(new Date(row.scheduledAt))+' МСК':'Срок оплаты: '+dayFmt.format(new Date(row.dueOn+'T12:00:00+03:00'))} · {row.readAt?'Прочитано':'Новое'}</small></div>
+     <div className="tap-reminder-copy"><strong>{row.kind==='lesson'?'Скоро занятие':'Просрочен счёт'}</strong><span>{row.title}</span><small>{row.kind==='lesson'?fmt.format(new Date(row.scheduledAt)):'Срок оплаты: '+dayFmt.format(new Date(row.dueOn+'T12:00:00Z'))} · {row.readAt?'Прочитано':'Новое'}</small></div>
      <div className="tap-actions"><Button disabled={disabled} onClick={()=>void open(row).catch(()=>setNotice('Не удалось открыть источник напоминания.'))}>{row.kind==='lesson'?'К занятию':'К оплатам'}</Button>{!row.readAt&&<Button disabled={disabled} aria-label={'Прочитано: '+row.title} onClick={()=>void mark(row)}>{readId===row.id?'Отмечаем…':'Прочитано'}</Button>}</div>
     </li>)}</ul>}
    {!page.financeAvailable&&page.overdueInvoiceReminders&&<small className="tap-muted">Напоминания о счетах доступны только с правом просмотра финансов.</small>}

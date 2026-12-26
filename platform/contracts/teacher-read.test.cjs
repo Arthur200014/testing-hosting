@@ -604,3 +604,16 @@ test('native homework attachment-only submit is explicit and bounded, old invali
   await student.submitHomework({assignmentId:id,submissionId:id,answer:null,attachmentIds:[id]});
   assert.deepEqual(calls[0],{submissionId:id,assignmentId:id,answer:null,attachmentIds:[id]});
 });
+
+test('bounded schedule apply projects only the declared fields and rejects malformed dates and response', async()=>{
+ const rule={id,classId:id,classKind:'individual',daysMask:1,startMinute:540,durationMinutes:60,timeZoneId:'America/New_York',isActive:true,revision:1,startsOn:'2030-03-04',endsOn:'2030-03-18'};
+ const input={requestId:id,classId:id,classKind:'individual',changes:[{repeatWeekly:true,daysMask:1,startMinute:540,durationMinutes:60,timeZoneId:rule.timeZoneId,startsOn:rule.startsOn,endsOn:rule.endsOn,ignored:'never send'}]};
+ let status=200,response={rules:[rule],createdLessonIds:[id],skippedCount:0}; const calls=[];
+ const writer=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,init)=>{calls.push([url.pathname,init.method,JSON.parse(init.body)]);return Response.json(response,{status});}});
+ assert.deepEqual(await writer.applySchedule(input),response);
+ assert.deepEqual(calls,[[ '/api/v1/teacher/schedule-rules/apply','POST',{...input,changes:[{repeatWeekly:true,daysMask:1,startMinute:540,durationMinutes:60,timeZoneId:rule.timeZoneId,startsOn:rule.startsOn,endsOn:rule.endsOn}]}]]);
+ await assert.rejects(writer.applySchedule({...input,changes:[{...input.changes[0],endsOn:'2030-02-31'}]}),TypeError);
+ status=409;await assert.rejects(writer.applySchedule(input),e=>e instanceof TasApiError&&e.status===409);
+ status=200;response={rules:[{...rule,endsOn:'bad'}],createdLessonIds:[],skippedCount:1};await assert.rejects(writer.applySchedule(input),TasContractError);
+ assert.equal(calls.length,3,'no request for malformed date and no automatic retry');
+});

@@ -1,8 +1,7 @@
+import {localZone,localDateTime,localInstant} from '../../shared/local-time';
 import type {
   TeacherLessonView, TeacherLessonParticipantView, TeacherLessonFeedbackRequest, TeacherLessonCorrectionRequest,
 } from '../../../../../contracts/teacher-read.generated';
-// @ts-expect-error Keep exact Moscow wall-clock behavior aligned with Calendar.
-import {calendarDay,calendarTime,localSlotInstant,shiftCalendarDay} from '../../../../../teacher-calendar.mjs';
 
 export const ATTENDANCE = {Present:'Присутствовал',Absent:'Отсутствовал',Unknown:'Не отмечено'} as const;
 export type KnownAttendance=keyof typeof ATTENDANCE;
@@ -33,14 +32,13 @@ type Post = (path:string,body:LessonWrite)=>Promise<unknown>;
 type CacheControl={invalidate?:(keys:string[],lesson:TeacherLessonView)=>void};
 type ControllerOptions=CacheControl&{scopeId:string;lessonId:string;read:()=>Promise<JournalRecord|null>;post:Post;initial?:JournalRecord};
 type WriteFeedback={saved:TeacherLessonView;invalidated:boolean};
-const zone='Europe/Moscow';
+
 const hex=/^[0-9a-f]{64}$/i;
 const guid=/^(?!00000000-0000-0000-0000-000000000000$)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const present=(value:string|null|undefined)=>typeof value==='string'&&value.length>0;
 const inSet=(object:object,key:string)=>Object.hasOwn(object,key);
 const time=(utc:string)=>Date.parse(utc);
-const secondsFormatter=new Intl.DateTimeFormat('en-GB',{timeZone:zone,second:'2-digit'});
-const timeLabel=new Intl.DateTimeFormat('ru-RU',{timeZone:zone,hour:'2-digit',minute:'2-digit',day:'numeric',month:'long',year:'numeric'});
+const timeLabel=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,hour:'2-digit',minute:'2-digit',day:'numeric',month:'long',year:'numeric'});
 const codeOf=(error:unknown)=>error&&typeof error==='object'&&typeof (error as {status?:unknown}).status==='number'
   ? (error as {status:number}).status:null;
 const trim=(text:string)=>text.trim()||null;
@@ -105,21 +103,10 @@ export function attendanceLabel(value:string) {
 export function memberName(record:JournalRecord,id:string) {
   return record.members.find(p=>p.membershipId===id)?.name.trim()||'Ученик';
 }
-function localDateTime(instant:string) {
-  const date=new Date(instant);
-  const second=secondsFormatter.formatToParts(date).find(p=>p.type==='second')?.value??'00';
-  return calendarDay(date,zone)+'T'+calendarTime(date,zone)+':'+second.padStart(2,'0');
-}
 function exactInstant(value:string,original:string){
-  const match=/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value);
-  if(!match)throw Error('Укажите дату и время по Москве.');
-  const [,day,hour,minute,seconds='00']=match;
-  if(!shiftCalendarDay(day,0)||Number(hour)>23||Number(minute)>59||Number(seconds)>59||day.startsWith('0000-'))
-    throw Error('Укажите допустимую дату и время по Москве.');
-  if(`${day}T${hour}:${minute}:${seconds}`===localDateTime(original))return original;
-  const instant=localSlotInstant(day,Number(hour)*60+Number(minute),zone) as number|null;
-  if(instant===null||!Number.isFinite(instant))throw Error('Выбранное местное время недоступно.');
-  return new Date(instant+Number(seconds)*1000).toISOString();
+  const normalized=value.length===16?value+':00':value;
+  if(normalized===localDateTime(original))return original;
+  return localInstant(value);
 }
 export function newCorrection(lesson:TeacherLessonView):CorrectionDraft{
   return {lessonId:lesson.id,expectedRevision:lesson.revision,localDateTime:localDateTime(lesson.lessonAt),complete:false,

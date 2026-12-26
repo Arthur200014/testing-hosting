@@ -1,3 +1,4 @@
+import {localZone} from '../shared/local-time';
 import {useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import type {
@@ -130,7 +131,7 @@ function makeNavigation(s:TeacherSnapshot,c:DimensionController,options:Dimensio
   lesson:action=>go(()=>{
    const selected=c.getSnapshot(),lesson=rows<TeacherLessonView>(selected.data,'lessons')?.find(x=>x.id===action.id);
    const from=action.classOrigin?{route:'overview' as const,feature:{kind:'class' as const,target:action.classOrigin},studentCard:null}:undefined;
-   const day=lesson?new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(lesson.lessonAt)):undefined;
+   const day=lesson?new Intl.DateTimeFormat('sv-SE',{timeZone:localZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(lesson.lessonAt)):undefined;
    return c.openLesson(action.id,day,from);
   }),
   pupil:action=>go(()=>action.classOrigin?c.openStudentFromClass(action.membershipId,action.classOrigin,action.tab??'attendance'):

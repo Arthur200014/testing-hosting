@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import type {TeacherMaterialView,NativeTaskView,TeacherClassView,TeacherGroupClassView,TeacherStudentView,TeacherLessonView,TeacherClassTopicView,TeacherClassMaterialView,TeacherLessonMaterialView,TeacherRecordingView,ProgramLookup,MixedLibraryResult,MaterialCatalogResult} from '../../../../../contracts/teacher-read.generated';
 // @ts-expect-error Existing library catalog and permission projections.
 import {libraryEntries,libraryResultsModel,libraryTargets,libraryAttachment,materialManagementAction,materialBindings,libraryFolderAction,libraryUsedBytes} from '../../../../../teacher-library.mjs';
@@ -39,7 +40,7 @@ export function validateUpload(file:File|null,title:string):{file:File;title:str
  const trimmed=title.trim();if(!trimmed||trimmed.length>250)throw Error('Введите название (до 250 символов).');
  return {file,title:trimmed};
 }
-export function recordingOptions(data:LibraryData,context?:RecordingContext|null){return (recordingLessonOptions(data) as (TeacherLessonView&{owner:{title:string}})[]).filter(l=>!context||l.id===context.lessonId).map(l=>({id:l.id,label:l.owner.title+' · '+new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'medium',timeStyle:'short'}).format(new Date(l.lessonAt))}));}
+export function recordingOptions(data:LibraryData,context?:RecordingContext|null){return (recordingLessonOptions(data) as (TeacherLessonView&{owner:{title:string}})[]).filter(l=>!context||l.id===context.lessonId).map(l=>({id:l.id,label:l.owner.title+' · '+new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,dateStyle:'medium',timeStyle:'short'}).format(new Date(l.lessonAt))}));}
 export function recordingCommand(row:TeacherRecordingView|null,d:LibraryData,values:{lessonId:string;title:string;sourceUrl:string;accessUntil:string;isAvailable:boolean},context?:RecordingContext|null):Write{
  if(context&&!recordingContext(d,context)?.canWrite)throw Error('Класс или занятие недоступны для изменений.');
  if(!recordingOptions(d,context).some(l=>l.id===values.lessonId))throw Error('Занятие или класс недоступны для изменений.');

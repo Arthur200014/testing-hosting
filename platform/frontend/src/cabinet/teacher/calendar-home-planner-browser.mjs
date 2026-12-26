@@ -54,14 +54,14 @@ try{
   releaseRoster();await plan.getByRole('alert').getByText('Не удалось загрузить список классов и учеников.').waitFor();
   await plan.getByRole('button',{name:'Повторить',exact:true}).click();
   await plan.getByText('Загружаем классы и учеников…').waitFor();releaseError();
-  await plan.getByLabel('Название',{exact:true}).waitFor();
+  await plan.getByRole('switch',{name:'Повторять еженедельно'}).waitFor();assert.equal(await plan.getByRole('switch',{name:'Повторять еженедельно'}).isChecked(),true);await plan.getByRole('button',{name:'Разовое занятие',exact:true}).click();await plan.getByLabel('Название',{exact:true}).waitFor();
   assert.equal(await plan.getByLabel('Дата',{exact:true}).inputValue(),fixture.tomorrow,'home day selection must not reset');
   await plan.getByLabel('Название',{exact:true}).fill(title);
   await page.keyboard.press('Escape');
   await backOnHome(before);assert.equal(writes.length,0);
   if(width===1440){
    // Synthetic receipt only: no production changes and no claim of persistence.
-   await open.click();await plan.getByLabel('Название',{exact:true}).fill(title);
+   await open.click();await plan.getByRole('button',{name:'Разовое занятие',exact:true}).click();await plan.getByLabel('Название',{exact:true}).fill(title);
    await plan.getByRole('checkbox',{name:/Fixture Pupil/}).check();
    await plan.getByRole('button',{name:'Запланировать',exact:true}).click();
    await page.getByText('Занятие запланировано.',{exact:true}).waitFor();

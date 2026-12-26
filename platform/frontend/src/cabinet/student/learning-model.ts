@@ -1,3 +1,4 @@
+import {localDay} from '../shared/local-time';
 export const MOSCOW='Europe/Moscow';
 const dayPattern=/^\d{4}-\d{2}-\d{2}$/;
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -25,10 +26,13 @@ export type ProgressSource={items:ProgressEntry[];hasMore:boolean};
 export type ProgressView={from:string;toExclusive:string;sources:Record<ProgressKey,ProgressSource>};
 function integer(value:unknown):number|null{if(value===null)return null;if(typeof value!=='number'||!Number.isSafeInteger(value))return invalid();return value;}
 function nullableBoolean(value:unknown):boolean|null{return value===null?null:typeof value==='boolean'?value:invalid();}
-export function entryDay(row:ProgressEntry){return row.date??moscowDay(new Date(row.completedAt!));}
+// The API's reporting window remains based on canonical Moscow dates.
+function reportEntryDay(row:ProgressEntry){return row.date??moscowDay(new Date(row.completedAt!));}
+// Historical dates stay exact; absolute completion timestamps use the viewer's day.
+export function entryDay(row:ProgressEntry){return row.date??localDay(new Date(row.completedAt!));}
 export function readProgress(value:unknown,path:string):ProgressView{const x=object(value),query=new URLSearchParams(path.split('?')[1]);if(!isDay(x.from)||!isDay(x.toExclusive)||x.from!==query.get('from')||x.toExclusive!==query.get('to')||x.timeZone!==MOSCOW||x.limitPerSource!==100)return invalid();
  const sources={} as Record<ProgressKey,ProgressSource>;
- for(const key of progressKeys){const s=object(x[key]);if(typeof s.hasMore!=='boolean'||!Array.isArray(s.items)||s.items.length>100)return invalid();const seen=new Set<string>();const items=s.items.map(value=>{const r=object(value);if(!isId(r.id)||seen.has(r.id)||typeof r.title!=='string'||!(r.date===null||isDay(r.date))||!(r.completedAt===null||isInstant(r.completedAt))||r.date===null&&r.completedAt===null)return invalid();seen.add(r.id);const row:ProgressEntry={id:r.id,title:r.title,taskNumber:integer(r.taskNumber),date:r.date,completedAt:r.completedAt,scorePercent:integer(r.scorePercent),rawScore:integer(r.rawScore),maxScore:integer(r.maxScore),secondaryScore:integer(r.secondaryScore),gradeMark:integer(r.gradeMark),answered:nullableBoolean(r.answered),isCorrect:nullableBoolean(r.isCorrect)};if(entryDay(row)<String(x.from)||entryDay(row)>=String(x.toExclusive))return invalid();return row;});sources[key]={items,hasMore:s.hasMore};}
+ for(const key of progressKeys){const s=object(x[key]);if(typeof s.hasMore!=='boolean'||!Array.isArray(s.items)||s.items.length>100)return invalid();const seen=new Set<string>();const items=s.items.map(value=>{const r=object(value);if(!isId(r.id)||seen.has(r.id)||typeof r.title!=='string'||!(r.date===null||isDay(r.date))||!(r.completedAt===null||isInstant(r.completedAt))||r.date===null&&r.completedAt===null)return invalid();seen.add(r.id);const row:ProgressEntry={id:r.id,title:r.title,taskNumber:integer(r.taskNumber),date:r.date,completedAt:r.completedAt,scorePercent:integer(r.scorePercent),rawScore:integer(r.rawScore),maxScore:integer(r.maxScore),secondaryScore:integer(r.secondaryScore),gradeMark:integer(r.gradeMark),answered:nullableBoolean(r.answered),isCorrect:nullableBoolean(r.isCorrect)};if(reportEntryDay(row)<String(x.from)||reportEntryDay(row)>=String(x.toExclusive))return invalid();return row;});sources[key]={items,hasMore:s.hasMore};}
  return {from:x.from,toExclusive:x.toExclusive,sources};
 }
 export const percent=(row:ProgressEntry)=>row.scorePercent!=null&&row.scorePercent>=0&&row.scorePercent<=100?row.scorePercent:null;

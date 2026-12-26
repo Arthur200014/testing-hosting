@@ -1,38 +1,18 @@
 /* Internal class-detail selectors; semantic DOM classes remain for compatibility. */
-.tcR{font:400 14px/1.45 var(--tas-font);color:var(--tas-ink);min-width:0}
-.tcR *{box-sizing:border-box}
-.tcD :is(h1,h2,h3,h4,p){margin:0}
-.tcD :is(h1,h2){font-family:var(--tas-font-heading,var(--tas-font));line-height:1.13}
+.tcD :is(h1,h2){line-height:1.13}
 .tcD h1{font-size:clamp(24px,3vw,34px);overflow-wrap:anywhere;letter-spacing:-.03em}
 .tcD h2{font-size:clamp(21px,2.7vw,28px)}
-.tcD :is(button,input,select,textarea,summary),.tcJ .tcF :is(button,input,select,textarea){
-  color:inherit;background:var(--tas-field);border:1px solid var(--tas-line);
-  border-radius:var(--tas-radius-control);min-height:var(--tas-target);min-width:0;padding:8px 13px;font:inherit;
-}
 .tcD :is(button,summary){cursor:pointer}
-.tcR button:disabled{opacity:.55;cursor:default}
-.tcR :is(button,input,select,textarea,summary,a):focus-visible{
- outline:2px solid var(--tas-focus);outline-offset:3px
-}
-.tcR button:hover:not(:disabled){background:var(--tas-field-hover)}
-.tcD .tcB,.tcJ button.tcB{
- background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent;font-weight:700
-}
-.tcR .tcB:hover:not(:disabled){
- background:var(--tas-primary-active,var(--tas-primary));color:var(--tas-primary-ink)
-}
+:is(.tcH,.tcP,.tcG,.tcE)>button,.tcBk,.tcF button{justify-self:start}
 .tcD{display:grid;gap:15px;width:100%;align-content:start}
 .tcH,.tcP{
   display:grid;gap:12px;padding:clamp(14px,2.4vw,28px);min-width:0;border:1px solid var(--tas-surface-edge);
   border-radius:var(--tas-radius-panel);background-color:var(--tas-surface);background-image:var(--tas-surface-texture)
 }
-:is(.tcH,.tcP)>button{justify-self:start}
 :is(.tcH,.tcP) p{color:var(--tas-muted)}
-.tcBk{justify-self:start}
 .tcH{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:16px}
 .tcI{min-width:0;display:flex;gap:10px;align-items:center}
-.tcDe{overflow-wrap:anywhere;white-space:pre-wrap}
-.tcX,.tcRw,.tcT{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.tcX,.tcRw,.tcT,.tcNo{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .tcX{justify-content:flex-end;align-items:flex-start}
 .tcM{position:relative}
 .tcM summary{list-style:none}
@@ -42,7 +22,7 @@
  background:var(--tas-selected);border-color:var(--tas-line);font-weight:700
 }
 .tcP>header{display:flex;align-items:start;justify-content:space-between;gap:9px}
-.tcL{display:grid;list-style:none;padding:0;margin:0}
+.tcL,.tcW{display:grid;list-style:none;padding:0;margin:0}
 .tcL li{
  display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;padding:6px 0;
  border-bottom:1px solid var(--tas-line);overflow-wrap:anywhere
@@ -55,29 +35,25 @@
  font-style:normal;font-weight:700;background:var(--tas-selected)
 }
 .tcD button.tcTx{border:0;background:transparent;text-align:left;padding:0;color:var(--tas-accent);font-weight:700}
-.tcLg{white-space:pre-wrap;overflow-wrap:anywhere}
+.tcLg,.tcDe{white-space:pre-wrap;overflow-wrap:anywhere}
 .tcG{border-top:1px solid var(--tas-line);padding-top:12px;display:grid;gap:12px}
-.tcG>button{justify-self:start}
-.tcNo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.tcNo{justify-content:space-between}
 .tcLi{display:inline-flex;align-items:center;min-height:var(--tas-target);color:var(--tas-accent);text-decoration:none;padding:4px 8px;white-space:nowrap}
-.tcF,.tcF fieldset{margin:0;padding:0;border:0;display:grid;gap:10px;min-inline-size:0}
+.tcF,.tcF fieldset,.tcIn{margin:0;padding:0;border:0;display:grid;gap:10px;min-inline-size:0}
 .tcF legend{font-weight:700;margin-bottom:8px}
 .tcF :is(input,select,textarea){width:100%;max-width:100%}
-.tcF button{justify-self:start}
-.tcCl{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:7px}
 .tcO{display:grid;gap:14px;}
 .tcO .tcP{padding:16px;align-content:start}
 .tcO :is(h3,h4){font:700 1.2em/1.2 var(--tas-font)}
-.tcTz{color:var(--tas-muted)}
-.tcW{display:flex;flex-wrap:wrap;gap:6px 12px;list-style:none;padding:0;margin:0}
+.tcW{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
 .tcW li,.tcE,.tcA{border:1px solid var(--tas-line);border-radius:var(--tas-radius-control)}
-.tcW li{padding:3px 8px;background:var(--tas-lesson-surface);color:var(--tas-lesson-accent)}
-.tcW span{margin-inline-start:.5em}
+.tcW li{display:grid;gap:4px;padding:10px;background:var(--tas-lesson-surface);color:var(--tas-lesson-accent)}
+.tcW time{font-size:1.28em;font-weight:700;color:var(--tas-ink)}
+.tcW small{display:block;color:var(--tas-muted)}
 .tcR .tcIc{width:44px;padding:0;display:grid;place-items:center}
 .tcE{display:grid;gap:8px;padding:12px}
 .tcE>header,.tcBr{display:flex;align-items:center;justify-content:space-between}
-.tcE>button{justify-self:start}
-.tcIn{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
+.tcIn{gap:8px}
 .tcK{align-items:end}
 .tcK label{display:grid}
 .tcN{display:flex;align-content:center}
@@ -87,8 +63,8 @@
 .tcA{display:grid;place-items:center;padding:10px;min-width:66px;background:var(--tas-selected);color:var(--tas-tone-accent)}
 .tcA strong{font-size:2em}
 .tcS h3{color:var(--tas-tone-accent)}
+.tcQ{align-self:start}
 .tcQ button{width:100%;font-weight:600;padding:0;background:transparent;border:0;text-align:left}
-.tcQ li>button:first-child{flex:1}.tcQ li>button+button{width:auto;padding:6px;border:1px solid var(--tas-line)}
 .tcQ button span{display:flex;color:inherit}
 .tcQ i{background:var(--tas-tone-surface);color:var(--tas-tone-accent)}
 .tcZ summary{background:var(--tas-surface-soft)}

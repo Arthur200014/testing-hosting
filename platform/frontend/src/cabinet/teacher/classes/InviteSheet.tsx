@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {TasSelect} from '../../shared/TasSelect';
 import {useEffect,useRef,useState} from 'react';
 import {Sheet} from './Sheet.js';
@@ -10,7 +11,7 @@ function inviteAddress(value:InviteResult,now=Date.now()) {
   url.hash='invite='+value.code;
   return url.href;
 }
-const expiryFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+const expiryFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 export function InviteSheet({item,commands,data,membershipId,onClose,onChanged}:
  {item:ClassCard;commands:ClassCommands;data:ClassesData;membershipId?:string;onClose:()=>void;onChanged:()=>void}) {
   const request=useRef(false), alive=useRef(false), input=useRef<HTMLInputElement>(null), revision=useRef(item.target?.revision);
@@ -54,7 +55,7 @@ export function InviteSheet({item,commands,data,membershipId,onClose,onChanged}:
       <option value="">Выберите программу</option>{data.programs.map(p=><option key={p.id} value={p.id}>{p.displayName}</option>)}
     </TasSelect></label>:null}
     {invite&&address?<><label>Ссылка для ученика<input ref={input} value={address} readOnly autoComplete="off" spellCheck={false}/></label>
-      <p className="tas-class-muted">Действует до {expiryFmt.format(Date.parse(invite.expiresAt))} МСК.</p>
+      <p className="tas-class-muted">Действует до {expiryFmt.format(Date.parse(invite.expiresAt))}.</p>
       <button type="button" onClick={()=>void copy()}>Скопировать ссылку</button></>:null}
     {error?<p role="alert" className="tas-class-error">{error}</p>:null}
     {note?<p role="status">{note}</p>:null}

@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {FormHeading} from '../../shared/FormPresentation';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
@@ -8,7 +9,7 @@ import type {TeacherProfileHost} from '../profile/contracts';
 
 const countFmt=new Intl.NumberFormat('ru-RU');
 const decimalFmt=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
-const timeFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',dateStyle:'medium',timeStyle:'short'});
+const timeFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,dateStyle:'medium',timeStyle:'short'});
 const count=(n:number)=>countFmt.format(n);
 const size=(n:number)=>n===0?'0 Б':n<1024?count(n)+' Б':n<1024*1024?decimalFmt.format(n/1024)+' КБ':decimalFmt.format(n/(1024*1024))+' МБ';
 type Feature='homework'|'studio';
@@ -112,7 +113,7 @@ export function WorkspaceUsage({host,onBusy}:{host:TeacherProfileHost;onBusy:(bu
  if(host.role!=='owner')return null;
  const blocked=busy||loading||pending!==null;
  return <div data-tas-workspace-usage style={{display:'grid',gap:14,minWidth:0}}>
-  <div className="tap-actions"><Button disabled={busy||loading} onClick={()=>void refresh()}>{loading?'Обновляем…':'Обновить использование'}</Button>{usage&&<small className="tap-muted">Данные на {timeFmt.format(new Date(usage.asOf))} МСК</small>}</div>
+  <div className="tap-actions"><Button disabled={busy||loading} onClick={()=>void refresh()}>{loading?'Обновляем…':'Обновить использование'}</Button>{usage&&<small className="tap-muted">Данные на {timeFmt.format(new Date(usage.asOf))}</small>}</div>
   <Panel title="Управление локальными функциями">
    {controlError?<ErrorState>{controlError}</ErrorState>:!controls?<LoadingState>Загружаем настройки…</LoadingState>:<>
     {!controls.localAvailable&&<p className="tap-muted">Локальный помощник выключен на сервере. Настройки владельца сохраняются, но сами по себе не подключают провайдера.</p>}
@@ -124,7 +125,7 @@ export function WorkspaceUsage({host,onBusy}:{host:TeacherProfileHost;onBusy:(bu
      </div>;
     })}</div>
     <p className="tap-muted">Уже созданное содержимое и результаты сохраняются. Настройки применяются ко всему рабочему пространству.</p>
-    <details><summary>История изменений</summary>{controls.recent.length?<ul style={{display:'grid',gap:10,paddingInlineStart:20}}>{controls.recent.map(event=><li key={event.revision}><strong>{timeFmt.format(new Date(event.changedAt))} МСК</strong><br/><small>Проверка: {event.homeworkEnabled?'разрешена':'приостановлена'} · Уроки: {event.studioEnabled?'разрешены':'приостановлены'}</small><br/><small>Отменено проверок: {count(event.cancelledHomework)} · Отменено созданий: {count(event.cancelledStudio)}</small></li>)}</ul>:<p>Настройки пока не менялись.</p>}</details>
+    <details><summary>История изменений</summary>{controls.recent.length?<ul style={{display:'grid',gap:10,paddingInlineStart:20}}>{controls.recent.map(event=><li key={event.revision}><strong>{timeFmt.format(new Date(event.changedAt))}</strong><br/><small>Проверка: {event.homeworkEnabled?'разрешена':'приостановлена'} · Уроки: {event.studioEnabled?'разрешены':'приостановлены'}</small><br/><small>Отменено проверок: {count(event.cancelledHomework)} · Отменено созданий: {count(event.cancelledStudio)}</small></li>)}</ul>:<p>Настройки пока не менялись.</p>}</details>
    </>}
    {pending&&<Button disabled={busy||loading} onClick={()=>void apply(pending)}>Повторить изменение</Button>}
    {notice&&<p role="status">{notice}</p>}

@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Button} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
@@ -25,7 +26,7 @@ export function generationSpec(template:GenerationTemplate,title:string,fields:F
 type Pending={operationId:string;spec:GenerationSpec};
 type Page={items:GenerationStatus[];nextOffset:number|null};
 const labels={queued:'В очереди',running:'Создаём урок',ready:'Готов к просмотру',failed:'Создание не удалось',cancelled:'Отменён'} as const;
-const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const active=(value:GenerationStatus|null)=>value?.state==='queued'||value?.state==='running';
 function TemplateFields({template,value,onChange}:{template:GenerationTemplate;value:Fields;onChange:(value:Fields)=>void}){
  const num=(key:'width'|'height'|'depth'|'side'|'radius',label:string,min=1,max=20,step=1)=><label>{label}<input required type="number" step={step} min={min} max={max} value={value[key]} onChange={e=>onChange({...value,[key]:e.target.value})}/></label>;

@@ -132,7 +132,8 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherUpdateClassRequest),typeof(TeacherUpdateGroupRequest)];
         Type[] scheduleMutationDtos = [typeof(TeacherScheduleRuleCreateRequest),typeof(TeacherScheduleRuleUpdateRequest),
             typeof(TeacherClassRevisionRequest),typeof(TeacherPeriodCandidate),typeof(TeacherPeriodPreviewRequest),
-            typeof(TeacherPeriodPlanRequest),typeof(TeacherPeriodPlanResponse)];
+            typeof(TeacherPeriodPlanRequest),typeof(TeacherPeriodPlanResponse),typeof(TeacherScheduleApplyRequest),
+            typeof(TeacherScheduleApplyChange),typeof(TeacherScheduleApplyResponse)];
         Type[] curriculumMutationDtos = [typeof(TeacherClassTopicCreateRequest),typeof(TeacherTopicMoveRequest),
             typeof(TeacherTopicCompletionRequest),typeof(TeacherLessonTopicRequest)];
         Type[] libraryMutationDtos = [typeof(CreateLibraryFolderRequest),typeof(RenameLibraryFolderRequest),
@@ -150,7 +151,12 @@ public sealed partial class TeacherSessionTests
             var props=schema.GetProperty("properties");
             var properties=dto.GetProperties();
             Assert.Equal(properties.Select(x=>JsonNamingPolicy.CamelCase.ConvertName(x.Name)).Order(),props.EnumerateObject().Select(x=>x.Name).Order());
-            Assert.Equal(props.EnumerateObject().Select(x=>x.Name).Order(),schema.GetProperty("required").EnumerateArray().Select(x=>x.GetString()!).Order());
+            // The new nullable recurrence bounds are additive, optional on the
+            // wire for compatibility with older readers/fixtures. Current HTTP
+            // responses are still checked against every declared property.
+            var required=props.EnumerateObject().Select(x=>x.Name);
+            if(dto==typeof(TeacherScheduleRuleView))required=required.Where(x=>x is not ("startsOn" or "endsOn"));
+            Assert.Equal(required.Order(),schema.GetProperty("required").EnumerateArray().Select(x=>x.GetString()!).Order());
             foreach(var prop in properties)
             {
                 var field=props.GetProperty(JsonNamingPolicy.CamelCase.ConvertName(prop.Name));

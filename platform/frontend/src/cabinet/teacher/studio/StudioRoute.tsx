@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {BackButton} from '../../shared/BackButton';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
@@ -24,7 +25,7 @@ import {studioSessionId} from '../../shared/studio/location';
 type ReadState<T>={status:'loading'}|{status:'ready';value:T}|{status:'error';message:string};
 type Draft={id:string;document:StudioDocument;draftRevision:number;latestVersion:number|null};
 type Selected={kind:'new';draft:Draft}|{kind:'saved';id:string};
-const moscowDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const moscowDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const id=()=>crypto.randomUUID();
 
 function StudioDialog({title,children,onClose,busy=false}:{title:string;children:ReactNode;onClose:()=>void;busy?:boolean}){

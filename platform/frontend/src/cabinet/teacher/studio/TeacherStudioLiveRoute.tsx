@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {FormHeading} from '../../shared/FormPresentation';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
@@ -23,7 +24,7 @@ export function StudioStudentLink({roomId}:{roomId:string}){
   {status&&<p role="status">{status}</p>}
  </section>;
 }
-const dateLabel=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const dateLabel=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 function EndStudioDialog({busy,error,onCancel,onConfirm}:{busy:boolean;error:string;onCancel:()=>void;onConfirm:()=>void}){
  const ref=useRef<HTMLDialogElement>(null),title=useId();useNativeDialog(ref);
  return <dialog ref={ref} aria-labelledby={title} className="tas-lib-dialog tas-studio-dialog tas-scroll-region"

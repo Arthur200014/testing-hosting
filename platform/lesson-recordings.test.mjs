@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {safeRecordingSource,recordingWriteAction,recordingLessonOptions,renderRecordingLibrary,renderStudentRecordings,recordingSourceLink} from './lesson-recordings.mjs';
+import {safeRecordingSource,recordingWriteAction,recordingLessonOptions,renderRecordingLibrary,renderStudentRecordings,recordingSourceLink,recordingLocalInstant,recordingLocalValue} from './lesson-recordings.mjs';
 const safe=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-test('recordings accept only credential-free HTTPS sources and convert explicit Moscow expiry',()=>{
+test('recordings accept only credential-free HTTPS sources and convert viewer-local expiry',()=>{
  for(const url of ['javascript:alert(1)','http://example.org/x','https://user:pass@example.org','https://127.0.0.1/x','https://localhost/x','https://a.local./x','https://example.org:8443/x']) assert.equal(safeRecordingSource(url),null,url);
  const action=recordingWriteAction({id:'r'},{title:' Record ',sourceUrl:'https://example.org/video',lessonId:'lesson',revision:'2',accessUntil:'2026-11-17T13:20',isAvailable:false});
- assert.deepEqual(action,{path:'recordings/r/edit',body:{lessonId:'lesson',title:'Record',sourceUrl:'https://example.org/video',expectedRevision:2,accessUntil:'2026-11-17T10:20:00.000Z',isAvailable:false},keys:['recordings']});
+ assert.deepEqual(action,{path:'recordings/r/edit',body:{lessonId:'lesson',title:'Record',sourceUrl:'https://example.org/video',expectedRevision:2,accessUntil:new Date('2026-11-17T13:20').toISOString(),isAvailable:false},keys:['recordings']});
  assert.equal(recordingWriteAction(null,{title:'Record',sourceUrl:'https://example.org/video',lessonId:'lesson'}).body.accessUntil,null);
  assert.throws(()=>recordingWriteAction({id:'r'},{title:'Record',sourceUrl:'https://example.org/video',lessonId:'lesson'}));
 });
@@ -43,4 +43,16 @@ test('lesson recording navigation isolates exact class and lesson, locks editor 
  data.classes[0].isArchived=true;assert.throws(()=>beginLessonRecordings(data,preferences,{id:'c',kind:'individual'},'a','new'));
  assert.equal(resolveRecordingContext(data,ctx.recordingContext).canWrite,false);
  const archived=renderLessonRecordings(data.lessons[0],{id:'c',kind:'individual'},data,safe);assert.doesNotMatch(archived,/data-lesson-recording-new|data-lesson-recording-edit/);assert.match(archived,/data-recording-open/);
+});
+
+test('expiry round trip rejects invalid date and preserves saved offset-fold instant',()=>{
+ assert.equal(recordingLocalInstant('2026-02-31T12:00'),null);
+ assert.equal(recordingLocalInstant('2026-11-17T13:20+03:00'),null);
+ const previous='2026-11-01T06:30:45.123Z';
+ assert.equal(recordingLocalInstant(recordingLocalValue(previous),previous),previous);
+ if(Intl.DateTimeFormat().resolvedOptions().timeZone==='America/New_York') {
+   assert.equal(recordingLocalInstant('2026-03-08T02:30'),null);
+   assert.equal(recordingLocalInstant('2026-11-01T01:30'),'2026-11-01T05:30:00.000Z');
+   assert.equal(recordingLocalInstant('2026-11-01T01:30',previous),previous);
+ }
 });

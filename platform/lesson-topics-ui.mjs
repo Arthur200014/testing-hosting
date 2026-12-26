@@ -7,7 +7,7 @@ export function lessonBelongsToClass(lesson, item) {
 export function lessonCaption(lesson) {
   const timestamp = Date.parse(lesson.lessonAt);
   const date = Number.isFinite(timestamp) ? new Intl.DateTimeFormat('ru-RU', {
-    timeZone: 'Europe/Moscow', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+    day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
   }).format(new Date(timestamp)) : 'Дата не указана';
   return (lesson.title || 'Занятие') + ' · ' + date;
 }

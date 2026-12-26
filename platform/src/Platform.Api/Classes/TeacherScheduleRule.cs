@@ -18,6 +18,8 @@ public sealed class TeacherScheduleRule
     public int StartMinute { get; set; }
     public int DurationMinutes { get; set; }
     public required string TimeZoneId { get; set; }
+    public DateOnly? StartsOn { get; set; }
+    public DateOnly? EndsOn { get; set; }
     public bool IsActive { get; set; } = true;
     public int Revision { get; set; } = 1;
     public DateTimeOffset CreatedAt { get; set; }
@@ -25,7 +27,8 @@ public sealed class TeacherScheduleRule
 
 public sealed record TeacherScheduleRuleView(
     Guid Id, Guid ClassId, string ClassKind, int DaysMask, int StartMinute,
-    int DurationMinutes, string TimeZoneId, bool IsActive, int Revision);
+    int DurationMinutes, string TimeZoneId, bool IsActive, int Revision,
+    DateOnly? StartsOn = null, DateOnly? EndsOn = null);
 
 public sealed record TeacherScheduleRuleCreateRequest(
     Guid RequestId, Guid ClassId, string? ClassKind, int DaysMask, int StartMinute,
@@ -45,11 +48,11 @@ public sealed class TeacherScheduleRuleService(PlatformDbContext db, TimeProvide
     private IQueryable<TeacherScheduleRule> Scoped(Guid workspaceId) =>
         db.TeacherScheduleRules.Where(x => x.WorkspaceId == workspaceId);
 
-    private static TeacherScheduleRuleView View(TeacherScheduleRule item) => new(
+    internal static TeacherScheduleRuleView View(TeacherScheduleRule item) => new(
         item.Id, item.IndividualClassId ?? item.GroupClassId!.Value,
         item.IndividualClassId.HasValue ? "individual" : "group",
         item.DaysMask, item.StartMinute, item.DurationMinutes,
-        item.TimeZoneId, item.IsActive, item.Revision);
+        item.TimeZoneId, item.IsActive, item.Revision, item.StartsOn, item.EndsOn);
 
     public Task<List<TeacherScheduleRuleView>> ListAsync(Guid workspaceId, CancellationToken ct) =>
         Scoped(workspaceId).AsNoTracking()
@@ -59,7 +62,7 @@ public sealed class TeacherScheduleRuleService(PlatformDbContext db, TimeProvide
                 x.Id, x.IndividualClassId ?? x.GroupClassId!.Value,
                 x.IndividualClassId.HasValue ? "individual" : "group",
                 x.DaysMask, x.StartMinute, x.DurationMinutes,
-                x.TimeZoneId, x.IsActive, x.Revision)).ToListAsync(ct);
+                x.TimeZoneId, x.IsActive, x.Revision, x.StartsOn, x.EndsOn)).ToListAsync(ct);
 
     private static Dictionary<string, string[]> Validate(
         int daysMask, int startMinute, int durationMinutes, string? timezone)
@@ -172,6 +175,10 @@ public sealed class TeacherScheduleRuleService(PlatformDbContext db, TimeProvide
             var rule = await Scoped(workspaceId).SingleOrDefaultAsync(x => x.Id == ruleId, ct);
             if (rule is null) return new(TeacherScheduleRuleStatus.NotFound);
             if (rule.Revision != request.ExpectedRevision)
+                return new(TeacherScheduleRuleStatus.Conflict);
+            // Bounded schedules already materialized lesson rows; only the
+            // atomic apply command may change their recurrence definition.
+            if (rule.StartsOn.HasValue || rule.EndsOn.HasValue)
                 return new(TeacherScheduleRuleStatus.Conflict);
             var kind = rule.IndividualClassId.HasValue ? "individual" : "group";
             var classId = rule.IndividualClassId ?? rule.GroupClassId!.Value;

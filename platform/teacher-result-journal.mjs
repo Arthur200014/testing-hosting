@@ -14,7 +14,7 @@ export function journalRows(d,student=''){
  const unique=new Map();for(const x of (d.practiceResults?.rows||[]).filter(match)){const key=[x.sessionId,x.roundId,x.membershipId].join(':');if(unique.has(key))continue;unique.set(key,{kind:'practice',source:'Интерактивная практика',title:'Кухня формул · планиметрия',when:x.sessionCreatedAt,datePrefix:'Начало сессии: ',score:finitePercent(x.percent),answeredCount:x.answeredCount,correctCount:x.correctCount,detail:'С первого раза '+x.correctCount+'/'+x.answeredCount+' · освоено '+x.completedCount+' · ответов '+x.attemptCount,membershipId:x.membershipId,taskNumber:17});}
  return [...legacy,...unique.values()].sort((a,b)=>timestamp(b.when)-timestamp(a.when));
 }
-const fmt=v=>timestamp(v)?new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'2-digit',month:'short',year:'numeric'}).format(new Date(v)):'Дата не указана';
+const fmt=v=>timestamp(v)?new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'short',year:'numeric'}).format(new Date(v)):'Дата не указана';
 export function resultJournalModel(d,filters,pages={}){
  const all=journalRows(d,filters.student),rows=all.filter(x=>filters.kind==='all'||filters.kind===x.kind),students=d.students||[],tests=all.filter(x=>x.kind==='test'),mocks=all.filter(x=>x.kind==='mock'),scored=tests.filter(x=>x.score!=null),latest=scored[0];
  const practice=all.filter(x=>x.kind==='practice'),practiceReady=d.practiceResults?.enabled===true,practiceAnswered=practice.reduce((sum,x)=>sum+x.answeredCount,0),practiceCorrect=practice.reduce((sum,x)=>sum+x.correctCount,0);

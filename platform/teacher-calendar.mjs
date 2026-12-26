@@ -1,5 +1,5 @@
 // Calendar projections are read-only: rule occurrences never become Lessons.
-export const calendarZone = 'Europe/Moscow';
+export const calendarZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 const formatters = new Map();
 function parts(value, zone) {
   if (!formatters.has(zone)) formatters.set(zone, new Intl.DateTimeFormat('en-CA', {
@@ -24,7 +24,8 @@ export function calendarTime(value, zone = calendarZone) {
 }
 // Probe the offsets on both sides of a transition and verify the local time.
 // A DST gap has no occurrence; a repeated time uses its first occurrence once.
-export function localSlotInstant(day, minute, zone) {
+export function localSlotCandidates(day, minute, zone = calendarZone) {
+  if (!shiftCalendarDay(day,0)||!Number.isInteger(minute)||minute<0||minute>=1440) return [];
   const wall = Date.parse(day + 'T00:00:00Z') + minute * 60000;
   const matches = [];
   for (const offset of [-36, 0, 36]) {
@@ -36,7 +37,19 @@ export function localSlotInstant(day, minute, zone) {
     if (`${actual.year}-${actual.month}-${actual.day}` === day &&
         Number(actual.hour) * 60 + Number(actual.minute) === minute) matches.push(candidate);
   }
-  return matches.length ? Math.min(...matches) : null;
+  return [...new Set(matches)].sort((a,b)=>a-b);
+}
+export function localSlotInstant(day, minute, zone = calendarZone) {
+  return localSlotCandidates(day,minute,zone)[0]??null;
+}
+// Midnight can be skipped during a zone transition. A date boundary is the
+// first instant whose local calendar date is at least the requested date.
+export function calendarBoundary(day,zone=calendarZone){
+  const exact=localSlotInstant(day,0,zone);if(exact!==null)return exact;
+  if(!shiftCalendarDay(day,0))return null;
+  let low=Date.parse(day+'T00:00:00Z')-36*3600000,high=low+72*3600000;
+  while(high-low>1){const mid=Math.floor((low+high)/2);if(calendarDay(mid,zone)<day)low=mid;else high=mid;}
+  return high;
 }
 // One projection per view render: resolve source rows once and share dates
 // between the grid, day summary and mini-calendar. Do not retain it across renders.
@@ -59,7 +72,7 @@ export function createCalendarProjection(lessons, rules, classes, zone = calenda
   }
   const active = [];
   for (const rule of rules) {
-    if (!rule.isActive) continue;
+    if (!rule.isActive || (rule.startsOn && rule.endsOn)) continue; // finite applied schedules have real materialized lessons
     const item = eligibleClassesByKind.get(rule.classKind)?.get(rule.classId);
     if (item) active.push({rule, item, slots:new Map()});
   }
@@ -67,8 +80,9 @@ export function createCalendarProjection(lessons, rules, classes, zone = calenda
   return day => {
     if (days.has(day)) return days.get(day);
     if (!shiftCalendarDay(day, 0)) return [];
-    const start = localSlotInstant(day, 0, zone);
-    const end = localSlotInstant(shiftCalendarDay(day, 1), 0, zone);
+    const start = calendarBoundary(day,zone);
+    const end = calendarBoundary(shiftCalendarDay(day, 1),zone);
+    if(start===null||end===null||end<=start)return [];
     const entries = [];
     const include = entry => {
       if (entry.start < end && entry.end > start) entries.push({...entry, visibleStart: Math.max(entry.start, start)});
@@ -83,7 +97,9 @@ export function createCalendarProjection(lessons, rules, classes, zone = calenda
         if (!(rule.daysMask & (1 << ((weekday + 6) % 7)))) continue;
         if (!slots.has(localDay)) slots.set(localDay, localSlotInstant(localDay, rule.startMinute, rule.timeZoneId));
         const at = slots.get(localDay);
-        if (at !== null) include({kind:'rule', id:rule.id, rule, item, start:at, end:at + rule.durationMinutes * 60000});
+        if (at !== null && !saved.some(row=>row.start===at &&
+          (rule.classKind==='group'?row.lesson.groupClassId:row.lesson.individualClassId)===rule.classId))
+          include({kind:'rule', id:rule.id, rule, item, start:at, end:at + rule.durationMinutes * 60000});
       }
     }
     entries.sort((a,b) => a.visibleStart-b.visibleStart || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
@@ -146,12 +162,12 @@ export function referenceMonthDays(day){const days=calendarMonthDays(day);if(!da
 // Place actual durations on the time axis, clipping overnight occurrences to the visible day.
 // Independent overlapping entries occupy lanes and keep separate actions.
 export function calendarWeekLayout(day,entries,zone=calendarZone){
-  const start=localSlotInstant(day,0,zone),end=localSlotInstant(shiftCalendarDay(day,1),0,zone);if(start===null||end===null)return [];
+  const start=calendarBoundary(day,zone),end=calendarBoundary(shiftCalendarDay(day,1),zone);if(start===null||end===null)return [];
   const minutes=at=>{const [h,m]=calendarTime(at,zone).split(':').map(Number);return h*60+m;};
   const laneEnds=[];const rows=[];
   for(const entry of [...entries].sort((a,b)=>a.visibleStart-b.visibleStart||a.end-b.end)){
     const from=Math.max(start,entry.start),to=Math.min(end,entry.end);if(to<=from)continue;
-    const first=from===start?0:minutes(from),last=to===end?1440:minutes(to);const duration=Math.max(15,last-first);
+    const first=minutes(from),last=to===end?1440:minutes(to);const duration=Math.max(15,last>first?last-first:(to-from)/60000);
     let lane=laneEnds.findIndex(t=>t<=from);if(lane<0)lane=laneEnds.length;laneEnds[lane]=to;
     rows.push({...entry,hour:Math.floor(first/60),offset:first%60/60*100,hours:duration/60,lane});
   }
@@ -168,13 +184,13 @@ export function calendarMonthReadKey(day) {
 export function calendarReadBounds(key) {
   const match=/^calendarLessons:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(key);
   if(!match || !shiftCalendarDay(match[1],0) || !shiftCalendarDay(match[2],0)) throw new Error('Invalid calendar range');
-  const from=localSlotInstant(match[1],0,calendarZone), to=localSlotInstant(match[2],0,calendarZone);
+  const from=calendarBoundary(match[1]), to=calendarBoundary(match[2]);
   if(from===null || to===null || to<=from || to-from>93*86400000) throw new Error('Invalid calendar range');
   return {from,to};
 }
 export function calendarReadKeys(day,miniDay=day,today=calendarDay()) {
   const keys=[...new Set([calendarMonthReadKey(day),calendarMonthReadKey(miniDay||day)])];
-  const now=localSlotInstant(today,0,calendarZone), tomorrow=localSlotInstant(shiftCalendarDay(today,2),0,calendarZone);
+  const now=calendarBoundary(today), tomorrow=calendarBoundary(shiftCalendarDay(today,2));
   if(!keys.some(key=>{const b=calendarReadBounds(key);return b.from<=now && b.to>=tomorrow;}))
     keys.push('calendarLessons:'+today+':'+shiftCalendarDay(today,2));
   return keys;
@@ -192,7 +208,7 @@ export function calendarReadRows(state,keys) {
   return [...rows.values()].sort((a,b)=>Date.parse(b.lessonAt)-Date.parse(a.lessonAt)||a.id.localeCompare(b.id));
 }
 
-// Dashboard agenda contains only lessons starting on the current Moscow day.
+// Dashboard agenda contains only lessons starting on the current viewer-local day.
 export function homeLessonReadKey(today=calendarDay()) {
   const end=shiftCalendarDay(today,1);
   if(!end) throw new Error('Invalid dashboard date');

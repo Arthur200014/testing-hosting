@@ -131,6 +131,8 @@ internal sealed class TeacherScheduleRuleMapping : IEntityTypeConfiguration<Teac
             table.HasCheckConstraint("CK_ScheduleRules_ExactlyOneClass",
                 "(\"IndividualClassId\" IS NOT NULL) <> (\"GroupClassId\" IS NOT NULL)");
             table.HasCheckConstraint("CK_ScheduleRules_Days", "\"DaysMask\" BETWEEN 1 AND 127");
+            table.HasCheckConstraint("CK_ScheduleRules_DateBounds",
+                "(\"StartsOn\" IS NULL AND \"EndsOn\" IS NULL) OR (\"StartsOn\" IS NOT NULL AND \"EndsOn\" IS NOT NULL AND \"StartsOn\" <= \"EndsOn\")");
             table.HasCheckConstraint("CK_ScheduleRules_Time",
                 "\"StartMinute\" BETWEEN 0 AND 1439 AND \"StartMinute\" % 5 = 0 AND " +
                 "\"DurationMinutes\" BETWEEN 15 AND 240 AND \"DurationMinutes\" % 5 = 0 AND " +

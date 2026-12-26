@@ -1,7 +1,8 @@
+import {localInstant} from '../shared/local-time';
 import type { DashboardStudentName, TeacherClassView, TeacherGroupClassView, TeacherLessonView, NativeAssignmentView, StudentHomeworkPage } from '../../../../contracts/teacher-read.generated';
 // @ts-expect-error Shared legacy module has no declaration; deliberately reuse its read cache.
 import {loadTeacherKey, pruneCalendarReads, invalidateTeacherData, invalidateTeacherKeys} from '../../../../teacher-data.mjs';
-// @ts-expect-error Shared calendar projection (Moscow day).
+// @ts-expect-error Shared viewer-local calendar projection.
 import {calendarDay, shiftCalendarDay, homeLessonReadKey} from '../../../../teacher-calendar.mjs';
 // @ts-expect-error Shared lesson agenda projection.
 import {homeAgendaModel} from '../../../../teacher-home.mjs';
@@ -82,7 +83,7 @@ export function createTeacherHomeReader(options:ReaderOptions):TeacherHomeReader
    const all=cache.data[lessonKey] as TeacherLessonView[];
    const byId=new Map(all.map(l=>[l.id,l]));
    const fallback=Array.isArray(cache.data.classes)&&Array.isArray(cache.data.groups)&&!cache.loadErrors.classes&&!cache.loadErrors.groups?uniqueClassByPupil(cache.data.classes as TeacherClassView[],cache.data.groups as TeacherGroupClassView[]):null;
-   const model=homeAgendaModel({lessons:all},name,new Date(day+'T12:00:00+03:00')) as {rows:{id:string;time:string}[]};
+   const model=homeAgendaModel({lessons:all},name,new Date(localInstant(day+'T12:00:00'))) as {rows:{id:string;time:string}[]};
    return model.rows.map(r=>{
     const row=byId.get(r.id)!;
     const people=row.participants.map(p=>name(p.membershipId));

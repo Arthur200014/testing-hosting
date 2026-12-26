@@ -1,3 +1,4 @@
+import {localDay,localZone} from '../../shared/local-time';
 import type {
   NativeAssignmentView, PracticeFeed, TeacherClassView, TeacherGroupClassView, TeacherHomeworkAssignmentView,
   TeacherLiveTestAttemptView, TeacherMockResultView, TeacherMockSessionView, TeacherStudentView, TeacherTestResultView, TasReadClient,
@@ -25,21 +26,26 @@ export const SOURCES=['tests','live','mocks','sessions','practice','native','imp
 export type SourceName=typeof SOURCES[number];
 const msk='Europe/Moscow';
 const dayFmt=new Intl.DateTimeFormat('en-CA',{timeZone:msk,year:'numeric',month:'2-digit',day:'2-digit'});
-const fullFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:msk,day:'numeric',month:'long',year:'numeric'});
-const shortFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:msk,day:'2-digit',month:'2-digit'});
+const fullFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'numeric',month:'long',year:'numeric'});
+const shortFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'2-digit',month:'2-digit'});
 const monthFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:msk,year:'numeric',month:'short'});
 const safeDay=/^\d{4}-\d{2}-\d{2}$/;
 const spanDay=86_400_000;
 export const resultDate=(value:string)=>Date.parse(safeDay.test(value)?value+'T12:00:00+03:00':value);
-export const formatResultDate=(value:string,short=false)=>Number.isFinite(resultDate(value))?(short?shortFmt:fullFmt).format(resultDate(value)):'Дата не указана';
+export const formatResultDate=(value:string,short=false)=>{
+ const date=resultDate(value);
+ if(!Number.isFinite(date))return 'Дата не указана';
+ if(safeDay.test(value))return new Intl.DateTimeFormat('ru-RU',short?{timeZone:'UTC',day:'2-digit',month:'2-digit'}:{timeZone:'UTC',day:'numeric',month:'long',year:'numeric'}).format(new Date(value+'T12:00:00Z'));
+ return (short?shortFmt:fullFmt).format(date);
+};
 export const formatResultMonth=(value:string)=>Number.isFinite(resultDate(value))?monthFmt.format(resultDate(value)).replace(/\s*г\.$/,''):'Дата не указана';
 export function moscowDay(value:number) {
   if(!Number.isFinite(value))return '';
   const parts=dayFmt.formatToParts(value);
   return ['year','month','day'].map(name=>parts.find(p=>p.type===name)?.value??'').join('-');
 }
-/* A date label and a plotted same-day group use the same Moscow date. */
-export const thisChartDay=(value:string)=>resultDate(moscowDay(resultDate(value)));
+/* Point labels and day grouping use the same viewer-local day; historical date-only values remain exact. */
+export const thisChartDay=(value:string)=>Date.parse((safeDay.test(value)?value:localDay(resultDate(value)))+'T12:00:00Z');
 export const periodStart=(period:Period,now:number)=>period==='all'?'':moscowDay(now-(Number(period)-1)*spanDay);
 export function inPeriod(when:string,from:string,to:string) {
   const day=moscowDay(resultDate(when));

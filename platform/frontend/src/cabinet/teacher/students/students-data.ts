@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import type {TeacherStudentView,TeacherLessonView,TeacherClassView,TeacherGroupClassView,TeacherSubscriptionView,Invoice,NativeAssignmentView,StudentHomeworkPage,FeedbackEditorView} from '../../../../../contracts/teacher-read.generated';
 // @ts-expect-error Existing finite collection paging.
 import {collectionPage} from '../../../../../tas-collection.mjs';
@@ -27,7 +28,7 @@ export const relations=(d:StudentData,id:string)=>studentClassRelations(d,id) as
 export const originTarget=(d:StudentData,c:Card)=>resolveStudentOrigin(d,c.origin,c.membershipId) as Target|null;
 export const profile=(s:TeacherStudentView)=>studentProfileModel(s) as {program:string;details:{label:string;value:string}[]};
 export function attendance(d:StudentData,c:Card){
- const month=(v:string)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit'}).format(new Date(v));
+ const month=(v:string)=>new Intl.DateTimeFormat('sv-SE',{timeZone:localZone,year:'numeric',month:'2-digit'}).format(new Date(v));
  const rows=(studentLessonRows(d,c.membershipId) as Omit<LessonRow,'target'>[]).filter(r=>(!c.month||month(r.lesson.lessonAt)===c.month)&&(!c.classFilter||(r.lesson.groupClassId?'group:'+r.lesson.groupClassId:'individual:'+r.lesson.individualClassId)===c.classFilter)).map(r=>({...r,target:studentLessonTarget(d,r) as Target|null}));
  const present=rows.filter(r=>r.participant.attendanceStatus==='Present').length,absent=rows.filter(r=>r.participant.attendanceStatus==='Absent').length;
  return {rows,present,absent,unknown:rows.length-present-absent,percent:present+absent?Math.round(present/(present+absent)*100):null};

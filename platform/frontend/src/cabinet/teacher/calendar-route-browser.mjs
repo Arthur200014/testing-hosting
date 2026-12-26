@@ -5,7 +5,7 @@ import {build} from 'esbuild';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {dirname} from 'node:path';
-const {chromium}=createRequire(import.meta.url)('playwright');
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const cwd=dirname(fileURLToPath(import.meta.url));
 const bundled=await build({stdin:{resolveDir:cwd,loader:'tsx',contents:`
 import React,{useEffect,useState} from 'react';import {createRoot} from 'react-dom/client';
@@ -32,7 +32,7 @@ const server=createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));let browser;
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium'});
- const page=await browser.newPage({viewport:{width:1440,height:900}});
+ const page=await browser.newPage({timezoneId:'Europe/Moscow',viewport:{width:1440,height:900}});
  const errs=[],dialogs=[];page.on('pageerror',e=>errs.push(String(e)));page.on('dialog',d=>{dialogs.push(d.type());void d.dismiss();});
  await page.clock.setFixedTime(new Date('2030-06-02T09:30:00+03:00'));
  await page.goto('http://127.0.0.1:'+server.address().port);
@@ -72,10 +72,10 @@ try{
  const dialog=page.getByRole('dialog',{name:'Добавить занятие'});
  await dialog.waitFor();
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
- assert.equal(await dialog.locator('.tas-day-time-readout').textContent(),'Время по Москве (МСК)');
+ assert.doesNotMatch(await dialog.innerText(),/МСК|по Москве/);assert.equal(await dialog.getByRole('switch',{name:'Повторять еженедельно'}).isChecked(),true);
  assert.equal(await dialog.getByLabel('Дата',{exact:true}).inputValue(),'2030-06-02');assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
  assert.equal(await dialog.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom),true);
- await dialog.getByLabel('Название').fill('Отмена');
+ await dialog.getByRole('button',{name:'Разовое занятие',exact:true}).click();await dialog.getByLabel('Название').fill('Отмена');
  await dialog.getByRole('button',{name:'Отменить'}).click();
  await dialog.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>window.sends.length),0);
@@ -92,6 +92,7 @@ try{
  assert.equal(await dialog.getByLabel('Начало',{exact:true}).inputValue(),'15:45');
  await dialog.getByRole('button',{name:'Занятие класса',exact:true}).click();
  await chooseSelect(dialog.getByRole('combobox'), 'individual:one');
+ const repeat=dialog.getByRole('switch',{name:'Повторять еженедельно'});assert.equal(await repeat.isChecked(),true);assert.ok(await dialog.getByLabel(/Повторять до/).inputValue());await repeat.uncheck();
  assert.equal(await dialog.getByLabel('Окончание',{exact:true}).inputValue(),'17:15');
  await dialog.getByRole('button',{name:'Запланировать'}).click();
  await dialog.getByRole('alert').waitFor();
@@ -106,7 +107,7 @@ try{
  await page.setViewportSize({width:320,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  for(const width of [320,390,768]){
-  const touch=await browser.newPage({viewport:{width,height:844},hasTouch:true,isMobile:true});
+  const touch=await browser.newPage({timezoneId:'Europe/Moscow',viewport:{width,height:844},hasTouch:true,isMobile:true});
   await touch.goto('http://127.0.0.1:'+server.address().port);
   const surface=touch.locator('.tas-day-scroll');await surface.waitFor();
   const geometry=await surface.evaluate(el=>{
@@ -121,13 +122,13 @@ try{
   await touch.locator('[data-slot-minute="75"]').tap();
   const planner=touch.getByRole('dialog',{name:'Добавить занятие'});
   assert.equal(await planner.getByLabel('Начало',{exact:true}).inputValue(),'01:15');
-  assert.equal(await planner.locator('.tas-day-time-readout').textContent(),'Время по Москве (МСК)');assert.equal(await planner.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
+  assert.doesNotMatch(await planner.innerText(),/МСК|по Москве/);assert.equal(await planner.getByRole('switch',{name:'Повторять еженедельно'}).isChecked(),true);assert.equal(await planner.getByLabel('Окончание',{exact:true}).inputValue(),'02:15');
   await planner.locator('.tas-day-form-scroll').evaluate(el=>el.scrollTop=el.scrollHeight);
   assert.ok(await planner.evaluate(el=>el.querySelector('footer').getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom));
-  assert.ok(await planner.getByLabel('Описание').isVisible());
+  assert.equal(await planner.getByLabel('Описание').count(),0,'weekly editor removes irrelevant one-off note');await planner.getByRole('switch',{name:'Повторять еженедельно'}).uncheck();assert.ok(await planner.getByLabel('Описание').isVisible());
   await planner.getByRole('button',{name:'Отменить'}).tap();await planner.waitFor({state:'hidden'});
   assert.equal(await touch.evaluate(()=>window.sends.length),0);await touch.close();
  }
  assert.deepEqual(dialogs,[]);assert.deepEqual(errs,[]);
- console.log('PASS: initial ready-load scroll and manual position preservation, visible planner footer, canonical 24h readout, continuous 15-min calendar click 01:15/15:45, existing lesson delegate, cancel without mutation, real mini-calendar counts and navigation, occupied keyboard skip, actual existing performTeacherMutation request-ID retry, authoritative refresh once, 320px layout, 320/390/768 synthetic touch: 44px quarters, precise event alignment and 01:15 tap.');
+ console.log('PASS: initial ready-load scroll and manual position preservation, visible planner footer, local 24h readout, weekly default and explicit single switch, continuous 15-min calendar click 01:15/15:45, existing lesson delegate, cancel without mutation, real mini-calendar counts and navigation, occupied keyboard skip, actual existing performTeacherMutation request-ID retry, authoritative refresh once, 320px layout, 320/390/768 synthetic touch: 44px quarters, precise event alignment and 01:15 tap.');
 }finally{await browser?.close();await new Promise(r=>server.close(r));}

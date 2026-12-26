@@ -1,3 +1,4 @@
+import {localZone} from '../../shared/local-time';
 import {BackButton} from '../../shared/BackButton';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
@@ -13,7 +14,7 @@ type Page=Awaited<ReturnType<StudioHistoryApi['list']>>;
 type Props={host:TeacherCabinetController;studioLessonId?:string};
 const size=10;
 const key=(row:RosterClass)=>row.kind+':'+row.id;
-const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'});
+const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const when=(value:string)=>date.format(new Date(value));
 const labels={assigned:'Ожидает выполнения',draft:'В работе',submitted:'Сдано'} as const;
 const points=(row:StudioHistoryRow)=>row.status==='submitted'?

@@ -29,10 +29,26 @@ internal static class ScheduleEndpoints
         services.AddScoped<TeacherScheduleRuleService>();
         services.AddScoped<TeacherPeriodPreviewService>();
         services.AddScoped<TeacherPeriodPlanService>();
+        services.AddScoped<TeacherScheduleApplyService>();
     }
 
     internal static void Map(WebApplication app)
     {
+        app.MapPost("/api/v1/teacher/schedule-rules/apply", async (
+            TeacherScheduleApplyRequest request, ClaimsPrincipal principal, TeacherScheduleApplyService schedule,
+            PlatformDbContext db, IAuthorizationService authorization, CancellationToken ct) =>
+        {
+            var restricted=await db.IsRestrictedTeacherAsync(principal,ct);
+            async Task<IResult> Execute()
+            {
+                var result=await schedule.ApplyAsync(TeacherOperationalMutations.Workspace(principal),request,restricted?principal:null,ct);
+                return result.Status==200?Results.Ok(result.Response):Results.Problem(statusCode:result.Status,
+                    title:result.Message??"Класс недоступен.",extensions:result.Code is null?null:new Dictionary<string,object?>{{"code",result.Code}});
+            }
+            if(!restricted)return await Execute();
+            return await TeacherOperationalMutations.RunSerializable(principal,db,authorization,Execute,ct);
+        }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+
         app.MapPost("/api/v1/teacher/schedule-rules/period-plan", async (
             TeacherPeriodPlanRequest request, ClaimsPrincipal principal,
             TeacherPeriodPlanService planner, TeacherPeriodPreviewService preview, PlatformDbContext db,

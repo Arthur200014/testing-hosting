@@ -41,7 +41,8 @@ public sealed class TeacherPeriodPreviewService(PlatformDbContext db, TimeProvid
         {
             var day = DateOnly.FromDayNumber(dayNumber);
             var mask = 1 << (((int)day.DayOfWeek + 6) % 7);
-            foreach (var rule in rules.Where(x => (x.DaysMask & mask) != 0))
+            foreach (var rule in rules.Where(x => (x.DaysMask & mask) != 0 &&
+                (!x.StartsOn.HasValue || day >= x.StartsOn.Value) && (!x.EndsOn.HasValue || day <= x.EndsOn.Value)))
             {
                 var zone = TimeZoneInfo.FindSystemTimeZoneById(rule.TimeZoneId);
                 var local = day.ToDateTime(TimeOnly.MinValue).AddMinutes(rule.StartMinute);
