@@ -155,6 +155,27 @@
   .screenshot-mode .task-card{min-height:160px;box-shadow:none;border:1px solid #d5ddd9;background:#fff;break-inside:avoid}
   @media(max-width:850px){.screenshot-mode .task-grid{grid-template-columns:1fr}}
 
+  /* Complete readable, dimensioned diagrams and larger mobile work area. */
+  .task-card{grid-template-columns:182px minmax(0,1fr)}
+  .sketch{min-width:0;padding:2px}
+  .sketch svg.geometry-diagram{display:block;width:100%;height:auto;max-width:210px}
+  .geometry-diagram .edge,.geometry-diagram .given,.geometry-diagram .hidden-edge,.geometry-diagram .cut,.geometry-diagram .cut-hidden,.geometry-diagram .thin,.geometry-diagram .level-old{fill:none;stroke:#24566d;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+  .geometry-diagram .hidden-edge{stroke:#607b84;stroke-width:1.15;stroke-dasharray:4 3}
+  .geometry-diagram .given{stroke:#196953;stroke-width:2}
+  .geometry-diagram .thin{stroke-width:1.1}
+  .geometry-diagram .cut,.geometry-diagram .cut-hidden{stroke:#c84f28;stroke-width:1.8}
+  .geometry-diagram .cut-hidden{stroke-dasharray:4 3}
+  .geometry-diagram .level-old{stroke:#235b80;stroke-width:1.4;stroke-dasharray:4 3}
+  .geometry-diagram .base-face,.geometry-diagram .cone-face{fill:#4b8b7614;stroke:none}
+  .geometry-diagram .cut-face{fill:#f4a54b47;stroke:#c84f28;stroke-width:1;stroke-linejoin:round}
+  .geometry-diagram .rim{fill:#e4f0e2;fill-opacity:.6;stroke:#24566d;stroke-width:1.5}
+  .geometry-diagram .water-face{fill:#80cad0;fill-opacity:.55;stroke:none}
+  .geometry-diagram .part{fill:#e5a165;stroke:#8c543a;stroke-width:1.3}
+  .geometry-diagram .point{fill:#194b5c}
+  .sketch .geometry-diagram text{font:650 10.5px system-ui,sans-serif;fill:#173042;stroke:#fff9e8;stroke-width:2px;stroke-linejoin:round;paint-order:stroke}
+  .sketch .geometry-diagram text.note{font-size:9.5px}
+  @media(max-width:640px){.task-card{grid-template-columns:minmax(0,1fr)}.sketch svg.geometry-diagram{width:min(100%,210px);height:auto}.sketch{min-height:0}}
+
 </style>
 
   <script>
@@ -284,7 +305,7 @@
   const homeworkApi=createHomeworkTransport();
   const API_URL = HOMEWORK_GAS_URL;
   const HOMEWORK_META={"part":4,"taskNumber":3,"topicId":"task-03","topicName":"Стереометрия","documentTitle":"ЕГЭ №3 — Драконья домашняя работа 4 из 5","assignmentId":"HW-EGE03-PART4-MONTHLY-DRAGON26","sections":"Разделы IV–V · Конус и цилиндр","focus":"Подобие, жидкости, площади и изменение объёма","guide":"Сморкала и Кривоклык","generatorKeys":["coneScale","coneScale","coneCut","coneCut","coneLiquid","coneLiquid","cylinder","cylinder","cylinderLiquid","cylinderLiquid","cylinderTransfer","cylinderScale"]};
-  const TASKS=[{"id":"coneScale","section":"IV","prototype":"Изменение объёма конуса","prompt":"Радиус основания конуса увеличили в 5 раза, а высоту оставили прежней. Во сколько раз увеличился объём?","answer":25,"answerText":"25","recall":"Объём конуса пропорционален квадрату радиуса и первой степени высоты.","formula":"V = 1/3·πr²h","hack":"Изменение радиуса нужно возвести в квадрат.","steps":["Новый множитель объёма: 5².","Объём увеличился в 25 раз."],"kind":"coneScale","data":{"k":5}},{"id":"coneScale","section":"IV","prototype":"Изменение объёма конуса","prompt":"Радиус основания конуса увеличили в 7 раза, а высоту оставили прежней. Во сколько раз увеличился объём?","answer":49,"answerText":"49","recall":"Объём конуса пропорционален квадрату радиуса и первой степени высоты.","formula":"V = 1/3·πr²h","hack":"Изменение радиуса нужно возвести в квадрат.","steps":["Новый множитель объёма: 7².","Объём увеличился в 49 раз."],"kind":"coneScale","data":{"k":7}},{"id":"coneCut","section":"IV","prototype":"Сечение конуса","prompt":"Площадь основания конуса равна 64. Параллельное основанию сечение проведено на расстоянии 1/4 высоты от вершины. Найдите площадь сечения.","answer":4,"answerText":"4","recall":"Малый конус подобен исходному. Радиусы относятся как высоты, а площади — как квадраты высот.","formula":"Sсеч / Sосн = (hмал/h)²","hack":"Коэффициент по высоте обязательно возведите в квадрат.","steps":["Коэффициент подобия k₁ = 1/4.","Sсеч = 64·(1/4)² = 4."],"kind":"coneCut","data":{"s":4,"k":4,"full":64}},{"id":"coneCut","section":"IV","prototype":"Сечение конуса","prompt":"Площадь основания конуса равна 20. Параллельное основанию сечение проведено на расстоянии 1/2 высоты от вершины. Найдите площадь сечения.","answer":5,"answerText":"5","recall":"Малый конус подобен исходному. Радиусы относятся как высоты, а площади — как квадраты высот.","formula":"Sсеч / Sосн = (hмал/h)²","hack":"Коэффициент по высоте обязательно возведите в квадрат.","steps":["Коэффициент подобия k₁ = 1/2.","Sсеч = 20·(1/2)² = 5."],"kind":"coneCut","data":{"s":5,"k":2,"full":20}},{"id":"coneLiquid","section":"IV","prototype":"Жидкость в конусе","prompt":"Жидкость заполняет конус до половины его высоты. Объём жидкости равен 40 мл. Сколько миллилитров нужно долить, чтобы заполнить сосуд?","answer":280,"answerText":"280","recall":"Подобные конусы: объёмы относятся как куб коэффициента подобия.","formula":"Vжид / Vсосуда = (1/2)³ = 1/8","hack":"Для объёма линейный коэффициент возводится в третью степень.","steps":["Полный объём: 40·8 = 320 мл.","Долить нужно 320 − 40 = 280 мл."],"kind":"coneLiquid","data":{"small":40,"full":320,"den":2,"num":1}},{"id":"coneLiquid","section":"IV","prototype":"Жидкость в конусе","prompt":"Жидкость заполняет конус до половины его высоты. Объём жидкости равен 67 мл. Сколько миллилитров нужно долить, чтобы заполнить сосуд?","answer":469,"answerText":"469","recall":"Подобные конусы: объёмы относятся как куб коэффициента подобия.","formula":"Vжид / Vсосуда = (1/2)³ = 1/8","hack":"Для объёма линейный коэффициент возводится в третью степень.","steps":["Полный объём: 67·8 = 536 мл.","Долить нужно 536 − 67 = 469 мл."],"kind":"coneLiquid","data":{"small":67,"full":536,"den":2,"num":1}},{"id":"cylinder","section":"V","prototype":"Боковая поверхность цилиндра","prompt":"Площадь боковой поверхности цилиндра равна 18π, диаметр основания равен 6. Найдите высоту цилиндра.","answer":3,"answerText":"3","recall":"Площадь боковой поверхности цилиндра равна длине окружности основания, умноженной на высоту.","formula":"Sбок = 2πrh","hack":"Сократите π и разделите коэффициент на 2r.","steps":["2π·3·h = 18π.","h = 18 / 6 = 3."],"kind":"cylinder","data":{"r":3,"h":3,"lateral":18}},{"id":"cylinder","section":"V","prototype":"Боковая поверхность цилиндра","prompt":"Площадь боковой поверхности цилиндра равна 120π, диаметр основания равен 12. Найдите высоту цилиндра.","answer":10,"answerText":"10","recall":"Площадь боковой поверхности цилиндра равна длине окружности основания, умноженной на высоту.","formula":"Sбок = 2πrh","hack":"Сократите π и разделите коэффициент на 2r.","steps":["2π·6·h = 120π.","h = 120 / 12 = 10."],"kind":"cylinder","data":{"r":6,"h":10,"lateral":120}},{"id":"cylinderLiquid","section":"V","prototype":"Погружение детали","prompt":"В цилиндрический сосуд налили 880 см³ воды; уровень стал равен 11 см. После полного погружения детали уровень поднялся ещё на 7 см. Найдите объём детали.","answer":560,"answerText":"560","recall":"Площадь основания сосуда постоянна. Объём вытесненной воды равен площади основания, умноженной на подъём уровня.","formula":"Sосн = Vводы/h; Vдет = Sосн·Δh","hack":"Сначала найдите, сколько кубических сантиметров приходится на 1 см высоты.","steps":["Sосн = 880 / 11 = 80 см².","Vдет = 80·7 = 560 см³."],"kind":"cylinderLiquid","data":{"h":11,"rise":7,"area":80,"water":880}},{"id":"cylinderLiquid","section":"V","prototype":"Погружение детали","prompt":"В цилиндрический сосуд налили 1300 см³ воды; уровень стал равен 13 см. После полного погружения детали уровень поднялся ещё на 8 см. Найдите объём детали.","answer":800,"answerText":"800","recall":"Площадь основания сосуда постоянна. Объём вытесненной воды равен площади основания, умноженной на подъём уровня.","formula":"Sосн = Vводы/h; Vдет = Sосн·Δh","hack":"Сначала найдите, сколько кубических сантиметров приходится на 1 см высоты.","steps":["Sосн = 1300 / 13 = 100 см².","Vдет = 100·8 = 800 см³."],"kind":"cylinderLiquid","data":{"h":13,"rise":8,"area":100,"water":1300}},{"id":"cylinderTransfer","section":"V","prototype":"Переливание между цилиндрами","prompt":"Уровень жидкости в первом цилиндре равен 392 см. Жидкость перелили в цилиндр, диаметр которого в 7 раз больше. На какой высоте окажется жидкость?","answer":8,"answerText":"8","recall":"При сохранении объёма высота обратно пропорциональна площади основания. Площадь зависит от квадрата диаметра.","formula":"h₂ = h₁/k²","hack":"Диаметр вырос в k раз — высота уменьшится в k² раз.","steps":["Площадь основания выросла в 7² = 49 раз.","h₂ = 392 / 49 = 8 см."],"kind":"cylinderTransfer","data":{"k":7,"first":392}},{"id":"cylinderScale","section":"V","prototype":"Изменение объёма цилиндра","prompt":"Объём первого цилиндра равен 33. У второго радиус в 5 раза больше, а высота в 3 раза меньше. Найдите объём второго цилиндра.","answer":275,"answerText":"275","recall":"Объём цилиндра пропорционален r²h.","formula":"V₂/V₁ = kᵣ²/kₕ","hack":"Радиус влияет в квадрате, высота — в первой степени.","steps":["Множитель объёма: 5² / 3 = 25/3.","V₂ = 33·25/3 = 275."],"kind":"cylinderScale","data":{"kr":5,"kh":3,"base":33}}];
+  const TASKS=[{"id":"coneScale","section":"IV","prototype":"Изменение объёма конуса","prompt":"Радиус основания конуса увеличили в 5 раз, а высоту оставили прежней. Во сколько раз увеличился объём?","answer":25,"answerText":"25","recall":"Объём конуса пропорционален квадрату радиуса и первой степени высоты.","formula":"V = 1/3·πr²h","hack":"Изменение радиуса нужно возвести в квадрат.","steps":["Новый множитель объёма: 5².","Объём увеличился в 25 раз."],"kind":"coneScale","data":{"k":5}},{"id":"coneScale","section":"IV","prototype":"Изменение объёма конуса","prompt":"Радиус основания конуса увеличили в 7 раз, а высоту оставили прежней. Во сколько раз увеличился объём?","answer":49,"answerText":"49","recall":"Объём конуса пропорционален квадрату радиуса и первой степени высоты.","formula":"V = 1/3·πr²h","hack":"Изменение радиуса нужно возвести в квадрат.","steps":["Новый множитель объёма: 7².","Объём увеличился в 49 раз."],"kind":"coneScale","data":{"k":7}},{"id":"coneCut","section":"IV","prototype":"Сечение конуса","prompt":"Площадь основания конуса равна 64. Параллельное основанию сечение проведено на расстоянии 1/4 высоты от вершины. Найдите площадь сечения.","answer":4,"answerText":"4","recall":"Малый конус подобен исходному. Радиусы относятся как высоты, а площади — как квадраты высот.","formula":"Sсеч / Sосн = (hмал/h)²","hack":"Коэффициент по высоте обязательно возведите в квадрат.","steps":["Коэффициент подобия k₁ = 1/4.","Sсеч = 64·(1/4)² = 4."],"kind":"coneCut","data":{"s":4,"k":4,"full":64}},{"id":"coneCut","section":"IV","prototype":"Сечение конуса","prompt":"Площадь основания конуса равна 20. Параллельное основанию сечение проведено на расстоянии 1/2 высоты от вершины. Найдите площадь сечения.","answer":5,"answerText":"5","recall":"Малый конус подобен исходному. Радиусы относятся как высоты, а площади — как квадраты высот.","formula":"Sсеч / Sосн = (hмал/h)²","hack":"Коэффициент по высоте обязательно возведите в квадрат.","steps":["Коэффициент подобия k₁ = 1/2.","Sсеч = 20·(1/2)² = 5."],"kind":"coneCut","data":{"s":5,"k":2,"full":20}},{"id":"coneLiquid","section":"IV","prototype":"Жидкость в конусе","prompt":"Конический сосуд стоит вершиной вниз. Жидкость заполняет его до половины высоты. Объём жидкости равен 40 мл. Сколько миллилитров нужно долить, чтобы заполнить сосуд?","answer":280,"answerText":"280","recall":"Подобные конусы: объёмы относятся как куб коэффициента подобия.","formula":"Vжид / Vсосуда = (1/2)³ = 1/8","hack":"Для объёма линейный коэффициент возводится в третью степень.","steps":["Полный объём: 40·8 = 320 мл.","Долить нужно 320 − 40 = 280 мл."],"kind":"coneLiquid","data":{"small":40,"full":320,"den":2,"num":1}},{"id":"coneLiquid","section":"IV","prototype":"Жидкость в конусе","prompt":"Конический сосуд стоит вершиной вниз. Жидкость заполняет его до половины высоты. Объём жидкости равен 67 мл. Сколько миллилитров нужно долить, чтобы заполнить сосуд?","answer":469,"answerText":"469","recall":"Подобные конусы: объёмы относятся как куб коэффициента подобия.","formula":"Vжид / Vсосуда = (1/2)³ = 1/8","hack":"Для объёма линейный коэффициент возводится в третью степень.","steps":["Полный объём: 67·8 = 536 мл.","Долить нужно 536 − 67 = 469 мл."],"kind":"coneLiquid","data":{"small":67,"full":536,"den":2,"num":1}},{"id":"cylinder","section":"V","prototype":"Боковая поверхность цилиндра","prompt":"Площадь боковой поверхности цилиндра равна 18π, диаметр основания равен 6. Найдите высоту цилиндра.","answer":3,"answerText":"3","recall":"Площадь боковой поверхности цилиндра равна длине окружности основания, умноженной на высоту.","formula":"Sбок = 2πrh","hack":"Сократите π и разделите коэффициент на 2r.","steps":["2π·3·h = 18π.","h = 18 / 6 = 3."],"kind":"cylinder","data":{"r":3,"h":3,"lateral":18}},{"id":"cylinder","section":"V","prototype":"Боковая поверхность цилиндра","prompt":"Площадь боковой поверхности цилиндра равна 120π, диаметр основания равен 12. Найдите высоту цилиндра.","answer":10,"answerText":"10","recall":"Площадь боковой поверхности цилиндра равна длине окружности основания, умноженной на высоту.","formula":"Sбок = 2πrh","hack":"Сократите π и разделите коэффициент на 2r.","steps":["2π·6·h = 120π.","h = 120 / 12 = 10."],"kind":"cylinder","data":{"r":6,"h":10,"lateral":120}},{"id":"cylinderLiquid","section":"V","prototype":"Погружение детали","prompt":"В цилиндрический сосуд налили 880 см³ воды; уровень стал равен 11 см. Деталь полностью погрузили в воду, не пролив её. Уровень воды поднялся ещё на 7 см. Найдите объём детали в кубических сантиметрах.","answer":560,"answerText":"560","recall":"Площадь основания сосуда постоянна. Объём вытесненной воды равен площади основания, умноженной на подъём уровня.","formula":"Sосн = Vводы/h; Vдет = Sосн·Δh","hack":"Сначала найдите, сколько кубических сантиметров приходится на 1 см высоты.","steps":["Sосн = 880 / 11 = 80 см².","Vдет = 80·7 = 560 см³."],"kind":"cylinderLiquid","data":{"h":11,"rise":7,"area":80,"water":880}},{"id":"cylinderLiquid","section":"V","prototype":"Погружение детали","prompt":"В цилиндрический сосуд налили 1300 см³ воды; уровень стал равен 13 см. Деталь полностью погрузили в воду, не пролив её. Уровень воды поднялся ещё на 8 см. Найдите объём детали в кубических сантиметрах.","answer":800,"answerText":"800","recall":"Площадь основания сосуда постоянна. Объём вытесненной воды равен площади основания, умноженной на подъём уровня.","formula":"Sосн = Vводы/h; Vдет = Sосн·Δh","hack":"Сначала найдите, сколько кубических сантиметров приходится на 1 см высоты.","steps":["Sосн = 1300 / 13 = 100 см².","Vдет = 100·8 = 800 см³."],"kind":"cylinderLiquid","data":{"h":13,"rise":8,"area":100,"water":1300}},{"id":"cylinderTransfer","section":"V","prototype":"Переливание между цилиндрами","prompt":"Уровень жидкости в первом цилиндрическом сосуде равен 392 см. Всю жидкость перелили без потерь во второй цилиндрический сосуд, диаметр основания которого в 7 раз больше. Какова высота уровня жидкости во втором сосуде (в сантиметрах)?","answer":8,"answerText":"8","recall":"При сохранении объёма высота обратно пропорциональна площади основания. Площадь зависит от квадрата диаметра.","formula":"h₂ = h₁/k²","hack":"Диаметр вырос в k раз — высота уменьшится в k² раз.","steps":["Площадь основания выросла в 7² = 49 раз.","h₂ = 392 / 49 = 8 см."],"kind":"cylinderTransfer","data":{"k":7,"first":392}},{"id":"cylinderScale","section":"V","prototype":"Изменение объёма цилиндра","prompt":"Объём первого цилиндра равен 33. У второго радиус в 5 раза больше, а высота в 3 раза меньше. Найдите объём второго цилиндра.","answer":275,"answerText":"275","recall":"Объём цилиндра пропорционален r²h.","formula":"V₂/V₁ = kᵣ²/kₕ","hack":"Радиус влияет в квадрате, высота — в первой степени.","steps":["Множитель объёма: 5² / 3 = 25/3.","V₂ = 33·25/3 = 275."],"kind":"cylinderScale","data":{"kr":5,"kh":3,"base":33}}];
 
   const parseNumber=value=>{const s=String(value).trim().replace(/\s+/g,"").replace(",", ".");return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(s)?Number(s):NaN;};
   const equalAnswer=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<1e-7;
@@ -307,6 +328,142 @@ const audit=t=>{
   };
   const byId=id=>document.getElementById(id);
   const svgFor=(kind,task)=>{
+    // Schematic drawings preserve all incidences and visibly mark the values from the task.
+    // Unknowns are not labelled with answers; sections and relative levels use the real ratios.
+    const d=task.data;
+    const P=(x,y)=>[x,y], xy=p=>p.map(n=>Math.round(n*100)/100).join(" ");
+    const mid=(p,q)=>P((p[0]+q[0])/2,(p[1]+q[1])/2);
+    const seg=(p,q,cls="edge")=>'<path class="'+cls+'" d="M'+xy(p)+'L'+xy(q)+'"/>';
+    const poly=(pts,cls="face")=>'<path class="'+cls+'" d="M'+pts.map(xy).join("L")+'Z"/>';
+    const dot=p=>'<circle class="point" cx="'+p[0]+'" cy="'+p[1]+'" r="2"/>';
+    const txt=(x,y,value,anchor="middle")=>'<text x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+value+'</text>';
+    const small=(x,y,value,anchor="middle")=>'<text class="note" x="'+x+'" y="'+y+'" text-anchor="'+anchor+'">'+value+'</text>';
+    const right=(o,dir=1)=>'<path class="thin" d="M'+(o[0]+dir*6)+' '+o[1]+'v-6h'+(-dir*6)+'"/>';
+    const dim=(x,y1,y2,value,side=1)=>seg(P(x,y1),P(x,y2),"thin")+seg(P(x-3,y1),P(x+3,y1),"thin")+seg(P(x-3,y2),P(x+3,y2),"thin")+small(x+side*5,(y1+y2)/2+4,value,side>0?"start":"end");
+    const arc=(x,y,r,ry,front,cls="edge")=>'<path class="'+cls+'" d="M'+(x-r)+' '+y+'a'+r+' '+ry+' 0 0 '+(front?"0":"1")+' '+(2*r)+' 0"/>';
+    const ellipt=(x,y,r,ry,cls)=>'<ellipse class="'+cls+'" cx="'+x+'" cy="'+y+'" rx="'+r+'" ry="'+ry+'"/>';
+    let exact="",description=task.prototype;
+    if(["pyramid4","pyramidSection","pyramidCut","pyramid3","pyramid6"].includes(kind)){
+      const tri=kind==="pyramid3"||kind==="pyramidCut", hexBase=kind==="pyramid6";
+      const base=hexBase?[[43,130],[98,130],[145,111],[138,92],[83,92],[36,111]]:
+        tri?[[28,129],[145,129],[111,89]]:[[21,131],[103,131],[159,99],[77,99]];
+      const o=P(base.reduce((n,p)=>n+p[0],0)/base.length,base.reduce((n,p)=>n+p[1],0)/base.length),s=P(o[0],17);
+      const letters="ABCDEF";
+      const back=hexBase?new Set([3,4]):tri?new Set([2]):new Set([3]);
+      const nameOffset=hexBase?[[-5,12],[0,12],[9,4],[8,-3],[0,-7],[-10,1]]:
+        tri?[[-7,12],[6,12],[7,-5]]:[[-6,12],[4,12],[9,3],[0,-6]];
+      const hiddenBaseEdge=i=>hexBase?(i===2||i===3||i===4):tri?(i!==0):(i===2||i===3);
+      exact+=poly(base,"base-face");
+      base.forEach((v,i)=>{exact+=seg(v,base[(i+1)%base.length],hiddenBaseEdge(i)?"hidden-edge":"edge");});
+      base.forEach((v,i)=>{if(back.has(i))exact+=seg(s,v,"hidden-edge");});
+      base.forEach((v,i)=>{if(!back.has(i))exact+=seg(s,v);});
+      if(kind==="pyramidSection"){
+        const m=base.map(v=>mid(s,v));
+        exact+=poly(m,"cut-face");
+        m.forEach((v,i)=>{exact+=seg(v,m[(i+1)%m.length],hiddenBaseEdge(i)?"cut-hidden":"cut")+dot(v);});
+        exact+=txt(90,156,"AB = "+d.side);
+        description="Четырёхугольная пирамида; цветное сечение соединяет середины всех четырёх боковых рёбер.";
+      }else if(kind==="pyramidCut"){
+        const m=mid(base[0],base[1]),n=mid(base[0],base[2]);
+        exact+=poly([base[0],m,n],"cut-face")+poly([s,m,n],"cut-face")+seg(s,m,"cut")+seg(s,n,"cut")+seg(m,n,"cut-hidden");
+        exact+=dot(m)+dot(n)+txt(m[0]+4,m[1]+12,"M")+txt(n[0]-9,n[1]-4,"N")+txt(90,156,"V = "+d.v);
+        description="Треугольная пирамида SABC; M и N — середины AB и AC, сечение SMN.";
+      }else{
+        exact+=seg(s,base[0],"given")+seg(s,o,"hidden-edge")+seg(o,base[0],"hidden-edge")+dot(o)+right(o,-1);
+        // Diagonal joins two opposite vertices, not a side of the projected square.
+        if(kind==="pyramid4")exact+=seg(base[0],base[2],"hidden-edge");
+        exact+=txt(22,52,"SA = "+d.l,"start")+txt(o[0]+9,68,"h","start")+txt(o[0]+4,o[1]+13,"O","start");
+        exact+=txt(90,156,kind==="pyramid4"?"AC = "+d.diag:kind==="pyramid3"?"AB = "+d.r+"√3":"AB = "+d.a);
+        description=(tri?"Правильная треугольная":hexBase?"Правильная шестиугольная":"Правильная четырёхугольная")+" пирамида, SO — высота, O — центр основания.";
+      }
+      exact+=dot(s)+txt(s[0]+9,s[1]+3,"S","start");
+      base.forEach((v,i)=>{exact+=dot(v)+txt(v[0]+nameOffset[i][0],v[1]+nameOffset[i][1],letters[i]);});
+    }else{
+      const coneDrawing=(x,apexY,baseY,r,ry,{section=null,filled=false}={})=>{
+        const top=baseY<apexY;
+        let z=poly([P(x,apexY),P(x-r,baseY),P(x+r,baseY)],"cone-face");
+        if(filled&&section){
+          const sy=apexY+(baseY-apexY)*section,rr=r*section,ey=ry*section;
+          z+=poly([P(x,apexY),P(x-rr,sy),P(x+rr,sy)],"water-face")+ellipt(x,sy,rr,ey,"water-face");
+        }
+        z+=seg(P(x,apexY),P(x-r,baseY))+seg(P(x,apexY),P(x+r,baseY));
+        if(top){z+=ellipt(x,baseY,r,ry,"rim");}
+        else {z+=arc(x,baseY,r,ry,false,"hidden-edge")+arc(x,baseY,r,ry,true);}
+        if(section!==null){
+          const y=apexY+(baseY-apexY)*section,rr=r*section,ey=ry*section;
+          if(!filled)z+=ellipt(x,y,rr,ey,"cut-face");
+          z+=arc(x,y,rr,ey,false,"cut-hidden")+arc(x,y,rr,ey,true,"cut");
+        }
+        return z;
+      };
+      const cylinderDrawing=(x,yt,yb,r,ry,{water=null,oldWater=null,detail=false}={})=>{
+        let z=poly([P(x-r,yt),P(x+r,yt),P(x+r,yb),P(x-r,yb)],"cone-face");
+        if(water!==null){
+          z+=poly([P(x-r,water),P(x+r,water),P(x+r,yb),P(x-r,yb)],"water-face");
+          z+=ellipt(x,yb,r,ry,"water-face")+ellipt(x,water,r,ry,"water-face");
+        }
+        if(detail&&water!==null){
+          const v=(water+yb)/2;
+          z+=poly([P(x-8,v-8),P(x+10,v-8),P(x+13,v+8),P(x-10,v+10)],"part");
+        }
+        z+=seg(P(x-r,yt),P(x-r,yb))+seg(P(x+r,yt),P(x+r,yb))+ellipt(x,yt,r,ry,"rim");
+        z+=arc(x,yb,r,ry,false,"hidden-edge")+arc(x,yb,r,ry,true);
+        if(water!==null)z+=arc(x,water,r,ry,false,"cut-hidden")+arc(x,water,r,ry,true,"cut");
+        if(oldWater!==null)z+=ellipt(x,oldWater,r,ry,"level-old");
+        return z;
+      };
+      if(kind==="cone"||kind==="coneSection"){
+        const x=90,yb=127,scale=Math.min(62/d.r,105/d.h),r=scale*d.r,yt=yb-d.h*scale,ry=Math.max(7,r*.22);
+        exact+=coneDrawing(x,yt,yb,r,ry);
+        if(kind==="coneSection")exact+=poly([P(x,yt),P(x-r,yb),P(x+r,yb)],"cut-face")+seg(P(x-r,yb),P(x+r,yb),"cut");
+        exact+=seg(P(x,yt),P(x,yb),"hidden-edge")+seg(P(x,yb),P(x+r,yb),"given")+right(P(x,yb))+dot(P(x,yb));
+        if(kind==="cone")exact+=seg(P(x,yt),P(x-r,yb),"cut")+small(36,(yt+yb)/2-5,"l");
+        exact+=txt(x+7,(yt+yb)/2+3,"h = "+d.h,"start")+txt(x+10,yb+27,"r = "+d.r);
+        description=kind==="cone"?"Конус, его высота и радиус образуют прямоугольный треугольник с образующей.":"Конус; цветной треугольник — осевое сечение.";
+      }else if(kind==="coneScale"){
+        const y=131,t=24,r2=47,r1=r2/d.k;
+        exact+=coneDrawing(30,t,y,r1,Math.max(1.6,r1*.20))+coneDrawing(124,t,y,r2,11);
+        exact+=seg(P(30,t),P(30,y),"hidden-edge")+seg(P(124,t),P(124,y),"hidden-edge");
+        exact+=txt(11,(t+y)/2,"h","start")+txt(133,(t+y)/2,"h","start")+txt(30,156,"r")+txt(124,156,d.k+"r");
+        exact+=seg(P(56,83),P(72,83),"given")+seg(P(72,83),P(67,79),"given")+seg(P(72,83),P(67,87),"given");
+        description="Два конуса одинаковой высоты h; радиусы оснований относятся как 1 к "+d.k+".";
+      }else if(kind==="coneCut"){
+        const x=99,t=18,y=132,r=59,frac=1/d.k,sy=t+(y-t)*frac;
+        exact+=coneDrawing(x,t,y,r,13,{section:frac});
+        exact+=seg(P(x,t),P(x,y),"hidden-edge")+dim(14,t,y,"h",1)+dim(35,t,sy,"h/"+d.k,1);
+        exact+=txt(x,156,"Sосн = "+d.full);
+        description="Конус и параллельное основанию сечение на высоте h/"+d.k+" от вершины.";
+      }else if(kind==="coneLiquid"){
+        const x=99,t=22,y=139,r=59,frac=d.num/d.den,sy=y+(t-y)*frac;
+        exact+=coneDrawing(x,y,t,r,13,{section:frac,filled:true});
+        exact+=seg(P(x,t),P(x,y),"hidden-edge")+dim(14,t,y,"h",1)+dim(35,sy,y,"h/"+d.den,1);
+        exact+=txt(x,sy+22,d.small+" мл");
+        description="Конический сосуд вершиной вниз; жидкость занимает малый конус высотой h/"+d.den+".";
+      }else if(kind==="cylinder"){
+        const x=90,t=32,y=126,r=54;
+        exact+=cylinderDrawing(x,t,y,r,13)+seg(P(x-r,t),P(x+r,t),"given")+txt(x,t-5,"d = "+(2*d.r))+dim(160,t,y,"h",-1);
+        exact+=txt(x,155,"Sбок = "+d.lateral+"π");
+        description="Цилиндр с обозначенным диаметром основания, высотой и данной площадью боковой поверхности.";
+      }else if(kind==="cylinderLiquid"){
+        const x=91,t=21,y=132,r=49,fin=40,old=y-(y-fin)*d.h/(d.h+d.rise);
+        exact+=cylinderDrawing(x,t,y,r,10,{water:fin,oldWater:old,detail:true})+dim(15,old,y,d.h+" см",1)+dim(164,fin,old,d.rise+" см",-1);
+        exact+=txt(x,156,"Vводы = "+d.water+" см³");
+        description="Цилиндрический сосуд: штриховая линия — прежний уровень воды, цветная линия — уровень после погружения детали.";
+      }else if(kind==="cylinderTransfer"){
+        const t=22,y=126,r2=43,r1=r2/d.k,x1=39,x2=128;
+        exact+=cylinderDrawing(x1,t,y,r1,2.4,{water:39})+cylinderDrawing(x2,t,y,r2,11,{water:119});
+        exact+=dim(12,39,y,""+d.first,1)+txt(x1,145,"d")+txt(x2,145,d.k+"d")+small(90,159,"Схема не в масштабе");
+        exact+=seg(P(52,70),P(78,70),"given")+seg(P(78,70),P(72,65),"given")+seg(P(78,70),P(72,75),"given");
+        description="Переливание жидкости из узкого сосуда в широкий. Диаметр второго в "+d.k+" раз больше.";
+      }else if(kind==="cylinderScale"){
+        const y=122,t1=22,t2=y-(y-t1)/d.kh,r2=45,r1=r2/d.kr;
+        exact+=cylinderDrawing(31,t1,y,r1,2)+cylinderDrawing(123,t2,y,r2,10);
+        exact+=dim(13,t1,y,"h",1)+dim(172,t2,y,"h/"+d.kh,-1);
+        exact+=txt(31,143,"r")+txt(123,143,d.kr+"r")+small(90,159,"V₁ = "+d.base);
+        description="Два цилиндра: у второго радиус "+d.kr+"r, высота h/"+d.kh+".";
+      }
+    }
+    if(exact)return '<svg class="geometry-diagram" viewBox="0 0 180 166" aria-label="'+description+'" role="img">'+exact+'</svg>';
     const L=(x,y,t)=>'<text x="'+x+'" y="'+y+'">'+t+'</text>';
     const box='<path class="shape" d="M15 93L78 93L104 73L41 73ZM15 93V40L78 40L104 20L41 20L15 40M78 40V93M104 20V73M41 20V73"/><path class="dash" d="M15 40L41 20M41 73L41 20"/>';
     const prism='<path class="shape" d="M18 94L96 94L55 74ZM18 39L96 39L55 19ZM18 94V39M96 94V39M55 74V19"/>';
