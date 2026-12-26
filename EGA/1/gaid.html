@@ -412,45 +412,54 @@
 
 </style>
 <style id="geometry-basics-style">
-/* Guide №1: a foundation station above the current map. */
+/* Geometry foundation: one compact task plus a large grid, matching the guide. */
 .gb{scroll-margin-top:84px;margin:0 0 28px;border-radius:26px;overflow:hidden;background:var(--paper,#fffdf1);border:1px solid #82ab84;box-shadow:var(--shadow,0 12px 30px #244f3522)}
 .gb [hidden]{display:none!important}
-.gb-banner{display:grid;grid-template-columns:58px minmax(0,1fr) max-content;gap:16px;align-items:center;padding:18px 22px;background:linear-gradient(115deg,#e1f4d5,#e9f5d6 63%,#fff0bb)}
-.gb-mark{display:grid;place-items:center;width:56px;height:56px;border:1px solid #af782b;border-radius:17px;background:#ffda72;color:#284f38;box-shadow:0 4px 0 #d9a83b}
-.gb-kicker{display:block;color:#42634f;font-size:.75rem;line-height:1.35;font-weight:850;margin:0 0 4px}
+.gb-banner{display:grid;grid-template-columns:50px minmax(0,1fr) max-content;gap:14px;align-items:center;padding:14px 20px;background:linear-gradient(115deg,#e1f4d5,#e9f5d6 63%,#fff0bb)}
+.gb-mark{display:grid;place-items:center;width:49px;height:49px;border:1px solid #af782b;border-radius:15px;background:#ffda72;color:#284f38;box-shadow:0 3px 0 #d9a83b}
+.gb-kicker{display:block;color:#42634f;font-size:.73rem;line-height:1.28;font-weight:850;margin:0 0 3px}
 .gb h2,.gb h3,.gb h4,.gb h5{margin:0;color:var(--ink,#16344a);line-height:1.18}
-.gb h2{font-size:clamp(1.35rem,3vw,2.1rem)}
-.gb h3{font-size:clamp(1.23rem,2.3vw,1.64rem)}
-.gb-intro p,.gb-summary{margin:5px 0 0;color:#3d5d53}
+.gb h2{font-size:clamp(1.25rem,2.7vw,1.9rem)}
+.gb h3{font-size:clamp(1.14rem,2.1vw,1.48rem)}
+.gb-intro p{margin:3px 0 0;color:#3d5d53;font-size:.84rem;font-weight:700}
 .gb button{min-height:44px;cursor:pointer}
+.gb button:disabled{opacity:.42;cursor:default}
 .gb button:focus-visible,.gb-route-link:focus-visible{outline:3px solid #196987;outline-offset:3px}
-.gb-toggle{border:0;border-radius:13px;padding:8px 14px;background:#1c6946;color:#fff;font-weight:850;white-space:nowrap;box-shadow:0 3px 0 #134931}
+.gb-toggle{border:0;border-radius:12px;padding:8px 14px;background:#1c6946;color:#fff;font-weight:850;white-space:nowrap;box-shadow:0 3px 0 #134931}
 .gb-toggle:hover{background:#154f38}
 .gb-toggle span{display:inline-block;margin-left:4px;font-size:1.18em;line-height:1}
 .gb-toggle[aria-expanded=true] span{transform:rotate(180deg)}
-.gb-content{border-top:1px solid #bfd4b2;padding:16px 21px 21px}
-.gb-topics{display:grid;gap:6px;min-width:0;padding:0 0 11px;border-bottom:1px solid #d5dfcc}
-.gb-topic-row{display:flex;flex-wrap:wrap;gap:7px;min-width:0}
-.gb-group{margin:0;color:#416052;font-size:.8rem;font-weight:850}
-.gb-group:not(:first-child){margin-top:5px}
-.gb-topic{padding:7px 12px;border:1px solid #b5c8a9;border-radius:12px;background:#edf5e6;color:#224c39;font-weight:760;text-align:left;overflow-wrap:anywhere}
-.gb-topic:hover{background:#dfefdc}
+.gb-content{border-top:1px solid #bfd4b2;padding:12px 16px 16px}
+.gb-topic-nav{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:stretch;gap:6px;min-width:0;padding:0 0 8px;border-bottom:1px solid #d5dfcc}
+.gb-topic-row{display:flex;flex-wrap:nowrap;align-items:stretch;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:thin;padding:4px 3px 7px;overscroll-behavior-inline:contain}
+.gb-arrow,.gb-question-prev,.gb-question-next{border:1px solid #b5c8a9;border-radius:11px;background:#edf5e6;color:#224c39;font-weight:760}
+.gb-arrow{font-size:1.5rem;line-height:1;padding:0;align-self:center}
+.gb-topic{flex:0 0 auto;max-width:min(100%,240px);padding:4px 10px;border:1px solid #b5c8a9;border-radius:11px;background:#edf5e6;color:#224c39;font-weight:760;text-align:left;overflow-wrap:anywhere;line-height:1.15;font-size:.83rem}
+.gb-topic:hover,.gb-arrow:not(:disabled):hover,.gb-question-prev:not(:disabled):hover,.gb-question-next:not(:disabled):hover{background:#dfefdc}
+.gb-topic[data-section=stereometry]{background:#e8e7f4;color:#4a427c;border-color:#c4c0dc}
 .gb-topic[aria-pressed=true]{background:#246b49;border-color:#246b49;color:white}
-.gb-topic-head{margin:15px 0 10px}
-.gb-body{display:grid;grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:16px;align-items:center}
-.gb-figure{display:grid;place-items:center;min-width:0;margin:0;padding:10px;border:1px solid #cadfc8;border-radius:16px;background:linear-gradient(140deg,#e3f3e7,#d1ecdd)}
-.gb-diagram{position:relative;width:min(100%,520px);overflow:hidden}
+.gb-topic[data-section=stereometry][aria-pressed=true]{background:#65569e;border-color:#65569e;color:white}
+.gb-topic-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:11px 0 9px}
+.gb-topic-title{min-width:0;overflow-wrap:anywhere}
+.gb-theory-toggle{flex:none;padding:6px 12px;border:1px solid #b5c8a9;border-radius:11px;background:#f4f6e8;color:#285d40;font-weight:760}
+.gb-theory-toggle[aria-expanded=true]{background:#e0efdc}
+.gb-rules{margin:0 0 9px;padding:8px 11px;border:1px solid #e0dcc4;border-radius:12px;background:#fffef7;font-size:.9rem}
+.gb-rules ul{margin:0;padding-left:1.25rem}
+.gb-rules li+li{margin-top:3px}
+.gb-question-nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:7px;margin:0 0 10px;padding:6px 8px;border-radius:12px;background:#eef4e2}
+.gb-question-prev,.gb-question-next{padding:5px 10px;justify-self:start}
+.gb-question-next{justify-self:end}
+.gb-question-count{font-size:.87rem;color:#35584b;white-space:nowrap}
+.gb-body{display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr);gap:13px;align-items:start}
+.gb-practice{min-width:0;display:grid;gap:9px}
+.gb-figure{display:grid;place-items:center;min-width:0;margin:0;padding:8px;border:1px solid #cadfc8;border-radius:14px;background:linear-gradient(140deg,#e3f3e7,#d1ecdd)}
+.gb-diagram{position:relative;width:min(100%,420px);overflow:hidden}
 .gb-diagram>svg:not(.cb-board-layer){display:block;width:100%;height:auto}
-.gb-caption{max-width:60ch;margin-top:5px;font-size:.83rem;color:#35584b}
-.gb-rules{padding:12px 14px;border:1px solid #e0dcc4;border-radius:16px;background:#fffef7}
-.gb-rules ul{margin:8px 0 0;padding-left:1.25rem}
-.gb-rules li+li{margin-top:6px}
-.gb-practice{margin-top:16px}
-.gb-question-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:8px}
-.gb-question{padding:11px 12px;border:1px solid #d5dfc7;border-radius:15px;background:#fffef9;min-width:0}
-.gb-question h5{font-size:.96rem;line-height:1.4;overflow-wrap:anywhere}
-.gb-answers{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
-.gb-answer{padding:5px 11px;border:1px solid #bacfb7;border-radius:11px;background:#f2f7ec;color:var(--ink,#16344a);font-weight:690;text-align:left;max-width:100%;overflow-wrap:anywhere}
+.gb-caption{max-width:60ch;margin-top:4px;font-size:.8rem;color:#35584b}
+.gb-question{padding:10px 11px;border:1px solid #dfcb94;border-radius:14px;background:#fff7d9;min-width:0}
+.gb-question h5{font-size:1rem;line-height:1.4;overflow-wrap:anywhere}
+.gb-answers{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.gb-answer{padding:5px 11px;border:1px solid #bacfb7;border-radius:11px;background:#fffdf1;color:var(--ink,#16344a);font-weight:690;text-align:left;max-width:100%;overflow-wrap:anywhere}
 .gb-answer:hover{background:#e5efde}
 .gb-answer[data-answer-tone=correct]{border-color:#3e9257;background:#d7f0db;color:#145930}
 .gb-answer[data-answer-tone=incorrect]{border-color:#b2634c;background:#fce5d8;color:#842d1d}
@@ -460,24 +469,42 @@
 .gb-feedback[data-tone=incorrect]:not(:empty){background:#fcebdd;color:#6b391c}
 .gb-feedback[data-tone=correct]:not(:empty){background:#e3f3e1;color:#185235}
 .gb-reveal{border:0;background:transparent;color:#246548;text-decoration:underline;text-underline-offset:3px;text-align:left;padding:4px 0;font-weight:740}
+.gb-workspace{min-width:0;padding:9px;border:1px solid #d5dfc7;border-radius:15px;background:#f5f1d9;align-self:start}
+.gb-workspace-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px;margin:0 2px 6px}
+.gb-workspace-head h4{font-size:.98rem}
+.gb-workspace-head span{font-size:.73rem;font-weight:760;color:#48634e;text-align:right}
+.gb-pad{position:relative;width:100%;aspect-ratio:1.32;min-height:380px;overflow:hidden;border:1px solid #abc0ae;border-radius:13px;background-color:#fffefa;background-image:linear-gradient(rgba(47,145,181,.14) 1px,transparent 1px),linear-gradient(90deg,rgba(47,145,181,.14) 1px,transparent 1px);background-size:22px 22px;box-shadow:inset 0 0 0 4px rgba(255,255,255,.55)}
+.gb-pad:focus-within{border-color:#2f91b5;box-shadow:0 0 0 3px #2f91b52a}
+.gb-pad-input{display:block;position:absolute;inset:0;width:100%;height:100%;min-width:0;margin:0;padding:10px 12px;resize:none;outline:none;border:0;border-radius:inherit;background:transparent;color:#244153;font:650 16px/22px "Trebuchet MS",system-ui,sans-serif;overflow:auto;white-space:pre-wrap;overflow-wrap:break-word}
+.gb-pad-input::placeholder{color:#697e71;font-size:.85rem;font-weight:650}
+.gb-pad>.cb-board-layer{overflow:hidden}
 .route .gb-route-link{background:#dcecd0;color:#205236}
 .route .gb-route-link:hover,.route .gb-route-link.active{background:#1c6946;color:#fff}
+@media(min-width:1000px){.gb-pad{min-height:450px}}
 @media(max-width:720px){
- .gb-banner{grid-template-columns:49px minmax(0,1fr);gap:9px 13px;padding:14px}
- .gb-mark{width:47px;height:47px;border-radius:14px;align-self:start}
- .gb-mark svg{width:30px;height:30px}
- .gb-toggle{grid-column:2;justify-self:start}
- .gb-content{padding:12px}
- .gb-topic-row{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:4px 2px 6px;scroll-padding-inline:6px;overscroll-behavior-x:contain}
- .gb-topic{flex:0 0 auto;max-width:85%;overflow-wrap:normal;line-height:1.26}
- .gb-body,.gb-question-grid{grid-template-columns:minmax(0,1fr);gap:9px}
- .gb-figure{padding:6px}
+ .gb-banner{grid-template-columns:38px minmax(0,1fr) max-content;gap:8px;padding:11px}
+ .gb-mark{width:37px;height:37px;border-radius:11px}
+ .gb-mark svg{width:27px;height:27px}
+ .gb-intro p{font-size:.76rem}
+ .gb-toggle{padding:6px 9px;font-size:.84rem}
+ .gb-content{padding:10px}
+ .gb-topic-nav{gap:4px}
+ .gb-topic{max-width:min(100%,190px);font-size:.8rem}
+ .gb-body{grid-template-columns:minmax(0,1fr);gap:8px}
+ .gb-figure,.gb-workspace{padding:6px}
+ .gb-topic-head{gap:8px}
+ .gb-topic-head h3{font-size:1.13rem}
+ .gb-question{padding:8px}
+ .gb-pad{min-height:315px}
+ .gb-question-nav{gap:5px;padding:5px}
+ .gb-question-prev,.gb-question-next{padding:4px 7px;font-size:.83rem}
 }
 @media(max-width:380px){
- .gb-banner{grid-template-columns:38px minmax(0,1fr)}
- .gb-mark{width:37px;height:37px;border-radius:11px}
- .gb-mark svg{width:25px;height:25px}
- .gb-intro p{font-size:.9rem}
+ .gb-banner{grid-template-columns:35px minmax(0,1fr);gap:7px}
+ .gb-mark{width:34px;height:34px;align-self:start}
+ .gb-toggle{grid-column:2;justify-self:start}
+ .gb-topic-nav{grid-template-columns:44px minmax(0,1fr) 44px}
+ .gb-workspace-head span{font-size:.66rem}
 }
 
 </style>
@@ -3297,206 +3324,953 @@
   </script>
   <script>
 (()=>{
-/* Original concise school geometry. No network dependencies, external images or textbook excerpts. */
-const ink='#19394c', soft='#4d6c7f', teal='#00716a', orange='#a4501c', blue='#315ba6';
-const line=(x,y,u,v,c=ink,dash='')=>`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${c}" stroke-width="2.4" stroke-linecap="round"${dash?' stroke-dasharray="'+dash+'"':''}/>`;
-const path=(d,c=ink,fill='none',w=2.4)=>`<path d="${d}" stroke="${c}" fill="${fill}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
-const point=(x,y,c=ink)=>`<circle cx="${x}" cy="${y}" r="3" fill="${c}"/>`;
-const text=(x,y,s,c=ink,size=14)=>`<text x="${x}" y="${y}" fill="${c}" font-size="${size}" font-weight="650">${s}</text>`;
-const art=(title,body,h=166)=>`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 ${h}" width="360" height="${h}" role="img" aria-label="${title}" style="display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif"><rect x="1" y="1" width="358" height="${h-2}" rx="15" fill="#f3faf9" stroke="#bfd8d5"/>${body}</svg>`;
-const tick=(x,y,c=teal)=>line(x,y-4,x,y+4,c);
-const q=(prompt,options,correct,explanation)=>({prompt,options,correct,explanation});
-
+/* Original short-form school geometry, revision 2. Old IDs/answers retained. */
 const lessons = [
- {
-  id:'angles',section:'planimetry',title:'Прямые, лучи и углы',
-  summary:'Чтобы найти неизвестный угол, сначала определи, какая пара перед тобой: вертикальная или смежная.',
-  diagram:art('Две прямые пересекаются в O. A, O, B лежат на одной прямой, C, O, D — на другой.',[
-   line(39,87,321,87),line(113,141,245,33),point(180,87),path('M207 87 A27 27 0 0 0 201 70',orange),path('M196 74 A21 21 0 0 0 159 87',teal),
-   text(25,92,'A'),text(327,92,'B'),text(250,31,'C'),text(101,152,'D'),text(167,108,'O'),text(217,79,'α',orange),text(157,59,'β',teal)
-  ].join('')),
-  rules:[
-   'Прямая бесконечна в обе стороны; у луча есть начало; у отрезка два конца.',
-   'Смежные углы имеют общий луч, а два других луча противоположны. Их сумма 180°.',
-   'Вертикальные углы лежат напротив друг друга при пересечении двух прямых и равны.',
-   'Острый угол меньше 90°, прямой равен 90°, тупой больше 90°, но меньше 180°. Биссектриса делит угол пополам.'
-  ],
-  questions:[
-   q('На рисунке ∠BOC = 43°. Чему равен ∠AOC?',['43°','47°','137°','143°'],2,'Лучи OA и OB противоположны, поэтому ∠AOC и ∠BOC смежные: 180° − 43° = 137°.'),
-   q('На том же рисунке ∠BOC = 43°. Чему равен ∠AOD?',['43°','90°','137°','180°'],0,'∠AOD и ∠BOC лежат напротив друг друга: это равные вертикальные углы.')
-  ]
- },
- {
-  id:'parallel',section:'planimetry',title:'Параллельные прямые и секущая',
-  summary:'Не путай название пары углов с её свойством: равенство или сумма 180° следуют из параллельности.',
-  diagram:art('Параллельные прямые a и b пересечены секущей c. Углы 1 и 2 соответственные, 2 и 3 односторонние.',[
-   line(38,54,324,54),line(38,113,324,113),line(114,146,238,18,blue),
-   text(24,58,'a'),text(24,117,'b'),text(242,23,'c',blue),text(225,45,'1',orange),text(168,104,'2',orange),text(209,76,'3',teal),text(141,105,'4',teal)
-  ].join('')),
-  rules:[
-   'На плоскости две различные прямые либо пересекаются, либо параллельны. Перпендикулярные прямые пересекаются под прямым углом.',
-   'При параллельных прямых соответственные и накрест лежащие углы попарно равны.',
-   'Сумма внутренних односторонних углов равна 180°. Признаки работают и обратно: равенство соответственных/накрест лежащих или сумма односторонних 180° доказывают параллельность.'
-  ],
-  questions:[
-   q('На рисунке a ∥ b. Угол 1 равен 62°. Найди угол 2.',['28°','62°','118°','128°'],1,'Углы 1 и 2 занимают одинаковое положение у двух пересечений. Это соответственные углы, поэтому они равны.'),
-   q('В другой схеме a ∥ b, углы расположены так же, но угол 3 равен 112°. Найди угол 2.',['22°','112°','78°','68°'],3,'Углы 2 и 3 внутренние и находятся по одну сторону секущей: 180° − 112° = 68°.')
-  ]
- },
- {
-  id:'triangle-elements',section:'planimetry',title:'Медиана, биссектриса, высота и серединный перпендикуляр',
-  summary:'Медиана, биссектриса и высота идут из вершины. Серединный перпендикуляр строят к отрезку, и из вершины он идти не обязан.',
-  diagram:art('Медиана приходит в середину основания, биссектриса делит угол, высота перпендикулярна основанию. Внизу показан серединный перпендикуляр к отрезку AB.',[
-   path('M17 116 L49 34 L107 116 Z'),line(49,34,62,116,teal),tick(39.5,116),tick(84.5,116),point(62,116,teal),text(22,145,'Медиана',teal,13),
-   path('M130 116 L169 34 L224 116 Z'),line(169,34,175,116,orange),
-   path('M162.1 48.5 A16 16 0 0 0 169.9 50',orange,'none',1.8),path('M169.9 50 A16 16 0 0 0 177.9 47.3',orange,'none',1.8),
-   text(133,145,'Биссектриса',orange,13),
-   path('M244 116 L280 34 L344 116 Z'),line(280,34,280,116,blue),path('M280 106 H290 V116',blue,'none',1.9),text(263,145,'Высота',blue,13),
-   line(31,191,119,191),line(75,166,75,212,teal),path('M75 183 H83 V191',teal,'none',1.8),tick(52,191),tick(97,191),text(24,207,'A'),text(116,207,'B'),text(133,195,'Серединный перпендикуляр',teal,13)
-  ].join(''),223),
-  rules:[
-   'Медиана соединяет вершину с серединой противоположной стороны и делит треугольник на два равновеликих.',
-   'Биссектриса делит угол при вершине на два равных угла. Она не обязана делить противоположную сторону пополам.',
-   'Высота перпендикулярна прямой, содержащей противоположную сторону. В тупоугольном треугольнике её основание может быть на продолжении стороны.',
-   'Серединный перпендикуляр проходит через середину отрезка под углом 90°. Его точки равноудалены от концов отрезка, и наоборот.',
-   'В равнобедренном треугольнике отрезок из вершины между равными сторонами к середине основания — сразу медиана, биссектриса и высота.'
-  ],
-  questions:[
-   q('Точка M — середина AC; ∠ABM и ∠MBC не равны, BM не перпендикулярен AC. Чем является BM?',['Биссектрисой','Высотой','Медианой','Серединным перпендикуляром'],2,'BM идёт из вершины B в середину AC. Этого достаточно для медианы.'),
-   q('Точка H — на продолжении AC, BH ⟂ AC. Чем является BH в треугольнике ABC?',['Высотой','Медианой','Биссектрисой','Ни одним из перечисленных'],0,'Высоту опускают на прямую AC. Её основание не обязано лежать на отрезке AC.'),
-   q('Точка P находится на серединном перпендикуляре к AB. Что из этого обязательно следует?',['P — середина AB','PA перпендикулярна PB','PA = AB','PA = PB'],3,'Каждая точка серединного перпендикуляра находится на одинаковом расстоянии от A и B.')
-  ]
- },
- {
-  id:'triangles',section:'planimetry',title:'Треугольники: углы, стороны, равенство',
-  summary:'Равные стороны дают равные противолежащие углы. Равные углы сами по себе не дают равенства двух треугольников.',
-  diagram:art('Равнобедренный треугольник ABC; AB и BC отмечены одинаковыми засечками, углы при основании AC — одинаковыми дугами.',[
-   path('M69 135 L180 30 L291 135 Z'),
-   line(120,79,128,87,teal),line(232,87,240,79,teal),
-   path('M91 135 A22 22 0 0 0 85 120',orange,'none',2),path('M275 120 A22 22 0 0 0 269 135',orange,'none',2),
-   text(55,151,'A'),text(176,23,'B'),text(293,151,'C')
-  ].join('')),
-  rules:[
-   'Сумма углов треугольника 180°. Внешний угол равен сумме двух внутренних, не смежных с ним.',
-   'В равнобедренном треугольнике есть пара равных сторон, поэтому углы напротив них равны. В равностороннем все три стороны равны и все три угла по 60°.',
-   'Признаки равенства: две стороны и угол между ними; сторона и два прилежащих угла; три стороны.',
-   'Для существования треугольника наибольшая сторона должна быть меньше суммы двух других.'
-  ],
-  questions:[
-   q('В треугольнике ABC стороны AB и BC равны. ∠ABC = 44°. Найди ∠BAC.',['44°','68°','88°','136°'],1,'Углы при основании AC равны. На них остаётся 180° − 44° = 136°, значит каждый равен 68°.'),
-   q('Что само по себе гарантирует равенство двух треугольников?',['Все три угла попарно равны','Равны только периметры','Две стороны и углы между ними попарно равны','Равны только наибольшие стороны'],2,'Две стороны и угол между ними однозначно задают размеры и форму треугольника. Три угла задают только форму.')
-  ]
- },
- {
-  id:'right-area',section:'planimetry',title:'Прямоугольный треугольник и площадь',
-  summary:'Катеты образуют прямой угол. Гипотенуза лежит напротив него и длиннее каждого катета.',
-  diagram:art('Треугольник ABC с прямым углом A; катеты AB и AC, гипотенуза BC.',[
-   path('M87 128 L87 32 L239 128 Z'),path('M87 114 H101 V128',teal),text(72,146,'A'),text(71,35,'B'),text(246,140,'C'),
-   text(24,81,'катет',teal),text(141,150,'катет',teal),text(172,67,'гипотенуза',orange)
-  ].join('')),
-  rules:[
-   'Теорема Пифагора: c² = a² + b², где c — гипотенуза. При проверке по трём сторонам c — самая длинная.',
-   'Катет напротив угла 30° равен половине гипотенузы.',
-   'Площадь любого треугольника S = ah/2: высоту h берём к выбранной стороне a. В прямоугольном треугольнике S = ab/2 по двум катетам.',
-   'Если известны две стороны a, b и угол γ между ними, S = ab sin γ/2.'
-  ],
-  questions:[
-   q('Катеты прямоугольного треугольника — 6 и 8. Найди гипотенузу.',['10','7','12','14'],0,'c² = 6² + 8² = 100, значит c = 10.'),
-   q('Гипотенуза равна 15, один катет — 9. Найди площадь.',['27','45','67,5','54'],3,'Второй катет: √(15² − 9²) = 12. Площадь: 9 · 12 / 2 = 54.')
-  ]
- },
- {
-  id:'quadrilaterals',section:'planimetry',title:'Параллелограмм, ромб, прямоугольник, трапеция',
-  summary:'Различие не во внешнем виде. У фигур разные обязательные свойства сторон, углов и диагоналей.',
-  diagram:art('Слева параллелограмм с диагоналями, справа трапеция со средней линией.',[
-   path('M19 113 L119 113 L149 46 L49 46 Z'),line(19,113,149,46,soft),line(49,46,119,113,soft),point(84,79.5,teal),
-   path('M169 113 L338 113 L302 46 L220 46 Z'),line(194.5,79.5,320,79.5,orange),point(194.5,79.5,orange),point(320,79.5,orange),
-   text(22,139,'Параллелограмм',teal,12),text(225,139,'Трапеция',orange,12),text(215,71,'средняя линия',orange,11)
-  ].join('')),
-  rules:[
-   'Параллелограмм: две пары параллельных сторон. Противоположные стороны и углы равны, диагонали делятся пополам в точке пересечения.',
-   'Прямоугольник — параллелограмм с прямыми углами; его диагонали равны. Ромб — параллелограмм с равными сторонами; его диагонали перпендикулярны и делят углы пополам.',
-   'Квадрат одновременно прямоугольник и ромб: равны и стороны, и углы; диагонали равны и перпендикулярны.',
-   'Трапеция имеет ровно одну пару параллельных сторон — основания. Средняя линия равна полусумме оснований. В равнобедренной трапеции углы при каждом основании равны и диагонали равны.',
-   'Площадь параллелограмма — основание × высота; площадь трапеции — полусумма оснований × высота.'
-  ],
-  questions:[
-   q('У параллелограмма диагонали равны. Какое утверждение обязательно верно?',['Это ромб','Это квадрат','Это прямоугольник','Все его стороны равны'],2,'Равные диагонали у параллелограмма — признак прямоугольника. Равенство сторон из этого не следует.'),
-   q('У трапеции основания 8 и 14, высота 6. Найди площадь.',['66','33','48','132'],0,'Полусумма оснований (8 + 14) / 2 = 11. Умножаем на высоту: 11 · 6 = 66.')
-  ]
- },
- {
-  id:'circle',section:'planimetry',title:'Окружность: хорда, дуга, касательная',
-  summary:'Центральный угол имеет вершину в центре, вписанный — на окружности. Сравнивай углы, опирающиеся на одну дугу.',
-  diagram:art('O — центр окружности. Центральный угол AOB и вписанный угол ACB опираются на дугу AB; прямая через T касается окружности.',[
-   '<circle cx="142" cy="84" r="60" fill="none" stroke="#19394c" stroke-width="2.4"/>',
-   path('M82 84 A60 60 0 0 1 142 24',orange,'none',3.3),path('M82 84 H142 V24',orange),path('M82 84 L142 144 L142 24',teal,'none',1.9),
-   line(142,84,202,84,blue),line(202,23,202,143,blue),path('M193 84 V75 H202',blue,'none',1.8),
-   point(142,84),point(202,84,blue),text(65,89,'A'),text(138,19,'B'),text(137,160,'C'),text(146,103,'O'),text(212,89,'T',blue),text(219,125,'касательная',blue,13)
-  ].join('')),
-  rules:[
-   'Окружность — точки на расстоянии R от центра, круг — все точки не дальше R. Хорда соединяет две точки окружности, диаметр — хорда через центр и равен двум радиусам.',
-   'Мера меньшей дуги равна центральному углу между её концами; мера большей дополняет её до 360°; концы диаметра дают две дуги по 180°. Вписанный угол равен половине меры дуги, не содержащей его вершину.',
-   'Вписанный угол, опирающийся на диаметр, прямой.',
-   'Секущая пересекает окружность в двух точках, касательная имеет с ней одну общую точку и перпендикулярна радиусу в этой точке. Отрезки касательных из одной внешней точки равны.'
-  ],
-  questions:[
-   q('∠AOB = 90°. Вершина C лежит на большей дуге AB. Чему равен ∠ACB?',['30°','45°','90°','135°'],1,'Угол ACB опирается на меньшую дугу AB. Она имеет меру 90°, значит вписанный угол равен 45°.'),
-   q('Из одной точки P провели касательные к окружности в точках T и K. PT = 7. Найди PK.',['3,5','7','14','Не хватает данных'],1,'Отрезки касательных, проведённых из одной точки P к одной окружности, равны: PT = PK = 7.')
-  ]
- },
- {
-  id:'similarity',section:'planimetry',title:'Подобие, средняя линия и масштаб',
-  summary:'При подобии форма сохраняется, а длины и площади меняются по разным правилам.',
-  diagram:art('В треугольнике ABC точки D и E лежат на сторонах AB и AC. DE параллельна BC; треугольники ADE и ABC подобны.',[
-   path('M47 132 L180 24 L313 132 Z'),line(126.8,67.2,233.2,67.2,teal),point(126.8,67.2,teal),point(233.2,67.2,teal),
-   path('M174 63.2 L181 67.2 L174 71.2 M174 128 L181 132 L174 136',teal,'none',2),
-   text(174,19,'A'),text(32,150,'B'),text(317,150,'C'),text(109,64,'D',teal),text(240,64,'E',teal),text(155,113,'DE ∥ BC',soft,11)
-  ].join('')),
-  rules:[
-   'У подобных треугольников соответствующие углы равны, а соответствующие стороны пропорциональны.',
-   'Признаки подобия: два равных угла; две пары пропорциональных сторон и равные углы между ними; три пары пропорциональных сторон.',
-   'Средняя линия треугольника соединяет середины двух сторон. Она параллельна третьей стороне и равна её половине.',
-   'Если соответствующие стороны увеличили в k раз, периметр увеличился в k раз, площадь — в k² раз.'
-  ],
-  questions:[
-   q('На рисунке DE ∥ BC, AD = 4, AB = 10, BC = 15. Найди DE.',['4','6','7,5','9'],1,'Треугольники ADE и ABC подобны по двум углам. DE / BC = AD / AB = 4 / 10, поэтому DE = 6.'),
-   q('Соответствующая сторона второго треугольника в 1,5 раза длиннее. Площадь первого — 16. Найди площадь второго.',['24','28','36','48'],2,'Площадь масштабируется в 1,5² = 2,25 раза. 16 · 2,25 = 36.')
-  ]
- },
- {
-  id:'spatial-lines',section:'stereometry',title:'Стереометрия: скрещивающиеся прямые',
-  summary:'Это исключение из привычной логики плоскости: в пространстве две прямые могут не пересекаться и не быть параллельными.',
-  diagram:art('Куб ABCDA₁B₁C₁D₁, невидимые рёбра показаны штрихами. Прямые вдоль рёбер можно сравнить в пространстве.',[
-   line(73,134,217,134),line(217,134,282,92),line(282,92,138,92,soft,'5 5'),line(138,92,73,134,soft,'5 5'),
-   path('M73 61 L217 61 L282 19 L138 19 Z'),line(73,134,73,61),line(217,134,217,61),line(282,92,282,19),line(138,92,138,19,soft,'5 5'),
-   text(57,148,'A'),text(221,148,'B'),text(288,97,'C'),text(140,106,'D',soft),
-   text(48,64,'A₁'),text(221,68,'B₁'),text(288,23,'C₁'),text(115,17,'D₁')
-  ].join('')),
-  rules:[
-   'Для двух различных прямых три случая. Пересекающиеся имеют одну общую точку и лежат в одной плоскости.',
-   'Параллельные прямые лежат в одной плоскости и не пересекаются. Скрещивающиеся не лежат в одной плоскости.',
-   'Быстрый признак: одна прямая лежит в плоскости, другая пересекает эту плоскость в точке вне первой прямой. Тогда две прямые скрещиваются.',
-   'По одному плоскому рисунку нельзя судить о пересечении в пространстве. Смотри на вершины и грани.'
-  ],
-  questions:[
-   q('Какая пара прямых, содержащих рёбра куба на рисунке, скрещивается?',['AB и AA₁','AB и C₁D₁','AB и CC₁','AB и BC'],2,'AB лежит в плоскости ABCD. Прямая CC₁ пересекает эту плоскость в C, а C не лежит на AB.'),
-   q('Как расположены прямые AB и A₁B₁?',['Пересекаются','Скрещиваются','Совпадают','Параллельны'],3,'Они лежат в одной грани ABB₁A₁ и являются её противоположными сторонами.')
-  ]
- }
+  {
+    "id": "line-basics",
+    "section": "planimetry",
+    "title": "Точка, прямая, луч, отрезок",
+    "summary": "Различай начало и конец.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Прямая имеет два направления, луч одно; отрезок AB с серединой M.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"60\" y1=\"33\" x2=\"306\" y2=\"33\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M68 26 L58 33 L68 40 M298 26 L308 33 L298 40\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"15\" y=\"38\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">a</text><line x1=\"60\" y1=\"78\" x2=\"306\" y2=\"78\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M298 71 L308 78 L298 85\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"60\" cy=\"78\" r=\"3\" fill=\"#00716a\"/><text x=\"47\" y=\"98\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">O</text><text x=\"15\" y=\"82\" fill=\"#00716a\" font-size=\"11\" font-weight=\"650\">луч</text><line x1=\"60\" y1=\"126\" x2=\"306\" y2=\"126\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"60\" cy=\"126\" r=\"3\" fill=\"#315ba6\"/><circle cx=\"183\" cy=\"126\" r=\"3\" fill=\"#315ba6\"/><circle cx=\"306\" cy=\"126\" r=\"3\" fill=\"#315ba6\"/><line x1=\"121.5\" y1=\"122\" x2=\"121.5\" y2=\"130\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"244.5\" y1=\"122\" x2=\"244.5\" y2=\"130\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"55\" y=\"147\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"176\" y=\"147\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">M</text><text x=\"301\" y=\"147\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text></svg>",
+    "rules": [
+      "Прямая бесконечна; луч имеет начало; отрезок — два конца.",
+      "Через две различные точки проходит одна прямая.",
+      "Если C между A и B, то AB = AC + CB.",
+      "Середина M: AM = MB = AB/2."
+    ],
+    "questions": [
+      {
+        "prompt": "Какая фигура ограничена двумя концами?",
+        "options": [
+          "Луч",
+          "Прямая",
+          "Отрезок",
+          "Угол"
+        ],
+        "correct": 2,
+        "explanation": "У отрезка два конца."
+      },
+      {
+        "prompt": "C лежит между A и B. AC = 7, CB = 5. Найди AB.",
+        "options": [
+          "12",
+          "2",
+          "35",
+          "6"
+        ],
+        "correct": 0,
+        "explanation": "AB = 7 + 5 = 12."
+      },
+      {
+        "prompt": "M — середина AB. AB = 18. Найди AM.",
+        "options": [
+          "36",
+          "18",
+          "6",
+          "9"
+        ],
+        "correct": 3,
+        "explanation": "AM = AB/2 = 9."
+      }
+    ]
+  },
+  {
+    "id": "line-types",
+    "section": "planimetry",
+    "title": "Виды прямых на плоскости",
+    "summary": "Общая точка и угол помогают определить вид.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Четыре примера расположения: пересекающиеся не под 90°, параллельные, перпендикулярные и совпадающие прямые.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"19\" y1=\"47\" x2=\"145\" y2=\"47\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"37\" y1=\"76\" x2=\"118\" y2=\"18\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"78\" cy=\"47\" r=\"3\" fill=\"#19394c\"/><text x=\"23\" y=\"87\" fill=\"#4d6c7f\" font-size=\"11\" font-weight=\"650\">Пересекаются</text><line x1=\"211\" y1=\"28\" x2=\"338\" y2=\"28\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"211\" y1=\"58\" x2=\"338\" y2=\"58\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"239\" y=\"87\" fill=\"#4d6c7f\" font-size=\"11\" font-weight=\"650\">Параллельны</text><line x1=\"19\" y1=\"115\" x2=\"145\" y2=\"115\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"82\" y1=\"96\" x2=\"82\" y2=\"143\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M82 106 H91 V115\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"18\" y=\"156\" fill=\"#4d6c7f\" font-size=\"11\" font-weight=\"650\">Перпендикулярны</text><line x1=\"211\" y1=\"122\" x2=\"338\" y2=\"122\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"211\" y1=\"122\" x2=\"338\" y2=\"122\" stroke=\"#a4501c\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"9 8\"/><text x=\"229\" y=\"113\" fill=\"#19394c\" font-size=\"12\" font-weight=\"650\">a</text><text x=\"309\" y=\"113\" fill=\"#a4501c\" font-size=\"12\" font-weight=\"650\">b</text><text x=\"243\" y=\"156\" fill=\"#4d6c7f\" font-size=\"11\" font-weight=\"650\">Совпадают</text></svg>",
+    "rules": [
+      "Пересекающиеся: одна общая точка.",
+      "Параллельные: общих точек нет, a ∥ b.",
+      "Перпендикулярные: пересечение под 90°, a ⟂ b.",
+      "Совпадающие имеют все общие точки; a = b.",
+      "Если a ⟂ c и b ⟂ c, a ≠ b, то a ∥ b."
+    ],
+    "questions": [
+      {
+        "prompt": "У разных прямых на плоскости ровно одна общая точка. Что обязательно верно?",
+        "options": [
+          "Совпадают",
+          "Пересекаются",
+          "Параллельны",
+          "Скрещиваются"
+        ],
+        "correct": 1,
+        "explanation": "Одна общая точка означает пересечение."
+      },
+      {
+        "prompt": "Две прямые лежат в одной плоскости и не пересекаются. Как они расположены?",
+        "options": [
+          "Параллельно",
+          "Перпендикулярно",
+          "Совпадают",
+          "Скрещиваются"
+        ],
+        "correct": 0,
+        "explanation": "Это определение параллельных прямых."
+      },
+      {
+        "prompt": "При пересечении a и b получен угол 90°. Какой вид определён наиболее точно?",
+        "options": [
+          "Параллельные",
+          "Скрещивающиеся",
+          "Совпадающие",
+          "Перпендикулярные"
+        ],
+        "correct": 3,
+        "explanation": "Прямой угол при пересечении — перпендикулярность."
+      },
+      {
+        "prompt": "A и B — разные точки. Как расположены прямые AB и BA?",
+        "options": [
+          "Пересекаются только в A",
+          "Параллельны",
+          "Совпадают",
+          "Пересекаются только в B"
+        ],
+        "correct": 2,
+        "explanation": "Через A и B проходит единственная прямая."
+      },
+      {
+        "prompt": "На плоскости a ⟂ c, b ⟂ c и a ≠ b. Как расположены a и b?",
+        "options": [
+          "Перпендикулярны",
+          "Параллельны",
+          "Совпадают",
+          "Скрещиваются"
+        ],
+        "correct": 1,
+        "explanation": "Две разные прямые, перпендикулярные третьей, параллельны."
+      }
+    ]
+  },
+  {
+    "id": "angles",
+    "section": "planimetry",
+    "title": "Углы: смежные, вертикальные, биссектриса",
+    "summary": "Равны или дают 180°?",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Две прямые пересекаются в O. A, O, B лежат на одной прямой, C, O, D — на другой.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"39\" y1=\"87\" x2=\"321\" y2=\"87\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"113\" y1=\"141\" x2=\"245\" y2=\"33\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"180\" cy=\"87\" r=\"3\" fill=\"#19394c\"/><path d=\"M207 87 A27 27 0 0 0 201 70\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M196 74 A21 21 0 0 0 159 87\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"25\" y=\"92\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"327\" y=\"92\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"250\" y=\"31\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"101\" y=\"152\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">D</text><text x=\"167\" y=\"108\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">O</text><text x=\"217\" y=\"79\" fill=\"#a4501c\" font-size=\"14\" font-weight=\"650\">α</text><text x=\"157\" y=\"59\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">β</text></svg>",
+    "rules": [
+      "Смежные: α + β = 180°.",
+      "Вертикальные углы равны.",
+      "Острый: 0° < α < 90°; тупой: 90° < α < 180°; прямой: 90°.",
+      "Биссектриса: α/2 и α/2."
+    ],
+    "questions": [
+      {
+        "prompt": "На рисунке ∠BOC = 43°. Чему равен ∠AOC?",
+        "options": [
+          "43°",
+          "47°",
+          "137°",
+          "143°"
+        ],
+        "correct": 2,
+        "explanation": "Лучи OA и OB противоположны, поэтому ∠AOC и ∠BOC смежные: 180° − 43° = 137°."
+      },
+      {
+        "prompt": "На том же рисунке ∠BOC = 43°. Чему равен ∠AOD?",
+        "options": [
+          "43°",
+          "90°",
+          "137°",
+          "180°"
+        ],
+        "correct": 0,
+        "explanation": "∠AOD и ∠BOC лежат напротив друг друга: это равные вертикальные углы."
+      },
+      {
+        "prompt": "Биссектриса делит угол 116°. Найди каждый из полученных углов.",
+        "options": [
+          "116°",
+          "64°",
+          "58°",
+          "232°"
+        ],
+        "correct": 2,
+        "explanation": "116° / 2 = 58°."
+      }
+    ]
+  },
+  {
+    "id": "parallel",
+    "section": "planimetry",
+    "title": "Параллельные прямые и секущая",
+    "summary": "Узнай пару углов.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Параллельные прямые a и b пересечены секущей c. Углы 1 и 2 соответственные, 2 и 3 односторонние.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"38\" y1=\"54\" x2=\"324\" y2=\"54\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"38\" y1=\"113\" x2=\"324\" y2=\"113\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"114\" y1=\"146\" x2=\"238\" y2=\"18\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"24\" y=\"58\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">a</text><text x=\"24\" y=\"117\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">b</text><text x=\"242\" y=\"23\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"650\">c</text><text x=\"225\" y=\"45\" fill=\"#a4501c\" font-size=\"14\" font-weight=\"650\">1</text><text x=\"168\" y=\"104\" fill=\"#a4501c\" font-size=\"14\" font-weight=\"650\">2</text><text x=\"209\" y=\"76\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">3</text><text x=\"141\" y=\"105\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">4</text></svg>",
+    "rules": [
+      "При a ∥ b соответственные углы равны.",
+      "Накрест лежащие углы также равны.",
+      "Внутренние односторонние: α + β = 180°.",
+      "Каждое из этих условий — признак параллельности при секущей."
+    ],
+    "questions": [
+      {
+        "prompt": "На рисунке a ∥ b. Угол 1 равен 62°. Найди угол 2.",
+        "options": [
+          "28°",
+          "62°",
+          "118°",
+          "128°"
+        ],
+        "correct": 1,
+        "explanation": "Углы 1 и 2 занимают одинаковое положение у двух пересечений. Это соответственные углы, поэтому они равны."
+      },
+      {
+        "prompt": "В другой схеме a ∥ b, углы расположены так же, но угол 3 равен 112°. Найди угол 2.",
+        "options": [
+          "22°",
+          "112°",
+          "78°",
+          "68°"
+        ],
+        "correct": 3,
+        "explanation": "Углы 2 и 3 внутренние и находятся по одну сторону секущей: 180° − 112° = 68°."
+      },
+      {
+        "prompt": "Внутренние односторонние углы при секущей равны 76° и 104°. Что следует о пересечённых прямых?",
+        "options": [
+          "Перпендикулярны",
+          "Параллельны",
+          "Совпадают",
+          "Ничего"
+        ],
+        "correct": 1,
+        "explanation": "76° + 104° = 180° — признак параллельности."
+      }
+    ]
+  },
+  {
+    "id": "triangles",
+    "section": "planimetry",
+    "title": "Треугольники: виды, углы, равенство",
+    "summary": "Признаки и неравенство треугольника.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Равнобедренный треугольник ABC; AB и BC отмечены одинаковыми засечками, углы при основании AC — одинаковыми дугами.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M69 135 L180 30 L291 135 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"120\" y1=\"79\" x2=\"128\" y2=\"87\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"232\" y1=\"87\" x2=\"240\" y2=\"79\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M91 135 A22 22 0 0 0 85 120\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M275 120 A22 22 0 0 0 269 135\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"55\" y=\"151\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"176\" y=\"23\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"293\" y=\"151\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text></svg>",
+    "rules": [
+      "∠A + ∠B + ∠C = 180°; внешний угол — сумма двух несмежных внутренних.",
+      "Равнобедренный: есть две равные стороны; углы напротив них равны. Равносторонний: все стороны равны, углы по 60°.",
+      "Прямоугольный: один угол 90°; тупоугольный: один угол > 90°; остроугольный: все < 90°.",
+      "Равенство: СУС, УСУ, ССС (С — сторона, У — угол; в СУС угол между сторонами).",
+      "Наибольшая сторона < суммы двух других."
+    ],
+    "questions": [
+      {
+        "prompt": "В треугольнике ABC стороны AB и BC равны. ∠ABC = 44°. Найди ∠BAC.",
+        "options": [
+          "44°",
+          "68°",
+          "88°",
+          "136°"
+        ],
+        "correct": 1,
+        "explanation": "Углы при основании AC равны. На них остаётся 180° − 44° = 136°, значит каждый равен 68°."
+      },
+      {
+        "prompt": "Что само по себе гарантирует равенство двух треугольников?",
+        "options": [
+          "Все три угла попарно равны",
+          "Равны только периметры",
+          "Две стороны и углы между ними попарно равны",
+          "Равны только наибольшие стороны"
+        ],
+        "correct": 2,
+        "explanation": "Две стороны и угол между ними однозначно задают размеры и форму треугольника. Три угла задают только форму."
+      },
+      {
+        "prompt": "Два внутренних угла, не смежных с внешним, равны 50° и 70°. Найди внешний угол.",
+        "options": [
+          "60°",
+          "70°",
+          "100°",
+          "120°"
+        ],
+        "correct": 3,
+        "explanation": "50° + 70° = 120°."
+      },
+      {
+        "prompt": "Из каких трёх отрезков можно составить невырожденный треугольник?",
+        "options": [
+          "2, 3, 6",
+          "3, 5, 8",
+          "5, 6, 9",
+          "3, 4, 8"
+        ],
+        "correct": 2,
+        "explanation": "Только 9 < 5 + 6. Равенство даёт вырожденный случай."
+      }
+    ]
+  },
+  {
+    "id": "triangle-elements",
+    "section": "planimetry",
+    "title": "Медиана, высота, биссектриса, перпендикуляр",
+    "summary": "Различай четыре построения.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 223\" width=\"360\" height=\"223\" role=\"img\" aria-label=\"Медиана приходит в середину основания, биссектриса делит угол, высота перпендикулярна основанию. Внизу показан серединный перпендикуляр к отрезку AB.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"221\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M17 116 L49 34 L107 116 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"49\" y1=\"34\" x2=\"62\" y2=\"116\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"39.5\" y1=\"112\" x2=\"39.5\" y2=\"120\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"84.5\" y1=\"112\" x2=\"84.5\" y2=\"120\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"62\" cy=\"116\" r=\"3\" fill=\"#00716a\"/><text x=\"22\" y=\"145\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">Медиана</text><path d=\"M130 116 L169 34 L224 116 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"169\" y1=\"34\" x2=\"175\" y2=\"116\" stroke=\"#a4501c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M162.1 48.5 A16 16 0 0 0 169.9 50\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M169.9 50 A16 16 0 0 0 177.9 47.3\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"133\" y=\"145\" fill=\"#a4501c\" font-size=\"13\" font-weight=\"650\">Биссектриса</text><path d=\"M244 116 L280 34 L344 116 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"280\" y1=\"34\" x2=\"280\" y2=\"116\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M280 106 H290 V116\" stroke=\"#315ba6\" fill=\"none\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"263\" y=\"145\" fill=\"#315ba6\" font-size=\"13\" font-weight=\"650\">Высота</text><line x1=\"31\" y1=\"191\" x2=\"119\" y2=\"191\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"75\" y1=\"166\" x2=\"75\" y2=\"212\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M75 183 H83 V191\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"52\" y1=\"187\" x2=\"52\" y2=\"195\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"97\" y1=\"187\" x2=\"97\" y2=\"195\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"24\" y=\"207\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"116\" y=\"207\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"133\" y=\"195\" fill=\"#00716a\" font-size=\"13\" font-weight=\"650\">Серединный перпендикуляр</text></svg>",
+    "rules": [
+      "Медиана — из вершины в середину противоположной стороны.",
+      "Высота — перпендикуляр из вершины к прямой противоположной стороны.",
+      "Биссектриса делит угол пополам.",
+      "Серединный перпендикуляр: середина и 90°; его точки равноудалены от концов отрезка.",
+      "В равнобедренном треугольнике медиана к основанию = высота = биссектриса."
+    ],
+    "questions": [
+      {
+        "prompt": "Точка M — середина AC; ∠ABM и ∠MBC не равны, BM не перпендикулярен AC. Чем является BM?",
+        "options": [
+          "Биссектрисой",
+          "Высотой",
+          "Медианой",
+          "Серединным перпендикуляром"
+        ],
+        "correct": 2,
+        "explanation": "BM идёт из вершины B в середину AC. Этого достаточно для медианы."
+      },
+      {
+        "prompt": "Точка H — на продолжении AC, BH ⟂ AC. Чем является BH в треугольнике ABC?",
+        "options": [
+          "Высотой",
+          "Медианой",
+          "Биссектрисой",
+          "Ни одним из перечисленных"
+        ],
+        "correct": 0,
+        "explanation": "Высоту опускают на прямую AC. Её основание не обязано лежать на отрезке AC."
+      },
+      {
+        "prompt": "Точка P находится на серединном перпендикуляре к AB. Что из этого обязательно следует?",
+        "options": [
+          "P — середина AB",
+          "PA перпендикулярна PB",
+          "PA = AB",
+          "PA = PB"
+        ],
+        "correct": 3,
+        "explanation": "Каждая точка серединного перпендикуляра находится на одинаковом расстоянии от A и B."
+      },
+      {
+        "prompt": "AB = BC, M — середина AC. Что обязательно верно?",
+        "options": [
+          "BM ∥ AC",
+          "BM ⟂ AC и ∠ABM = ∠MBC",
+          "BM = AC",
+          "AM = BM"
+        ],
+        "correct": 1,
+        "explanation": "В равнобедренном треугольнике медиана к основанию ещё и высота, и биссектриса."
+      }
+    ]
+  },
+  {
+    "id": "similarity",
+    "section": "planimetry",
+    "title": "Подобие треугольников",
+    "summary": "Одинаковая форма, разные размеры.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"В треугольнике ABC точки D и E лежат на сторонах AB и AC. DE параллельна BC; треугольники ADE и ABC подобны.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M47 132 L180 24 L313 132 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"126.8\" y1=\"67.2\" x2=\"233.2\" y2=\"67.2\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"126.8\" cy=\"67.2\" r=\"3\" fill=\"#00716a\"/><circle cx=\"233.2\" cy=\"67.2\" r=\"3\" fill=\"#00716a\"/><path d=\"M174 63.2 L181 67.2 L174 71.2 M174 128 L181 132 L174 136\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"174\" y=\"19\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"32\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"317\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"109\" y=\"64\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">D</text><text x=\"240\" y=\"64\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">E</text><text x=\"155\" y=\"113\" fill=\"#4d6c7f\" font-size=\"11\" font-weight=\"650\">DE ∥ BC</text></svg>",
+    "rules": [
+      "Соответствующие углы равны, стороны пропорциональны.",
+      "Признаки: два угла; две пропорциональные стороны и угол между ними; три пропорциональные стороны.",
+      "k = a₂/a₁; P₂/P₁ = k; S₂/S₁ = k².",
+      "DE ∥ BC ⇒ △ADE ∼ △ABC."
+    ],
+    "questions": [
+      {
+        "prompt": "На рисунке DE ∥ BC, AD = 4, AB = 10, BC = 15. Найди DE.",
+        "options": [
+          "4",
+          "6",
+          "7,5",
+          "9"
+        ],
+        "correct": 1,
+        "explanation": "Треугольники ADE и ABC подобны по двум углам. DE / BC = AD / AB = 4 / 10, поэтому DE = 6."
+      },
+      {
+        "prompt": "Соответствующая сторона второго треугольника в 1,5 раза длиннее. Площадь первого — 16. Найди площадь второго.",
+        "options": [
+          "24",
+          "28",
+          "36",
+          "48"
+        ],
+        "correct": 2,
+        "explanation": "Площадь масштабируется в 1,5² = 2,25 раза. 16 · 2,25 = 36."
+      },
+      {
+        "prompt": "В двух треугольниках попарно равны углы 42° и 68°. Что точно известно?",
+        "options": [
+          "Треугольники имеют равные площади",
+          "Треугольники равны",
+          "Их периметры равны",
+          "Треугольники подобны"
+        ],
+        "correct": 3,
+        "explanation": "По двум углам треугольники подобны; равенство размеров не следует."
+      }
+    ]
+  },
+  {
+    "id": "triangle-midline",
+    "section": "planimetry",
+    "title": "Средняя линия треугольника",
+    "summary": "Соединяет середины двух сторон.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Средняя линия MN соединяет середины сторон AB и AC.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M39 133 L180 22 L321 133 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"109.5\" y1=\"77.5\" x2=\"250.5\" y2=\"77.5\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"109.5\" cy=\"77.5\" r=\"3\" fill=\"#00716a\"/><circle cx=\"250.5\" cy=\"77.5\" r=\"3\" fill=\"#00716a\"/><path d=\"M175 73.5 L182 77.5 L175 81.5 M175 129 L182 133 L175 137\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"171\" y=\"16\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"27\" y=\"151\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"326\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"93\" y=\"74\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">M</text><text x=\"258\" y=\"74\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">N</text></svg>",
+    "rules": [
+      "AM = MB, AN = NC.",
+      "MN ∥ BC; MN = BC/2.",
+      "Обратно: прямая через середину стороны, параллельная другой стороне, делит третью пополам."
+    ],
+    "questions": [
+      {
+        "prompt": "M и N — середины AB и AC. BC = 18. Найди MN.",
+        "options": [
+          "9",
+          "12",
+          "18",
+          "36"
+        ],
+        "correct": 0,
+        "explanation": "MN = 18 / 2 = 9."
+      },
+      {
+        "prompt": "Средняя линия MN равна 7,5. Найди сторону BC, которой она параллельна.",
+        "options": [
+          "3,75",
+          "7,5",
+          "15",
+          "22,5"
+        ],
+        "correct": 2,
+        "explanation": "BC = 2MN = 15."
+      },
+      {
+        "prompt": "M — середина AB, через M проведена MN ∥ BC до AC. Что можно утверждать?",
+        "options": [
+          "N = A",
+          "AN = 2NC",
+          "MN = BC",
+          "AN = NC"
+        ],
+        "correct": 3,
+        "explanation": "Параллельная сторона делит третью сторону пополам."
+      }
+    ]
+  },
+  {
+    "id": "right-area",
+    "section": "planimetry",
+    "title": "Прямоугольный треугольник: Пифагор",
+    "summary": "Катеты a, b; гипотенуза c.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Треугольник ABC с прямым углом A; катеты AB и AC, гипотенуза BC.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M87 128 L87 32 L239 128 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M87 114 H101 V128\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"72\" y=\"146\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"71\" y=\"35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"246\" y=\"140\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"24\" y=\"81\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">катет</text><text x=\"141\" y=\"150\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">катет</text><text x=\"172\" y=\"67\" fill=\"#a4501c\" font-size=\"14\" font-weight=\"650\">гипотенуза</text></svg>",
+    "rules": [
+      "c² = a² + b².",
+      "Катет напротив 30°: c/2.",
+      "S = ab/2 по двум катетам.",
+      "Если квадрат наибольшей стороны равен сумме квадратов остальных, треугольник прямоугольный."
+    ],
+    "questions": [
+      {
+        "prompt": "Катеты прямоугольного треугольника — 6 и 8. Найди гипотенузу.",
+        "options": [
+          "10",
+          "7",
+          "12",
+          "14"
+        ],
+        "correct": 0,
+        "explanation": "c² = 6² + 8² = 100, значит c = 10."
+      },
+      {
+        "prompt": "Гипотенуза равна 15, один катет — 9. Найди площадь.",
+        "options": [
+          "27",
+          "45",
+          "67,5",
+          "54"
+        ],
+        "correct": 3,
+        "explanation": "Второй катет: √(15² − 9²) = 12. Площадь: 9 · 12 / 2 = 54."
+      },
+      {
+        "prompt": "В прямоугольном треугольнике гипотенуза 18. Найди катет напротив угла 30°.",
+        "options": [
+          "6",
+          "9",
+          "12",
+          "18"
+        ],
+        "correct": 1,
+        "explanation": "Катет напротив 30° равен 18/2 = 9."
+      }
+    ]
+  },
+  {
+    "id": "trigonometry",
+    "section": "planimetry",
+    "title": "Синус, косинус и тангенс",
+    "summary": "Для острого угла прямоугольного треугольника.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Треугольник ABC, прямой угол A, отмечен острый угол C.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M57 132 V25 L285 132 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M57 118 H71 V132\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M260 132 A25 25 0 0 1 262.4 121.4\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"40\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"41\" y=\"26\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"291\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"247\" y=\"126\" fill=\"#a4501c\" font-size=\"14\" font-weight=\"650\">α</text></svg>",
+    "rules": [
+      "sin α = противолежащий катет / гипотенуза.",
+      "cos α = прилежащий катет / гипотенуза.",
+      "tg α = противолежащий / прилежащий.",
+      "sin² α + cos² α = 1; tg α = sin α / cos α."
+    ],
+    "questions": [
+      {
+        "prompt": "∠A = 90°, AB = 9, AC = 12, BC = 15. Найди sin C.",
+        "options": [
+          "0,8",
+          "0,75",
+          "0,6",
+          "1,25"
+        ],
+        "correct": 2,
+        "explanation": "sin C = AB/BC = 9/15 = 0,6."
+      },
+      {
+        "prompt": "∠A = 90°, cos C = 4/5, BC = 20. Найди AC.",
+        "options": [
+          "16",
+          "12",
+          "25",
+          "4"
+        ],
+        "correct": 0,
+        "explanation": "AC = BC·cos C = 20·4/5 = 16."
+      },
+      {
+        "prompt": "∠A = 90°, AB = 6, AC = 8. Найди tg B.",
+        "options": [
+          "3/4",
+          "3/5",
+          "4/5",
+          "4/3"
+        ],
+        "correct": 3,
+        "explanation": "tg B = AC/AB = 8/6 = 4/3."
+      }
+    ]
+  },
+  {
+    "id": "quadrilaterals",
+    "section": "planimetry",
+    "title": "Четырёхугольники: различия",
+    "summary": "Сравни стороны, углы и диагонали.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Слева параллелограмм с диагоналями, справа трапеция со средней линией.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M19 113 L119 113 L149 46 L49 46 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"19\" y1=\"113\" x2=\"149\" y2=\"46\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"49\" y1=\"46\" x2=\"119\" y2=\"113\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"84\" cy=\"79.5\" r=\"3\" fill=\"#00716a\"/><path d=\"M169 113 L338 113 L302 46 L220 46 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"194.5\" y1=\"79.5\" x2=\"320\" y2=\"79.5\" stroke=\"#a4501c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"194.5\" cy=\"79.5\" r=\"3\" fill=\"#a4501c\"/><circle cx=\"320\" cy=\"79.5\" r=\"3\" fill=\"#a4501c\"/><text x=\"22\" y=\"139\" fill=\"#00716a\" font-size=\"12\" font-weight=\"650\">Параллелограмм</text><text x=\"225\" y=\"139\" fill=\"#a4501c\" font-size=\"12\" font-weight=\"650\">Трапеция</text><text x=\"215\" y=\"71\" fill=\"#a4501c\" font-size=\"11\" font-weight=\"650\">средняя линия</text></svg>",
+    "rules": [
+      "Параллелограмм: две пары параллельных сторон.",
+      "Прямоугольник: все углы 90°; ромб: все стороны равны. Квадрат — и ромб, и прямоугольник.",
+      "Трапеция: ровно одна пара параллельных сторон (основания).",
+      "Сумма внутренних углов четырёхугольника — 360°; n-угольника — 180°(n − 2)."
+    ],
+    "questions": [
+      {
+        "prompt": "У параллелограмма диагонали равны. Какое утверждение обязательно верно?",
+        "options": [
+          "Это ромб",
+          "Это квадрат",
+          "Это прямоугольник",
+          "Все его стороны равны"
+        ],
+        "correct": 2,
+        "explanation": "Равные диагонали у параллелограмма — признак прямоугольника. Равенство сторон из этого не следует."
+      },
+      {
+        "prompt": "У трапеции основания 8 и 14, высота 6. Найди площадь.",
+        "options": [
+          "66",
+          "33",
+          "48",
+          "132"
+        ],
+        "correct": 0,
+        "explanation": "Полусумма оснований (8 + 14) / 2 = 11. Умножаем на высоту: 11 · 6 = 66."
+      },
+      {
+        "prompt": "Найди сумму внутренних углов выпуклого шестиугольника.",
+        "options": [
+          "360°",
+          "540°",
+          "720°",
+          "1080°"
+        ],
+        "correct": 2,
+        "explanation": "180°·(6 − 2) = 720°."
+      }
+    ]
+  },
+  {
+    "id": "parallelogram",
+    "section": "planimetry",
+    "title": "Параллелограмм",
+    "summary": "Противоположные стороны; диагонали пополам.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Параллелограмм ABCD с центром пересечения диагоналей O.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M44 130 L251 130 L311 36 L104 36 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"44\" y1=\"130\" x2=\"311\" y2=\"36\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"104\" y1=\"36\" x2=\"251\" y2=\"130\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"177.5\" cy=\"83\" r=\"3\" fill=\"#00716a\"/><text x=\"30\" y=\"147\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"248\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"316\" y=\"35\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"91\" y=\"29\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">D</text><text x=\"181\" y=\"101\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">O</text></svg>",
+    "rules": [
+      "AB ∥ CD, AD ∥ BC.",
+      "Противоположные стороны и углы равны.",
+      "Соседние углы: α + β = 180°.",
+      "Диагонали делятся пополам: AO = OC, BO = OD.",
+      "Признаки: противоположные стороны попарно равны или диагонали делятся пополам."
+    ],
+    "questions": [
+      {
+        "prompt": "В параллелограмме ABCD ∠A = 68°. Найди ∠B.",
+        "options": [
+          "68°",
+          "112°",
+          "122°",
+          "136°"
+        ],
+        "correct": 1,
+        "explanation": "Соседние углы дают 180°: 180° − 68° = 112°."
+      },
+      {
+        "prompt": "O — точка пересечения диагоналей параллелограмма. AO = 5. Найди AC.",
+        "options": [
+          "10",
+          "2,5",
+          "5",
+          "15"
+        ],
+        "correct": 0,
+        "explanation": "AO = OC, значит AC = 10."
+      },
+      {
+        "prompt": "У выпуклого четырёхугольника обе диагонали делятся пополам при пересечении. Какой вывод обязателен?",
+        "options": [
+          "Это квадрат",
+          "Это прямоугольник",
+          "Это ромб",
+          "Это параллелограмм"
+        ],
+        "correct": 3,
+        "explanation": "Диагонали пополам — признак параллелограмма."
+      }
+    ]
+  },
+  {
+    "id": "rectangle-rhombus-square",
+    "section": "planimetry",
+    "title": "Прямоугольник, ромб, квадрат",
+    "summary": "Особые параллелограммы.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Слева прямоугольник, в середине ромб, справа квадрат; показаны диагонали.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M18 45 H110 V122 H18 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"18\" y1=\"45\" x2=\"110\" y2=\"122\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"110\" y1=\"45\" x2=\"18\" y2=\"122\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M130 83 L185 43 L240 83 L185 123 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"130\" y1=\"83\" x2=\"240\" y2=\"83\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"185\" y1=\"43\" x2=\"185\" y2=\"123\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M263 46 H340 V123 H263 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"263\" y1=\"46\" x2=\"340\" y2=\"123\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"340\" y1=\"46\" x2=\"263\" y2=\"123\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"16\" y=\"145\" fill=\"#00716a\" font-size=\"11\" font-weight=\"650\">Прямоугольник</text><text x=\"168\" y=\"145\" fill=\"#a4501c\" font-size=\"12\" font-weight=\"650\">Ромб</text><text x=\"281\" y=\"145\" fill=\"#315ba6\" font-size=\"12\" font-weight=\"650\">Квадрат</text></svg>",
+    "rules": [
+      "Прямоугольник: все углы 90°, диагонали равны.",
+      "Ромб: все стороны равны; диагонали перпендикулярны и делят углы пополам.",
+      "Квадрат: оба набора свойств.",
+      "У всех диагонали делятся пополам."
+    ],
+    "questions": [
+      {
+        "prompt": "У ромба один угол прямой. Что это за фигура?",
+        "options": [
+          "Только трапеция",
+          "Квадрат",
+          "Равнобедренный треугольник",
+          "Ромб с тупым углом"
+        ],
+        "correct": 1,
+        "explanation": "Ромб с прямыми углами — квадрат."
+      },
+      {
+        "prompt": "Стороны прямоугольника 5 и 12. Найди диагональ.",
+        "options": [
+          "17",
+          "10",
+          "13",
+          "7"
+        ],
+        "correct": 2,
+        "explanation": "d = √(5² + 12²) = 13."
+      },
+      {
+        "prompt": "Диагонали ромба равны 12 и 16. Найди его сторону.",
+        "options": [
+          "10",
+          "14",
+          "20",
+          "28"
+        ],
+        "correct": 0,
+        "explanation": "Половины диагоналей — катеты 6 и 8. Сторона = √(36+64) = 10."
+      }
+    ]
+  },
+  {
+    "id": "trapezoid",
+    "section": "planimetry",
+    "title": "Трапеция и средняя линия",
+    "summary": "Два основания и боковые стороны.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Трапеция ABCD, AD и BC параллельны, MN соединяет середины боковых сторон.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M41 135 L101 36 L257 36 L319 135 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"71\" y1=\"85.5\" x2=\"288\" y2=\"85.5\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><circle cx=\"71\" cy=\"85.5\" r=\"3\" fill=\"#00716a\"/><circle cx=\"288\" cy=\"85.5\" r=\"3\" fill=\"#00716a\"/><line x1=\"101\" y1=\"36\" x2=\"101\" y2=\"135\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><path d=\"M101 125 H111 V135\" stroke=\"#315ba6\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"25\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"93\" y=\"31\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"259\" y=\"31\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"319\" y=\"150\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">D</text><text x=\"55\" y=\"83\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">M</text><text x=\"293\" y=\"83\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">N</text><text x=\"114\" y=\"112\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"650\">h</text></svg>",
+    "rules": [
+      "AD ∥ BC — основания; AB и CD — боковые стороны.",
+      "Средняя линия m = (a + b)/2, параллельна основаниям.",
+      "S = mh = (a + b)h/2.",
+      "Равнобедренная: боковые стороны равны; углы при каждом основании равны; диагонали равны."
+    ],
+    "questions": [
+      {
+        "prompt": "Основания трапеции 8 и 18. Найди среднюю линию.",
+        "options": [
+          "10",
+          "13",
+          "26",
+          "17"
+        ],
+        "correct": 1,
+        "explanation": "(8 + 18)/2 = 13."
+      },
+      {
+        "prompt": "В равнобедренной трапеции углы при нижнем основании: один 71°. Найди второй.",
+        "options": [
+          "109°",
+          "38°",
+          "71°",
+          "142°"
+        ],
+        "correct": 2,
+        "explanation": "Углы при одном основании равны."
+      },
+      {
+        "prompt": "Средняя линия равна 14, одно основание 8. Найди второе основание.",
+        "options": [
+          "20",
+          "6",
+          "14",
+          "28"
+        ],
+        "correct": 0,
+        "explanation": "(8 + b)/2 = 14 ⇒ b = 28 − 8 = 20."
+      }
+    ]
+  },
+  {
+    "id": "areas",
+    "section": "planimetry",
+    "title": "Площади основных фигур",
+    "summary": "Высота — перпендикуляр к основанию.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"На трёх схемах: параллелограмм с основанием и высотой, ромб с диагоналями, круг с радиусом.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><path d=\"M11 112 H106 L140 49 H45 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"45\" y1=\"49\" x2=\"45\" y2=\"112\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"4 4\"/><path d=\"M45 104 H53 V112\" stroke=\"#315ba6\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><text x=\"30\" y=\"82\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"650\">h</text><text x=\"63\" y=\"129\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">a</text><path d=\"M152 83 L199 49 L246 83 L199 117 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"152\" y1=\"83\" x2=\"246\" y2=\"83\" stroke=\"#a4501c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"199\" y1=\"49\" x2=\"199\" y2=\"117\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"160\" y=\"77\" fill=\"#a4501c\" font-size=\"11\" font-weight=\"650\">d₁</text><text x=\"204\" y=\"70\" fill=\"#00716a\" font-size=\"11\" font-weight=\"650\">d₂</text><circle cx=\"302\" cy=\"83\" r=\"44\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"2.4\"/><circle cx=\"302\" cy=\"83\" r=\"3\" fill=\"#19394c\"/><line x1=\"302\" y1=\"83\" x2=\"346\" y2=\"83\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"319\" y=\"77\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"650\">R</text></svg>",
+    "rules": [
+      "Треугольник: S = ah/2 = ab sin γ/2 (γ между a и b).",
+      "Прямоугольник: ab; квадрат: a².",
+      "Параллелограмм: ah; трапеция: (a + b)h/2.",
+      "Ромб: ah = d₁d₂/2.",
+      "Круг: πR²; длина окружности: 2πR."
+    ],
+    "questions": [
+      {
+        "prompt": "Основание параллелограмма 14, высота к нему 5. Найди площадь.",
+        "options": [
+          "35",
+          "19",
+          "70",
+          "28"
+        ],
+        "correct": 2,
+        "explanation": "S = 14·5 = 70."
+      },
+      {
+        "prompt": "Диагонали ромба равны 6 и 10. Найди площадь.",
+        "options": [
+          "60",
+          "30",
+          "16",
+          "15"
+        ],
+        "correct": 1,
+        "explanation": "S = 6·10/2 = 30."
+      },
+      {
+        "prompt": "Радиус круга равен 4. Найди площадь.",
+        "options": [
+          "4π",
+          "8π",
+          "12π",
+          "16π"
+        ],
+        "correct": 3,
+        "explanation": "S = π·4² = 16π."
+      }
+    ]
+  },
+  {
+    "id": "circle",
+    "section": "planimetry",
+    "title": "Окружность: хорда, дуга, касательная",
+    "summary": "Следи за дугой, на которую опирается угол.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"O — центр окружности. Центральный угол AOB и вписанный угол ACB опираются на дугу AB; прямая через T касается окружности.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><circle cx=\"142\" cy=\"84\" r=\"60\" fill=\"none\" stroke=\"#19394c\" stroke-width=\"2.4\"/><path d=\"M82 84 A60 60 0 0 1 142 24\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"3.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M82 84 H142 V24\" stroke=\"#a4501c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M82 84 L142 144 L142 24\" stroke=\"#00716a\" fill=\"none\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"142\" y1=\"84\" x2=\"202\" y2=\"84\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"202\" y1=\"23\" x2=\"202\" y2=\"143\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M193 84 V75 H202\" stroke=\"#315ba6\" fill=\"none\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"142\" cy=\"84\" r=\"3\" fill=\"#19394c\"/><circle cx=\"202\" cy=\"84\" r=\"3\" fill=\"#315ba6\"/><text x=\"65\" y=\"89\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"138\" y=\"19\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"137\" y=\"160\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"146\" y=\"103\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">O</text><text x=\"212\" y=\"89\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"650\">T</text><text x=\"219\" y=\"125\" fill=\"#315ba6\" font-size=\"13\" font-weight=\"650\">касательная</text></svg>",
+    "rules": [
+      "Окружность: расстояние R до центра; круг: расстояние ≤ R. Диаметр d = 2R — хорда через центр.",
+      "Центральный угол равен мере малой дуги; большая: 360° − малая. Диаметр: дуги по 180°.",
+      "Вписанный угол = половина дуги без вершины. На диаметре — 90°.",
+      "Секущая: две общие точки; касательная: одна, OT ⟂ касательной.",
+      "Из одной внешней точки отрезки касательных равны."
+    ],
+    "questions": [
+      {
+        "prompt": "∠AOB = 90°. Вершина C лежит на большей дуге AB. Чему равен ∠ACB?",
+        "options": [
+          "30°",
+          "45°",
+          "90°",
+          "135°"
+        ],
+        "correct": 1,
+        "explanation": "Угол ACB опирается на меньшую дугу AB. Она имеет меру 90°, значит вписанный угол равен 45°."
+      },
+      {
+        "prompt": "Из одной точки P провели касательные к окружности в точках T и K. PT = 7. Найди PK.",
+        "options": [
+          "3,5",
+          "7",
+          "14",
+          "Не хватает данных"
+        ],
+        "correct": 1,
+        "explanation": "Отрезки касательных, проведённых из одной точки P к одной окружности, равны: PT = PK = 7."
+      },
+      {
+        "prompt": "AB — диаметр окружности, C — другая точка окружности (C ≠ A, B). Чему равен ∠ACB?",
+        "options": [
+          "45°",
+          "90°",
+          "120°",
+          "180°"
+        ],
+        "correct": 1,
+        "explanation": "Вписанный угол опирается на полуокружность: 180°/2 = 90°."
+      }
+    ]
+  },
+  {
+    "id": "inscribed-circumscribed",
+    "section": "planimetry",
+    "title": "Вписанная и описанная окружности",
+    "summary": "Касание сторон или прохождение через вершины.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Слева окружность описана около треугольника, справа вписана в треугольник.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><circle cx=\"90\" cy=\"81\" r=\"60\" fill=\"none\" stroke=\"#315ba6\" stroke-width=\"2.4\"/><path d=\"M90 21 L38.04 111 L141.96 111 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"90\" cy=\"81\" r=\"3\" fill=\"#315ba6\"/><line x1=\"90\" y1=\"81\" x2=\"90\" y2=\"21\" stroke=\"#315ba6\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><path d=\"M270 21 L218.04 111 L321.96 111 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"270\" cy=\"81\" r=\"30\" fill=\"none\" stroke=\"#00716a\" stroke-width=\"2.4\"/><circle cx=\"270\" cy=\"81\" r=\"3\" fill=\"#00716a\"/><line x1=\"270\" y1=\"81\" x2=\"270\" y2=\"111\" stroke=\"#00716a\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><text x=\"45\" y=\"151\" fill=\"#315ba6\" font-size=\"14\" font-weight=\"650\">Описанная</text><text x=\"231\" y=\"151\" fill=\"#00716a\" font-size=\"14\" font-weight=\"650\">Вписанная</text></svg>",
+    "rules": [
+      "Описанная окружность проходит через вершины. Центр — пересечение серединных перпендикуляров.",
+      "Вписанная окружность касается всех сторон. Центр — пересечение биссектрис.",
+      "У прямоугольного треугольника R = c/2.",
+      "Вписанный четырёхугольник: противоположные углы в сумме 180°."
+    ],
+    "questions": [
+      {
+        "prompt": "У треугольника центр вписанной окружности — точка пересечения чего?",
+        "options": [
+          "Высот",
+          "Биссектрис",
+          "Медиан",
+          "Серединных перпендикуляров"
+        ],
+        "correct": 1,
+        "explanation": "Центр равноудалён от сторон, поэтому лежит на биссектрисах."
+      },
+      {
+        "prompt": "Около треугольника описана окружность. Какие прямые пересекаются в её центре?",
+        "options": [
+          "Биссектрисы",
+          "Высоты",
+          "Медианы",
+          "Серединные перпендикуляры к сторонам"
+        ],
+        "correct": 3,
+        "explanation": "Центр равноудалён от вершин."
+      },
+      {
+        "prompt": "Гипотенуза прямоугольного треугольника равна 14. Найди R описанной окружности.",
+        "options": [
+          "7",
+          "14",
+          "28",
+          "3,5"
+        ],
+        "correct": 0,
+        "explanation": "Центр — середина гипотенузы, R = 14/2 = 7."
+      },
+      {
+        "prompt": "Четырёхугольник ABCD вписан в окружность. ∠A = 104°. Найди ∠C.",
+        "options": [
+          "104°",
+          "86°",
+          "76°",
+          "52°"
+        ],
+        "correct": 2,
+        "explanation": "Противоположные углы в сумме 180°: 180° − 104° = 76°."
+      }
+    ]
+  },
+  {
+    "id": "spatial-lines",
+    "section": "stereometry",
+    "title": "Пространство: скрещивающиеся прямые",
+    "summary": "На плоскости скрещивания не бывает.",
+    "diagram": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 360 166\" width=\"360\" height=\"166\" role=\"img\" aria-label=\"Куб ABCDA₁B₁C₁D₁, невидимые рёбра показаны штрихами. Прямые вдоль рёбер можно сравнить в пространстве.\" style=\"display:block;max-width:100%;height:auto;font-family:system-ui,sans-serif\"><rect x=\"1\" y=\"1\" width=\"358\" height=\"164\" rx=\"15\" fill=\"#f3faf9\" stroke=\"#bfd8d5\"/><line x1=\"73\" y1=\"134\" x2=\"217\" y2=\"134\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"217\" y1=\"134\" x2=\"282\" y2=\"92\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"282\" y1=\"92\" x2=\"138\" y2=\"92\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"5 5\"/><line x1=\"138\" y1=\"92\" x2=\"73\" y2=\"134\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"5 5\"/><path d=\"M73 61 L217 61 L282 19 L138 19 Z\" stroke=\"#19394c\" fill=\"none\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><line x1=\"73\" y1=\"134\" x2=\"73\" y2=\"61\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"217\" y1=\"134\" x2=\"217\" y2=\"61\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"282\" y1=\"92\" x2=\"282\" y2=\"19\" stroke=\"#19394c\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><line x1=\"138\" y1=\"92\" x2=\"138\" y2=\"19\" stroke=\"#4d6c7f\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-dasharray=\"5 5\"/><text x=\"57\" y=\"148\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A</text><text x=\"221\" y=\"148\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B</text><text x=\"288\" y=\"97\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C</text><text x=\"140\" y=\"106\" fill=\"#4d6c7f\" font-size=\"14\" font-weight=\"650\">D</text><text x=\"48\" y=\"64\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">A₁</text><text x=\"221\" y=\"68\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">B₁</text><text x=\"288\" y=\"23\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">C₁</text><text x=\"115\" y=\"17\" fill=\"#19394c\" font-size=\"14\" font-weight=\"650\">D₁</text></svg>",
+    "rules": [
+      "Разные прямые в одной плоскости: пересекающиеся или параллельные.",
+      "Скрещивающиеся: не лежат в одной плоскости; не пересекаются.",
+      "Признак: a лежит в плоскости α; b пересекает α ровно в точке P∉a ⇒ скрещиваются.",
+      "Пересечение на плоском рисунке не доказывает пересечения в пространстве."
+    ],
+    "questions": [
+      {
+        "prompt": "Какая пара прямых, содержащих рёбра куба на рисунке, скрещивается?",
+        "options": [
+          "AB и AA₁",
+          "AB и C₁D₁",
+          "AB и CC₁",
+          "AB и BC"
+        ],
+        "correct": 2,
+        "explanation": "AB лежит в плоскости ABCD. Прямая CC₁ пересекает эту плоскость в C, а C не лежит на AB."
+      },
+      {
+        "prompt": "Как расположены прямые AB и A₁B₁?",
+        "options": [
+          "Пересекаются",
+          "Скрещиваются",
+          "Совпадают",
+          "Параллельны"
+        ],
+        "correct": 3,
+        "explanation": "Они лежат в одной грани ABB₁A₁ и являются её противоположными сторонами."
+      },
+      {
+        "prompt": "Как расположены прямые A₁D₁ и D₁C₁ в кубе на рисунке?",
+        "options": [
+          "Скрещиваются",
+          "Совпадают",
+          "Параллельны",
+          "Перпендикулярны"
+        ],
+        "correct": 3,
+        "explanation": "Общая вершина D₁; соседние стороны квадратной грани под 90°."
+      },
+      {
+        "prompt": "Прямая a лежит в плоскости α. Прямая b пересекает α в точке P, лежащей на a. Что верно для a и b?",
+        "options": [
+          "Скрещиваются",
+          "Пересекаются",
+          "Параллельны",
+          "Совпадают"
+        ],
+        "correct": 1,
+        "explanation": "P — общая точка обеих прямых."
+      }
+    ]
+  }
 ];
 
-/*
- * Geometry foundation panel for EGE №1. Embed this after the original guide
- * UI script inside (function(lessons){ ... })(<the trusted lesson data>);
- * the standalone guide needs no additional script or stylesheet fetch.
+/* Guide №1: compact topics, one question at a time, and a separate writable grid
+ * for each question. Trusted lesson data is embedded with this UI in an IIFE.
  */
 'use strict';
 const byId=new Map(lessons.map(lesson=>[lesson.id,lesson]));
 const first=lessons[0]?.id;
-const main=document.querySelector('main');
-const map=main?.querySelector(':scope > .map');
-if(!first||!map) return;
+const map=document.querySelector('main > .map');
+if(!first||!map)return;
 const section=document.createElement('section');
 section.id='geometryBasics';
 section.className='gb';
@@ -3506,24 +4280,29 @@ section.innerHTML=`
   <span class="gb-mark" aria-hidden="true">
    <svg viewBox="0 0 42 42" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 34 19 8l16 26H7Z"/><path d="M19 8v26m0-7h7v7"/><path d="M12 24a8 8 0 0 1 4 4"/></svg>
   </span>
-  <div class="gb-intro">
-   <span class="gb-kicker">Перед прототипами · 7–9 классы</span>
-   <h2 id="gb-title">Геометрическая база</h2>
-   <p>Разбери, чем отличаются фигуры и линии, и проверь себя на коротких задачах.</p>
-  </div>
-  <button type="button" class="gb-toggle" aria-expanded="false" aria-controls="gb-content">Открыть базу <span aria-hidden="true">⌄</span></button>
+  <div class="gb-intro"><span class="gb-kicker">Перед прототипами · 7–9 классы</span><h2 id="gb-title">Геометрическая база</h2><p class="gb-total"></p></div>
+  <button type="button" class="gb-toggle" aria-expanded="false" aria-controls="gb-content">Открыть <span aria-hidden="true">⌄</span></button>
  </div>
  <div class="gb-content" id="gb-content" hidden>
-  <div class="gb-topics" role="group" aria-label="Темы геометрической базы"></div>
+  <div class="gb-topic-nav" aria-label="Навигация по темам">
+   <button type="button" class="gb-topic-prev gb-arrow" aria-label="Предыдущая тема" title="Предыдущая тема">‹</button>
+   <div class="gb-topic-row" role="group" aria-label="Темы геометрической базы"></div>
+   <button type="button" class="gb-topic-next gb-arrow" aria-label="Следующая тема" title="Следующая тема">›</button>
+  </div>
   <div class="gb-panels"></div>
  </div>`;
 map.before(section);
 
-const topicArea=section.querySelector('.gb-topics');
+const topicArea=section.querySelector('.gb-topic-row');
 const panels=section.querySelector('.gb-panels');
 const content=section.querySelector('.gb-content');
 const toggle=section.querySelector('.gb-toggle');
+const topicPrev=section.querySelector('.gb-topic-prev');
+const topicNext=section.querySelector('.gb-topic-next');
 const props=new Map();
+const composing=new WeakSet();
+const padLimit=10000;
+section.querySelector('.gb-total').textContent=lessons.length+' тем · '+lessons.reduce((sum,lesson)=>sum+lesson.questions.length,0)+' мини-задач';
 const make=(tag,cls,label)=>{
  const node=document.createElement(tag);
  if(cls)node.className=cls;
@@ -3531,39 +4310,51 @@ const make=(tag,cls,label)=>{
  return node;
 };
 const button=(cls,label)=>{const node=make('button',cls,label);node.type='button';return node;};
-const initial=()=>({open:false,topic:first,answers:{},revealed:{}});
+const initial=()=>({open:false,topic:first,answers:{},revealed:{},question:{},theory:{},pads:{}});
 function normalize(raw){
  const topic=byId.has(raw?.topic)?raw.topic:first;
- const result={open:raw?.open===true,topic,answers:{},revealed:{}};
+ const result={...initial(),open:raw?.open===true,topic};
  for(const lesson of lessons){
+  const at=raw?.question?.[lesson.id];
+  if(Number.isInteger(at)&&at>0&&at<lesson.questions.length)result.question[lesson.id]=at;
+  if(raw?.theory?.[lesson.id]===true)result.theory[lesson.id]=true;
+  const rawPads=raw?.pads?.[lesson.id];
   lesson.questions.forEach((question,i)=>{
    const answer=raw?.answers?.[lesson.id]?.[i];
    if(Number.isInteger(answer)&&answer>=0&&answer<question.options.length)
     (result.answers[lesson.id]??={})[i]=answer;
    if(raw?.revealed?.[lesson.id]?.[i]===true)
     (result.revealed[lesson.id]??={})[i]=true;
+   // Backward compatible with a single initial topic-level pad.
+   const value=typeof rawPads==='string'?(i===0?rawPads:undefined):rawPads?.[i];
+   if(typeof value==='string'&&value.length)
+    (result.pads[lesson.id]??={})[i]=value.slice(0,padLimit);
   });
  }
  return result;
 }
 let state=initial();
-const topicGroups=new Map();
-for(const lesson of lessons){
+function emit(detail){window.dispatchEvent(new CustomEvent('planimetry:geometry-change',{detail}));}
+function questionAt(id){return state.question[id]??0;}
+function changePad(lesson,i,textarea,{publish=true}={}){
+ const value=textarea.value.slice(0,padLimit);
+ if(value!==textarea.value)textarea.value=value;
+ if((state.pads[lesson.id]?.[i]??'')===value&&!publish)return;
+ state={...state,pads:{...state.pads,[lesson.id]:{...state.pads[lesson.id],[i]:value}}};
+ // Always notify the room bridge on actual input. Its debounce is room-scoped;
+ // the UI itself has no timers that could outlive a lesson or identity.
+ if(publish)emit({kind:'pad',topic:lesson.id,question:i,value});
+}
+for(const [lessonIndex,lesson] of lessons.entries()){
  const space=lesson.section==='stereometry';
- const group=space?'В пространстве':'На плоскости';
- let row=topicGroups.get(group);
- if(!row){
-  const title=make('p','gb-group',group);title.id='gb-group-'+lesson.section;
-  row=make('div','gb-topic-row');row.setAttribute('role','group');row.setAttribute('aria-labelledby',title.id);
-  topicGroups.set(group,row);
-  topicArea.append(title,row);
- }
  const chip=button('gb-topic',lesson.title);
  chip.id='gb-option-'+lesson.id;
  chip.setAttribute('aria-controls','gb-topic-'+lesson.id);
  chip.setAttribute('aria-pressed','false');
  chip.dataset.geometryTopic=lesson.id;
- row.append(chip);
+ chip.dataset.section=lesson.section;
+ if(space)chip.title='Стереометрия · дополнение';
+ topicArea.append(chip);
 
  const page=make('article','gb-topic-panel');
  page.id='gb-topic-'+lesson.id;
@@ -3571,31 +4362,59 @@ for(const lesson of lessons){
  page.hidden=true;
  page.dataset.geometryPanel=lesson.id;
  const header=make('header','gb-topic-head');
- header.append(make('p','gb-kicker',space?'Стереометрия · дополнение':'Планиметрия'));
+ const heading=make('div','gb-topic-title');
+ heading.append(make('p','gb-kicker',space?'Стереометрия · дополнение':('Планиметрия · '+(lessonIndex+1)+'/'+lessons.length)));
  const title=make('h3',null,lesson.title);title.id='gb-heading-'+lesson.id;
- header.append(title,make('p','gb-summary',lesson.summary));
+ heading.append(title);
+ const theoryToggle=button('gb-theory-toggle','Правила');
+ theoryToggle.setAttribute('aria-controls','gb-rules-'+lesson.id);
+ theoryToggle.setAttribute('aria-expanded','false');
+ theoryToggle.addEventListener('click',()=>update({kind:'theory',topic:lesson.id,open:state.theory[lesson.id]!==true}));
+ header.append(heading,theoryToggle);
+ const theory=make('div','gb-rules');
+ theory.id='gb-rules-'+lesson.id;
+ theory.hidden=true;
+ const list=make('ul');
+ for(const rule of lesson.rules)list.append(make('li',null,rule));
+ theory.append(list);
+
+ const nav=make('nav','gb-question-nav');
+ nav.setAttribute('aria-label','Переключение задач');
+ const prev=button('gb-question-prev','‹ Назад');
+ prev.addEventListener('click',()=>update({kind:'question',topic:lesson.id,question:Math.max(0,questionAt(lesson.id)-1)}));
+ const progress=make('strong','gb-question-count');
+ progress.setAttribute('aria-live','polite');
+ const next=button('gb-question-next','Далее ›');
+ next.addEventListener('click',()=>update({kind:'question',topic:lesson.id,question:Math.min(lesson.questions.length-1,questionAt(lesson.id)+1)}));
+ nav.append(prev,progress,next);
+
  const body=make('div','gb-body');
+ const practice=make('section','gb-practice');
+ practice.setAttribute('aria-label','Задание и чертёж');
  const figure=make('figure','gb-figure');
  const diagram=make('div','gb-diagram');
+ // Retain original stable diagram anchor, independent of the question.
  diagram.dataset.planGeometryAnchor=lesson.id;
  diagram.innerHTML=lesson.diagram;
  figure.append(diagram);
  if(lesson.diagramCaption)figure.append(make('figcaption','gb-caption',lesson.diagramCaption));
- const rules=make('div','gb-rules');
- rules.append(make('h4',null,'Что запомнить'));
- const list=make('ul');
- for(const rule of lesson.rules)list.append(make('li',null,rule));
- rules.append(list);
- body.append(figure,rules);
-
- const practice=make('section','gb-practice');
- const practiceTitle=make('h4',null,'Проверь себя');
- practiceTitle.id='gb-practice-'+lesson.id;
- practice.setAttribute('aria-labelledby',practiceTitle.id);
  const grid=make('div','gb-question-grid');
+ practice.append(figure,grid);
+
+ const workspace=make('section','gb-workspace');
+ workspace.setAttribute('aria-labelledby','gb-workspace-'+lesson.id);
+ const workHead=make('header','gb-workspace-head');
+ const workTitle=make('h4',null,'Рабочее поле');
+ workTitle.id='gb-workspace-'+lesson.id;
+ const tip=make('span',null,'Пиши или рисуй пером');
+ workHead.append(workTitle,tip);
+ const pads=make('div','gb-pads');
+ workspace.append(workHead,pads);
  const questions=lesson.questions.map((q,i)=>{
   const card=make('div','gb-question');
-  const label=make('h5',null,(i+1)+'. '+q.prompt);
+  card.dataset.geometryQuestionPanel=String(i);
+  card.hidden=i!==0;
+  const label=make('h5',null,q.prompt);
   label.id='gb-question-'+lesson.id+'-'+i;
   const options=make('div','gb-answers');
   options.setAttribute('role','group');
@@ -3617,12 +4436,32 @@ for(const lesson of lessons){
   reveal.addEventListener('click',()=>update({kind:'reveal',topic:lesson.id,question:i}));
   card.append(label,options,result,reveal);
   grid.append(card);
-  return {q,choices,result,reveal};
+
+  const pad=make('div','gb-pad');
+  pad.dataset.planGeometryAnchor='pad-'+lesson.id+'-'+i;
+  pad.dataset.geometryPadPanel=String(i);
+  pad.hidden=i!==0;
+  const text=make('textarea','gb-pad-input');
+  text.dataset.geometryPadTopic=lesson.id;
+  text.dataset.geometryPadQuestion=String(i);
+  text.setAttribute('aria-label','Записи: '+lesson.title+', задача '+(i+1));
+  text.placeholder='Ход решения…';
+  text.maxLength=padLimit;
+  text.spellcheck=false;
+  text.addEventListener('compositionstart',()=>composing.add(text));
+  text.addEventListener('compositionend',()=>{composing.delete(text);changePad(lesson,i,text);});
+  text.addEventListener('input',event=>changePad(lesson,i,text,{publish:!event.isComposing&&!composing.has(text)}));
+  text.addEventListener('blur',()=>emit({kind:'pad-flush',topic:lesson.id,question:i}));
+  pad.append(text);
+  // All anchors and textareas stay mounted when selecting questions so the
+  // shared drawing layer, local scroll position and remote ink remain stable.
+  pads.append(pad);
+  return {q,card,choices,result,reveal,pad,text};
  });
- practice.append(practiceTitle,grid);
- page.append(header,body,practice);
+ body.append(practice,workspace);
+ page.append(header,theory,nav,body);
  panels.append(page);
- props.set(lesson.id,{chip,page,questions});
+ props.set(lesson.id,{chip,page,theory,theoryToggle,questions,prev,progress,next});
  chip.addEventListener('click',()=>update({kind:'topic',topic:lesson.id}));
 }
 const reduce=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -3630,26 +4469,42 @@ const scroll=(behavior)=>section.scrollIntoView({behavior:reduce()?'instant':beh
 function keepTopicVisible(){
  if(!state.open)return;
  const item=props.get(state.topic)?.chip;
- const row=item?.parentElement;
- if(!row||row.scrollWidth<=row.clientWidth)return;
- const wrapper=row.getBoundingClientRect(),target=item.getBoundingClientRect();
- if(target.left<wrapper.left)row.scrollLeft+=target.left-wrapper.left-4;
- else if(target.right>wrapper.right)row.scrollLeft+=target.right-wrapper.right+10;
+ if(!item||topicArea.scrollWidth<=topicArea.clientWidth)return;
+ const wrapper=topicArea.getBoundingClientRect(),target=item.getBoundingClientRect();
+ if(target.left<wrapper.left)topicArea.scrollLeft+=target.left-wrapper.left-4;
+ else if(target.right>wrapper.right)topicArea.scrollLeft+=target.right-wrapper.right+10;
+}
+function setPadValue(text,value){
+ if(text.value===value||composing.has(text))return;
+ const focused=document.activeElement===text,start=text.selectionStart,end=text.selectionEnd;
+ const scrollTop=text.scrollTop,scrollLeft=text.scrollLeft;
+ text.value=value;
+ if(focused)text.setSelectionRange(Math.min(start,value.length),Math.min(end,value.length),text.selectionDirection||'none');
+ text.scrollTop=scrollTop;text.scrollLeft=scrollLeft;
 }
 function paint(){
  content.hidden=!state.open;
  toggle.setAttribute('aria-expanded',String(state.open));
- const title=state.open?'Свернуть базу':'Открыть базу';
+ const title=state.open?'Свернуть':'Открыть';
  if(toggle.dataset.label!==title){
   toggle.dataset.label=title;
   const chevron=make('span',null,'⌄');chevron.setAttribute('aria-hidden','true');
   toggle.replaceChildren(document.createTextNode(title+' '),chevron);
  }
+ const topicIndex=lessons.findIndex(lesson=>lesson.id===state.topic);
+ topicPrev.disabled=topicIndex<=0;
+ topicNext.disabled=topicIndex>=lessons.length-1;
  for(const [id,p] of props){
-  const active=state.topic===id;
+  const active=state.topic===id,at=questionAt(id),showTheory=state.theory[id]===true;
   p.chip.setAttribute('aria-pressed',String(active));
   p.page.hidden=!active;
-  p.questions.forEach(({q,choices,result,reveal},i)=>{
+  p.theory.hidden=!showTheory;p.theoryToggle.setAttribute('aria-expanded',String(showTheory));
+  const progress='Задача '+(at+1)+' из '+p.questions.length;
+  if(p.progress.textContent!==progress)p.progress.textContent=progress;
+  p.prev.disabled=at<=0;p.next.disabled=at>=p.questions.length-1;
+  p.questions.forEach(({q,card,choices,result,reveal,pad,text},i)=>{
+   card.hidden=i!==at;pad.hidden=i!==at;
+   setPadValue(text,state.pads[id]?.[i]??'');
    const value=state.answers[id]?.[i],shown=state.revealed[id]?.[i]===true;
    const answered=Number.isInteger(value),correct=value===q.correct;
    choices.forEach((choice,j)=>{
@@ -3658,8 +4513,8 @@ function paint(){
     else if(answered&&value===j)choice.dataset.answerTone='incorrect';
     else delete choice.dataset.answerTone;
    });
-   const text=answered?(correct?'Верно. ':'Пока неверно. ')+q.explanation:shown?'Ответ: '+q.options[q.correct]+'. '+q.explanation:'';
-   if(result.textContent!==text)result.textContent=text;
+   const explanation=answered?(correct?'Верно. ':'Пока неверно. ')+q.explanation:shown?'Ответ: '+q.options[q.correct]+'. '+q.explanation:'';
+   if(result.textContent!==explanation)result.textContent=explanation;
    result.dataset.tone=answered?(correct?'correct':'incorrect'):'neutral';
    reveal.hidden=answered||shown;
   });
@@ -3679,18 +4534,28 @@ function update(event){
  }else if(event.kind==='topic'){
   if(state.open&&state.topic===event.topic)return;
   state={...state,open:true,topic:event.topic};
+ }else if(event.kind==='question'){
+  if(questionAt(event.topic)===event.question)return;
+  state={...state,question:{...state.question,[event.topic]:event.question}};
+ }else if(event.kind==='theory'){
+  state={...state,theory:{...state.theory,[event.topic]:event.open}};
  }else if(event.kind==='answer'){
   state={...state,answers:{...state.answers,[event.topic]:{...state.answers[event.topic],[event.question]:event.choice}}};
  }else if(event.kind==='reveal'){
   state={...state,revealed:{...state.revealed,[event.topic]:{...state.revealed[event.topic],[event.question]:true}}};
  }else return;
- paint();
- window.dispatchEvent(new CustomEvent('planimetry:geometry-change',{detail:event}));
+ paint();emit(event);
 }
+function adjacentTopic(offset){
+ const index=lessons.findIndex(lesson=>lesson.id===state.topic)+offset;
+ if(lessons[index])update({kind:'topic',topic:lessons[index].id});
+}
+topicPrev.addEventListener('click',()=>adjacentTopic(-1));
+topicNext.addEventListener('click',()=>adjacentTopic(1));
 toggle.addEventListener('click',()=>update({kind:'open',open:!state.open}));
 section.addEventListener('keydown',event=>{
  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
- // The old trainer listens to document arrow keys even outside its panel.
+ // Don't let the legacy trainer change its prototype while focusing this station.
  event.stopPropagation();
  const active=event.target.closest?.('[data-geometry-topic]');
  if(!active)return;
@@ -3719,8 +4584,7 @@ if(location.hash==='#geometryBasics'){
  requestAnimationFrame(()=>scroll('auto'));
 }
 paint();
-
-window.dispatchEvent(new CustomEvent("planimetry:geometry-ready"));
+window.dispatchEvent(new CustomEvent('planimetry:geometry-ready'));
 
 })();
 </script>
@@ -3800,7 +4664,8 @@ window.dispatchEvent(new CustomEvent("planimetry:geometry-ready"));
   let verificationRun = 0, verificationStatus = "", lastProofRuns = {};
   let activeSessionUnsub=null, strokeUnsubs=[], strokeEpoch=-1, answerUnsub=null;
   let roomGeneration=0, revoked=false;
-  let geometrySharedSignature=null,geometrySharedPacket=null;
+  let geometrySharedSignature=null,geometrySharedPacket=null,geometryPacketSeen=false;
+  const geometryPendingPads=new Map(), geometryDraftKey=APP_ID+':geometry-pending-pads';
   const strokeWriters=new Map(), strokeFrameIds=new Set();let strokeFrameHandle=0;
 
   function randomId(length = 16) {
@@ -3953,7 +4818,7 @@ window.dispatchEvent(new CustomEvent("planimetry:geometry-ready"));
   function setupGeometryAnchors() {
     document.querySelectorAll('[data-plan-geometry-anchor]').forEach((anchor)=>{
       const topic=anchor.dataset.planGeometryAnchor;
-      if(!/^[a-z0-9-]{1,48}$/.test(topic||'')||anchor.dataset.boardAnchor)return;
+      if(!/^[a-z0-9-]{1,64}$/.test(topic||'')||anchor.dataset.boardAnchor)return;
       const id='geometry-basics-'+topic;
       anchor.dataset.boardAnchor=id;
       if(getComputedStyle(anchor).position==='static')anchor.style.position='relative';
@@ -4215,46 +5080,151 @@ window.dispatchEvent(new CustomEvent("planimetry:geometry-ready"));
     document.querySelectorAll(".practice-station").forEach((block) => { const button=block.querySelector(".practice-toggle"); block.classList.remove("open"); if(button){button.setAttribute("aria-expanded","false");button.textContent="Открыть поле в клетку";} });
     Object.entries(values||{}).forEach(([sectionId,open]) => { const block=$(sectionId+"-practice"),button=block?.querySelector(".practice-toggle");if(!block||!button)return;block.classList.toggle("open",Boolean(open));button.setAttribute("aria-expanded",String(Boolean(open)));button.textContent=open?"Скрыть поле":"Открыть поле в клетку"; });
   }
+  function geometryRoomMatches(entry) {
+    return Boolean(joined&&!revoked&&me&&activeSessionId===entry.room&&
+      roomGeneration===entry.generation&&me.id===entry.actor);
+  }
+  function geometryPadKey(topic,question){return topic+':'+question;}
+  function saveGeometryDrafts(){
+    try{
+      const items=[...geometryPendingPads.values()].filter(geometryRoomMatches)
+        .map(({room,actor,topic,question,value})=>({room,actor,topic,question,value}));
+      if(items.length)sessionStorage.setItem(geometryDraftKey,JSON.stringify(items));
+      else sessionStorage.removeItem(geometryDraftKey);
+    }catch{}
+  }
+  function validGeometryTopic(tools,topic){
+    return typeof topic==='string'&&/^[a-z0-9-]{1,48}$/.test(topic)&&
+      tools.normalize({topic}).topic===topic;
+  }
   function applyGeometryInteraction(packet) {
-    geometrySharedPacket=packet;
+    geometrySharedPacket=packet;geometryPacketSeen=true;
     const tools=window.planGeometryBasics;if(!tools)return;
-    const state=tools.normalize(packet),signature=JSON.stringify(state);
+    const state=tools.normalize(packet);
+    // Keep unsent/in-flight local notes on screen while other participants
+    // change independent fields; never overwrite a local keystroke on echo.
+    for(const entry of geometryPendingPads.values()){
+      if(geometryRoomMatches(entry))(state.pads[entry.topic]??={})[entry.question]=entry.value;
+    }
+    const display=tools.normalize(state),signature=JSON.stringify(display);
     if(signature===geometrySharedSignature)return;
     geometrySharedSignature=signature;
-    tools.apply(state,{scroll:state.open&&packet?.sender!==browserClientId});
+    tools.apply(display,{scroll:display.open&&packet?.sender!==browserClientId});
+  }
+  function geometryTransaction(entry, mutate){
+    const tools=window.planGeometryBasics;
+    if(!tools||!geometryRoomMatches(entry))return Promise.resolve(null);
+    const path=sessionPath(entry.room)+'/interactions/geometryBasics';
+    return transport.transaction(path,(prior)=>{
+      if(!geometryRoomMatches(entry))return;
+      const state=tools.normalize(prior),before=JSON.stringify(state);
+      mutate(state);
+      const next=tools.normalize(state);
+      if(before===JSON.stringify(next))return;
+      return {...next,sender:browserClientId};
+    },{applyLocally:false});
+  }
+  function flushGeometryPad(entry){
+    if(!entry||!geometryRoomMatches(entry))return Promise.resolve();
+    clearTimeout(entry.timer);entry.timer=0;
+    if(entry.inflight)return entry.inflight;
+    const revision=entry.revision,value=entry.value;
+    entry.inflight=geometryTransaction(entry,state=>{(state.pads[entry.topic]??={})[entry.question]=value;})
+      .then(()=>{
+        if(!geometryRoomMatches(entry))return;
+        if(entry.revision===revision){
+          geometryPendingPads.delete(geometryPadKey(entry.topic,entry.question));
+          saveGeometryDrafts();
+          // onValue is authoritative. If its matching packet arrived before
+          // this acknowledgement, remove the optimistic overlay immediately.
+          const observed=window.planGeometryBasics?.normalize(geometrySharedPacket);
+          if((observed?.pads?.[entry.topic]?.[entry.question]??'')===value)
+            applyGeometryInteraction(geometrySharedPacket);
+        }
+      }).catch(()=>{
+        if(geometryRoomMatches(entry))setStatus('connecting','Запись в геометрии не синхронизирована');
+      }).finally(()=>{
+        entry.inflight=null;
+        if(geometryRoomMatches(entry)&&entry.revision!==revision&&geometryPendingPads.get(geometryPadKey(entry.topic,entry.question))===entry)
+          flushGeometryPad(entry);
+      });
+    return entry.inflight;
+  }
+  function flushGeometryPads(){
+    return Promise.allSettled([...geometryPendingPads.values()].map(flushGeometryPad));
+  }
+  function queueGeometryPad(action){
+    const tools=window.planGeometryBasics,{topic,question}=action;
+    if(!tools||!canInteract()||!validGeometryTopic(tools,topic)||!Number.isInteger(question)||question<0||question>99||typeof action.value!=='string')return;
+    const value=action.value.slice(0,10000);
+    // Normalizer accepts only actual question indexes; allow the empty string
+    // to clear an existing pad because missing and empty mean the same thing.
+    const valid=tools.normalize({topic,pads:{[topic]:{[question]:'1'}}});
+    if(valid.pads?.[topic]?.[question]!=='1')return;
+    const key=geometryPadKey(topic,question);
+    let entry=geometryPendingPads.get(key);
+    if(!entry||!geometryRoomMatches(entry)){
+      entry={room:activeSessionId,generation:roomGeneration,actor:me.id,topic,question,value,revision:0,timer:0,inflight:null};
+      geometryPendingPads.set(key,entry);
+    }
+    entry.value=value;entry.revision+=1;
+    clearTimeout(entry.timer);
+    entry.timer=setTimeout(()=>{if(geometryRoomMatches(entry))flushGeometryPad(entry);},250);
+    // sessionStorage contains only pending notes, scoped to this room & member;
+    // a reload can recover an unsent debounce without sharing it in new rooms.
+    saveGeometryDrafts();
+  }
+  function restoreGeometryDrafts(){
+    let items=[];try{items=JSON.parse(sessionStorage.getItem(geometryDraftKey)||'[]');}catch{}
+    if(!Array.isArray(items))items=[];
+    for(const item of items.slice(0,100)){
+      if(item?.room===activeSessionId&&item?.actor===me?.id)queueGeometryPad(item);
+    }
+    saveGeometryDrafts();
+  }
+  function clearGeometryDrafts(){
+    for(const entry of geometryPendingPads.values())clearTimeout(entry.timer);
+    geometryPendingPads.clear();
+    try{sessionStorage.removeItem(geometryDraftKey);}catch{}
   }
   function publishGeometryInteraction(event) {
     const tools=window.planGeometryBasics,action=event.detail;
     if(!tools||!canInteract()||!action)return;
     const {kind,open,topic,question,choice}=action;
-    const room=activeSessionId,generation=roomGeneration;
-    const currentRoom=()=>joined&&activeSessionId===room&&roomGeneration===generation;
+    const entry={room:activeSessionId,generation:roomGeneration,actor:me.id};
+    if(kind==='pad'){queueGeometryPad(action);return;}
+    if(kind==='pad-flush'){
+      if(validGeometryTopic(tools,topic)&&Number.isInteger(question))
+        flushGeometryPad(geometryPendingPads.get(geometryPadKey(topic,question)));
+      return;
+    }
     if(kind==='open'){if(typeof open!=='boolean')return;}
-    else if(kind==='topic'||kind==='answer'||kind==='reveal'){
-      if(typeof topic!=='string'||!/^[a-z0-9-]{1,48}$/.test(topic))return;
-      if(kind!=='topic'&&(!Number.isInteger(question)||question<0||question>99))return;
+    else if(kind==='topic'||kind==='answer'||kind==='reveal'||kind==='question'||kind==='theory'){
+      if(!validGeometryTopic(tools,topic))return;
+      if(['answer','reveal','question'].includes(kind)&&(!Number.isInteger(question)||question<0||question>99))return;
       if(kind==='answer'&&(!Number.isInteger(choice)||choice<0||choice>99))return;
+      if(kind==='theory'&&typeof open!=='boolean')return;
     }else return;
-    transport.transaction(interactionsPath()+'/geometryBasics',(prior)=>{
-      if(!currentRoom())return;
-      const state=tools.normalize(prior),before=JSON.stringify(state);
+    if(kind==='open'||kind==='topic'||kind==='question')void flushGeometryPads();
+    geometryTransaction(entry,state=>{
       if(kind==='open')state.open=open;
       if(kind==='topic'){state.open=true;state.topic=topic;}
       if(kind==='answer')(state.answers[topic]??={})[question]=choice;
       if(kind==='reveal')(state.revealed[topic]??={})[question]=true;
-      const next=tools.normalize(state);
-      if(kind==='topic'&&next.topic!==topic)return;
-      if(before===JSON.stringify(next))return;
-      return {...next,sender:browserClientId};
-    },{applyLocally:false}).catch(()=>{
-      if(currentRoom())setStatus('connecting','Ответ в геометрии не синхронизирован');
+      if(kind==='question')state.question[topic]=question;
+      if(kind==='theory')state.theory[topic]=open;
+    }).catch(()=>{
+      if(geometryRoomMatches(entry))setStatus('connecting','Геометрическая база не синхронизирована');
     });
   }
   window.addEventListener('planimetry:geometry-change',publishGeometryInteraction);
-  window.addEventListener('planimetry:geometry-ready',()=>{setupGeometryAnchors();renderAllStrokes();if(joined&&geometrySharedPacket)applyGeometryInteraction(geometrySharedPacket);});
+  window.addEventListener('planimetry:geometry-ready',()=>{setupGeometryAnchors();renderAllStrokes();if(joined&&geometryPacketSeen)applyGeometryInteraction(geometrySharedPacket);});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&joined)void flushGeometryPads();});
+  window.addEventListener('pagehide',()=>{if(joined)void flushGeometryPads();});
   function setupInteractions() {
     interactionsUnsub?.();
     const generation=roomGeneration,room=activeSessionId;
+    restoreGeometryDrafts();
     interactionsUnsub=appRealtime.subscribe(interactionsPath(),(snapshot)=>{
       if(!joined||generation!==roomGeneration||room!==activeSessionId)return;
       const value=snapshot.val()||{};
@@ -4375,12 +5345,17 @@ window.dispatchEvent(new CustomEvent("planimetry:geometry-ready"));
     });
   }
   async function disconnect() {
+    // Deliberate exit flushes pending notes briefly. A revoked room must not receive new writes.
+    const wasJoined=joined;
+    if(wasJoined&&geometryPendingPads.size&&!revoked)
+      await Promise.race([flushGeometryPads(),new Promise(resolve=>setTimeout(resolve,700))]);
+    if(wasJoined)clearGeometryDrafts();
     roomGeneration++;activeSessionUnsub?.();activeSessionUnsub=null;answerUnsub?.();answerUnsub=null;
     strokeUnsubs.splice(0).forEach(u=>u());strokeEpoch=-1;strokeWriters.clear();
     waitingUnsub?.();waitingUnsub=null;stateUnsub?.();stateUnsub=null;membersUnsub?.();membersUnsub=null;interactionsUnsub?.();interactionsUnsub=null;messagesUnsub?.();messagesUnsub=null;connectionUnsub?.();connectionUnsub=null;
     clearTimeout(padTimer);padUnsubs.splice(0).forEach((unsubscribe)=>unsubscribe());liveMembers={};boundAnswer=null;boundPad=null;
     const member=presence?membersPath()+'/'+browserClientId:null,oldPresence=presence,oldRuntime=roomRuntime;
-    joined=false;presence=null;roomRuntime=null;ink=null;geometrySharedSignature=null;geometrySharedPacket=null;
+    joined=false;presence=null;roomRuntime=null;ink=null;geometrySharedSignature=null;geometrySharedPacket=null;geometryPacketSeen=false;
     if(oldPresence)await oldPresence.stop();
     oldRuntime?.dispose();
     if(member)await transport.remove(member).catch(()=>{});drawing=null;eraseHover=null;erasingPointer=null;activeSessionId='';pointerNodes.forEach((node)=>node.remove());pointerNodes.clear();
