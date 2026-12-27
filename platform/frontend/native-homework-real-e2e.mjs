@@ -8,10 +8,28 @@ import {chooseSelect} from './select-browser-helpers.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const api=process.env.TAS_REAL_API;
 assert.equal(api,'http://127.0.0.1:18081');
-assert.equal(process.env.GITHUB_ACTIONS,'true');
-assert.equal(process.env.POSTGRES_DB,'platform_tests');
-assert.equal(process.env.POSTGRES_USER,'platform_tests');
-assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-homework-qa-[0-9]+-[0-9a-f]{8}$/);
+const local=process.env.TAS_QA_LOCAL_DISPOSABLE==='1';
+if(local){
+ assert.notEqual(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.PGHOST,'127.0.0.1');assert.match(process.env.PGPORT,/^[0-9]{4,5}$/);
+ assert.match(process.env.POSTGRES_DB,/^tas_homework_qa_[0-9a-f]{12}$/);
+ assert.equal(process.env.PGDATABASE,process.env.POSTGRES_DB);assert.equal(process.env.PGUSER,process.env.POSTGRES_USER);
+ assert.match(process.env.TAS_QA_LOCAL_PGDATA,/^\/tmp\/tas-[A-Za-z0-9._/-]+$/);
+ assert.match(process.env.TAS_QA_LOCAL_PSQL,/^\/tmp\/tas-[A-Za-z0-9._/-]+\/psql$/);
+ assert.equal(process.env.TAS_IMPECCABLE,undefined,'local detector not run');
+ const identity=execFileSync(process.env.TAS_QA_LOCAL_PSQL,['-X','-At','-v','ON_ERROR_STOP=1','-c',"SELECT current_database() || '|' || current_setting('data_directory') || '|' || host(inet_server_addr()) || '|' || inet_server_port()"],{encoding:'utf8'}).trim();
+ assert.equal(identity,[process.env.POSTGRES_DB,process.env.TAS_QA_LOCAL_PGDATA,'127.0.0.1',process.env.PGPORT].join('|'));
+}else{
+ assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.env.POSTGRES_DB,'platform_tests');
+ assert.equal(process.env.POSTGRES_USER,'platform_tests');
+ assert.match(process.env.TAS_REAL_COMPOSE_PROJECT,/^tas-homework-qa-[0-9]+-[0-9a-f]{8}$/);
+}
+function runSql(input){
+ if(local)return execFileSync(process.env.TAS_QA_LOCAL_PSQL,['-X','-v','ON_ERROR_STOP=1'],{input,stdio:['pipe','ignore','pipe']});
+  const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();assert.match(db,/^[a-f0-9]{12,64}$/);
+ return execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1'],{input,stdio:['pipe','ignore','pipe']});
+}
 assert.ok(process.env.TAS_REAL_TEST_PASSWORD?.length>=16);
 const output=process.env.TAS_SCREENSHOT_DIR;
 assert.ok(output);await mkdir(output,{recursive:true});
@@ -86,7 +104,7 @@ async function poll(fn,predicate,label){
  do{value=await fn();if(predicate(value))return value;await new Promise(r=>setTimeout(r,150));}while(Date.now()<deadline);
  throw new Error('Timed out: '+label);
 }
-const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.TAS_IMPECCABLE?['--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1']:[])]});
+const browser=await chromium.launch({headless:true,executablePath:process.env.TAS_CHROMIUM||undefined,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.TAS_IMPECCABLE?['--remote-debugging-port=9222','--remote-debugging-address=127.0.0.1']:[])]});
 const errors=[],failures=[];
 async function phase(name,fn){try{await fn();}catch(e){failures.push(name);console.error('FAIL '+name+': '+e.message);}}
 async function tab(role){
@@ -98,15 +116,25 @@ async function tab(role){
   const u=new URL(r.request().url());
   if(u.origin!==api)return r.abort('blockedbyclient');
   if(u.pathname===canonical+role+'.html'&&r.request().method()==='GET'){
+   const marker='<meta charset="utf-8">';
+   if(local){
+    const raw=await readFile(new URL('../'+role+'.html',import.meta.url),'utf8'),published='https://arthur200014-testing-hosting-8c4e.twc1.net';
+    assert.ok(raw.includes(marker)&&raw.includes(published));
+    const tags='<meta name="tas-board-hosted" content="'+api+'"><meta name="tas-board-transport" content="signalr-test"><meta name="tas-react-'+role+'" content="1">';
+    return r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:raw.replaceAll(published,api).replace(marker,marker+tags)});
+   }
    const res=await r.fetch();assert.equal(res.status(),200);
-   const html=await res.text(),marker='<meta charset="utf-8">';
-   assert.ok(html.includes(marker));
+   const html=await res.text();assert.ok(html.includes(marker));
    return r.fulfill({response:res,body:html.replace(marker,marker+'<meta name="tas-react-'+role+'" content="1">')});
   }
   if(u.pathname.startsWith(canonical+'react/')){
    const name=u.pathname.slice((canonical+'react/').length);
    const bytes=assets.get(name);assert.ok(bytes,'only exact candidate manifest assets');
    return r.fulfill({status:200,body:bytes,contentType:mime[name.split('.').at(-1)],headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
+  }
+  if(local&&u.pathname.startsWith(canonical)){
+   const name=u.pathname.slice(canonical.length);assert.match(name,/^[a-zA-Z0-9_-]+\.(?:mjs|css)$/);
+   const bytes=await readFile(new URL('../'+name,import.meta.url));return r.fulfill({status:200,body:bytes,contentType:mime[name.split('.').at(-1)]});
   }
   return r.continue();
  });
@@ -324,9 +352,9 @@ try{
  assert.deepEqual((await call(groupRoute,north.token,variantRequest,200)).sort(),ids.slice().sort());
  const equiv=await Promise.all(ids.map(i=>tWork(i)));assert.deepEqual(equiv.map(w=>w.items.map(i=>i.number)),[[6,7],[6,7]]);
  assert.equal(new Set(equiv.flatMap(w=>w.items.map(i=>i.taskId))).size,4,'group variants must use distinct pins');
- const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();assert.match(db,/^[a-f0-9]{12,64}$/);
+
  assert.match(p6.taskId,/^[0-9a-f-]{36}$/);
- execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1'],{input:`
+ runSql(`
  BEGIN;
  INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,family_id,difficulty,stimulus_id,stimulus_position,statement,answer_kind,choices,answer_spec,content_digest)
  SELECT workspace_id,task_id,2,source_url,exam,subject,number,topic,subtopic,family_id,difficulty,stimulus_id,stimulus_position,'[{"type":"text","text":"QA updated revision"}]'::jsonb,answer_kind,choices,answer_spec,repeat('b',64)
@@ -334,7 +362,7 @@ try{
  INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions)
  SELECT workspace_id,task_id,2,'{"kind":"exact","accepted":["999"]}'::jsonb,solutions FROM platform."PracticeTaskAnswers" WHERE task_id='${p6.taskId}' AND revision=1;
  UPDATE platform."PracticeTasks" SET latest_revision=2 WHERE id='${p6.taskId}';
- COMMIT;`,stdio:['pipe','ignore','pipe']});
+ COMMIT;`);
  const pinned=await tWork(mid);
  assert.equal(pinned.items[0].revision,1);
  assert.equal(pinned.items[0].taskId,p6.taskId);
@@ -404,15 +432,15 @@ try{
  const id=await assign(spec,alice);await start(id,alice.token);
  let w=await work(id,alice.token);await draft(id,alice.token,attemptVersion(w),w.items[0].itemId,{answer:'9'});
  w=await work(id,alice.token);await submit(id,alice.token,attemptVersion(w));
- const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();assert.match(db,/^[a-f0-9]{12,64}$/);
- execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1'],{input:`
+
+ runSql(`
  BEGIN;
- DO $ BEGIN IF current_database()<>'platform_tests' OR (SELECT count(*) FROM platform."Workspaces")<>2 THEN RAISE EXCEPTION 'fixture refused'; END IF; END $;
+ DO $ BEGIN IF (current_database()<>'platform_tests' AND current_database() !~ '^tas_homework_qa_[0-9a-f]{12}$') OR (SELECT count(*) FROM platform."Workspaces")<>2 THEN RAISE EXCEPTION 'fixture refused'; END IF; END $;
  INSERT INTO platform."WorkspaceMemberships" ("Id","WorkspaceId","TeacherUserId","Role","IsActive","CreatedAt")
  SELECT gen_random_uuid(),w."Id",t."Id",'teacher',true,now()
  FROM platform."Workspaces" w CROSS JOIN platform."TeacherUsers" t
  WHERE w."Slug"='tas-homework-qa-north' AND t."Email"='homework-qa-south@example.invalid';
- COMMIT;`,stdio:['pipe','ignore','pipe']});
+ COMMIT;`);
  const legacyStaff=(await call('teacher-sessions',null,{workspace:north.workspace,email:south.email,password:process.env.TAS_REAL_TEST_PASSWORD})).accessToken;
  const legacyIdentity=await call('teacher/me',legacyStaff);assert.equal(legacyIdentity.workspaceRole,'teacher');assert.equal(legacyIdentity.restrictedPilot,false);
  await call(teacher+'/'+id+'/work',legacyStaff,undefined,denied);
@@ -430,13 +458,13 @@ try{
  const historical=await call(historyPath,legacyStaff,undefined,[200,403,404]);assert.equal((historical?.items??[]).some(x=>x.id===id),false);
  const legacyBefore=await tWork(id);
  await call(teacher+'/'+id+'/review-item',legacyStaff,{operationId:randomUUID(),version:attemptVersion(legacyBefore),itemId:legacyBefore.items[0].itemId,correct:true,feedback:'QA denied legacy teacher'},denied);
- execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1'],{input:`
+ runSql(`
  BEGIN;
  INSERT INTO platform."WorkspaceAccessModes" (workspace_id,mode,revision,changed_by,changed_at)
  SELECT w."Id",'restricted',1,m."Id",now()
  FROM platform."Workspaces" w JOIN platform."WorkspaceMemberships" m ON m."WorkspaceId"=w."Id"
  WHERE w."Slug"='tas-homework-qa-north' AND m."Role"='owner' AND m."IsActive";
- COMMIT;`,stdio:['pipe','ignore','pipe']});
+ COMMIT;`);
  const owner=(await call('teacher-sessions',null,{workspace:north.workspace,email:north.email,password:process.env.TAS_REAL_TEST_PASSWORD})).accessToken;
  const scoped=(await call('teacher-sessions',null,{workspace:north.workspace,email:south.email,password:process.env.TAS_REAL_TEST_PASSWORD})).accessToken;
  const identity=await call('teacher/me',scoped);assert.equal(identity.restrictedPilot,true);assert.equal(identity.workspaceRole,'teacher');
