@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {calendarDay,shiftCalendarDay} from '../teacher-calendar.mjs';
-export async function prepareFinance({accounts,call,output}){
- const today=calendarDay(),invoices={};
+import {shiftCalendarDay} from '../teacher-calendar.mjs';
+export async function prepareFinance({accounts,call,output,today}){
+ // Use the fixture browser's local day, not the Node runner's UTC date.
+ const invoices={};
  for(const [side,a] of Object.entries(accounts)){
   const invoice=await call('teacher/tuition-invoices',a.token,{requestId:randomUUID(),membershipId:a.students[0].membershipId,description:'SA06 '+side+' invoice',amount:1000,dueOn:today},201);
   await call('teacher/tuition-invoices/'+invoice.id+'/payments',a.token,{requestId:randomUUID(),amount:side==='north'?400:123,receivedOn:today,note:'SA06 initial payment'},201);

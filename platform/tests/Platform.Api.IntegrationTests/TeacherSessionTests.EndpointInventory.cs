@@ -102,6 +102,7 @@ public sealed partial class TeacherSessionTests
         var denied=new List<string>();
         var publicSeen=new HashSet<string>(StringComparer.Ordinal);
         var ownerRoutes=0;var scopedRoutes=0;
+        var ownerImportSeen=new HashSet<string>(StringComparer.Ordinal);
         foreach(var endpoint in endpoints)
         {
             var path="/"+(endpoint.RoutePattern.RawText??throw new InvalidOperationException("Missing route pattern")).Trim('/');
@@ -132,7 +133,16 @@ public sealed partial class TeacherSessionTests
                     Assert.True(response.StatusCode==HttpStatusCode.Unauthorized,$"{key}: anonymous got {response.StatusCode}");
                 if(policies.Contains("workspace-owner"))
                 {
-                    Assert.StartsWith("/api/v1/teacher/workspace-access",path);
+                    // Exactly two additional owner-only practice upload routes.
+                    // Keep the anonymous/restricted HTTP denial checks below.
+                    if(path.StartsWith("/api/v1/teacher/practice/import/",StringComparison.Ordinal))
+                    {
+                        Assert.Equal("POST",method);
+                        Assert.Contains(path,new[]{"/api/v1/teacher/practice/import/plan","/api/v1/teacher/practice/import/apply"});
+                        Assert.True(covered,path);
+                        Assert.True(ownerImportSeen.Add(path),path);
+                    }
+                    else Assert.StartsWith("/api/v1/teacher/workspace-access",path);
                     ownerRoutes++;
                 }
                 else if(covered)
@@ -151,7 +161,8 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(publicPaths.OrderBy(x=>x).ToArray(),publicSeen.OrderBy(x=>x).ToArray());
         Assert.Equal(RestrictedDeniedRoutes.OrderBy(x=>x).ToArray(),denied.OrderBy(x=>x).ToArray());
-        Assert.Equal(16,ownerRoutes);
+        Assert.Equal(18,ownerRoutes);
+        Assert.Equal(new[]{"/api/v1/teacher/practice/import/apply","/api/v1/teacher/practice/import/plan"},ownerImportSeen.OrderBy(x=>x).ToArray());
         Assert.True(scopedRoutes>40);
         using var ownerResponse=await ownerClient.GetAsync("/api/v1/teacher/workspace-access");
         Assert.Equal(HttpStatusCode.OK,ownerResponse.StatusCode);
