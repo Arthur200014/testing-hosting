@@ -14,7 +14,10 @@ internal sealed class ReactCabinetAssets
     private const string Notice = "FONT_NOTICES.txt";
     private const int StudioCap = 240_000;
     private const int PracticeCap = 170_000;
+    private const int HomeworkCap = 240_000;
+    private const int HomeworkCssCap = 55_000;
     private static readonly Regex StudioSuffix = new(@"\A[A-Za-z0-9_-]{8}\.mjs\z", RegexOptions.CultureInvariant);
+    private static readonly Regex HomeworkCssSuffix = new(@"\A[A-Za-z0-9_-]{8}\.css\z", RegexOptions.CultureInvariant);
     // Fixed official PDF.js 6.2.108 artifacts. No general extra module permission.
     private sealed record PinnedPdf(string Name, string Kind, string ContentType, int Bytes, string Sha256);
     private static readonly PinnedPdf[] PdfAssets =
@@ -49,7 +52,7 @@ internal sealed class ReactCabinetAssets
     };
     private sealed record FileRow(string FileName, int Bytes, string Sha256, string Kind);
     private sealed record SiblingRow(string FileName, int Bytes, string Sha256);
-    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports, string? Studio = null, string? Practice = null);
+    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports, string? Studio = null, string? Practice = null, string? Homework = null, string? HomeworkStylesheet = null);
     private sealed record Roles(RoleRow Teacher, RoleRow Student);
     private sealed record AssetManifest(int Schema, Roles Roles, FileRow[] Files, SiblingRow[] Dependencies);
     private sealed record Asset(byte[] Bytes, string ContentType, bool Immutable);
@@ -64,9 +67,9 @@ internal sealed class ReactCabinetAssets
             var raw = ReadFile(directory.FullName, Manifest, 20_000);
             if (raw is null) return null;
             var manifest = JsonSerializer.Deserialize<AssetManifest>(raw, ManifestOptions);
-            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4) || manifest.Roles is null ||
+            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4 or 5) || manifest.Roles is null ||
                 !ValidRole(manifest.Roles.Teacher, "teacher", false, manifest.Schema) || !ValidRole(manifest.Roles.Student, "student", true, manifest.Schema) ||
-                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema >= 3 ? 2 : 0) + (manifest.Schema == 4 ? 2 : 0) ||
+                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema >= 3 ? 2 : 0) + (manifest.Schema >= 4 ? 2 : 0) + (manifest.Schema == 5 ? 4 : 0) ||
                 manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count)
                 return null;
 
@@ -102,11 +105,23 @@ internal sealed class ReactCabinetAssets
                     type = "text/javascript";
                     cap = StudioCap;
                 }
-                else if (manifest.Schema == 4 && (file.FileName == manifest.Roles.Teacher.Practice || file.FileName == manifest.Roles.Student.Practice))
+                else if (manifest.Schema >= 4 && (file.FileName == manifest.Roles.Teacher.Practice || file.FileName == manifest.Roles.Student.Practice))
                 {
                     if (file.Kind != "practice-script") return null;
                     type = "text/javascript";
                     cap = PracticeCap;
+                }
+                else if (manifest.Schema == 5 && (file.FileName == manifest.Roles.Teacher.Homework || file.FileName == manifest.Roles.Student.Homework))
+                {
+                    if (file.Kind != "homework-script") return null;
+                    type = "text/javascript";
+                    cap = HomeworkCap;
+                }
+                else if (manifest.Schema == 5 && (file.FileName == manifest.Roles.Teacher.HomeworkStylesheet || file.FileName == manifest.Roles.Student.HomeworkStylesheet))
+                {
+                    if (file.Kind != "homework-css") return null;
+                    type = "text/css";
+                    cap = HomeworkCssCap;
                 }
                 else switch ((file.FileName, file.Kind))
                 {
@@ -129,7 +144,9 @@ internal sealed class ReactCabinetAssets
             if (fixedAssets.Any(name => !allowed.ContainsKey(name)) || fonts.Count != FontStems.Length ||
                 manifest.Schema >= 2 && PdfAssets.Any(asset => !allowed.ContainsKey(asset.Name)) ||
                 manifest.Schema >= 3 && (!allowed.ContainsKey(manifest.Roles.Teacher.Studio!) || !allowed.ContainsKey(manifest.Roles.Student.Studio!)) ||
-                manifest.Schema == 4 && (!allowed.ContainsKey(manifest.Roles.Teacher.Practice!) || !allowed.ContainsKey(manifest.Roles.Student.Practice!))) return null;
+                manifest.Schema >= 4 && (!allowed.ContainsKey(manifest.Roles.Teacher.Practice!) || !allowed.ContainsKey(manifest.Roles.Student.Practice!)) ||
+                manifest.Schema == 5 && (!allowed.ContainsKey(manifest.Roles.Teacher.Homework!) || !allowed.ContainsKey(manifest.Roles.Student.Homework!) ||
+                    !allowed.ContainsKey(manifest.Roles.Teacher.HomeworkStylesheet!) || !allowed.ContainsKey(manifest.Roles.Student.HomeworkStylesheet!))) return null;
             var actual = directory.EnumerateFileSystemInfos().Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
             return actual.SetEquals(allowed.Keys.Append(Manifest)) ? new(allowed) : null;
         }
@@ -151,12 +168,21 @@ internal sealed class ReactCabinetAssets
         }
         else if (role.Studio is not null) return false;
         var practicePrefix = name + "-practice-";
-        if (schema == 4)
+        if (schema >= 4)
         {
             if (role.Practice is null || !role.Practice.StartsWith(practicePrefix, StringComparison.Ordinal) ||
                 !StudioSuffix.IsMatch(role.Practice[practicePrefix.Length..])) return false;
         }
         else if (role.Practice is not null) return false;
+        var homeworkPrefix = name + "-homework-";
+        if (schema == 5)
+        {
+            if (role.Homework is null || !role.Homework.StartsWith(homeworkPrefix, StringComparison.Ordinal) ||
+                !StudioSuffix.IsMatch(role.Homework[homeworkPrefix.Length..]) ||
+                role.HomeworkStylesheet is null || !role.HomeworkStylesheet.StartsWith(homeworkPrefix, StringComparison.Ordinal) ||
+                !HomeworkCssSuffix.IsMatch(role.HomeworkStylesheet[homeworkPrefix.Length..])) return false;
+        }
+        else if (role.Homework is not null || role.HomeworkStylesheet is not null) return false;
         var imports = role.Imports.ToHashSet(StringComparer.Ordinal);
         return imports.Count == role.Imports.Length && imports.IsSubsetOf(ExternalImports) &&
             (!student || imports.SetEquals(ExternalImports));
