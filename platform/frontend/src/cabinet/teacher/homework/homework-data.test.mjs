@@ -115,3 +115,22 @@ lateReader.dispose();guard(fixtures['homework/native/assignments']);await new Pr
 assert.equal(lateReader.getSnapshot().cards.length,0);
 c.dispose();
 console.log('PASS: real lifecycle/group and deadline rules; 0% grade; role scoped reads; idempotent native creation and assignment before/after lost response; missing acknowledgements fail closed; stale reads fenced; four full-role administrative payloads and negative input tests.');
+
+// Structured homework pins and scheduling remain deterministic across retry.
+const {bankPayload,validateBankItems,deadlinePayload}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
+const task=(id,number,extra={})=>({id,revision:1,exam:'ОГЭ',subject:'Математика',number,familyId:null,...extra});
+const set=[1,2,3,4,5].map(n=>task('linked-'+n,n,{familyId:'shared'}));
+assert.doesNotThrow(()=>validateBankItems([...set,task('six',6)]));
+assert.throws(()=>validateBankItems(set.slice(0,4)),/комплектом/);
+assert.throws(()=>validateBankItems([set[1],set[0],...set.slice(2)]),/комплектом/);
+assert.throws(()=>validateBankItems([task('six',6),...set.slice(0,2),task('seven',7),...set.slice(2)]),/комплектом/);
+assert.throws(()=>validateBankItems([...set,task('other',6,{exam:'ЕГЭ (профильный уровень)'})]),/одного экзамена/);
+assert.throws(()=>validateBankItems([task('six',6),task('six',6)]),/разных задач/);
+const bankDraft={...newDraft(),mode:'bank',bankItems:[task('six',6)],policy:{timerMinutes:20,allowLate:false,allowResubmission:true,reveal:'afterDeadline'}};
+assert.deepEqual(bankPayload(bankDraft),{items:[{taskId:'six',revision:1}],policy:bankDraft.policy});
+assert.throws(()=>bankPayload({...bankDraft,policy:{...bankDraft.policy,timerMinutes:0}}),/Таймер/);
+const future=new Date(now()+86400000);
+const local=new Date(future.getTime()-future.getTimezoneOffset()*60000).toISOString().slice(0,16);
+assert.deepEqual(deadlinePayload({...bankDraft,deadlineAtLocal:local},now()),{deadlineAt:future.toISOString()});
+assert.throws(()=>deadlinePayload({...bankDraft,deadlineAtLocal:'2000-01-01T10:00'},now()),/будущем/);
+console.log('Structured homework validation passed');
