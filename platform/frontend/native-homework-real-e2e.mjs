@@ -170,9 +170,9 @@ async function loginStudent(page,p){
  await page.goto(api+canonical+'student.html');
  await page.getByLabel('Логин',{exact:true}).fill(p.credentials.login);
  await page.getByLabel('Пароль',{exact:true}).fill(p.credentials.password);
- const reply=page.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions/login'&&r.request().method()==='POST');
- await page.getByRole('button',{name:'Войти',exact:true}).click();
- const response=await reply;assert.equal(response.status(),200);assert.equal(response.request().postDataJSON().persistent,true,'actual cabinet login must bind session');
+ const [response]=await Promise.all([page.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions/login'&&r.request().method()==='POST'),
+  page.getByRole('button',{name:'Войти',exact:true}).click()]);
+ assert.equal(response.status(),200);assert.equal(response.request().postDataJSON().persistent,true,'actual cabinet login must bind session');
  const body=await response.json();assert.ok(typeof body.accessToken==='string'&&body.accessToken.length>32);
  await page.locator('[data-tas-react-shell][data-cabinet-role="student"]').waitFor();
  return body.accessToken;
@@ -223,9 +223,8 @@ try{
  await compose.getByRole('button',{name:'Далее: срок',exact:true}).click();
  await chooseSelect(compose.getByLabel('Когда показать решения',{exact:true}),'afterSubmission');
  await audit(t.page,'teacher-settings','dialog[open]');
- const assigned=t.page.waitForResponse(r=>r.request().method()==='POST'&&/homework\/native\/(?:context-)?assignments$/.test(r.url()));
- await compose.getByRole('button',{name:'Создать и назначить',exact:true}).click();
- assert.ok((await assigned).ok());
+ const [assigned]=await Promise.all([t.page.waitForResponse(r=>r.request().method()==='POST'&&/homework\/native\/(?:context-)?assignments$/.test(r.url())),
+  compose.getByRole('button',{name:'Создать и назначить',exact:true}).click()]);assert.ok(assigned.ok());
  await compose.waitFor({state:'hidden'});
  const row=(await call(teacher,north.token)).find(x=>x.title===title&&x.membershipId===alice.membershipId);
  assert.ok(row,'teacher UI must create the exact persisted assignment');
@@ -334,8 +333,10 @@ try{
  // Actual UI logout revokes this browser's session, not the independent bound
  // API token. Even a previously authorized token cannot replay work afterward.
  await go(s.page,'account');
- const logout=s.page.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions/logout'&&r.request().method()==='POST');
- await s.page.getByRole('region',{name:'Аккаунт',exact:true}).getByRole('button',{name:'Выйти',exact:true}).click();assert.equal((await logout).status(),204);
+ const [logout]=await Promise.all([
+  s.page.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions/logout'&&r.request().method()==='POST'),
+  s.page.getByRole('region',{name:'Аккаунт',exact:true}).getByRole('button',{name:'Выйти',exact:true}).click(),
+ ]);assert.equal(logout.status(),204);
  await s.page.getByLabel('Логин',{exact:true}).waitFor();
  await call(path+'/'+id+'/work',browserToken,undefined,401);
  await call(path+'/'+id+'/draft',browserToken,{operationId:randomUUID(),version:attemptVersion(graded),itemId:graded.items[0].itemId,answer:'revoked'},401,'PUT');
