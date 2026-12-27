@@ -421,10 +421,13 @@ try{
  await draft(lateId,alice.token,attemptVersion(late),late.items[0].itemId,{answer:'9'});
  late=await work(lateId,alice.token);await submit(lateId,alice.token,attemptVersion(late));
  noLeak(await work(lateId,alice.token));
- assert.ok(!(await call(progressPath,alice.token)).homework.items.some(i=>i.id===lateId),'hidden result excluded from student progress');
+ await call(progressPath,alice.token,undefined,401); // compatibility JWT cannot read bound cabinet progress
+ const boundProgress=await call('student-sessions/login',null,{...alice.credentials,persistent:true});
+ assert.ok(typeof boundProgress.accessToken==='string'&&boundProgress.accessToken.length>32);
+ assert.ok(!(await call(progressPath,boundProgress.accessToken)).homework.items.some(i=>i.id===lateId),'hidden result excluded from student progress');
  await afterServer(late.deadlineAt);
  const revealed=await work(lateId,alice.token);assert.equal(revealed.items[0].result.correct,true);
- const progressResult=(await call(progressPath,alice.token)).homework.items.find(i=>i.id===lateId);assert.equal(progressResult?.scorePercent,100,'released grade visible through progress');
+ const progressResult=(await call(progressPath,boundProgress.accessToken)).homework.items.find(i=>i.id===lateId);assert.equal(progressResult?.scorePercent,100,'released grade visible through progress');
  await call(teacher+'/'+lateId+'/reopen',north.token,{operationId:randomUUID()},[400,403,409,422]);
  const allowedLateId=await assign(allowTask,bob,new Date(Date.now()+12000).toISOString());
  await start(allowedLateId,bob.token);const allowedStart=await work(allowedLateId,bob.token);await afterServer(allowedStart.deadlineAt);
@@ -442,7 +445,7 @@ try{
 
  runSql(`
  BEGIN;
- DO $ BEGIN IF (current_database()<>'platform_tests' AND current_database() !~ '^tas_homework_qa_[0-9a-f]{12}$') OR (SELECT count(*) FROM platform."Workspaces")<>2 THEN RAISE EXCEPTION 'fixture refused'; END IF; END $;
+ DO $$ BEGIN IF (current_database()<>'platform_tests' AND current_database() !~ '^tas_homework_qa_[0-9a-f]{12}$') OR (SELECT count(*) FROM platform."Workspaces")<>2 THEN RAISE EXCEPTION 'fixture refused'; END IF; END $$;
  INSERT INTO platform."WorkspaceMemberships" ("Id","WorkspaceId","TeacherUserId","Role","IsActive","CreatedAt")
  SELECT gen_random_uuid(),w."Id",t."Id",'teacher',true,now()
  FROM platform."Workspaces" w CROSS JOIN platform."TeacherUsers" t
