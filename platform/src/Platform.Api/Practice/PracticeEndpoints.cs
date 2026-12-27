@@ -260,7 +260,7 @@ internal static class PracticeEndpoints
         var row=await ReadTask(db,a,id,revision,ct);
         return row is null?Results.NotFound():Results.Ok(row.View());
     }
-    private static Task<PracticePrivateAnswer?> ReadAnswer(PlatformDbContext db,PracticeActor a,Guid id,int? revision,CancellationToken ct)
+    internal static Task<PracticePrivateAnswer?> ReadAnswer(PlatformDbContext db,PracticeActor a,Guid id,int? revision,CancellationToken ct)
     {
         var v=revision??0;
         return db.Database.SqlQuery<PracticePrivateAnswer>($"""
@@ -272,19 +272,41 @@ internal static class PracticeEndpoints
             WHERE t.workspace_id={a.Workspace} AND t.id={id}
             """).SingleOrDefaultAsync(ct);
     }
-    private static async Task<IResult> Solution(Guid id,int? revision,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    // Practice remains available for study; a student's assigned pinned answer may
+    // not be queried through practice until the assignment's reveal policy permits it.
+    private static async Task<bool> ProtectedHomework(PlatformDbContext db,PracticeActor a,Guid id,int? revision,DateTimeOffset now,CancellationToken ct)
+    {
+        if(a.Role!="student")return false;
+        int v=revision??0;
+        return await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+              SELECT 1 FROM platform."NativeHomeworkTaskPracticePins" pin
+              JOIN platform."NativeHomeworkTasks" task ON task."WorkspaceId"=pin.workspace_id AND task."Id"=pin.native_task_id AND task."ProgramId"=pin.program_id
+              JOIN platform."NativeHomeworkAssignments" assignment ON assignment."WorkspaceId"=pin.workspace_id AND assignment."TaskId"=pin.native_task_id AND assignment."ProgramId"=pin.program_id
+              WHERE pin.workspace_id={a.Workspace} AND assignment."MembershipId"={a.Membership} AND pin.practice_task_id={id}
+                AND (pin.revision={v} OR {v}=0)
+                AND (assignment."SubmittedAt" IS NULL OR NOT COALESCE(
+                    task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterSubmission' OR
+                    (task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterDeadline' AND assignment."DeadlineAt"<={now}) OR
+                    (task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterGrading' AND assignment."GradedAt" IS NOT NULL),false))
+            ) AS "Value"
+            """).SingleAsync(ct);
+    }
+    private static async Task<IResult> Solution(Guid id,int? revision,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
         if(id==Guid.Empty||!ValidRevision(revision))return Invalid();
+        if(await ProtectedHomework(db,a,id,revision,clock.GetUtcNow(),ct))return Results.NotFound();
         var row=await ReadAnswer(db,a,id,revision,ct);
         return row is null?Results.NotFound():Results.Ok(new{answer=Json(row.AnswerJson),solutions=Json(row.SolutionsJson)});
     }
-    private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
         var hasScalar=input.Answer.ValueKind!=JsonValueKind.Undefined;
         var hasRows=input.Rows.ValueKind!=JsonValueKind.Undefined;
         if(id==Guid.Empty||input.Revision<=0||hasScalar==hasRows)return Invalid();
+        if(await ProtectedHomework(db,a,id,input.Revision,clock.GetUtcNow(),ct))return Results.NotFound();
         string? submitted=null;
         string[][] rows=[];
         if(hasScalar)

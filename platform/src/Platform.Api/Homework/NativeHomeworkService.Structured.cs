@@ -1,0 +1,283 @@
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Practice;
+
+namespace TestingHosting.Platform.Homework;
+
+public sealed partial class NativeHomeworkService
+{
+    private static PracticeActor Actor(Guid workspace) => new(workspace,Guid.Empty,"teacher");
+    private async Task<bool> ValidateStructuredSpec(Guid workspace,StructuredHomeworkSpec spec,CancellationToken ct)
+    {
+        if(spec.Items.Any(x=>x is null||x.TaskId==Guid.Empty||x.Revision<1)||
+            spec.Items.Select(x=>x.TaskId).Distinct().Count()!=spec.Items.Length)return false;
+        List<StructuredHomeworkSelectionPin> rows=[];
+        foreach(var pin in spec.Items)
+        {
+            var task=await PracticeEndpoints.ReadTask(db,Actor(workspace),pin.TaskId,pin.Revision,ct);
+            if(task is null||await PracticeEndpoints.ReadAnswer(db,Actor(workspace),pin.TaskId,pin.Revision,ct) is null)return false;
+            var provider=await db.Database.SqlQuery<string>($"""
+                SELECT provider AS "Value" FROM platform."PracticeTasks" WHERE workspace_id={workspace} AND id={pin.TaskId}
+                """).SingleOrDefaultAsync(ct);
+            if(provider is null)return false;
+            rows.Add(new(pin.TaskId,pin.Revision,task.Exam,task.Subject,provider,task.Number,task.StimulusId,task.StimulusPosition));
+        }
+        try{StructuredHomeworkSelection.Validate(rows);}catch(ArgumentException){return false;}
+        return true;
+    }
+
+    private async Task<(NativeHomeworkTask Task,StructuredHomeworkSpec Spec)?> StructuredTask(NativeHomeworkAssignment assignment,CancellationToken ct)
+    {
+        var task=await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(t=>t.WorkspaceId==assignment.WorkspaceId&&
+            t.Id==assignment.TaskId&&t.ProgramId==assignment.ProgramId,ct);
+        return task is not null&&StructuredHomeworkSpec.Read(task.StructuredSpec) is {} spec ? (task,spec) : null;
+    }
+
+    private async Task<object> StructuredView(NativeHomeworkAssignment assignment,NativeHomeworkTask template,
+        StructuredHomeworkSpec spec,StructuredHomeworkState state,bool teacher,CancellationToken ct)
+    {
+        var reveal=teacher||state.SubmittedAt.HasValue&&(spec.Policy.Reveal=="afterSubmission"||
+            spec.Policy.Reveal=="afterDeadline"&&clock.GetUtcNow()>=assignment.DeadlineAt||
+            spec.Policy.Reveal=="afterGrading"&&assignment.GradedAt.HasValue);
+        List<object> items=[];
+        var shared=new Dictionary<string,JsonElement>();
+        var actor=Actor(assignment.WorkspaceId);
+        foreach(var pin in spec.Items)
+        {
+            var task=await PracticeEndpoints.ReadTask(db,actor,pin.TaskId,pin.Revision,ct)
+                ?? throw new InvalidOperationException("Pinned task unavailable.");
+            state.Drafts.TryGetValue(pin.TaskId,out var draft);
+            state.Results.TryGetValue(pin.TaskId,out var result);
+            var key=reveal&&state.SubmittedAt.HasValue
+                ? await PracticeEndpoints.ReadAnswer(db,actor,pin.TaskId,pin.Revision,ct):null;
+            var statement=PracticeEndpoints.Json(task.StatementJson);
+            JsonElement? sharedStatement=null;
+            if(task.StimulusId is {} stimulus)
+            {
+                if(task.StimulusPosition==1)shared.TryAdd(stimulus,statement);
+                else if(shared.TryGetValue(stimulus,out var common))sharedStatement=common;
+            }
+            items.Add(new { sharedStatement,itemId=pin.TaskId, taskId=pin.TaskId,pin.Revision,task.Number,task.Topic,task.Subtopic,
+                task.Exam,task.Subject,task.SourceId,task.SourceUrl,task.FamilyId,task.Difficulty,task.StimulusId,task.StimulusPosition,
+                banks=PracticeEndpoints.Json(task.BanksJson),classifications=PracticeEndpoints.Json(task.ClassificationsJson),
+                statement,task.AnswerKind,
+                choices=task.ChoicesJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.ChoicesJson),
+                answerSpec=task.AnswerSpecJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.AnswerSpecJson),
+                draft=teacher&&!state.SubmittedAt.HasValue?null:draft,
+                result=reveal&&result is not null?new {result.Correct,result.Kind,result.Feedback,result.TeacherDrawing,
+                    solution=key is null?(JsonElement?)null:PracticeEndpoints.Json(key.SolutionsJson),
+                    answer=key is null?(JsonElement?)null:PracticeEndpoints.Json(key.AnswerJson)}:null });
+        }
+        return new {assignment.Id,template.Title,template.Prompt,assignment.DeadlineAt, assignment.AssignedAt,
+            policy=spec.Policy, scorePercent=reveal?assignment.ScorePercent:null, gradedAt=reveal?assignment.GradedAt:null,
+            completedCount=teacher&&!state.SubmittedAt.HasValue?0:state.Drafts.Values.Count(d=>d.HasEvidence),totalCount=spec.Items.Length,
+            attempt=new {state.Id,state.Version,state.StartedAt,state.ExpiresAt,state.SubmittedAt},
+            items, history=teacher?state.History.Select(x=>new {x.Id,x.SubmissionId,x.SubmittedAt,x.ScorePercent}).ToArray():null};
+    }
+
+    internal async Task<(int Status,object? Value)> StructuredRead(ClaimsPrincipal p,Guid id,bool teacher,CancellationToken ct)
+    {
+        NativeHomeworkAssignment? a;
+        if(teacher)
+        {
+            a=await (await db.IsRestrictedTeacherAsync(p,ct)?StructuredTeacherScope(p):Query(TeacherOperationalMutations.Workspace(p))).AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct);
+        }
+        else
+        {
+            if(await StudentAsync(p,ct) is not {} identity)return (401,null);
+            a=await StudentOwnedAssignments(identity.Workspace,identity.Membership,identity.Student).AsNoTracking()
+                .SingleOrDefaultAsync(x=>x.Id==id,ct);
+        }
+        if(a is null||await StructuredTask(a,ct) is not {} pair)return (404,null);
+        return (200,await StructuredView(a,pair.Task,pair.Spec,StructuredHomeworkState.Read(a),teacher,ct));
+    }
+
+    private IQueryable<NativeHomeworkAssignment> StructuredTeacherScope(ClaimsPrincipal p)
+        =>new TeacherEducationalScope(p,db).NativeHomework();
+
+    private bool HardLate(NativeHomeworkAssignment a,StructuredHomeworkSpec spec,DateTimeOffset now)
+        =>!spec.Policy.AllowLate&&now>=a.DeadlineAt;
+
+    // These operations share the existing assignment lock, not a second attempt transport.
+    private async Task<(int Status,object? Value)> StudentStructuredWrite(ClaimsPrincipal p,Guid id,
+        Func<NativeHomeworkAssignment,NativeHomeworkTask,StructuredHomeworkSpec,StructuredHomeworkState,Task<(int,object?)>> run,CancellationToken ct)
+    {
+        if(id==Guid.Empty)return (400,new{code="invalid_request"});
+        if(await StudentAsync(p,ct) is not {} identity)return (401,null);
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(identity.Workspace,id,ct);
+        if(!await HttpWriteAuthorization.StudentAsync(p,db,identity.Workspace,clock,ct))return (401,null);
+        var a=await StudentOwnedAssignments(identity.Workspace,identity.Membership,identity.Student).SingleOrDefaultAsync(x=>x.Id==id,ct);
+        if(a is null||await StructuredTask(a,ct) is not {} pair)return (404,null);
+        var (status,value)=await run(a,pair.Task,pair.Spec,StructuredHomeworkState.Read(a));
+        if(status is >=200 and <300){await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);}
+        return (status,value);
+    }
+
+    internal Task<(int Status,object? Value)> StructuredStart(ClaimsPrincipal p,Guid id,StructuredHomeworkStart request,CancellationToken ct)
+      => StudentStructuredWrite(p,id,(a,task,spec,state)=>
+    {
+        if(request.OperationId==Guid.Empty)return Task.FromResult<(int,object?)>((400,new {code="invalid_request"}));
+        if(state.StartOperation==request.OperationId)return Task.FromResult<(int,object?)>((200,new {state.Id,state.Version,state.StartedAt,state.ExpiresAt}));
+        if(state.StartedAt.HasValue||state.SubmittedAt.HasValue||HardLate(a,spec,clock.GetUtcNow()))
+            return Task.FromResult<(int,object?)>((409,new {code="attempt_unavailable"}));
+        var now=clock.GetUtcNow();
+        state.StartOperation=request.OperationId;state.StartedAt=now;state.Version++;
+        state.ExpiresAt=spec.Policy.TimerMinutes is int minutes?now.AddMinutes(minutes):null;
+        if(!spec.Policy.AllowLate&&(state.ExpiresAt is null||state.ExpiresAt>a.DeadlineAt))state.ExpiresAt=a.DeadlineAt;
+        if(!state.Save(a))return Task.FromResult<(int,object?)>((409,new{code="state_limit"}));
+        return Task.FromResult<(int,object?)>((200,new {state.Id,state.Version,state.StartedAt,state.ExpiresAt}));
+    },ct);
+
+    internal Task<(int Status,object? Value)> StructuredSaveDraft(ClaimsPrincipal p,Guid id,StructuredHomeworkDraft request,CancellationToken ct)
+       => StudentStructuredWrite(p,id,async(a,task,spec,state)=>
+    {
+        if(request.OperationId==Guid.Empty||request.ItemId==Guid.Empty||request.Version<0||
+            request.Answer?.Length>10000||!StructuredHomeworkDrawing.Valid(request.Drawing)||
+            request.Rows.HasValue&&request.Rows.Value.GetRawText().Length>16384||
+            request.Answer is not null&&request.Rows.HasValue)return (400,new{code="draft_invalid"});
+        var pin=spec.Items.FirstOrDefault(x=>x.TaskId==request.ItemId);
+        if(pin is null)return (404,null);
+        var digest=StructuredHomeworkSpec.Digest(request);
+        if(state.Operations.TryGetValue(request.OperationId,out var receipt))
+            return receipt.Digest==digest?(200,new {version=receipt.Version}):(409,new {code="operation_conflict"});
+        if(state.StartedAt is null||state.SubmittedAt.HasValue||HardLate(a,spec,clock.GetUtcNow())||
+            state.ExpiresAt<=clock.GetUtcNow()||state.Version!=request.Version||state.Operations.Count>=2000)
+            return (409,new {code="attempt_version_or_time",version=state.Version});
+        if(request.Rows is {} rows)
+        {
+            if(!PracticeOrderedTable.TryReadRows(rows,out _))return (400,new{code="rows_invalid"});
+            var row=await PracticeEndpoints.ReadTask(db,Actor(a.WorkspaceId),pin.TaskId,pin.Revision,ct);
+            if(row?.AnswerKind!="ordered-table")return (400,new{code="rows_invalid"});
+        }
+        else if(request.Answer is not null)
+        {
+            var row=await PracticeEndpoints.ReadTask(db,Actor(a.WorkspaceId),pin.TaskId,pin.Revision,ct);
+            if(row?.AnswerKind=="ordered-table")return (400,new{code="answer_invalid"});
+        }
+        state.Drafts[pin.TaskId]=new(request.Answer,request.Rows,request.Drawing);
+        state.Version++;
+        state.Operations[request.OperationId]=new(digest,state.Version);
+        if(!state.Save(a))return (409,new{code="state_limit"});
+        return (200,new {version=state.Version});
+    },ct);
+
+    internal Task<(int Status,object? Value)> StructuredFinish(ClaimsPrincipal p,Guid id,StructuredHomeworkSubmit request,CancellationToken ct)
+        =>StudentStructuredWrite(p,id,async(a,task,spec,state)=>
+    {
+        var attachments=request.AttachmentIds??[];
+        if(request.SubmissionId==Guid.Empty||request.Version<0||attachments.Length>1||attachments.Any(x=>x==Guid.Empty))
+            return(400,new{code="invalid_request"});
+        var digest=StructuredHomeworkSpec.Digest(request);
+        if(state.SubmissionId.HasValue)
+            return state.SubmissionId==request.SubmissionId&&state.SubmissionDigest==digest
+                ?(200,await StructuredView(a,task,spec,state,false,ct)):(409,new{code="already_submitted"});
+        var now=clock.GetUtcNow();
+        if(state.StartedAt is null||state.Version!=request.Version||HardLate(a,spec,now))return(409,new{code="attempt_version_or_time",version=state.Version});
+        var active=await NativeHomeworkAttachmentStore.Active(db,a.WorkspaceId,id,ct);
+        Guid? selected=attachments.Length==1?attachments[0]:null;
+        if(selected.HasValue)
+        {
+            var strict=await NativeHomeworkAttachmentStore.LockStudent(db,p,id,clock,ct);
+            if(strict.Assignment is null)return (strict.Status,null);
+            if(active is not {State:"staged"}||active.Id!=selected.Value||!active.Belongs(a))
+                return (409,new{code="attachment_not_staged"});
+        }
+        else if(active is not null)return (409,new{code="attachment_remove_or_include"});
+        foreach(var pin in spec.Items)
+        {
+            var rubric=await PracticeEndpoints.ReadAnswer(db,Actor(a.WorkspaceId),pin.TaskId,pin.Revision,ct);
+            if(rubric is null)return(409,new{code="pinned_answer_missing"});
+            state.Drafts.TryGetValue(pin.TaskId,out var draft);
+            var scalar=string.IsNullOrWhiteSpace(draft?.Answer)?default:JsonSerializer.SerializeToElement(draft.Answer);
+            var rows=draft?.Rows??default;
+            try
+            {
+                var score=StructuredHomeworkScoring.Score(rubric,scalar,rows);
+                var correct=score.Correct;
+                if(rubric.AnswerKind=="manual"&&(draft?.HasEvidence==true||selected.HasValue))correct=null;
+                else if(rubric.AnswerKind=="manual"||draft?.HasEvidence!=true)correct=false;
+                state.Results[pin.TaskId]=new(correct,score.Kind);
+            }
+            catch(ArgumentException)
+            {
+                // Incomplete/invalid task answers do not block partial official submission.
+                state.Results[pin.TaskId]=new(rubric.AnswerKind=="manual"?null:false,rubric.AnswerKind);
+            }
+        }
+        if(active is not null)
+        {
+            if(await NativeHomeworkAttachmentStore.Seal(db,active,request.SubmissionId,now,ct)!=1)
+                throw new InvalidOperationException("Attachment seal failed.");
+            a.SubmissionAttachmentId=active.Id;a.SubmissionAttachmentSha256=active.Sha256;
+        }
+        state.SubmissionId=request.SubmissionId;state.SubmissionDigest=digest;state.SubmittedAt=now;state.Version++;
+        a.SubmissionId=request.SubmissionId;a.SubmittedAt=now;a.Answer="Структурированная работа";
+        FinalizeIfComplete(a,state,request.SubmissionId,now);
+        if(!state.Save(a))return(409,new{code="state_limit"});
+        return(201,await StructuredView(a,task,spec,state,false,ct));
+    },ct);
+
+    private static void FinalizeIfComplete(NativeHomeworkAssignment a,StructuredHomeworkState state,Guid operation,DateTimeOffset now)
+    {
+        if(a.GradedAt.HasValue||state.Results.Count==0||state.Results.Values.Any(x=>x.Correct is null))return;
+        a.ScorePercent=(int)Math.Round(100.0*state.Results.Values.Count(x=>x.Correct==true)/state.Results.Count,MidpointRounding.AwayFromZero);
+        a.GradeRequestId=operation;a.GradedAt=now;
+    }
+
+    internal async Task<(int Status,object? Value)> StructuredTeacherReview(ClaimsPrincipal p,Guid id,
+        StructuredHomeworkReview request,IAuthorizationService authorization,CancellationToken ct)
+    {
+        if(request.OperationId==Guid.Empty||request.ItemId==Guid.Empty||request.Feedback?.Length>2000||!StructuredHomeworkDrawing.Valid(request.TeacherDrawing))
+            return(400,new{code="invalid_request"});
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock))return(403,null);
+        var w=TeacherOperationalMutations.Workspace(p);
+        await LockAsync(w,id,ct);
+        if(await db.IsRestrictedTeacherAsync(p,ct)&&await NativeHomeworkRubricStore.LockScoped(db,p,id,clock,ct) is null)return(404,null);
+        var a=await Query(w).SingleOrDefaultAsync(x=>x.Id==id,ct);
+        if(a is null||await StructuredTask(a,ct) is not {} pair)return(404,null);
+        var state=StructuredHomeworkState.Read(a);var digest=StructuredHomeworkSpec.Digest(request);
+        if(state.Operations.TryGetValue(request.OperationId,out var receipt))
+            return receipt.Digest==digest?(200,new{version=receipt.Version}):(409,new{code="operation_conflict"});
+        if(!state.SubmittedAt.HasValue||state.Version!=request.Version||
+            !state.Results.TryGetValue(request.ItemId,out var result)||(result.Correct is not null&&result.Correct!=request.Correct)||state.Operations.Count>=2000)
+            return(409,new{code="review_unavailable"});
+        state.Results[request.ItemId]=result with {Correct=request.Correct,Feedback=request.Feedback?.Trim(),TeacherDrawing=request.TeacherDrawing};state.Version++;
+        state.Operations[request.OperationId]=new(digest,state.Version);
+        FinalizeIfComplete(a,state,request.OperationId,clock.GetUtcNow());
+        if(!state.Save(a))return(409,new{code="state_limit"});
+        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        return(200,await StructuredView(a,pair.Task,pair.Spec,state,true,ct));
+    }
+
+    internal async Task<(int Status,object? Value)> StructuredTeacherReopen(ClaimsPrincipal p,Guid id,
+        StructuredHomeworkStart request,IAuthorizationService authorization,CancellationToken ct)
+    {
+        if(request.OperationId==Guid.Empty)return(400,new{code="invalid_request"});
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock))return(403,null);
+        var w=TeacherOperationalMutations.Workspace(p);
+        await LockAsync(w,id,ct);
+        if(await db.IsRestrictedTeacherAsync(p,ct)&&await NativeHomeworkRubricStore.LockScoped(db,p,id,clock,ct) is null)return(404,null);
+        var a=await Query(w).SingleOrDefaultAsync(x=>x.Id==id,ct);
+        if(a is null||await StructuredTask(a,ct) is not {} pair)return(404,null);
+        var state=StructuredHomeworkState.Read(a);
+        if(state.ReopenOperation==request.OperationId)return(200,new {state.Id,state.Version});
+        if(!pair.Spec.Policy.AllowResubmission||state.SubmissionId is not Guid previous||state.SubmittedAt is not {} submitted||
+            state.History.Count>=4||a.SubmissionAttachmentId.HasValue||HardLate(a,pair.Spec,clock.GetUtcNow()))
+            return(409,new{code="reopen_unavailable"});
+        state.History.Add(new(state.Id,previous,submitted,state.Drafts,state.Results,a.ScorePercent));
+        var next=new StructuredHomeworkState{Id=Guid.NewGuid(),Version=state.Version+1,ReopenOperation=request.OperationId,History=state.History};
+        a.Answer=null;a.SubmissionId=null;a.SubmittedAt=null;a.ScorePercent=null;a.TeacherFeedback=null;a.GradedAt=null;a.GradeRequestId=null;
+        if(!next.Save(a))return(409,new{code="state_limit"});
+        await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
+        return(200,new {next.Id,next.Version});
+    }
+}

@@ -67,7 +67,7 @@ internal static class TeacherOperationalReads
                 db.NativeHomeworkTasks.Where(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.ProgramId==a.ProgramId).Select(t=>t.Title).First(),
                 db.NativeHomeworkTasks.Where(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.ProgramId==a.ProgramId).Select(t=>t.Prompt).First(),
                 a.AssignedAt,a.DeadlineAt,a.Answer,a.SubmittedAt,a.ScorePercent,a.TeacherFeedback,a.GradedAt,
-                a.GroupClassId,a.IndividualClassId,a.LessonId,a.GroupClassId!=null?a.RequestId:null)).ToListAsync(ct);
+                a.GroupClassId,a.IndividualClassId,a.LessonId,a.GroupClassId!=null?a.RequestId:null,db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.StructuredSpec!=null))).ToListAsync(ct);
     internal static Task<List<TeacherHomeworkAssignmentView>> Imported(ClaimsPrincipal p,PlatformDbContext db,Guid? member,CancellationToken ct)=>
         new TeacherEducationalScope(p,db).ImportedHomework().Where(a=>member==null||a.MembershipId==member)
             .OrderByDescending(a=>a.AssignedAt).ThenBy(a=>a.Id)
@@ -104,7 +104,7 @@ internal static class TeacherOperationalReads
                 db.NativeHomeworkTasks.Where(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.ProgramId==a.ProgramId).Select(t=>t.Title).First(),
                 db.NativeHomeworkTasks.Where(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.ProgramId==a.ProgramId).Select(t=>t.Prompt).First(),
                 a.AssignedAt,a.DeadlineAt,a.Answer,a.SubmittedAt,a.ScorePercent,a.TeacherFeedback,a.GradedAt,
-                a.GroupClassId,a.IndividualClassId,a.LessonId,a.GroupClassId!=null?a.RequestId:null)).ToListAsync(ct);
+                a.GroupClassId,a.IndividualClassId,a.LessonId,a.GroupClassId!=null?a.RequestId:null,db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.StructuredSpec!=null))).ToListAsync(ct);
         return new(rows,total,page,size);
     }
 
@@ -134,5 +134,5 @@ internal static class TeacherOperationalReads
 
     internal static Task<List<NativeTaskView>> Tasks(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
         new TeacherEducationalScope(p,db).NativeTasks().OrderByDescending(t=>t.CreatedAt).ThenBy(t=>t.Id)
-            .Select(t=>new NativeTaskView(t.Id,t.ProgramId,t.Title,t.Prompt,t.CreatedAt)).ToListAsync(ct);
+            .Select(t=>new NativeTaskView(t.Id,t.ProgramId,t.Title,t.Prompt,t.CreatedAt,t.StructuredSpec)).ToListAsync(ct);
 }

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace TestingHosting.Platform.Homework;
 
 public sealed class NativeHomeworkTask
@@ -9,6 +11,7 @@ public sealed class NativeHomeworkTask
     public required string Title { get; set; }
     public required string Prompt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    public string? StructuredSpec { get; set; }
 }
 
 public sealed class NativeHomeworkAssignment
@@ -34,14 +37,20 @@ public sealed class NativeHomeworkAssignment
     public Guid? GradeRequestId { get; set; }
     public DateTimeOffset? GradedAt { get; set; }
     public string? TeacherFeedback { get; set; }
+    public string? StructuredState { get; set; }
 }
 
-public sealed record CreateNativeTaskRequest(Guid RequestId, Guid ProgramId, string? Title, string? Prompt);
-public sealed record AssignNativeTaskRequest(Guid RequestId, Guid TaskId, Guid[]? MembershipIds, int DeadlineHours, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, int? RubricVersion = null);
+public sealed record CreateNativeTaskRequest(Guid RequestId, Guid ProgramId, string? Title, string? Prompt, StructuredHomeworkPin[]? Items = null, StructuredHomeworkPolicy? Policy = null);
+public sealed record AssignNativeTaskRequest(Guid RequestId, Guid TaskId, Guid[]? MembershipIds, int DeadlineHours, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, int? RubricVersion = null, DateTimeOffset? DeadlineAt = null);
 public sealed record SubmitNativeAnswerRequest(Guid SubmissionId, Guid AssignmentId, string? Answer, Guid[]? AttachmentIds = null);
 public sealed record GradeNativeAnswerRequest(Guid RequestId, Guid AssignmentId, int ScorePercent, string? Feedback, Guid? EvaluationId = null, string? Decision = null);
-public sealed record NativeTaskView(Guid Id, Guid ProgramId, string Title, string Prompt, DateTimeOffset CreatedAt);
+public sealed record NativeTaskView(Guid Id, Guid ProgramId, string Title, string Prompt, DateTimeOffset CreatedAt, [property:JsonIgnore] string? StructuredSpec = null)
+{
+    public bool Structured => StructuredSpec is not null;
+    public StructuredHomeworkPin[]? Items => StructuredHomeworkSpec.Read(StructuredSpec)?.Items;
+    public StructuredHomeworkPolicy? Policy => StructuredHomeworkSpec.Read(StructuredSpec)?.Policy;
+}
 public sealed record StudentHomeworkPage(IReadOnlyList<NativeAssignmentView> Items, int Total, int Page, int PageSize);
 public sealed record NativeAssignmentView(Guid Id, Guid TaskId, Guid MembershipId, Guid ProgramId,
     string Title, string Prompt, DateTimeOffset AssignedAt, DateTimeOffset DeadlineAt,
-    string? Answer, DateTimeOffset? SubmittedAt, int? ScorePercent, string? TeacherFeedback, DateTimeOffset? GradedAt, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, Guid? AssignmentBatchId = null);
+    string? Answer, DateTimeOffset? SubmittedAt, int? ScorePercent, string? TeacherFeedback, DateTimeOffset? GradedAt, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, Guid? AssignmentBatchId = null, bool Structured = false);

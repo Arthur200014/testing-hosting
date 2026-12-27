@@ -1,0 +1,91 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace TestingHosting.Platform.Homework;
+
+public sealed record StructuredHomeworkPin(Guid TaskId, int Revision);
+public sealed record StructuredHomeworkPolicy(int? TimerMinutes = null, bool AllowLate = true,
+    bool AllowResubmission = false, string Reveal = "afterSubmission");
+internal sealed record StructuredHomeworkSpec(StructuredHomeworkPin[] Items, StructuredHomeworkPolicy Policy)
+{
+    internal static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    internal static StructuredHomeworkSpec? Read(string? value) =>
+        value is null ? null : JsonSerializer.Deserialize<StructuredHomeworkSpec>(value,Wire);
+    internal static bool ValidPolicy(StructuredHomeworkPolicy p) =>
+        (p.TimerMinutes is null or (>= 1 and <= 1440)) &&
+        p.Reveal is "afterSubmission" or "afterDeadline" or "afterGrading" or "never";
+    internal static string Digest<T>(T value) => Convert.ToHexStringLower(
+        SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value,Wire))));
+}
+public sealed record StructuredHomeworkStart(Guid OperationId);
+public sealed record StructuredHomeworkDraft(Guid OperationId, int Version, Guid ItemId,
+    string? Answer = null, JsonElement? Rows = null, JsonElement? Drawing = null);
+public sealed record StructuredHomeworkSubmit(Guid SubmissionId, int Version, Guid[]? AttachmentIds = null);
+public sealed record StructuredHomeworkReview(Guid OperationId, int Version, Guid ItemId, bool Correct, string? Feedback, JsonElement? TeacherDrawing = null);
+internal sealed record StructuredHomeworkAnswer(string? Answer, JsonElement? Rows, JsonElement? Drawing)
+{
+    internal bool HasEvidence => !string.IsNullOrWhiteSpace(Answer) || Rows.HasValue ||
+        Drawing.HasValue && Drawing.Value.GetProperty("strokes").GetArrayLength()>0;
+}
+internal sealed record StructuredHomeworkItemResult(bool? Correct, string Kind, string? Feedback = null, JsonElement? TeacherDrawing = null);
+internal sealed record StructuredHomeworkReceipt(string Digest, int Version);
+internal sealed class StructuredHomeworkState
+{
+    public Guid Id { get; set; }
+    public int Version { get; set; }
+    public Guid? StartOperation { get; set; }
+    public Guid? ReopenOperation { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public DateTimeOffset? SubmittedAt { get; set; }
+    public Guid? SubmissionId { get; set; }
+    public string? SubmissionDigest { get; set; }
+    public Dictionary<Guid, StructuredHomeworkAnswer> Drafts { get; set; } = [];
+    public Dictionary<Guid, StructuredHomeworkItemResult> Results { get; set; } = [];
+    public Dictionary<Guid, StructuredHomeworkReceipt> Operations { get; set; } = [];
+    public List<StructuredHomeworkHistory> History { get; set; } = [];
+    internal static StructuredHomeworkState Read(NativeHomeworkAssignment assignment) =>
+        assignment.StructuredState is null ? new() { Id=assignment.Id } :
+            JsonSerializer.Deserialize<StructuredHomeworkState>(assignment.StructuredState,StructuredHomeworkSpec.Wire)
+            ?? throw new InvalidOperationException("Structured assignment state is unavailable.");
+    internal bool Save(NativeHomeworkAssignment assignment)
+    {
+        var serialized=JsonSerializer.Serialize(this,StructuredHomeworkSpec.Wire);
+        if(Encoding.UTF8.GetByteCount(serialized)>4*1024*1024)return false;
+        assignment.StructuredState=serialized;return true;
+    }
+}
+internal sealed record StructuredHomeworkHistory(Guid Id, Guid SubmissionId, DateTimeOffset SubmittedAt,
+    Dictionary<Guid,StructuredHomeworkAnswer> Drafts, Dictionary<Guid,StructuredHomeworkItemResult> Results, int? ScorePercent);
+internal static class StructuredHomeworkDrawing
+{
+    internal static bool Valid(JsonElement? drawing)
+    {
+        if(drawing is null)return true;
+        var d=drawing.Value;
+        if(d.ValueKind!=JsonValueKind.Object||d.EnumerateObject().Count()!=1||
+            !d.TryGetProperty("strokes",out var strokes)||strokes.ValueKind!=JsonValueKind.Array||
+            strokes.GetArrayLength()>32)return false;
+        int total=0;
+        foreach(var stroke in strokes.EnumerateArray())
+        {
+            if(stroke.ValueKind!=JsonValueKind.Object||stroke.EnumerateObject().Count()!=3||
+                !stroke.TryGetProperty("color",out var color)||color.ValueKind!=JsonValueKind.String||
+                color.GetString()!="#222222"||!stroke.TryGetProperty("width",out var width)||
+                width.ValueKind!=JsonValueKind.Number||!width.TryGetDouble(out var w)||w!=2||
+                !stroke.TryGetProperty("points",out var pts)||pts.ValueKind!=JsonValueKind.Array||
+                pts.GetArrayLength() is <1 or >1024)return false;
+            total+=pts.GetArrayLength(); if(total>1024)return false;
+            foreach(var point in pts.EnumerateArray())
+            {
+                if(point.ValueKind!=JsonValueKind.Object||point.EnumerateObject().Count()!=2||
+                    !point.TryGetProperty("x",out var x)||!point.TryGetProperty("y",out var y)||
+                    x.ValueKind!=JsonValueKind.Number||y.ValueKind!=JsonValueKind.Number||
+                    !x.TryGetDouble(out var xx)||!y.TryGetDouble(out var yy)||!double.IsFinite(xx)||!double.IsFinite(yy)||
+                    xx is <0 or >1||yy is <0 or >1)return false;
+            }
+        }
+        return true;
+    }
+}
