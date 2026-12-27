@@ -48,12 +48,15 @@ run_local() {
   [[ "$("$TAS_QA_LOCAL_PSQL" -X -At -v ON_ERROR_STOP=1 -c "SELECT current_database() || '|' || (SELECT count(*) FROM information_schema.tables WHERE table_schema='platform')")" == "$db|0" ]]
   export TAS_REAL_TEST_PASSWORD="$(openssl rand -hex 24)"
   local jwt="$(openssl rand -base64 48)" pepper="$(openssl rand -base64 48)"
+  local board_key="$(openssl rand -base64 32)" board_scene_key="$(openssl rand -base64 32)"
   local conn="Host=127.0.0.1;Port=$PGPORT;Database=$db;Username=$PGUSER;Password=$PGPASSWORD"
   local -a api_env=(env -i "PATH=$PATH" "HOME=$work" "DOTNET_ROOT=$(dirname "$dotnet")" "DOTNET_CLI_HOME=$work" "XDG_CACHE_HOME=$work" "XDG_CONFIG_HOME=$work" "TMPDIR=$work"
     "ASPNETCORE_ENVIRONMENT=IntegrationTests" "ASPNETCORE_URLS=$TAS_REAL_API" "ASPNETCORE_CONTENTROOT=$(dirname "$dll")"
     "Database__ConnectionString=$conn" "Jwt__Issuer=tas-homework-local" "Jwt__Audience=tas-homework-local"
     "Jwt__SigningKey=$jwt" "Jwt__LifetimeMinutes=10" "StudentCodes__Pepper=$pepper"
-    "Cors__AllowedOrigins__0=$TAS_REAL_API" "StudentSessions__RateLimitPermitLimit=5" "StudentSessions__RateLimitWindowSeconds=60")
+    "Cors__AllowedOrigins__0=$TAS_REAL_API" "StudentSessions__RateLimitPermitLimit=5" "StudentSessions__RateLimitWindowSeconds=60"
+    "BoardPrototype__Enabled=true" "BoardPrototype__SigningKey=$board_key" "BoardPrototype__SceneRootKey=$board_scene_key" "BoardPrototype__PermitLifetimeSeconds=120"
+    "BoardPrototype__HostedPilot=false" "BoardSignalR__Enabled=false" "BoardSignalR__HostedContractTest=false")
   "${api_env[@]}" "$dotnet" "$dll" --migrate >"$work/migrate.log" 2>&1 || { echo 'Isolated local migration failed' >&2; return 1; }
   for side in north south; do
     "${api_env[@]}" "TeacherBootstrap__Workspace=tas-homework-qa-$side" "TeacherBootstrap__Email=homework-qa-$side@example.invalid" "TeacherBootstrap__Password=$TAS_REAL_TEST_PASSWORD" "$dotnet" "$dll" --bootstrap-teacher >"$work/bootstrap.log" 2>&1 || { echo 'Synthetic local teacher bootstrap failed' >&2; return 1; }
