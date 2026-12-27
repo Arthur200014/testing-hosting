@@ -1,3 +1,7 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using TestingHosting.Platform.IdentityAccess;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -135,6 +139,83 @@ public sealed partial class TeacherSessionTests
             Assert.Equal("PRACTICE_IMPORT_VARIANT_TRACK_MISMATCH",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Apply(legacy,w))).Message);
             Assert.Equal(3,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."PracticeVariants" WHERE workspace_id={w}""").SingleAsync(ct));
             Assert.Equal(0,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND snapshot_id IN ('snap-conflict','snap-missing','snap-wrong-track','snap-legacy-bad')""").SingleAsync(ct));
+        }
+        finally{root.Delete(true);}
+    }
+
+    [PracticeQaLoopbackFact]
+    public async Task PracticeQaSkillPracticeBundlesStaySeparatePinnedAndWorkspaceScoped()
+    {
+        if(!PracticeQaLoopbackFactAttribute.IsAllowed()) throw new InvalidOperationException("Explicit disposable database required.");
+        using var cts=new CancellationTokenSource(TimeSpan.FromSeconds(110));var ct=cts.Token;
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"qa-skill-north","qa-skill-north@example.invalid","owner");
+        var south=await SeedAsync(factory,"qa-skill-south","qa-skill-south@example.invalid","owner");
+        var root=Directory.CreateTempSubdirectory("tas-qa-skill-bundle-");
+        try
+        {
+            await using var scope=factory.Services.CreateAsyncScope();
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var store=scope.ServiceProvider.GetRequiredService<IPracticeAssetStore>();
+            async Task<PracticeImportResult> Apply(JsonNode node,Guid workspace)
+            {
+                var path=Path.Combine(root.FullName,"manifest.json");await File.WriteAllTextAsync(path,node.ToJsonString(),ct);
+                return await PracticeImport.ApplyAsync(db,store,workspace,await PracticeImport.LoadAsync(path,ct),0,ct);
+            }
+            var seed=JsonNode.Parse("""{"schemaVersion":1,"source":{"provider":"bank-zadach","snapshotId":"skill-and-task"},"assets":[],"variants":[],"tasks":[{"sourceId":"task:one","exam":"ОГЭ","subject":"Математика","number":6,"topic":"QA","subtopic":"QA","memberships":[{"bankId":"qa","title":"QA"}],"statement":[{"type":"text","text":"Synthetic task"}],"answer":{"kind":"exact","accepted":["1"]},"solutions":[{"blocks":[{"type":"text","text":"Synthetic solution"}]}]}],"skills":[{"sourceId":"skill:one","title":"QA skill","exam":"ОГЭ","subject":"Математика","category":"QA","taskSourceIds":[],"theory":[{"type":"text","text":"Original theory"}]}]}""")!;
+            var w=north.WorkspaceId;
+            await Apply(seed,w);
+            var foreignSeed=seed.DeepClone();foreignSeed["source"]!["snapshotId"]="foreign-skill";foreignSeed["skills"]![0]!["sourceId"]="skill:foreign";
+            await Apply(foreignSeed,south.WorkspaceId);
+            var originalSkillId=PracticeImport.StableId(w,"bank-zadach","skill","skill:one");
+            async Task<string> SkillDigest()=>await db.Database.SqlQuery<string>($"""SELECT content_digest AS "Value" FROM platform."PracticeSkills" WHERE workspace_id={w} AND id={originalSkillId}""").SingleAsync(ct);
+            var before=await SkillDigest();
+            JsonNode Bundle(string skillSource,string snapshot,string exam="ОГЭ")
+            {
+                var id=PracticeImport.SkillPracticeSourceId("bank-zadach",skillSource);
+                var b=JsonNode.Parse("""{"schemaVersion":1,"source":{"provider":"tas-original","snapshotId":"bundle"},"assets":[],"tasks":[],"skills":[],"variants":[{"sourceId":"id","collectionId":"id","collectionTitle":"Практика TAS по навыку","title":"Практика TAS","exam":"ОГЭ","subject":"Математика","skillRef":{"provider":"bank-zadach","sourceId":"skill:one"},"taskRefs":[{"provider":"bank-zadach","sourceId":"task:one"}]}]}""")!;
+                b["source"]!["snapshotId"]=snapshot;b["variants"]![0]!["sourceId"]=id;b["variants"]![0]!["collectionId"]=id;
+                b["variants"]![0]!["exam"]=exam;b["variants"]![0]!["skillRef"]!["sourceId"]=skillSource;return b;
+            }
+            foreach(var sid in new[]{"skill:foreign","skill:missing"})
+                Assert.Equal("PRACTICE_IMPORT_MISSING_SKILL_REFERENCE",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Apply(Bundle(sid,"missing-"+sid),w))).Message);
+            Assert.Equal("PRACTICE_IMPORT_SKILL_TRACK_MISMATCH",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Apply(Bundle("skill:one","wrong-track","ЕГЭ"),w))).Message);
+            var bundle=Bundle("skill:one","practice-1");
+            Assert.Equal(1,(await Apply(bundle,w)).Variants);
+            Assert.True((await Apply(bundle,w)).AlreadyCommitted);
+            var bundleId=PracticeImport.StableId(w,"tas-original","variant",PracticeImport.SkillPracticeSourceId("bank-zadach","skill:one"));
+            var amended=seed.DeepClone();amended["source"]!["snapshotId"]="task-revision2";amended["tasks"]![0]!["answer"]!["accepted"]![0]="2";amended["skills"]=new JsonArray();
+            await Apply(amended,w);
+            Assert.Equal(before,await SkillDigest());
+            Assert.Equal(0,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."PracticeSkillTasks" WHERE workspace_id={w} AND skill_id={originalSkillId}""").SingleAsync(ct));
+            Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT revision AS "Value" FROM platform."PracticeVariantTasks" WHERE workspace_id={w} AND variant_id={bundleId}""").SingleAsync(ct));
+            Assert.Equal("PRACTICE_IMPORT_VARIANT_CONFLICT",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Apply(Bundle("skill:one","practice-2"),w))).Message);
+            Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."PracticeVariants" WHERE workspace_id={w}""").SingleAsync(ct));
+            using var teacher=factory.CreateClient();using var foreignTeacher=factory.CreateClient();
+            async Task Login(HttpClient client,string slug,string email)
+            {
+                using var reply=await LoginAsync(client,slug,email,Password);reply.EnsureSuccessStatusCode();
+                var session=Assert.IsType<TeacherLoginResponse>(await reply.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct));
+                client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",session.AccessToken);
+            }
+            await Login(teacher,"qa-skill-north","qa-skill-north@example.invalid");
+            await Login(foreignTeacher,"qa-skill-south","qa-skill-south@example.invalid");
+            const string api="/api/v1/teacher/practice";
+            var detail=await teacher.GetFromJsonAsync<JsonElement>($"{api}/skills/{originalSkillId}",ct);
+            Assert.Empty(detail.GetProperty("tasks").EnumerateArray());
+            Assert.Equal("Original theory",detail.GetProperty("theory")[0].GetProperty("text").GetString());
+            var practice=detail.GetProperty("practiceTasks").EnumerateArray().Single();
+            Assert.Equal(1,practice.GetProperty("revision").GetInt32());
+            Assert.Equal(PracticeImport.StableId(w,"bank-zadach","task","task:one"),practice.GetProperty("id").GetGuid());
+            Assert.Empty((await teacher.GetFromJsonAsync<JsonElement>($"{api}/variants",ct)).GetProperty("items").EnumerateArray());
+            Assert.Equal(0,(await teacher.GetFromJsonAsync<JsonElement>($"{api}/variants?offset=1",ct)).GetProperty("total").GetInt32());
+            Assert.Empty((await teacher.GetFromJsonAsync<JsonElement>($"{api}/catalog",ct)).GetProperty("variantCollections").EnumerateArray());
+            Assert.Equal(1,(await teacher.GetFromJsonAsync<JsonElement>($"{api}/variants/{bundleId}",ct)).GetProperty("tasks").GetArrayLength());
+            var foreignId=PracticeImport.StableId(south.WorkspaceId,"bank-zadach","skill","skill:foreign");
+            Assert.Empty((await foreignTeacher.GetFromJsonAsync<JsonElement>($"{api}/skills/{foreignId}",ct)).GetProperty("practiceTasks").EnumerateArray());
+            Assert.Equal(HttpStatusCode.NotFound,(await foreignTeacher.GetAsync($"{api}/skills/{originalSkillId}",ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound,(await foreignTeacher.GetAsync($"{api}/variants/{bundleId}",ct)).StatusCode);
+
         }
         finally{root.Delete(true);}
     }

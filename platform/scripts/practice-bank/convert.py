@@ -532,7 +532,7 @@ def references(value, valid_ids, reason):
 
 def normalize_variant(r: Any, valid_ids: set[str], provider: str, local_tasks: dict[str, dict]) -> dict:
     r = req_dict(r, "INVALID_VARIANT")
-    allowed_keys(r, {"sourceId", "sourceUrl", "title", "exam", "subject", "taskSourceIds", "taskRefs", "bankId", "year", "difficulty", "minutes", "collectionId", "collectionTitle"}, "INVALID_VARIANT")
+    allowed_keys(r, {"sourceId", "sourceUrl", "title", "exam", "subject", "taskSourceIds", "taskRefs", "bankId", "year", "difficulty", "minutes", "collectionId", "collectionTitle", "skillRef"}, "INVALID_VARIANT")
     o = {"sourceId": req_id(r.get("sourceId")),
          "title": req_str(r.get("title"), "INVALID_TITLE", 256),
          "exam": req_str(r.get("exam"), "INVALID_EXAM", 128), "subject": req_str(r.get("subject"), "INVALID_SUBJECT", 128)}
@@ -577,6 +577,22 @@ def normalize_variant(r: Any, valid_ids: set[str], provider: str, local_tasks: d
         o["collectionId"] = req_id(r["collectionId"], "INVALID_COLLECTION_ID")
     if r.get("collectionTitle") is not None:
         o["collectionTitle"] = req_str(r["collectionTitle"], "INVALID_COLLECTION_TITLE", 256)
+    prefix = "tas-skill-practice:"
+    reserved = o["sourceId"].startswith(prefix) or o.get("collectionId", "").startswith(prefix)
+    if reserved:
+        sr = req_dict(r.get("skillRef"), "INVALID_SKILL_PRACTICE")
+        allowed_keys(sr, {"provider", "sourceId"}, "INVALID_SKILL_PRACTICE")
+        sp = req_id(sr.get("provider"), "INVALID_SKILL_PRACTICE")
+        si = req_id(sr.get("sourceId"), "INVALID_SKILL_PRACTICE")
+        sid = prefix + hashlib.sha256((sp + "\n" + si).encode("utf-8")).hexdigest()
+        check(provider == "tas-original" and len(sp) <= 100 and o["sourceId"] == sid
+              and o.get("collectionId") == sid and o.get("collectionTitle") == "Практика TAS по навыку"
+              and explicit and 1 <= len(o["taskRefs"]) <= 10
+              and all(r.get(k) is None for k in ("sourceUrl", "bankId", "year", "difficulty", "minutes")),
+              "INVALID_SKILL_PRACTICE")
+        o["skillRef"] = {"provider": sp, "sourceId": si}
+    else:
+        check("skillRef" not in r, "INVALID_SKILL_PRACTICE")
     return o
 
 

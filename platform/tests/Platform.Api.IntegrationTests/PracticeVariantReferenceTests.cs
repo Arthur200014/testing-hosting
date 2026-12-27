@@ -48,4 +48,34 @@ public sealed class PracticeVariantReferenceTests
         }
         finally{dir.Delete(true);}
     }
+    [Fact]
+    public async Task SkillPracticeReservedPrefixRequiresExactAuthoredBinding()
+    {
+        var dir=Directory.CreateTempSubdirectory("tas-skill-practice-");
+        try
+        {
+            var id=PracticeImport.SkillPracticeSourceId("bank-zadach","skill:one");
+            var json=JsonNode.Parse("""{"schemaVersion":1,"source":{"provider":"tas-original","snapshotId":"skill-bundle"},"assets":[],"tasks":[],"skills":[],"variants":[{"sourceId":"id","collectionId":"id","collectionTitle":"Практика TAS по навыку","title":"Практика TAS","exam":"ОГЭ","subject":"Математика","skillRef":{"provider":"bank-zadach","sourceId":"skill:one"},"taskRefs":[{"provider":"bank-zadach-pdf","sourceId":"task:one"}]}]}""")!;
+            json["variants"]![0]!["sourceId"]=id;json["variants"]![0]!["collectionId"]=id;
+            async Task<PracticeImportLoaded> Load(JsonNode node)
+            {
+                var path=Path.Combine(dir.FullName,"manifest.json");await File.WriteAllTextAsync(path,node.ToJsonString());
+                return await PracticeImport.LoadAsync(path,CancellationToken.None);
+            }
+            Assert.Equal("skill:one",(await Load(json)).Manifest.Variants.Single().SkillRef!.SourceId);
+            foreach(var pair in new[]{("sourceId","tas-skill-practice:invalid"),("collectionId","other"),
+                      ("sourceUrl","https://example.invalid"),("bankId","fake"),("collectionTitle","other")})
+            {
+                var bad=json.DeepClone();bad["variants"]![0]![pair.Item1]=pair.Item2;
+                await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(bad));
+            }
+            var foreign=json.DeepClone();foreign["source"]!["provider"]="bank-zadach";
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(foreign));
+            var missing=json.DeepClone();missing["variants"]![0]!.AsObject().Remove("skillRef");
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(missing));
+            var unreserved=json.DeepClone();unreserved["variants"]![0]!["sourceId"]="ordinary";unreserved["variants"]![0]!["collectionId"]="ordinary";
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(unreserved));
+        }
+        finally{dir.Delete(true);}
+    }
 }
