@@ -38,10 +38,11 @@ public sealed class NativeHomeworkAssignment
     public DateTimeOffset? GradedAt { get; set; }
     public string? TeacherFeedback { get; set; }
     public string? StructuredState { get; set; }
+    public string? StructuredVariant { get; set; }
 }
 
 public sealed record CreateNativeTaskRequest(Guid RequestId, Guid ProgramId, string? Title, string? Prompt, StructuredHomeworkPin[]? Items = null, StructuredHomeworkPolicy? Policy = null);
-public sealed record AssignNativeTaskRequest(Guid RequestId, Guid TaskId, Guid[]? MembershipIds, int DeadlineHours, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, int? RubricVersion = null, DateTimeOffset? DeadlineAt = null);
+public sealed record AssignNativeTaskRequest(Guid RequestId, Guid TaskId, Guid[]? MembershipIds, int DeadlineHours, Guid? GroupClassId = null, Guid? IndividualClassId = null, Guid? LessonId = null, int? RubricVersion = null, DateTimeOffset? DeadlineAt = null, string VariantMode = "same");
 public sealed record SubmitNativeAnswerRequest(Guid SubmissionId, Guid AssignmentId, string? Answer, Guid[]? AttachmentIds = null);
 public sealed record GradeNativeAnswerRequest(Guid RequestId, Guid AssignmentId, int ScorePercent, string? Feedback, Guid? EvaluationId = null, string? Decision = null);
 public sealed record NativeTaskView(Guid Id, Guid ProgramId, string Title, string Prompt, DateTimeOffset CreatedAt, [property:JsonIgnore] string? StructuredSpec = null)

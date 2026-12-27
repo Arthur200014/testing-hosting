@@ -277,14 +277,19 @@ internal static class PracticeEndpoints
     private static async Task<bool> ProtectedHomework(PlatformDbContext db,PracticeActor a,Guid id,int? revision,DateTimeOffset now,CancellationToken ct)
     {
         if(a.Role!="student")return false;
-        int v=revision??0;
         return await db.Database.SqlQuery<bool>($"""
             SELECT EXISTS (
-              SELECT 1 FROM platform."NativeHomeworkTaskPracticePins" pin
-              JOIN platform."NativeHomeworkTasks" task ON task."WorkspaceId"=pin.workspace_id AND task."Id"=pin.native_task_id AND task."ProgramId"=pin.program_id
-              JOIN platform."NativeHomeworkAssignments" assignment ON assignment."WorkspaceId"=pin.workspace_id AND assignment."TaskId"=pin.native_task_id AND assignment."ProgramId"=pin.program_id
-              WHERE pin.workspace_id={a.Workspace} AND assignment."MembershipId"={a.Membership} AND pin.practice_task_id={id}
-                AND (pin.revision={v} OR {v}=0)
+              SELECT 1 FROM platform."NativeHomeworkAssignments" assignment
+              JOIN platform."NativeHomeworkTasks" task ON task."WorkspaceId"=assignment."WorkspaceId" AND task."Id"=assignment."TaskId" AND task."ProgramId"=assignment."ProgramId"
+              WHERE assignment."WorkspaceId"={a.Workspace} AND assignment."MembershipId"={a.Membership}
+                AND (
+                    (assignment."StructuredVariant" IS NULL AND EXISTS (SELECT 1 FROM platform."NativeHomeworkTaskPracticePins" pin
+                        WHERE pin.workspace_id=assignment."WorkspaceId" AND pin.native_task_id=assignment."TaskId"
+                            AND pin.practice_task_id={id}))
+                    OR EXISTS (SELECT 1 FROM platform."NativeHomeworkAssignmentPracticePins" pin
+                        WHERE pin.workspace_id=assignment."WorkspaceId" AND pin.assignment_id=assignment."Id"
+                            AND pin.practice_task_id={id})
+                )
                 AND (assignment."SubmittedAt" IS NULL OR NOT COALESCE(
                     task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterSubmission' OR
                     (task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterDeadline' AND assignment."DeadlineAt"<={now}) OR

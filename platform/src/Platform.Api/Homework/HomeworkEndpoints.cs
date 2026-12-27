@@ -81,7 +81,7 @@ internal static class HomeworkEndpoints
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024));
         app.MapPut("/api/v1/homework/native/assignments/{id:guid}/draft",async(Guid id,StructuredHomeworkDraft request,ClaimsPrincipal p,NativeHomeworkService service,CancellationToken ct)=>
             StructuredWrite(await service.StructuredSaveDraft(p,id,request,ct))).RequireAuthorization("student")
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(131072));
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(262144));
         app.MapPost("/api/v1/homework/native/assignments/{id:guid}/submit",async(Guid id,StructuredHomeworkSubmit request,ClaimsPrincipal p,NativeHomeworkService service,CancellationToken ct)=>
             StructuredWrite(await service.StructuredFinish(p,id,request,ct))).RequireAuthorization("student")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048));
@@ -89,7 +89,7 @@ internal static class HomeworkEndpoints
             StructuredWrite(await service.StructuredRead(p,id,true,ct))).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapPost("/api/v1/teacher/homework/native/assignments/{id:guid}/review-item",async(Guid id,StructuredHomeworkReview request,ClaimsPrincipal p,NativeHomeworkService service,IAuthorizationService auth,CancellationToken ct)=>
             StructuredWrite(await service.StructuredTeacherReview(p,id,request,auth,ct))).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered)
-            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(16384));
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(262144));
         app.MapPost("/api/v1/teacher/homework/native/assignments/{id:guid}/reopen",async(Guid id,StructuredHomeworkStart request,ClaimsPrincipal p,NativeHomeworkService service,IAuthorizationService auth,CancellationToken ct)=>
             StructuredWrite(await service.StructuredTeacherReopen(p,id,request,auth,ct))).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024));

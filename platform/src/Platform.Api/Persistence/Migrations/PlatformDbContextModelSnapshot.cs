@@ -365,6 +365,8 @@ namespace TestingHosting.Platform.Persistence.Migrations
                     b.Property<Guid>("WorkspaceId").HasColumnType("uuid");
                     b.Property<string>("StructuredState")
                         .HasColumnType("text");
+                    b.Property<string>("StructuredVariant")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
                     b.HasIndex("WorkspaceId", "IndividualClassId");

@@ -90,7 +90,7 @@ public sealed partial class NativeHomeworkService
 
     private async Task<(int Status, object? Value)> AssignCoreAsync(Guid workspace, AssignNativeTaskRequest request,bool rubricAuthorized,CancellationToken ct)
     {
-        if(request.RubricVersion.HasValue!=rubricAuthorized||
+        if(request.VariantMode is not ("same" or "equivalent")||request.RubricVersion.HasValue!=rubricAuthorized||
             rubricAuthorized&&(db.Database.CurrentTransaction is null||request.RubricVersion is not (>=1 and <=NativeHomeworkRubricStore.VersionLimit)))
             return (400,new {code="invalid_request"});
         var ids = request.MembershipIds?.Distinct().Order().ToArray() ?? [];
@@ -105,7 +105,7 @@ public sealed partial class NativeHomeworkService
             .Where(x => x.WorkspaceId == workspace && x.RequestId == request.RequestId).ToListAsync(ct);
         if (existing.Count > 0)
             return existing.Count == ids.Length && existing.All(x => x.GroupClassId == request.GroupClassId && x.IndividualClassId == request.IndividualClassId && x.LessonId == request.LessonId && x.TaskId == request.TaskId &&
-                ids.Contains(x.MembershipId) && (request.DeadlineAt.HasValue ? x.DeadlineAt==request.DeadlineAt.Value : (x.DeadlineAt - x.AssignedAt).TotalHours == request.DeadlineHours)) &&
+                ids.Contains(x.MembershipId) && (x.StructuredVariant is not null)==(request.VariantMode=="equivalent") && (request.DeadlineAt.HasValue ? x.DeadlineAt==request.DeadlineAt.Value : (x.DeadlineAt - x.AssignedAt).TotalHours == request.DeadlineHours)) &&
                 await NativeHomeworkRubricStore.MatchBatch(db,workspace,request.RequestId,existing.Count,request.RubricVersion,ct)
                 ? (200, existing.Select(x => x.Id).ToArray()) : (409, "Request ID already used for another assignment.");
         if (request.GroupClassId is { } groupId)
@@ -142,7 +142,7 @@ public sealed partial class NativeHomeworkService
         var task = await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
             x.WorkspaceId == workspace && x.Id == request.TaskId, ct);
         if (task is null) return (404, null);
-        if((task.StructuredSpec is null&&request.DeadlineAt.HasValue)||(task.StructuredSpec is not null&&rubricAuthorized))return (400,new {code="structured_assignment_invalid"});
+        if((task.StructuredSpec is null&&(request.DeadlineAt.HasValue||request.VariantMode=="equivalent"))||(task.StructuredSpec is not null&&rubricAuthorized))return (400,new {code="structured_assignment_invalid"});
         var members = await db.WorkspaceStudentMemberships.AsNoTracking().Where(x =>
             x.WorkspaceId == workspace && x.ProgramId == task.ProgramId && x.IsActive && ids.Contains(x.Id) &&
             ((request.GroupClassId == null && request.IndividualClassId == null) || (x.Student.IsActive && x.Program.IsActive)))
@@ -151,13 +151,36 @@ public sealed partial class NativeHomeworkService
         var now = clock.GetUtcNow();
         var deadline=request.DeadlineAt??now.AddHours(request.DeadlineHours);
         if(deadline<=now||deadline>now.AddDays(365))return (400,new {code="deadline_invalid"});
+        Dictionary<Guid,StructuredHomeworkSpec>? individualSpecs=null;
+        if(request.VariantMode=="equivalent")
+        {
+            var baseSpec=StructuredHomeworkSpec.Read(task.StructuredSpec)!;
+            var selection=await EquivalentVariants(workspace,request.RequestId,ids,baseSpec,ct);
+            if(selection.Specs is null)return (409,new {code=selection.Error});
+            individualSpecs=selection.Specs;
+        }
         var items = members.Select(m => new NativeHomeworkAssignment { Id = Guid.NewGuid(),
             WorkspaceId = workspace, TaskId = task.Id, ProgramId = task.ProgramId,
             MembershipId = m.Id, StudentId = m.StudentId, RequestId = request.RequestId, GroupClassId = request.GroupClassId,
             IndividualClassId = request.IndividualClassId, LessonId = request.LessonId,
-            AssignedAt = now, DeadlineAt = deadline }).ToArray();
+            AssignedAt = now, DeadlineAt = deadline, StructuredVariant=individualSpecs is null?null:System.Text.Json.JsonSerializer.Serialize(individualSpecs[m.Id],StructuredHomeworkSpec.Wire) }).ToArray();
         db.NativeHomeworkAssignments.AddRange(items);
         await db.SaveChangesAsync(ct);
+        if(individualSpecs is not null)
+        {
+            foreach(var assignment in items)
+            {
+                var pins=individualSpecs[assignment.MembershipId].Items;
+                for(int i=0;i<pins.Length;i++)
+                {
+                    var pin=pins[i];
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO platform."NativeHomeworkAssignmentPracticePins" (workspace_id,assignment_id,position,practice_task_id,revision)
+                        VALUES ({workspace},{assignment.Id},{i+1},{pin.TaskId},{pin.Revision})
+                        """,ct);
+                }
+            }
+        }
         if(request.RubricVersion is int pinned &&
             await NativeHomeworkRubricStore.PinBatch(db,workspace,request.RequestId,pinned,ct)!=items.Length)
             throw new InvalidOperationException("Homework rubric pins did not match assigned recipients.");

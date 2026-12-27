@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace TestingHosting.Platform.Homework;
 
-public sealed record StructuredHomeworkPin(Guid TaskId, int Revision);
+public sealed record StructuredHomeworkPin(Guid TaskId, int Revision, int MaxPoints = 1);
 public sealed record StructuredHomeworkPolicy(int? TimerMinutes = null, bool AllowLate = true,
     bool AllowResubmission = false, string Reveal = "afterSubmission");
 internal sealed record StructuredHomeworkSpec(StructuredHomeworkPin[] Items, StructuredHomeworkPolicy Policy)
@@ -22,13 +22,14 @@ public sealed record StructuredHomeworkStart(Guid OperationId);
 public sealed record StructuredHomeworkDraft(Guid OperationId, int Version, Guid ItemId,
     string? Answer = null, JsonElement? Rows = null, JsonElement? Drawing = null);
 public sealed record StructuredHomeworkSubmit(Guid SubmissionId, int Version, Guid[]? AttachmentIds = null);
-public sealed record StructuredHomeworkReview(Guid OperationId, int Version, Guid ItemId, bool Correct, string? Feedback, JsonElement? TeacherDrawing = null);
+public sealed record StructuredHomeworkReview(Guid OperationId, int Version, Guid ItemId, bool Correct, string? Feedback, JsonElement? TeacherDrawing = null, decimal? Points = null);
 internal sealed record StructuredHomeworkAnswer(string? Answer, JsonElement? Rows, JsonElement? Drawing)
 {
-    internal bool HasEvidence => !string.IsNullOrWhiteSpace(Answer) || Rows.HasValue ||
-        Drawing.HasValue && Drawing.Value.GetProperty("strokes").GetArrayLength()>0;
+    internal bool HasEvidence => !string.IsNullOrWhiteSpace(Answer) || Rows.HasValue && Rows.Value.EnumerateArray().Any(row=>row.EnumerateArray().Any(cell=>!string.IsNullOrWhiteSpace(cell.GetString()))) ||
+        Drawing.HasValue && (Drawing.Value.GetProperty("strokes").GetArrayLength()>0 ||
+            Drawing.Value.TryGetProperty("pages",out var p)&&p.EnumerateArray().Any(page=>page.GetProperty("strokes").GetArrayLength()>0));
 }
-internal sealed record StructuredHomeworkItemResult(bool? Correct, string Kind, string? Feedback = null, JsonElement? TeacherDrawing = null);
+internal sealed record StructuredHomeworkItemResult(bool? Correct, string Kind, string? Feedback = null, JsonElement? TeacherDrawing = null, decimal? Points = null, int MaxPoints = 1);
 internal sealed record StructuredHomeworkReceipt(string Digest, int Version);
 internal sealed class StructuredHomeworkState
 {
@@ -45,6 +46,7 @@ internal sealed class StructuredHomeworkState
     public Dictionary<Guid, StructuredHomeworkItemResult> Results { get; set; } = [];
     public Dictionary<Guid, StructuredHomeworkReceipt> Operations { get; set; } = [];
     public List<StructuredHomeworkHistory> History { get; set; } = [];
+    public List<StructuredHomeworkReviewAudit> Reviews { get; set; } = [];
     internal static StructuredHomeworkState Read(NativeHomeworkAssignment assignment) =>
         assignment.StructuredState is null ? new() { Id=assignment.Id } :
             JsonSerializer.Deserialize<StructuredHomeworkState>(assignment.StructuredState,StructuredHomeworkSpec.Wire)
@@ -57,26 +59,41 @@ internal sealed class StructuredHomeworkState
     }
 }
 internal sealed record StructuredHomeworkHistory(Guid Id, Guid SubmissionId, DateTimeOffset SubmittedAt,
-    Dictionary<Guid,StructuredHomeworkAnswer> Drafts, Dictionary<Guid,StructuredHomeworkItemResult> Results, int? ScorePercent);
+    Dictionary<Guid,StructuredHomeworkAnswer> Drafts, Dictionary<Guid,StructuredHomeworkItemResult> Results, int? ScorePercent, Guid? StartOperation, Guid? ReopenOperation, List<StructuredHomeworkReviewAudit> Reviews);
+internal sealed record StructuredHomeworkReviewAudit(Guid OperationId, Guid TeacherMembershipId, Guid ItemId, DateTimeOffset At, StructuredHomeworkItemResult Before, StructuredHomeworkItemResult After);
 internal static class StructuredHomeworkDrawing
 {
     internal static bool Valid(JsonElement? drawing)
     {
         if(drawing is null)return true;
         var d=drawing.Value;
-        if(d.ValueKind!=JsonValueKind.Object||d.EnumerateObject().Count()!=1||
-            !d.TryGetProperty("strokes",out var strokes)||strokes.ValueKind!=JsonValueKind.Array||
-            strokes.GetArrayLength()>32)return false;
+        if(d.ValueKind!=JsonValueKind.Object||d.EnumerateObject().Any(x=>x.Name is not ("strokes" or "pages"))||
+            d.EnumerateObject().Select(x=>x.Name).Distinct().Count()!=d.EnumerateObject().Count()||
+            !d.TryGetProperty("strokes",out var strokes))return false;
         int total=0;
+        if(!ValidateStrokes(strokes,ref total))return false;
+        if(d.TryGetProperty("pages",out var pages))
+        {
+            if(pages.ValueKind!=JsonValueKind.Array||pages.GetArrayLength()>7)return false;
+            foreach(var page in pages.EnumerateArray())
+                if(page.ValueKind!=JsonValueKind.Object||page.EnumerateObject().Count()!=1||
+                    !page.TryGetProperty("strokes",out var pageStrokes)||!ValidateStrokes(pageStrokes,ref total))return false;
+        }
+        return true;
+    }
+    private static bool ValidateStrokes(JsonElement strokes,ref int total)
+    {
+        if(strokes.ValueKind!=JsonValueKind.Array||strokes.GetArrayLength()>128)return false;
         foreach(var stroke in strokes.EnumerateArray())
         {
             if(stroke.ValueKind!=JsonValueKind.Object||stroke.EnumerateObject().Count()!=3||
                 !stroke.TryGetProperty("color",out var color)||color.ValueKind!=JsonValueKind.String||
-                color.GetString()!="#222222"||!stroke.TryGetProperty("width",out var width)||
-                width.ValueKind!=JsonValueKind.Number||!width.TryGetDouble(out var w)||w!=2||
+                color.GetString() is not ("#222222" or "#B91C1C" or "#2563EB" or "#15803D")||
+                !stroke.TryGetProperty("width",out var width)||width.ValueKind!=JsonValueKind.Number||
+                !width.TryGetDouble(out var w)||!double.IsFinite(w)||w is <1 or >12||
                 !stroke.TryGetProperty("points",out var pts)||pts.ValueKind!=JsonValueKind.Array||
-                pts.GetArrayLength() is <1 or >1024)return false;
-            total+=pts.GetArrayLength(); if(total>1024)return false;
+                pts.GetArrayLength() is <1 or >4096)return false;
+            total+=pts.GetArrayLength(); if(total>4096)return false;
             foreach(var point in pts.EnumerateArray())
             {
                 if(point.ValueKind!=JsonValueKind.Object||point.EnumerateObject().Count()!=2||

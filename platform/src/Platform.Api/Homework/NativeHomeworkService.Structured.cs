@@ -13,7 +13,7 @@ public sealed partial class NativeHomeworkService
     private static PracticeActor Actor(Guid workspace) => new(workspace,Guid.Empty,"teacher");
     private async Task<bool> ValidateStructuredSpec(Guid workspace,StructuredHomeworkSpec spec,CancellationToken ct)
     {
-        if(spec.Items.Any(x=>x is null||x.TaskId==Guid.Empty||x.Revision<1)||
+        if(spec.Items.Any(x=>x is null||x.TaskId==Guid.Empty||x.Revision<1||x.MaxPoints is <1 or >10)||
             spec.Items.Select(x=>x.TaskId).Distinct().Count()!=spec.Items.Length)return false;
         List<StructuredHomeworkSelectionPin> rows=[];
         foreach(var pin in spec.Items)
@@ -34,7 +34,7 @@ public sealed partial class NativeHomeworkService
     {
         var task=await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(t=>t.WorkspaceId==assignment.WorkspaceId&&
             t.Id==assignment.TaskId&&t.ProgramId==assignment.ProgramId,ct);
-        return task is not null&&StructuredHomeworkSpec.Read(task.StructuredSpec) is {} spec ? (task,spec) : null;
+        return task is not null&&StructuredHomeworkSpec.Read(assignment.StructuredVariant??task.StructuredSpec) is {} spec ? (task,spec) : null;
     }
 
     private async Task<object> StructuredView(NativeHomeworkAssignment assignment,NativeHomeworkTask template,
@@ -44,7 +44,6 @@ public sealed partial class NativeHomeworkService
             spec.Policy.Reveal=="afterDeadline"&&clock.GetUtcNow()>=assignment.DeadlineAt||
             spec.Policy.Reveal=="afterGrading"&&assignment.GradedAt.HasValue);
         List<object> items=[];
-        var shared=new Dictionary<string,JsonElement>();
         var actor=Actor(assignment.WorkspaceId);
         foreach(var pin in spec.Items)
         {
@@ -55,28 +54,25 @@ public sealed partial class NativeHomeworkService
             var key=reveal&&state.SubmittedAt.HasValue
                 ? await PracticeEndpoints.ReadAnswer(db,actor,pin.TaskId,pin.Revision,ct):null;
             var statement=PracticeEndpoints.Json(task.StatementJson);
+            // Imported task statements have no trusted common-condition boundary.
+            // Keep each reviewed statement intact, rather than copying another question.
             JsonElement? sharedStatement=null;
-            if(task.StimulusId is {} stimulus)
-            {
-                if(task.StimulusPosition==1)shared.TryAdd(stimulus,statement);
-                else if(shared.TryGetValue(stimulus,out var common))sharedStatement=common;
-            }
-            items.Add(new { sharedStatement,itemId=pin.TaskId, taskId=pin.TaskId,pin.Revision,task.Number,task.Topic,task.Subtopic,
+            items.Add(new { sharedStatement,itemId=pin.TaskId, taskId=pin.TaskId,pin.Revision,pin.MaxPoints,task.Number,task.Topic,task.Subtopic,
                 task.Exam,task.Subject,task.SourceId,task.SourceUrl,task.FamilyId,task.Difficulty,task.StimulusId,task.StimulusPosition,
                 banks=PracticeEndpoints.Json(task.BanksJson),classifications=PracticeEndpoints.Json(task.ClassificationsJson),
                 statement,task.AnswerKind,
                 choices=task.ChoicesJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.ChoicesJson),
                 answerSpec=task.AnswerSpecJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.AnswerSpecJson),
                 draft=teacher&&!state.SubmittedAt.HasValue?null:draft,
-                result=reveal&&result is not null?new {result.Correct,result.Kind,result.Feedback,result.TeacherDrawing,
+                result=reveal&&result is not null?new {result.Correct,result.Kind,result.Feedback,result.TeacherDrawing,result.Points,result.MaxPoints,
                     solution=key is null?(JsonElement?)null:PracticeEndpoints.Json(key.SolutionsJson),
                     answer=key is null?(JsonElement?)null:PracticeEndpoints.Json(key.AnswerJson)}:null });
         }
         return new {assignment.Id,template.Title,template.Prompt,assignment.DeadlineAt, assignment.AssignedAt,
-            policy=spec.Policy, scorePercent=reveal?assignment.ScorePercent:null, gradedAt=reveal?assignment.GradedAt:null,
+            policy=spec.Policy, scoreLabel="Доля баллов по работе, не официальный балл экзамена", scorePercent=reveal?assignment.ScorePercent:null, gradedAt=reveal?assignment.GradedAt:null,
             completedCount=teacher&&!state.SubmittedAt.HasValue?0:state.Drafts.Values.Count(d=>d.HasEvidence),totalCount=spec.Items.Length,
             attempt=new {state.Id,state.Version,state.StartedAt,state.ExpiresAt,state.SubmittedAt},
-            items, history=teacher?state.History.Select(x=>new {x.Id,x.SubmissionId,x.SubmittedAt,x.ScorePercent}).ToArray():null};
+            items, history=teacher?state.History.ToArray():null};
     }
 
     internal async Task<(int Status,object? Value)> StructuredRead(ClaimsPrincipal p,Guid id,bool teacher,CancellationToken ct)
@@ -122,6 +118,7 @@ public sealed partial class NativeHomeworkService
       => StudentStructuredWrite(p,id,(a,task,spec,state)=>
     {
         if(request.OperationId==Guid.Empty)return Task.FromResult<(int,object?)>((400,new {code="invalid_request"}));
+        if(state.History.Any(x=>x.StartOperation==request.OperationId))return Task.FromResult<(int,object?)>((409,new {code="prior_attempt"}));
         if(state.StartOperation==request.OperationId)return Task.FromResult<(int,object?)>((200,new {state.Id,state.Version,state.StartedAt,state.ExpiresAt}));
         if(state.StartedAt.HasValue||state.SubmittedAt.HasValue||HardLate(a,spec,clock.GetUtcNow()))
             return Task.FromResult<(int,object?)>((409,new {code="attempt_unavailable"}));
@@ -198,15 +195,14 @@ public sealed partial class NativeHomeworkService
             try
             {
                 var score=StructuredHomeworkScoring.Score(rubric,scalar,rows);
-                var correct=score.Correct;
-                if(rubric.AnswerKind=="manual"&&(draft?.HasEvidence==true||selected.HasValue))correct=null;
-                else if(rubric.AnswerKind=="manual"||draft?.HasEvidence!=true)correct=false;
-                state.Results[pin.TaskId]=new(correct,score.Kind);
+                var correct=score.Kind=="manual"?(bool?)null:score.Correct??false;
+                state.Results[pin.TaskId]=new(correct,score.Kind,Points:correct is null?null:correct.Value?pin.MaxPoints:0,MaxPoints:pin.MaxPoints);
             }
+            catch(InvalidOperationException){return(409,new{code="pinned_answer_unavailable"});}
             catch(ArgumentException)
             {
                 // Incomplete/invalid task answers do not block partial official submission.
-                state.Results[pin.TaskId]=new(rubric.AnswerKind=="manual"?null:false,rubric.AnswerKind);
+                state.Results[pin.TaskId]=new(rubric.AnswerKind=="manual"?null:false,rubric.AnswerKind,Points:rubric.AnswerKind=="manual"?null:0,MaxPoints:pin.MaxPoints);
             }
         }
         if(active is not null)
@@ -224,9 +220,11 @@ public sealed partial class NativeHomeworkService
 
     private static void FinalizeIfComplete(NativeHomeworkAssignment a,StructuredHomeworkState state,Guid operation,DateTimeOffset now)
     {
-        if(a.GradedAt.HasValue||state.Results.Count==0||state.Results.Values.Any(x=>x.Correct is null))return;
-        a.ScorePercent=(int)Math.Round(100.0*state.Results.Values.Count(x=>x.Correct==true)/state.Results.Count,MidpointRounding.AwayFromZero);
-        a.GradeRequestId=operation;a.GradedAt=now;
+        if(state.Results.Count==0||state.Results.Values.Any(x=>x.Points is null))return;
+        var max=state.Results.Values.Sum(x=>x.MaxPoints);
+        var score=(int)Math.Round(100m*state.Results.Values.Sum(x=>x.Points!.Value)/max,MidpointRounding.AwayFromZero);
+        if(a.GradedAt.HasValue&&a.ScorePercent==score)return;
+        a.ScorePercent=score;a.GradeRequestId=operation;a.GradedAt=now;
     }
 
     internal async Task<(int Status,object? Value)> StructuredTeacherReview(ClaimsPrincipal p,Guid id,
@@ -246,9 +244,15 @@ public sealed partial class NativeHomeworkService
         if(state.Operations.TryGetValue(request.OperationId,out var receipt))
             return receipt.Digest==digest?(200,new{version=receipt.Version}):(409,new{code="operation_conflict"});
         if(!state.SubmittedAt.HasValue||state.Version!=request.Version||
-            !state.Results.TryGetValue(request.ItemId,out var result)||(result.Correct is not null&&result.Correct!=request.Correct)||state.Operations.Count>=2000)
+            !state.Results.TryGetValue(request.ItemId,out var result)||state.Operations.Count>=2000||state.Reviews.Count>=500)
             return(409,new{code="review_unavailable"});
-        state.Results[request.ItemId]=result with {Correct=request.Correct,Feedback=request.Feedback?.Trim(),TeacherDrawing=request.TeacherDrawing};state.Version++;
+        decimal points=request.Points??(request.Correct?result.MaxPoints:0);
+        if(points<0||points>result.MaxPoints||decimal.Round(points,2)!=points||
+            result.Kind!="manual"&&(result.Points!=points||result.Correct!=request.Correct))
+            return(400,new{code="review_points_invalid"});
+        var next=result with {Correct=points==result.MaxPoints,Points=points,Feedback=request.Feedback?.Trim(),TeacherDrawing=request.TeacherDrawing};
+        state.Reviews.Add(new(request.OperationId,Guid.Parse(p.FindFirstValue("membership_id")!),request.ItemId,clock.GetUtcNow(),result,next));
+        state.Results[request.ItemId]=next;state.Version++;
         state.Operations[request.OperationId]=new(digest,state.Version);
         FinalizeIfComplete(a,state,request.OperationId,clock.GetUtcNow());
         if(!state.Save(a))return(409,new{code="state_limit"});
@@ -269,11 +273,12 @@ public sealed partial class NativeHomeworkService
         var a=await Query(w).SingleOrDefaultAsync(x=>x.Id==id,ct);
         if(a is null||await StructuredTask(a,ct) is not {} pair)return(404,null);
         var state=StructuredHomeworkState.Read(a);
+        if(state.History.Any(x=>x.ReopenOperation==request.OperationId))return(409,new {code="prior_attempt"});
         if(state.ReopenOperation==request.OperationId)return(200,new {state.Id,state.Version});
         if(!pair.Spec.Policy.AllowResubmission||state.SubmissionId is not Guid previous||state.SubmittedAt is not {} submitted||
             state.History.Count>=4||a.SubmissionAttachmentId.HasValue||HardLate(a,pair.Spec,clock.GetUtcNow()))
             return(409,new{code="reopen_unavailable"});
-        state.History.Add(new(state.Id,previous,submitted,state.Drafts,state.Results,a.ScorePercent));
+        state.History.Add(new(state.Id,previous,submitted,state.Drafts,state.Results,a.ScorePercent,state.StartOperation,state.ReopenOperation,state.Reviews));
         var next=new StructuredHomeworkState{Id=Guid.NewGuid(),Version=state.Version+1,ReopenOperation=request.OperationId,History=state.History};
         a.Answer=null;a.SubmissionId=null;a.SubmittedAt=null;a.ScorePercent=null;a.TeacherFeedback=null;a.GradedAt=null;a.GradeRequestId=null;
         if(!next.Save(a))return(409,new{code="state_limit"});
