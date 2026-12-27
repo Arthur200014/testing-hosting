@@ -48,6 +48,8 @@ public sealed partial class TeacherSessionTests
         var b=Guid.Parse("11111111-0000-4000-8000-000000000002");
         var c=Guid.Parse("11111111-0000-4000-8000-000000000003");
         var d=Guid.Parse("11111111-0000-4000-8000-000000000004");
+        var firstTopic=Guid.Parse("11111111-0000-4000-8000-000000000005");
+        var secondTopic=Guid.Parse("11111111-0000-4000-8000-000000000006");
         var foreign=Guid.Parse("11111111-0000-4000-8000-000000000099");
         var curated=Guid.Parse("22222222-0000-4000-8000-000000000001");
         var skill=Guid.Parse("33333333-0000-4000-8000-000000000001");
@@ -79,6 +81,8 @@ public sealed partial class TeacherSessionTests
             await AddTask(north.WorkspaceId,b,"QA-B",exam,subject,15,"Неравенства","Логарифмы","Средний","QA Course B","8",["fixture-real"]);
             await AddTask(north.WorkspaceId,c,"QA-C",exam,subject,15,"Неравенства","Показательные","Сложный","QA Course C","3",["fixture-fipi"]);
             await AddTask(north.WorkspaceId,d,"QA-D","ОГЭ","Математика QA",8,"Числа","Вычисления","Базовый","QA manual","",["fixture-fipi"],kind:"manual");
+            await AddTask(north.WorkspaceId,firstTopic,"QA-first-topic",exam,subject,16,"А · Первая тема","","Базовый","QA first topic","1",["fixture-fipi"]);
+            await AddTask(north.WorkspaceId,secondTopic,"QA-second-topic",exam,subject,16,"Б · Вторая тема","","Базовый","QA second topic","2",["fixture-real"]);
             await AddTask(south.WorkspaceId,a,"QA-A",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-SHARED-ID","555",["fixture-fipi"]);
             await AddTask(south.WorkspaceId,foreign,"QA-foreign",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-ONLY","666",["fixture-fipi"]);
             await Sql("""INSERT INTO platform."PracticeVariants" (workspace_id,id,provider,source_id,title,exam,subject,bank_id,year,difficulty,minutes,request_digest,created_at,collection_id,collection_title) VALUES(@w,@id,'qa','fixture-variant','QA Curated variant',@exam,@subject,'fixture-real',2026,'Средний',235,@hash,now(),'fixture-collection','QA Collection')""",("w",north.WorkspaceId),("id",curated),("exam",exam),("subject",subject),("hash",new string('a',64)));
@@ -143,6 +147,21 @@ public sealed partial class TeacherSessionTests
         // Overlapping broad and specific selections must find a feasible matching rather than depend on random order.
         var overlapId=Guid.NewGuid();var overlap=new{id=overlapId,title="QA Overlap",exam,subject,selections=new[]{new{number=15,topic="Неравенства",subtopic=(string?)null,count=1},new{number=13,topic="Уравнения",subtopic=(string?)"Общий навык",count=1}},bankId="fixture-real"};
         using(var response=await learner.PostAsJsonAsync(sbase+"/variants",overlap,ct)){response.EnsureSuccessStatusCode();var detail=await response.Content.ReadFromJsonAsync<JsonElement>(ct);var pins=detail.GetProperty("tasks").EnumerateArray().ToArray();Assert.Equal(b,pins[0].GetProperty("id").GetGuid());Assert.Equal(a,pins[1].GetProperty("id").GetGuid());}
+        // Number-only presets must consider all topics, and the bank/difficulty filters must
+        // reject an unavailable number atomically (rather than saving a shorter variant).
+        foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)}){
+            var broadId=Guid.NewGuid();
+            using(var response=await client.PostAsJsonAsync(path+"/variants",new{id=broadId,title="QA number-only",exam,subject,selections=new[]{new{number=16,count=1}},bankId="fixture-real",difficulty="Базовый"},ct)){
+                response.EnsureSuccessStatusCode();var detail=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+                Assert.Equal(secondTopic,Assert.Single(detail.GetProperty("tasks").EnumerateArray()).GetProperty("id").GetGuid());
+            }
+            var missingId=Guid.NewGuid();
+            using(var response=await client.PostAsJsonAsync(path+"/variants",new{id=missingId,title="QA incomplete",exam,subject,selections=new[]{new{number=16,count=1},new{number=17,count=1}},bankId="fixture-real"},ct)){
+                Assert.Equal(HttpStatusCode.Conflict,response.StatusCode);var reason=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+                Assert.Equal("insufficient_tasks",reason.GetProperty("code").GetString());Assert.Equal(17,reason.GetProperty("number").GetInt32());Assert.Equal(0,reason.GetProperty("available").GetInt32());
+            }
+            Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/variants/"+missingId));
+        }
         await using(var scope=factory.Services.CreateAsyncScope()) {var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();Assert.Equal(0,await db.TestAttempts.CountAsync(ct));Assert.Equal(0,await db.NativeHomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkSubmissions.CountAsync(ct));Assert.Equal(0,await db.HistoricalTestResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockTaskResults.CountAsync(ct));}
     }
     private sealed class PracticeQaAssetFixture(Guid workspace,string digest,byte[] image):IPracticeAssetStore
@@ -151,6 +170,6 @@ public sealed partial class TeacherSessionTests
         public bool Corrupt {get;set;}
         public bool WritesTo(Guid workspaceId)=>false;
         public Task<PracticeAssetWrite> PutVerifiedAsync(PracticeAssetRef reference,byte[] bytes,CancellationToken ct)=>throw new Xunit.Sdk.XunitException("Read-only QA asset fixture should not be written");
-        public Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct){Reads++;Assert.Equal(workspace,reference.WorkspaceId);Assert.Equal(digest,reference.Id);Assert.StartsWith("practice/v1/",reference.ObjectKey);return Task.FromResult<byte[]?>(Corrupt?new byte[image.Length]:image);}
+        public Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct){Reads++;Assert.Equal(workspace,reference.WorkspaceId);Assert.Equal(digest,reference.Id);Assert.Equal($"primary/v1/{workspace:N}/practice/{digest}",reference.ObjectKey);return Task.FromResult<byte[]?>(Corrupt?new byte[image.Length]:image);}
     }
 }

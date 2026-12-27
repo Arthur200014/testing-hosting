@@ -4,6 +4,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.Homework;
+using TestingHosting.Platform.Practice;
 
 namespace TestingHosting.Platform.IntegrationTests;
 
@@ -174,13 +175,109 @@ public sealed class Sa11HomeworkAttachmentStoreTests
         Assert.Equal(5,backend.Creates);
     }
 
+    [Fact]
+    public async Task PracticeUsesBoundPrimaryWorkspacePrefixAndImmutableVerifiedRetry()
+    {
+        var w=Guid.NewGuid();
+        var bytes=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4//8/AAX+Av4zEpUUAAAAAElFTkSuQmCC");
+        var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var reference=new PracticeAssetRef(w,hash,hash,"image/png",bytes.Length);
+        var backend=new Wire {RequiredKeyPrefix=$"primary/v1/{w:N}/"};
+        var writer=new Client(backend,true);var reader=new Client(backend,false);
+        using var store=new Sa09PrimaryMaterialStore(writer,reader,w,Bucket,true,true);
+        var practice=store.PracticeAssets();
+        Assert.True(practice.WritesTo(w));
+        Assert.False(practice.WritesTo(Guid.NewGuid()));
+        var key=$"primary/v1/{w:N}/practice/{hash}";
+        Assert.Equal(key,reference.ObjectKey);
+        Assert.NotEqual(key,Sa09PrimaryMaterialStore.ObjectKey(w,Guid.NewGuid()));
+        var hw=Reference(w,Pdf());
+        Assert.NotEqual(key,hw.ObjectKey);
+        Assert.Equal($"primary/v1/{w:N}/homework/{hw.AssignmentId:N}/{hw.Id:N}",hw.ObjectKey);
+        Assert.Equal(PracticeAssetWrite.Verified,await practice.PutVerifiedAsync(reference,bytes,default));
+        Assert.Equal(key,backend.LastKey);
+        Assert.Equal(bytes,await practice.ReadVerifiedAsync(reference,default));
+        Assert.Equal(PracticeAssetWrite.Verified,await practice.PutVerifiedAsync(reference,bytes,default));
+        Assert.Equal(1,backend.Creates);
+        Assert.Equal(2,backend.Puts);
+        Assert.Equal(3,backend.Gets);
+        Assert.Equal(0,writer.Gets);
+        Assert.Equal(0,reader.Puts);
+        Assert.Equal(PracticeAssetWrite.Unavailable,await practice.PutVerifiedAsync(reference with {WorkspaceId=Guid.NewGuid()},bytes,default));
+        Assert.Equal(PracticeAssetWrite.Unavailable,await practice.PutVerifiedAsync(reference with {Id="../escape"},bytes,default));
+        Assert.Null(await practice.ReadVerifiedAsync(reference with {WorkspaceId=Guid.NewGuid()},default));
+        Assert.Null(await practice.ReadVerifiedAsync(reference with {Id="../escape"},default));
+        Assert.Single(backend.Objects);
+        Assert.Equal(2,backend.Puts);
+        Assert.Equal(3,backend.Gets);
+        // A byte- or intent-changing response is never accepted at the same immutable key.
+        var stored=backend.Objects[key];
+        backend.Objects[key]=stored with {Intent=new string('0',64)};
+        Assert.Equal(PracticeAssetWrite.Conflict,await practice.PutVerifiedAsync(reference,bytes,default));
+        Assert.Null(await practice.ReadVerifiedAsync(reference,default));
+        backend.Objects[key]=stored with {Bytes=bytes.Concat(new byte[]{1}).ToArray()};
+        Assert.Null(await practice.ReadVerifiedAsync(reference,default));
+        // Existing homework path still uses the same restricted primary workspace prefix.
+        var attachments=store.HomeworkAttachments();
+        Assert.Equal(HomeworkAttachmentWrite.Verified,await attachments.PutVerifiedAsync(hw,Pdf(),default));
+        Assert.Equal(hw.ObjectKey,backend.LastKey);
+        Assert.Equal(Pdf(),await attachments.ReadVerifiedAsync(hw,default));
+    }
+
+    [Theory]
+    [InlineData(true,HttpStatusCode.Forbidden,"AccessDenied",nameof(PracticeAssetWrite.WriteAccessDenied),"WRITE_ACCESS_DENIED")]
+    [InlineData(false,HttpStatusCode.Forbidden,"AccessDenied",nameof(PracticeAssetWrite.ReadAccessDenied),"READ_ACCESS_DENIED")]
+    [InlineData(true,HttpStatusCode.Forbidden,"SignatureDoesNotMatch",nameof(PracticeAssetWrite.SignatureRejected),"SIGNATURE_REJECTED")]
+    [InlineData(false,HttpStatusCode.BadRequest,"AuthorizationHeaderMalformed",nameof(PracticeAssetWrite.SignatureRejected),"SIGNATURE_REJECTED")]
+    [InlineData(true,HttpStatusCode.RequestTimeout,"RequestTimeout",nameof(PracticeAssetWrite.Timeout),"TIMEOUT")]
+    [InlineData(false,HttpStatusCode.GatewayTimeout,"GatewayTimeout",nameof(PracticeAssetWrite.Timeout),"TIMEOUT")]
+    [InlineData(true,HttpStatusCode.InternalServerError,"synthetic-private-provider-value",nameof(PracticeAssetWrite.Other),"OTHER")]
+    [InlineData(false,HttpStatusCode.NotFound,"NoSuchKey",nameof(PracticeAssetWrite.Other),"OTHER")]
+    public async Task PracticeProviderErrorIsSafelyClassifiedByWriteOrVerifierStage(bool put,HttpStatusCode status,
+        string providerCode,string expected,string publicCode)
+    {
+        var w=Guid.NewGuid();
+        var bytes=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4//8/AAX+Av4zEpUUAAAAAElFTkSuQmCC");
+        var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var reference=new PracticeAssetRef(w,hash,hash,"image/png",bytes.Length);
+        var failure=new AmazonS3Exception("synthetic private message, never returned")
+            {StatusCode=status,ErrorCode=providerCode};
+        var backend=new Wire {PutFailure=put?failure:null,GetFailure=put?null:failure};
+        using var store=new Sa09PrimaryMaterialStore(new Client(backend,true),new Client(backend,false),w,Bucket,true,true);
+        var result=await store.PracticeAssets().PutVerifiedAsync(reference,bytes,default);
+        Assert.Equal(expected,result.ToString());
+        Assert.Equal("PRACTICE_IMPORT_PRIVATE_STORE_"+publicCode,PracticeImport.PrivateStoreWriteFailure(result));
+        Assert.DoesNotContain("synthetic-private",PracticeImport.PrivateStoreWriteFailure(result));
+        Assert.Equal(put?0:1,backend.Creates);
+        Assert.Equal("PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED",PracticeImport.PrivateStoreWriteFailure(PracticeAssetWrite.Unavailable));
+        Assert.Equal("PRACTICE_IMPORT_PRIVATE_STORE_INTEGRITY",PracticeImport.PrivateStoreWriteFailure(PracticeAssetWrite.Conflict));
+    }
+
+    [Fact]
+    public async Task PracticeVerifiedWriteWithAlteredBytesReportsIntegrityAndNeverSuccess()
+    {
+        var w=Guid.NewGuid();
+        var bytes=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP4//8/AAX+Av4zEpUUAAAAAElFTkSuQmCC");
+        var hash=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+        var reference=new PracticeAssetRef(w,hash,hash,"image/png",bytes.Length);
+        var backend=new Wire {AlterReadBytes=true};
+        using var store=new Sa09PrimaryMaterialStore(new Client(backend,true),new Client(backend,false),w,Bucket,true,true);
+        var result=await store.PracticeAssets().PutVerifiedAsync(reference,bytes,default);
+        Assert.Equal(PracticeAssetWrite.Integrity,result);
+        Assert.Equal("PRACTICE_IMPORT_PRIVATE_STORE_INTEGRITY",PracticeImport.PrivateStoreWriteFailure(result));
+        Assert.Null(await store.PracticeAssets().ReadVerifiedAsync(reference,default));
+        Assert.Equal(1,backend.Creates);
+    }
+
     private sealed record Stored(byte[] Bytes,string Intent);
     private sealed class Wire
     {
         public Dictionary<string,Stored> Objects {get;}=new(StringComparer.Ordinal);
         public int Puts,Gets,Creates;
         public string? LastKey;
-        public bool LoseNextCreateResponse,DenyReads;
+        public string? RequiredKeyPrefix;
+        public bool LoseNextCreateResponse,DenyReads,AlterReadBytes;
+        public AmazonS3Exception? PutFailure,GetFailure;
         public Func<CancellationToken,Task>? BeforePut;
     }
     // Real AWS request/response types, deliberately no transport. Only the exact
@@ -196,7 +293,10 @@ public sealed class Sa11HomeworkAttachmentStoreTests
             Assert.False(request.UseChunkEncoding);Assert.False(request.DisablePayloadSigning);
             var intent=request.Metadata[IntentHeader]??throw new InvalidOperationException("Fixture missing intent");
             var key=request.Key??throw new InvalidOperationException("Fixture missing key");
+            if(wire.RequiredKeyPrefix is { } prefix&&!key.StartsWith(prefix,StringComparison.Ordinal))
+                throw new AmazonS3Exception("fixture denied outside scoped storage"){StatusCode=HttpStatusCode.Forbidden,ErrorCode="AccessDenied"};
             Assert.Matches("^[0-9A-F]{64}$",intent);
+            if(wire.PutFailure is { } failure)throw failure;
             if(wire.BeforePut is { } before)await before(cancellationToken);
             using var contents=new MemoryStream();await request.InputStream.CopyToAsync(contents,cancellationToken);
             lock(wire)
@@ -213,13 +313,16 @@ public sealed class Sa11HomeworkAttachmentStoreTests
         {
             Assert.False(write);Assert.Equal(Bucket,request.BucketName);cancellationToken.ThrowIfCancellationRequested();
             var key=request.Key??throw new InvalidOperationException("Fixture missing key");
+            if(wire.RequiredKeyPrefix is { } prefix&&!key.StartsWith(prefix,StringComparison.Ordinal))
+                throw new AmazonS3Exception("fixture denied outside scoped storage"){StatusCode=HttpStatusCode.Forbidden,ErrorCode="AccessDenied"};
             lock(wire)
             {
                 Gets++;wire.Gets++;
+                if(wire.GetFailure is { } failure)throw failure;
                 if(wire.DenyReads)throw new AmazonS3Exception("fixture denied"){StatusCode=HttpStatusCode.Forbidden};
                 if(!wire.Objects.TryGetValue(key,out var value))
                     throw new AmazonS3Exception("fixture missing"){StatusCode=HttpStatusCode.NotFound};
-                var result=new GetObjectResponse{HttpStatusCode=HttpStatusCode.OK,ResponseStream=new MemoryStream(value.Bytes,writable:false)};
+                var result=new GetObjectResponse{HttpStatusCode=HttpStatusCode.OK,ResponseStream=new MemoryStream(wire.AlterReadBytes?value.Bytes.Concat(new byte[]{1}).ToArray():value.Bytes,writable:false)};
                 result.Metadata[IntentHeader]=value.Intent;return Task.FromResult(result);
             }
         }

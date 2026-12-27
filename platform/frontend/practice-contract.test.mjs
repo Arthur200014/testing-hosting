@@ -7,9 +7,10 @@ import {createHash} from 'node:crypto';
 const root=dirname(fileURLToPath(import.meta.url));
 const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-api';
+ export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practicePresetPlan,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -47,4 +48,28 @@ test('practice images require raster MIME, byte integrity and expected hash',asy
  assert.equal((await readPracticeMediaResponse(response('image/png'),signal,digest)).size,png.length);
  await assert.rejects(readPracticeMediaResponse(response('image/png'),signal,hash));
  await assert.rejects(readPracticeMediaResponse(response('image/svg+xml'),signal,digest));
+});
+
+test('constructor never represents incomplete or unknown programmes as a full exam',()=>{
+ const track={exam:'ЕГЭ (профильный уровень)',subject:'Математика'};
+ const topic=(number,topic='A')=>({...track,number,topic,subtopic:null,count:1});
+ const topics=Array.from({length:19},(_,i)=>topic(i+1));
+ const plan=practicePresetPlan(track,topics.filter(t=>t.number!==7));
+ assert.equal(plan.full,null);assert.deepEqual(plan.missing,[7]);assert.equal(plan.available.length,18);
+ assert.ok(plan.available.every(v=>Object.keys(v).sort().join(',')==='count,number'));
+ assert.equal(practicePresetPlan(track,topics.filter(t=>t.number!==7),1).full,null);
+ assert.deepEqual(practicePresetPlan(track,topics.filter(t=>t.number!==7),2).full,Array.from({length:7},(_,i)=>({number:i+13,count:1})));
+ const unknown={exam:'ЕГЭ',subject:'Математика'};
+ const fallback=practicePresetPlan(unknown,topics.map(t=>({...t,...unknown})));
+ assert.equal(fallback.expected,null);assert.equal(fallback.full,null);assert.equal(fallback.available.length,19);
+ const complete=practicePresetPlan(track,[...topics,topic(1,'B')]);
+ assert.deepEqual(complete.full,Array.from({length:19},(_,i)=>({number:i+1,count:1})));
+});
+test('preset request leaves all topic choices to server bank filter',async()=>{
+ const track={exam:'custom',subject:'example'};
+ const topics=['first topic (bank A)','second topic (bank B)'].map(topic=>({...track,number:4,topic,count:1,subtopic:null}));
+ const selections=practicePresetPlan(track,topics).available,calls=[];
+ const api=createPracticeApi({request:async(path,opts)=>{calls.push({path,body:opts.body});return {id,personal:true,title:'Fixture',...track,taskCount:1,tasks:[{id,revision}],minutes:null};},readAsset:()=>Promise.reject(Error())});
+ await api.createVariant({id,title:'Fixture',...track,selections,bankId:'bank-b'},new AbortController().signal);
+ assert.deepEqual(calls,[{path:'practice/variants',body:{id,title:'Fixture',...track,selections:[{number:4,count:1}],bankId:'bank-b'}}]);
 });
