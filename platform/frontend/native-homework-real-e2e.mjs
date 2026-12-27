@@ -52,6 +52,17 @@ async function call(path,token,body,expected=200,method=body?'POST':'GET'){
  assert.ok(accepted.includes(r.status),method+' '+path+' status '+r.status+' expected '+accepted.join('/'));
  const text=await r.text();return text?JSON.parse(text):null;
 }
+async function loginBound(credentials){
+ // Keep the normal auth limiter. A transient 429 waits for server retry time,
+ // never changes limiter configuration or fabricates a credential claim.
+ for(let attempt=0;attempt<2;attempt++){
+  const r=await fetch(api+'/api/v1/student-sessions/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...credentials,persistent:true}),redirect:'manual'});
+  if(r.status===429&&attempt===0){const retry=Number(r.headers.get('retry-after'));await new Promise(resolve=>setTimeout(resolve,(Number.isFinite(retry)&&retry>0?Math.min(retry,60):60)*1000+1000));continue;}
+  assert.equal(r.status,200,'persistent pupil password login');
+  const session=await r.json();assert.ok(typeof session.accessToken==='string'&&session.accessToken.length>32);return session.accessToken;
+ }
+ throw new Error('Persistent pupil login rate limited');
+}
 const study={};
 for(const side of ['north','south']){
  const workspace='tas-homework-qa-'+side,email='homework-qa-'+side+'@example.invalid';
@@ -62,7 +73,7 @@ for(const side of ['north','south']){
   const pupil=await call('teacher/students',token,{requestId:randomUUID(),programId:program.id,studentName:'QA '+side+' ученик '+i},201);
   const individual=await call('teacher/classes',token,{requestId:randomUUID(),studentMembershipId:pupil.membershipId,title:'QA '+side+' class '+i,durationMinutes:60},201);
   const registered=await registerPupil(call,token,individual.id);
-  pupils.push({...pupil,individual,credentials:registered.credentials,token:registered.session.accessToken});
+  pupils.push({...pupil,individual,credentials:registered.credentials,legacyToken:registered.session.accessToken,token:await loginBound(registered.credentials)});
  }
  const group=side==='north'?await call('teacher/groups',token,{requestId:randomUUID(),title:'QA группа',memberIds:pupils.map(p=>p.membershipId),durationMinutes:60},201):null;
  study[side]={workspace,email,token,program,pupils,group};
@@ -159,8 +170,12 @@ async function loginStudent(page,p){
  await page.goto(api+canonical+'student.html');
  await page.getByLabel('Логин',{exact:true}).fill(p.credentials.login);
  await page.getByLabel('Пароль',{exact:true}).fill(p.credentials.password);
+ const reply=page.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions/login'&&r.request().method()==='POST');
  await page.getByRole('button',{name:'Войти',exact:true}).click();
+ const response=await reply;assert.equal(response.status(),200);assert.equal(response.request().postDataJSON().persistent,true,'actual cabinet login must bind session');
+ const body=await response.json();assert.ok(typeof body.accessToken==='string'&&body.accessToken.length>32);
  await page.locator('[data-tas-react-shell][data-cabinet-role="student"]').waitFor();
+ return body.accessToken;
 }
 async function go(page,route){
  const row=page.locator('[data-cabinet-nav="'+route+'"]');
@@ -176,6 +191,14 @@ async function audit(page,label,root,themes=false){
  if(impeccable&&['teacher-queue','student-player'].includes(label))try{await impeccable.auditHomeworkImpeccable(page,{label,artifactDir:output});}catch(e){failures.push('Impeccable '+label);console.error('FAIL Impeccable '+label+': '+e.message);}
 }
 try{
+ await phase('legacy unstructured compatibility',async()=>{
+  const legacy=await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'QA legacy unstructured',prompt:'Вычислите 2+2'},201);
+  const [id]=await call('teacher/homework/native/context-assignments',north.token,{requestId:randomUUID(),taskId:legacy.id,membershipIds:[alice.membershipId],individualClassId:alice.individual.id,deadlineHours:24},201);
+  const row=(await call(path,alice.legacyToken)).find(x=>x.id===id);assert.ok(row&&!row.structured);
+  await call('homework/native/submissions',alice.legacyToken,{submissionId:randomUUID(),assignmentId:id,answer:'4'},201);
+  assert.equal((await call(teacher,north.token)).find(x=>x.id===id).answer,'4');
+  console.log('PASS existing unstructured compatibility token and submission still work');
+ });
  await phase('teacher and student browser',async()=>{
  // Require the real teacher composer to create a bank-backed assignment.
  const t=await tab('teacher');await loginTeacher(t.page,north);
@@ -210,6 +233,11 @@ try{
  const before=await work(id,alice.token);assert.equal(before.items.length,3);noLeak(before);
  assert.equal(before.items[0].taskId??p6.taskId,p6.taskId);
  await call(path+'/'+id+'/work',null,undefined,401);
+ await call(path+'/'+id+'/work',alice.legacyToken,undefined,401);
+ assert.equal((await call(path,alice.legacyToken)).some(x=>x.id===id),false,'unbound list cannot show structured summary');
+ await call(path+'/'+id+'/start',alice.legacyToken,{operationId:randomUUID()},401);
+ await call(path+'/'+id+'/draft',alice.legacyToken,{operationId:randomUUID(),version:attemptVersion(before),itemId:before.items[0].itemId,answer:'8'},401,'PUT');
+ await call(path+'/'+id+'/submit',alice.legacyToken,{submissionId:randomUUID(),version:attemptVersion(before)},401);
  await call(path+'/'+id+'/work',bob.token,undefined,denied);
  await call(path+'/'+id+'/work',outsider.token,undefined,denied);
  await call(teacher+'/'+id+'/work',south.token,undefined,denied);
@@ -223,7 +251,7 @@ try{
  console.log('PASS teacher bank assignment, two-tenant and peer IDOR, private solution/check denied');
 
  // Edit actual answer and drawing, wait for persisted API state, and reload.
- const s=await tab('student');await loginStudent(s.page,alice);await go(s.page,'works');
+ const s=await tab('student');const browserToken=await loginStudent(s.page,alice);await go(s.page,'works');
  const cardById=s.page.locator('[data-testid="native-homework-card"][data-assignment-id="'+id+'"]');
  await cardById.getByTestId('native-homework-open').click();
  const player=s.page.getByTestId('native-homework-workspace');await player.waitFor();
@@ -286,6 +314,16 @@ try{
  await player.getByTestId('native-homework-result').getByText(/33%/).waitFor();
  await player.locator('[data-item-id="'+graded.items[2].itemId+'"]').click();
  await player.getByTestId('native-homework-item-result').getByText('QA manual blank',{exact:true}).waitFor();
+ // Actual UI logout revokes this browser's session, not the independent bound
+ // API token. Even a previously authorized token cannot replay work afterward.
+ await go(s.page,'account');
+ const logout=s.page.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions/logout'&&r.request().method()==='POST');
+ await s.page.getByRole('button',{name:'Выйти',exact:true}).click();assert.equal((await logout).status(),204);
+ await s.page.getByLabel('Логин',{exact:true}).waitFor();
+ await call(path+'/'+id+'/work',browserToken,undefined,401);
+ await call(path+'/'+id+'/draft',browserToken,{operationId:randomUUID(),version:attemptVersion(graded),itemId:graded.items[0].itemId,answer:'revoked'},401,'PUT');
+ assert.equal((await work(id,alice.token)).scorePercent,33,'separate active session remains valid and durable grade unchanged');
+ console.log('PASS actual browser logout revokes structured work read/write without revoking independent bound session');
  console.log('PASS real teacher review, immutable pupil ink, separate teacher overlay and final persisted grade');
  console.log('PASS persisted answer/board, reload, partial submission, legacy bypass denied');
  });
@@ -421,13 +459,11 @@ try{
  await draft(lateId,alice.token,attemptVersion(late),late.items[0].itemId,{answer:'9'});
  late=await work(lateId,alice.token);await submit(lateId,alice.token,attemptVersion(late));
  noLeak(await work(lateId,alice.token));
- await call(progressPath,alice.token,undefined,401); // compatibility JWT cannot read bound cabinet progress
- const boundProgress=await call('student-sessions/login',null,{...alice.credentials,persistent:true});
- assert.ok(typeof boundProgress.accessToken==='string'&&boundProgress.accessToken.length>32);
- assert.ok(!(await call(progressPath,boundProgress.accessToken)).homework.items.some(i=>i.id===lateId),'hidden result excluded from student progress');
+ await call(progressPath,alice.legacyToken,undefined,401); // compatibility JWT cannot read bound cabinet progress
+ assert.ok(!(await call(progressPath,alice.token)).homework.items.some(i=>i.id===lateId),'hidden result excluded from student progress');
  await afterServer(late.deadlineAt);
  const revealed=await work(lateId,alice.token);assert.equal(revealed.items[0].result.correct,true);
- const progressResult=(await call(progressPath,boundProgress.accessToken)).homework.items.find(i=>i.id===lateId);assert.equal(progressResult?.scorePercent,100,'released grade visible through progress');
+ const progressResult=(await call(progressPath,alice.token)).homework.items.find(i=>i.id===lateId);assert.equal(progressResult?.scorePercent,100,'released grade visible through progress');
  await call(teacher+'/'+lateId+'/reopen',north.token,{operationId:randomUUID()},[400,403,409,422]);
  const allowedLateId=await assign(allowTask,bob,new Date(Date.now()+12000).toISOString());
  await start(allowedLateId,bob.token);const allowedStart=await work(allowedLateId,bob.token);await afterServer(allowedStart.deadlineAt);
