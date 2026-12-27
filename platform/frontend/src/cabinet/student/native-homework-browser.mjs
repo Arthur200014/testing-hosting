@@ -8,8 +8,8 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const emitted=await build({entryPoints:[fileURLToPath(new URL('./works-fixture.tsx',import.meta.url))],bundle:true,format:'esm',write:false,outdir:'out',define:{'process.env.NODE_ENV':'"production"'}});
 const js=emitted.outputFiles.find(f=>f.path.endsWith('.js')).contents,css=emitted.outputFiles.find(f=>f.path.endsWith('.css')).contents;
 const id='11111111-1111-4111-8111-111111111111',deadlineAt=new Date(Date.now()+3600000).toISOString();
-const work={id,title:'Шины: домашняя работа',deadlineAt,policy:{allowLate:false,allowResubmission:true,reveal:'afterSubmission'},attempt:{id:'22222222-2222-4222-8222-222222222222',version:0,startedAt:null,submittedAt:null},completedCount:0,totalCount:2,items:[{itemId:'first',taskId:'a',revision:1,number:1,topic:'Шины',statement:[{type:'text',text:'Найдите значение:'},{type:'math',latex:'\\frac{3}{2}'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'exact',choices:[],draft:{}},{itemId:'second',taskId:'b',revision:1,number:2,topic:'Шины',statement:[{type:'text',text:'Выберите правильное значение.'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'choice',choices:['2','3'],draft:{}}]};
-let operation=null,replayed=false,submissions=0,failFirst=true;
+const work={id,title:'Шины: домашняя работа',deadlineAt,policy:{allowLate:false,allowResubmission:true,reveal:'afterSubmission',timerMinutes:1},attempt:{id:'22222222-2222-4222-8222-222222222222',version:0,startedAt:null,submittedAt:null,expiresAt:null},completedCount:0,totalCount:2,items:[{itemId:'first',taskId:'a',revision:1,number:1,topic:'Шины',statement:[{type:'text',text:'Найдите значение:'},{type:'math',latex:'\\frac{3}{2}'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'exact',choices:[],draft:{}},{itemId:'second',taskId:'b',revision:1,number:2,topic:'Шины',statement:[{type:'text',text:'Выберите правильное значение.'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'choice',choices:['2','3'],draft:{}}]};
+let operation=null,replayed=false,submissions=0,failFirst=true,startRequests=0,expireOnDraft=false;
 const json=(res,x,status=200)=>{res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(x));};
 const body=async(req)=>{let b='';for await(const c of req)b+=c;return JSON.parse(b);};
 const server=createServer(async(req,res)=>{
@@ -18,11 +18,12 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/works.css'){res.setHeader('content-type','text/css');return res.end(css);}
  if(req.url==='/api/v1/homework/native/assignments')return json(res,[{id,title:work.title,prompt:'',deadlineAt,submittedAt:work.attempt.submittedAt,structured:true},{id:'legacy',title:'Старое задание',prompt:'Обычное',deadlineAt}]);
  if(req.url==='/api/v1/homework/native/assignments/'+id+'/work')return json(res,work);
- if(req.url==='/api/v1/homework/native/assignments/'+id+'/start'){const data=await body(req);assert(data.operationId);assert.equal(work.attempt.startedAt,null);work.attempt.startedAt=new Date().toISOString();work.attempt.version++;return json(res,work.attempt);}
+ if(req.url==='/api/v1/homework/native/assignments/'+id+'/start'){const data=await body(req);assert(data.operationId);startRequests++;assert.equal(work.attempt.startedAt,null);work.attempt.startedAt=new Date().toISOString();work.attempt.expiresAt=new Date(Date.now()+60000).toISOString();work.attempt.version++;return json(res,{code:'attempt_unavailable'},409);}
  if(req.url==='/api/v1/homework/native/assignments/'+id+'/draft'){
   assert.equal(req.method,'PUT');const data=await body(req);
   if(operation&&data.operationId===operation.operationId){assert.deepEqual(data,operation);replayed=true;return json(res,{version:work.attempt.version});}
   assert.equal(data.version,work.attempt.version);assert.equal(work.attempt.submittedAt,null);
+  if(expireOnDraft){expireOnDraft=false;work.attempt.expiresAt=new Date(Date.now()-100).toISOString();return json(res,{code:'attempt_version_or_time'},409);}
   const item=work.items.find(i=>i.itemId===data.itemId);assert(item);
   item.draft={...item.draft,...('answer'in data?{answer:data.answer}:{}),...('drawing'in data?{drawing:data.drawing}:{})};work.attempt.version++;
   work.completedCount=work.items.filter(i=>i.draft.answer||i.draft.drawing?.strokes?.length).length;operation=data;
@@ -39,7 +40,7 @@ try{
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
  await page.getByTestId('native-homework-open').click();
  await page.getByTestId('native-homework-workspace').waitFor();
- await page.getByTestId('native-homework-answer').fill('1,5');
+ await page.getByTestId('native-homework-answer').fill('1,5');assert.equal(startRequests,1);
  await page.getByRole('button',{name:'Повторить сохранение'}).waitFor();
  await page.getByRole('button',{name:'Повторить сохранение'}).click();
  await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
@@ -55,11 +56,21 @@ try{
  await page.waitForFunction(()=>document.querySelector('[data-testid=native-homework-save-state]')?.textContent==='Черновик сохранён');assert.equal(work.items[0].draft.drawing.pages[0].strokes.length,1);
  await page.getByTestId('native-homework-next').click();await page.getByText('Выберите правильное значение.').waitFor();
  assert.equal(await page.getByText('Общее условие: диаметр шины в мм.').count(),1);
+ await page.getByTestId('native-homework-board').locator('svg[tabindex]').focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');
+ await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
+ assert.equal(work.items[1].draft.answer,undefined);assert(work.items[1].draft.drawing.strokes.length);await page.getByText('Без ответа: 1. Можно отправить работу частично.').waitFor();
  await page.getByRole('button',{name:'‹ К заданиям'}).click();
+ work.attempt.expiresAt=new Date(Date.now()+6000).toISOString();
  await page.getByTestId('native-homework-open').click();
  await page.getByTestId('native-homework-answer').waitFor();
  assert.equal(await page.getByTestId('native-homework-answer').inputValue(),'1,5');
- assert.equal(await page.locator('[data-studio-ink]').count(),1);
+ assert.equal(await page.locator('[data-studio-ink]').count(),1);assert.equal(startRequests,1);
+ expireOnDraft=true;await page.getByTestId('native-homework-answer').fill('999');
+ await page.getByRole('button',{name:'Использовать сохранённые ответы'}).waitFor();
+ assert.equal(await page.getByTestId('native-homework-submit').isDisabled(),true);
+ await page.getByRole('button',{name:'Использовать сохранённые ответы'}).click();
+ await page.waitForFunction(()=>document.querySelector('[data-testid=native-homework-answer]')?.value==='1,5');
+ assert.equal(await page.getByTestId('native-homework-submit').textContent(),'Сдать сохранённые ответы');
  await page.setViewportSize({width:390,height:844});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
  await page.getByTestId('native-homework-submit').click();
@@ -71,5 +82,5 @@ try{
  await page.getByRole('button',{name:'Вернуться к сданной работе'}).click();
  assert.equal(await page.getByTestId('native-homework-answer').inputValue(),'1,5');
  assert.equal(submissions,1);assert.equal(work.items[0].draft.answer,'1,5');assert.deepEqual(errors,[]);
- console.log('native student work PASS: exact operation replay, MathML, keyboard ink, shared condition, reload, partial official submit, reveal, immutable training, mobile');
+ console.log('native student work PASS: exact operation replay, MathML, keyboard ink, shared condition, reload, partial official submit, reveal, immutable training, concurrent start adoption, board-only unanswered, timer frozen recovery, mobile');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
