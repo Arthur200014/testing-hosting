@@ -9,10 +9,25 @@ export type Bank={id:string;title:string};
 export type Catalog={tracks:Track[];banks:Bank[];topics:Topic[];difficulties:string[];variantCollections:(Track&{bankId:string|null;collectionId:string|null;title:string;count:number})[];skillCategories:(Track&{category:string;count:number})[]};
 export type TaskRef={id:string;revision:number};
 export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual';choices:string[]};
+type StimulusConflict={code:'insufficient_stimulus_group';reason?:'ambiguous_selections'|'no_compatible_family';numbers?:number[]};
+/** Only the deliberate HTTP 409 conflict is admitted. Raw server text is never shown. */
+export function practiceStimulusConflict(status:number,data:unknown):StimulusConflict|undefined{
+ if(status!==409||!data||typeof data!=='object'||!('code' in data)||data.code!=='insufficient_stimulus_group')return;
+ const result:StimulusConflict={code:'insufficient_stimulus_group'};
+ if('reason' in data&&(data.reason==='ambiguous_selections'||data.reason==='no_compatible_family'))result.reason=data.reason;
+ if('numbers' in data&&Array.isArray(data.numbers)&&data.numbers.length>=2&&data.numbers.length<=50&&
+    data.numbers.every(n=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=1&&n<=1000)&&new Set(data.numbers).size===data.numbers.length)
+  result.numbers=[...data.numbers].sort((a,b)=>a-b);
+ return result;
+}
 export function practiceVariantErrorMessage(error:unknown):string{
- return error!==null&&typeof error==='object'&&'status' in error&&error.status===409&&'code' in error&&error.code==='insufficient_stimulus_group'?
-  'Нет целого блока ОГЭ № 1–5 с выбранными фильтрами. Выберите другой банк или сложность, либо уберите часть номеров.':
-  'Вариант не собран. Для каждого выбранного номера нужны задачи с учётом банка и сложности. Проверьте фильтры и количество или повторите запрос.';
+ const conflict=error!==null&&typeof error==='object'&&'status' in error&&typeof error.status==='number'?practiceStimulusConflict(error.status,error):undefined;
+ if(!conflict)return 'Вариант не собран. Для каждого выбранного номера нужны задачи с учётом банка и сложности. Проверьте фильтры и количество или повторите запрос.';
+ const n=conflict.numbers;
+ const label=n?' (№ '+(n.every((value,i)=>i===0||value===n[i-1]+1)?n[0]+'–'+n[n.length-1]:n.join(', '))+')':'';
+ if(conflict.reason==='ambiguous_selections')return 'Не удалось собрать задания с общим условием'+label+'. Для такого блока выберите по одному заданию каждого нужного номера, не повторяя номер через разные темы.';
+ if(conflict.reason==='no_compatible_family')return 'Не найден совместимый набор заданий с общим условием'+label+'. Измените банк, тему или сложность либо оставьте один номер для отдельной тренировки.';
+ return 'Не удалось собрать задания с общим условием'+label+'. Проверьте выбранные номера, банк, тему и сложность либо оставьте один номер для отдельной тренировки.';
 }
 export const practiceAnswerLimit=(kind:Task['answerKind'])=>kind==='manual'?8000:1000;
 export const practiceAnswerForCheck=(kind:Task['answerKind'],answer:string)=>kind==='manual'?answer:answer.trim();

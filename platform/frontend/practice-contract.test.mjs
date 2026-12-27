@@ -12,7 +12,7 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/math';
  export * from './src/cabinet/shared/practice/practice-text';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceTextBoundary,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceTextBoundary,practiceStimulusConflict,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -104,13 +104,30 @@ test('manual answer keeps 8000-character multiline drafts, short answers retain 
  assert.equal(practiceAnswerForCheck('choice',' A '),'A');
 });
 
-test('OGE practical conflict explains missing coherent block without exposing raw code',()=>{
- const error=Object.assign(new Error('opaque'),{status:409,code:'insufficient_stimulus_group'});
- assert.match(practiceVariantErrorMessage(error),/Нет целого блока ОГЭ № 1–5/);
- assert.doesNotMatch(practiceVariantErrorMessage(error),/insufficient_stimulus_group/);
- assert.match(practiceVariantErrorMessage({status:500,code:'insufficient_stimulus_group'}),/Вариант не собран/);
+test('generic stimulus conflict validates exact status/code, reason and numbers without raw server text',()=>{
+ const code='insufficient_stimulus_group',legacy=Object.assign(new Error('opaque'),{status:409,code});
+ assert.match(practiceVariantErrorMessage(legacy),/общим условием/);
+ assert.doesNotMatch(practiceVariantErrorMessage(legacy),/ОГЭ|1–5|insufficient_stimulus_group|opaque/);
+ const oge={status:409,code,reason:'ambiguous_selections',numbers:[1,2,3,4,5],message:'<script>evil</script>'};
+ const info={status:409,code,reason:'no_compatible_family',numbers:[21,19,20],message:'sensitive source text'};
+ assert.deepEqual(practiceStimulusConflict(409,oge),{code,reason:'ambiguous_selections',numbers:[1,2,3,4,5]});
+ assert.deepEqual(practiceStimulusConflict(409,info),{code,reason:'no_compatible_family',numbers:[19,20,21]});
+ assert.match(practiceVariantErrorMessage(oge),/№ 1–5.*по одному.*не повторяя номер/);
+ assert.match(practiceVariantErrorMessage(info),/№ 19–21.*Измените банк, тему или сложность.*один номер/);
+ assert.doesNotMatch(practiceVariantErrorMessage(info),/ОГЭ|1–5|sensitive|no_compatible_family/);
+ assert.equal(practiceStimulusConflict(500,oge),undefined);
+ assert.equal(practiceStimulusConflict(409,{...oge,code:'other'}),undefined);
+ for(const numbers of [['1','2'],[1,1],[1,0],[1,1001],[1,1.5],[1,Infinity],[1],Array.from({length:51},(_,i)=>i+1),'<script>evil</script>']){
+  const invalid={status:409,code,reason:'ambiguous_selections',numbers};
+  assert.deepEqual(practiceStimulusConflict(409,invalid),{code,reason:'ambiguous_selections'});
+  assert.doesNotMatch(practiceVariantErrorMessage(invalid),/№|script|Infinity/);
+ }
+ assert.deepEqual(practiceStimulusConflict(409,{...info,reason:'<img onerror=evil()>'}),{code,numbers:[19,20,21]});
+ assert.match(practiceVariantErrorMessage({...info,reason:'untrusted'}),/Проверьте выбранные номера/);
+ assert.doesNotMatch(practiceVariantErrorMessage({...info,reason:'<img onerror=evil()>'}),/img|evil/);
+ assert.match(practiceVariantErrorMessage({status:500,code}),/Вариант не собран/);
+ assert.match(practiceVariantErrorMessage({status:409,code,numbers:[2,4,9]}),/№ 2, 4, 9/);
 });
-
 
 test('practice image queue stays below server concurrency, skips cancelled queued reads, and releases failed slots',async()=>{
  const refs=Array.from({length:10},(_,i)=>({kind:'task',id,revision,assetId:hash,tag:i}));

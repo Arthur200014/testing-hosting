@@ -1,4 +1,4 @@
-import {practiceAssetPath,practiceAssetAccept,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
+import {practiceAssetPath,practiceAssetAccept,practiceStimulusConflict,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
 import {personalBoardPath,validBoardId} from './boards/boards-model';
 import {readReportExportResponse} from './report/report-export';
 import {createReminderApi} from './reminders/reminders-api';
@@ -205,13 +205,13 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
     try{await raw('teacher/me',{checkPermission:false});}catch(err){if((err as {status?:number}).status===401)end('Сессия завершилась.');}
    }
    // Studio exposes a bounded set of deliberate conflict codes, never server exception text.
-   let code:string|undefined;
+   let code:string|undefined,stimulusConflict:ReturnType<typeof practiceStimulusConflict>;
    if(path.startsWith('teacher/studio/generations')&&[400,404,409,413,429,503].includes(response.status)){
     const value=await response.json().catch(()=>null);
     if(['invalid_spec','generation_unavailable','generation_conflict','generation_not_ready','generation_invalid','generation_materialized','generation_author_unavailable','lesson_id_conflict','ai_quota_exceeded','ai_worker_unavailable','not_found'].includes(value?.code))code=value.code;
    }else if(path==='teacher/practice/variants'&&response.status===409){
     const value=await response.json().catch(()=>null);
-    if(value?.code==='insufficient_stimulus_group')code=value.code;
+    stimulusConflict=practiceStimulusConflict(response.status,value);
    }else if(path.startsWith('teacher/studio/')&&[400,409,413].includes(response.status)){
     const value=await response.json().catch(()=>null);
     if(['revision_conflict','lesson_limit','version_limit','invalid_document','request_too_large','material_unavailable','attach_class_materials_first'].includes(value?.code))code=value.code;
@@ -220,7 +220,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
     const value=await response.json().catch(()=>null);
     if(['invalid_request','rubric_version_conflict','rubric_request_conflict','rubric_version_unavailable','evaluation_unavailable','evaluation_conflict','submission_required','already_graded','evaluation_not_ready','evaluation_decision_invalid','evaluation_quota','ai_worker_unavailable','ai_quota_exceeded','ai_request_conflict','not_found'].includes(value?.code))code=value.code;
    }
-   const error=Object.assign(new Error(!auth&&path==='teacher-sessions'&&response.status===401?'Неверная почта или пароль. Проверьте данные и попробуйте снова.':safeError(response.status)),{status:response.status,...(code?{code}:{})});throw error;
+   const error=Object.assign(new Error(!auth&&path==='teacher-sessions'&&response.status===401?'Неверная почта или пароль. Проверьте данные и попробуйте снова.':safeError(response.status)),{status:response.status,...(code?{code}:{}),...stimulusConflict});throw error;
   }
   if(response.status===204)return null;
   try{return await response.json();}catch{throw Error('Сервер вернул несовместимый ответ.');}
