@@ -57,7 +57,26 @@ const query=(q:PracticeQuery)=>{const p=new URLSearchParams();for(const [k,v] of
 export const taskPath=(t:TaskRef)=>'practice/tasks/'+id(t.id)+'?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER);
 /** Exact revision only; never consume a URL provided by external task content. */
 export function practiceAssetPath(asset:AssetRef){return asset.kind==='task'?'practice/tasks/'+id(asset.id)+'/assets/'+assetId(asset.assetId)+'?revision='+integer(asset.revision,1,Number.MAX_SAFE_INTEGER):'practice/skills/'+id(asset.id)+'/assets/'+assetId(asset.assetId);}
+// Keep a single cabinet's image reads below the server's four-request
+// concurrency limit; leave capacity for other sessions and ordinary file reads.
+// Queued and in-flight work retain the same authenticated transport and signal.
+function boundedPracticeAssets(read:PracticeTransport['readAsset']){
+ const waiting:(()=>void)[]=[];let active=0;
+ const pump=()=>{while(active<2&&waiting.length)waiting.shift()!();};
+ return (asset:AssetRef,signal:AbortSignal):Promise<Blob>=>new Promise((resolve,reject)=>{
+  const abortReason=()=>signal.reason??new DOMException('Aborted','AbortError');
+  if(signal.aborted){reject(abortReason());return;}
+  let pending=true;
+  const cancel=()=>{if(!pending)return;pending=false;const index=waiting.indexOf(start);if(index>=0)waiting.splice(index,1);reject(abortReason());};
+  const start=()=>{if(!pending)return;pending=false;signal.removeEventListener('abort',cancel);
+   if(signal.aborted){reject(abortReason());return;}
+   active++;Promise.resolve().then(()=>{signal.throwIfAborted();return read(asset,signal);}).then(resolve,reject).finally(()=>{active--;pump();});
+  };
+  signal.addEventListener('abort',cancel,{once:true});waiting.push(start);pump();
+ });
+}
 export function createPracticeApi(transport:PracticeTransport){
+ const readAsset=boundedPracticeAssets((asset,signal)=>transport.readAsset(asset,signal));
  const get=(path:string,signal:AbortSignal)=>transport.request(path,{signal});
  const post=(path:string,body:object,signal?:AbortSignal)=>transport.request(path,{body,signal});
  return {
@@ -71,7 +90,7 @@ export function createPracticeApi(transport:PracticeTransport){
   createVariant:async(input:VariantInput,signal:AbortSignal)=>{const result=variantDetail(await post('practice/variants',input,signal));if(result.id!==input.id||!result.personal)throw invalid();return result;},
   skills:async(q:PracticeQuery,signal:AbortSignal)=>page(await get('practice/skills'+query(q),signal),skill),
   skill:async(key:string,signal:AbortSignal)=>{const result=skillDetail(await get('practice/skills/'+id(key),signal));if(result.id!==key)throw invalid();return result;},
-  asset:transport.readAsset,
+  asset:readAsset,
  };
 }
 export type PracticeApi=ReturnType<typeof createPracticeApi>;

@@ -108,3 +108,19 @@ test('OGE practical conflict explains missing coherent block without exposing ra
  assert.doesNotMatch(practiceVariantErrorMessage(error),/insufficient_stimulus_group/);
  assert.match(practiceVariantErrorMessage({status:500,code:'insufficient_stimulus_group'}),/Вариант не собран/);
 });
+
+
+test('practice image queue stays below server concurrency, skips cancelled queued reads, and releases failed slots',async()=>{
+ const refs=Array.from({length:10},(_,i)=>({kind:'task',id,revision,assetId:hash,tag:i}));
+ const controllers=refs.map(()=>new AbortController()),started=[],pending=[];let active=0,maxActive=0;
+ const api=createPracticeApi({request:async()=>{throw Error('unexpected request')},readAsset:(ref,signal)=>new Promise((resolve,reject)=>{
+  started.push(ref.tag);active++;maxActive=Math.max(maxActive,active);
+  pending.push(()=>{active--;ref.tag===3?reject(Error('fixture failure')):resolve(new Blob([String(ref.tag)],{type:'image/png'}));});
+ })});
+ const result=refs.map((ref,i)=>api.asset(ref,controllers[i].signal).then(()=>true,()=>false));
+ await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(started,[0,1]);
+ controllers[2].abort();assert.equal(await result[2],false);
+ while(pending.length){pending.shift()();await new Promise(resolve=>setImmediate(resolve));}
+ assert.deepEqual(await Promise.all(result),[true,true,false,false,true,true,true,true,true,true]);
+ assert.deepEqual(started,[0,1,3,4,5,6,7,8,9]);assert.equal(maxActive,2);assert.equal(active,0);
+});
