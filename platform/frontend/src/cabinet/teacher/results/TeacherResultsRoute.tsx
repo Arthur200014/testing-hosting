@@ -18,8 +18,8 @@ export type ResultsNavigation=Readonly<{
   pupilResults?(membershipId:string):void;
   pupilReport?(membershipId:string):void;
   mockTasks?(membershipId:string,mockId:string,mockDate:string):void;
-  homework?(assignment:Pick<HomeworkRow,'id'|'source'|'membershipId'>):void;
-  canOpenHomework?(assignment:Pick<HomeworkRow,'id'|'source'|'membershipId'>):boolean;
+  homework?(assignment:Pick<HomeworkRow,'id'|'source'|'membershipId'|'structured'>):void;
+  canOpenHomework?(assignment:Pick<HomeworkRow,'id'|'source'|'membershipId'|'structured'>):boolean;
   selectionChanged?(membershipId:string):void;
 }>;
 export type TeacherResultsRouteProps=Readonly<{
@@ -162,7 +162,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     </Pane>:null}
     <Pane tab="homework" active={activeView}>
       <HomeworkPanel key={scopePrefix+'-homework'} motionKey={motionScope+':homework-stack'} rows={tasks} pending={inFlight('native')||inFlight('imported')}
-      error={hwError} canOpen={navigation.canOpenHomework} truncated={sources.native.value?.truncated??false} onOpen={navigation.homework?row=>navigation.homework?.({id:row.id,source:row.source,membershipId:row.membershipId}):undefined}/>
+      error={hwError} canOpen={navigation.canOpenHomework} truncated={sources.native.value?.truncated??false} onOpen={navigation.homework?row=>navigation.homework?.({id:row.id,source:row.source,membershipId:row.membershipId,structured:row.structured}):undefined}/>
     </Pane>
   </div>:<><p className="tr-hint">{roster.length?'Выберите ученика, чтобы открыть его прогресс и домашние задания.':'В выбранном классе нет доступных учеников.'}</p>
   {journal}

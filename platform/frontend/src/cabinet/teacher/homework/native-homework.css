@@ -2,3 +2,5 @@
 dialog.tas-dz-drawer.tas-dz-drawer--wide{inline-size:min(1160px,calc(100vw - 24px));}
 .tdz-native-paper{display:block;width:100%;aspect-ratio:1000/680;background:#fff;border-radius:12px;touch-action:none;margin-top:8px}.tdz-native-paper .tdz-teacher-layer :is(polyline,circle){stroke:#a2383b;fill:none;stroke-width:3}.tdz-native-review-cols>div{display:grid;align-content:start;gap:12px}.tdz-native-review nav button[aria-pressed=true],.tdz-native-actions button[aria-pressed=true]{border-color:var(--tas-accent);background:var(--tas-field-hover)}.tdz-native-review pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .tdz-native-modes button[aria-pressed=true],.tdz-native-review nav button[aria-pressed=true],.tdz-native-actions button[aria-pressed=true]{color:var(--tas-selected-ink,var(--tas-ink))}.tdz-native-paper .tdz-teacher-layer :is(polyline,circle){stroke:#B91C1C}
+
+.tdz-native-paper:focus-visible{outline:2px solid var(--tas-accent);outline-offset:3px}.tdz-native-table{overflow:auto}.tdz-native-table table{border-collapse:collapse;min-width:100%}.tdz-native-table :is(td,th){border:1px solid var(--tas-line);padding:8px 12px;text-align:left;white-space:pre-wrap}
