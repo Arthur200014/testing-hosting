@@ -188,6 +188,7 @@ export function ClassHomework({target,rows,names,writable,navigation,reload,tran
   return grade&&row.scorePercent===null?{...row,scorePercent:grade.scorePercent,teacherFeedback:grade.teacherFeedback,gradedAt:grade.gradedAt}:row;
  });
  const detail=shown.find(row=>row.id===selection);
+ const structured=(row:NativeAssignmentView)=>Boolean((row as NativeAssignmentView&{structured?:boolean}).structured);
  const close=()=>{if(form.discard()){setSelection(null);writer.setError('');}};
 
  const rendered:ReactNode=navigation.renderScopedHomework?.({target,rows,refresh:reload,writable});
@@ -198,7 +199,7 @@ export function ClassHomework({target,rows,names,writable,navigation,reload,tran
    {shown.length?<ul className="tcd-list tcL">{[...shown].sort((a,b)=>Date.parse(b.assignedAt)-Date.parse(a.assignedAt)).slice(0,limit).map(x=>{
     const status=x.scorePercent!==null?'Проверено':x.submittedAt?'На проверке':Date.parse(x.deadlineAt)<Date.now()?'Просрочено':'Ожидает сдачи';
     return <li key={x.id}><div><strong>{x.title}</strong><span>{names.get(x.membershipId)??'Ученик'} · {status}{x.scorePercent!==null?' · '+x.scorePercent+'%':''}</span></div>
-    <button type="button" onClick={()=>{writer.setError('');setSelection(x.id);}}>Открыть</button></li>;
+    <button type="button" onClick={()=>{if(structured(x)&&navigation.openHomework&&(navigation.canOpenHomework?.(x)??true)){if(form.discard())navigation.openHomework(target,x);}else{writer.setError('');setSelection(x.id);}}}>Открыть</button></li>;
    })}</ul>:<p>В этом классе пока нет назначенных ДЗ.</p>}
    {rows.length>limit?<button type="button" onClick={()=>setLimit(n=>n+12)}>Показать ещё</button>:null}
    {detail?<Sheet title={detail.title} busy={writer.busy} onClose={close}>
@@ -206,7 +207,7 @@ export function ClassHomework({target,rows,names,writable,navigation,reload,tran
     {detail.submittedAt?<><h3>Ответ ученика</h3><p className="tcd-long tcLg">{detail.answer||'Текст ответа не добавлен.'}</p>{transport?.homeworkAttachments&&<TeacherHomeworkAttachment key={detail.id} assignmentId={detail.id} transport={transport.homeworkAttachments}/>}</>:null}
     {detail.scorePercent!==null?<p>Результат: <strong>{detail.scorePercent}%</strong></p>:null}
     {detail.teacherFeedback?<p className="tcd-long tcLg">{detail.teacherFeedback}</p>:null}
-    {writable&&transport&&detail.submittedAt&&detail.scorePercent===null?<form className="tas-class-detail-form tcF" onChange={()=>form.dirty(true)}
+    {writable&&transport&&!structured(detail)&&detail.submittedAt&&detail.scorePercent===null?<form className="tas-class-detail-form tcF" onChange={()=>form.dirty(true)}
      onSubmit={event=>{
       event.preventDefault();
       const data=new FormData(event.currentTarget), raw=formValue(data,'score'),feedback=formValue(data,'feedback');

@@ -18,7 +18,7 @@ export type Origin={membershipId:string;classId:string;classKind:'individual'|'g
 export type Target={classId:string;classKind:'individual'|'group';lessonId?:string;isArchived:boolean;legacy?:boolean;tab?:string};
 export type Relation={id:string;title:string;classKind:'individual'|'group';membershipId:string;isApproved:boolean;programName:string;isArchived:boolean};
 export type LessonRow={lesson:TeacherLessonView;participant:TeacherLessonView['participants'][number];target:Target|null};
-export type StudentAction={kind:'card';membershipId:string;tab?:StudentTab}|{kind:'close'}|{kind:'card-state';patch:Partial<Card>}|{kind:'class';target:Target;membershipId?:string}|{kind:'report'|'invoices'|'subscriptions'|'archive';membershipId:string}|{kind:'retry'|'create-class'}|{kind:'work-mock';id:string}|{kind:'work-back'};
+export type StudentAction={kind:'card';membershipId:string;tab?:StudentTab}|{kind:'close'}|{kind:'card-state';patch:Partial<Card>}|{kind:'class';target:Target;membershipId?:string}|{kind:'report'|'invoices'|'subscriptions'|'archive';membershipId:string}|{kind:'retry'|'create-class'}|{kind:'work-mock';id:string}|{kind:'work-back'}|{kind:'homework-assign'}|{kind:'homework-open';id:string};
 export type StudentWrite={kind:string;path:string;body:Record<string,unknown>;keys:string[]};
 type RosterCard={id:string;name:string;initial:string;program:string;programTone:number;inviteClassId:string|null;balance:string;subscription:string};
 type Page={page:number;pages:number;total:number};
@@ -40,9 +40,10 @@ export const sourceUrl=(v:unknown)=>pupilSourceUrl(v) as string|null;
 export type HistoryItem={id:string;membershipId:string;programId:string;source:Source;title:string;date:string;scorePercent:number|null;details:Record<string,unknown>;attempts?:{scorePercent:number;completedAt:string;durationSeconds:number;isLate:boolean}[]};
 export type HistoryFeed={items:HistoryItem[];page:number;pageSize:number;total:number};
 export function workFeed(d:StudentData,c:Card){if(!allowedSources(c).some(s=>s.id===(c.workSource??'native')))return null;const key=workKey(c),feed=d[key] as StudentHomeworkPage|HistoryFeed|undefined;const student=d.students?.find(s=>s.membershipId===c.membershipId);if(!feed||!student)return null;return {...feed,items:feed.items.filter(x=>x.membershipId===student.membershipId&&x.programId===student.programId&&((c.workSource??'native')==='native'||'source'in x&&x.source===c.workSource))};}
+export function isStructuredHomework(row:unknown):row is NativeAssignmentView&{structured:true}{return Boolean(row&&typeof row==='object'&&'structured' in row&&row.structured===true);}
 export function gradeCommand(d:StudentData,c:Card,id:string,score:number,feedback:string):StudentWrite{
  const row=workFeed(d,c)?.items.find(x=>x.id===id);
- if(c.workSource&&c.workSource!=='native'||!row||!('submittedAt'in row)||!row.submittedAt||row.scorePercent!==null||!Number.isFinite(score)||score<0||score>100||feedback.length>2000)throw Error('Повторно откройте доступную работу и проверьте оценку.');
+ if(c.workSource&&c.workSource!=='native'||!row||isStructuredHomework(row)||!('submittedAt'in row)||!row.submittedAt||row.scorePercent!==null||!Number.isFinite(score)||score<0||score>100||feedback.length>2000)throw Error('Повторно откройте доступную работу и проверьте оценку.');
  return {kind:'nativeGrade:'+id,path:'homework/native/grades',body:{assignmentId:id,scorePercent:score,feedback:feedback.trim()||null},keys:['nativeAssignments',workKey(c)]};
 }
 export const feedbackPayload=(d:StudentData,c:Card)=>{const payload=d[pupilFeedbackKey(c)] as FeedbackEditorView|undefined;return payload?.current?.membershipId===c.membershipId&&(!payload.draft||payload.draft.snapshot.membershipId===c.membershipId)?payload:null;};
