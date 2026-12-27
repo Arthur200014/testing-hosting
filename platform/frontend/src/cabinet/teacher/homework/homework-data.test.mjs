@@ -134,3 +134,16 @@ const local=new Date(future.getTime()-future.getTimezoneOffset()*60000).toISOStr
 assert.deepEqual(deadlinePayload({...bankDraft,deadlineAtLocal:local},now()),{deadlineAt:future.toISOString()});
 assert.throws(()=>deadlinePayload({...bankDraft,deadlineAtLocal:'2000-01-01T10:00'},now()),/будущем/);
 console.log('Structured homework validation passed');
+const structuredWrites=[];
+const structured=createTeacherHomeworkController({scopeId:'structured-test',restricted:false,now,request:listen,mutate:async(kind,path,build)=>{
+ const payload=build();structuredWrites.push({kind,path,payload});return path.endsWith('/tasks')?{id:'structured-template'}:{id:'assignment'};
+}});
+structured.start();await structured.refresh();
+const assignmentDraft={...bankDraft,id:'structured-assign',recipientKind:'group',recipientId:'pair',variantMode:'equivalent',title:'Тренировка',deadlineAtLocal:local,bankItems:[task('six',6,{exam:'ЕГЭ (профильный уровень)'})],bankPoints:{six:3}};
+await structured.dispatch(assignmentDraft);
+assert.equal(structuredWrites.length,2);
+assert.deepEqual(structuredWrites[0].payload.items,[{taskId:'six',revision:1,maxPoints:3}]);
+assert.deepEqual(structuredWrites[0].payload.policy,assignmentDraft.policy);
+assert.deepEqual(structuredWrites[1].payload,{taskId:'structured-template',membershipIds:['one','two'],deadlineAt:future.toISOString(),variantMode:'equivalent',groupClassId:'pair'});
+structured.dispose();
+console.log('Structured homework group assignment payload passed');

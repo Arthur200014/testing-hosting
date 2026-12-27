@@ -38,7 +38,7 @@ export type Card = {key:string;title:string;label:string;source:'native'|'extern
 export type TaskBlock = {prompt:string;links:string[]};
 export type Draft = {
   id:string; recipientKind:RecipientKind; recipientId:string; mode:'new'|'template'|'external'|'bank'; title:string; tasks:TaskBlock[];
-  selectedId:string; deadlineHours:24|48|72; bankItems?:Task[]; variantMode?:'same'|'equivalent'; deadlineAtLocal?:string; policy?:HomeworkPolicy; rubricVersion?:number|null; lessonMemberIds?:string[];
+  selectedId:string; deadlineHours:24|48|72; bankItems?:Task[]; bankPoints?:Record<string,number>; variantMode?:'same'|'equivalent'; deadlineAtLocal?:string; policy?:HomeworkPolicy; rubricVersion?:number|null; lessonMemberIds?:string[];
 };
 export type HomeworkPolicy={timerMinutes?:number;allowLate:boolean;allowResubmission:boolean;reveal:'afterSubmission'|'afterGrading'|'afterDeadline'|'never'};
 export const defaultPolicy:HomeworkPolicy={allowLate:true,allowResubmission:false,reveal:'afterGrading'};
@@ -52,7 +52,7 @@ export function bankPayload(draft:Draft){
  const items=draft.bankItems??[];validateBankItems(items);
  const policy=draft.policy??defaultPolicy;
  if(policy.timerMinutes!=null&&(!Number.isInteger(policy.timerMinutes)||policy.timerMinutes<1||policy.timerMinutes>600))throw Error('Таймер от 1 до 600 минут.');
- return {items:items.map(t=>({taskId:t.id,revision:t.revision})),policy};
+ return {items:items.map(t=>{const points=draft.bankPoints?.[t.id];if(points!=null&&(!Number.isInteger(points)||points<1||points>10))throw Error('Максимум баллов за задачу от 1 до 10.');return {taskId:t.id,revision:t.revision,...(points!=null?{maxPoints:points}:{})};}),policy};
 }
 export function deadlinePayload(draft:Draft,now=Date.now()){
  if(draft.mode==='bank'&&draft.deadlineAtLocal){
