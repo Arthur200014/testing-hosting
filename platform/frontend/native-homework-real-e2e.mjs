@@ -134,7 +134,7 @@ async function go(page,route){
 }
 const audits=process.env.TAS_NATIVE_HOMEWORK_DESIGN_AUDIT==='1'?await import('./native-homework-design-audit.mjs'):null;
 async function audit(page,label,root,themes=false){
- if(audits){await audits.auditHomeworkScreen(page,{label,artifactDir:output,root});if(themes)await audits.auditHomeworkThemes(page,{label,artifactDir:output,root});}
+ if(audits){try{await audits.auditHomeworkScreen(page,{label,artifactDir:output,root});if(themes)await audits.auditHomeworkThemes(page,{label,artifactDir:output,root});}catch(e){failures.push('design '+label);console.error('FAIL design '+label+': '+e.message);}}
  await page.screenshot({path:output+'/'+label+'.png'});
 }
 try{
@@ -200,10 +200,17 @@ try{
  await go(s.page,'works');if(!await player.isVisible())await cardById.getByTestId('native-homework-open').click();
  await answer.waitFor();assert.equal(await answer.inputValue(),'8');
  const reloaded=await work(id,alice.token);assert.deepEqual(reloaded.items[0].draft,saved.items[0].draft);
+ await player.getByTestId('native-homework-next').click();
+ await player.locator('[data-native-choice][value="10"]').check();
+ await poll(()=>work(id,alice.token),w=>w.items[1].draft?.answer==='10','choice autosave');
  await player.getByTestId('native-homework-submit').click();
  const submitted=await poll(()=>work(id,alice.token),w=>!!w.attempt.submittedAt,'partial submit');
  assert.ok(submitted.items[0].result?.correct===true,'auto correct');
- assert.ok(submitted.items.slice(1).every(i=>!i.draft?.answer),'partial submission allowed');
+ assert.equal(submitted.items[1].result.correct,false,'wrong choice is incorrect');
+ assert.ok(!submitted.items[2].draft?.answer,'partial submission with manual item blank allowed');
+ await player.getByTestId('native-homework-item-result').getByText('Неверно',{exact:true}).waitFor();
+ await player.locator('[data-item-id="'+submitted.items[0].itemId+'"]').click();
+ await player.getByTestId('native-homework-item-result').getByText('Верно',{exact:true}).waitFor();
  await audit(s.page,'student-results','[data-testid="native-homework-workspace"]');
  await call(path+'/'+id+'/draft',bob.token,{operationId:randomUUID(),version:attemptVersion(saved),itemId:saved.items[0].itemId,answer:'attacker'},denied,'PUT');
  await call('homework/native/submissions',alice.token,{submissionId:randomUUID(),assignmentId:id,answer:'legacy bypass'},[400,409]);
@@ -266,7 +273,7 @@ try{
  const eqTask=await makeTask('QA equivalent parallel group',[p6,p7],{...policy,reveal:'never'});
  const variantRequest={requestId:randomUUID(),taskId:eqTask.id,membershipIds:[alice.membershipId,bob.membershipId],groupClassId:north.group.id,deadlineHours:24,variantMode:'equivalent'};
  const ids=await call(groupRoute,north.token,variantRequest,201);assert.equal(ids.length,2);
- assert.deepEqual(await call(groupRoute,north.token,variantRequest,200),ids);
+ assert.deepEqual((await call(groupRoute,north.token,variantRequest,200)).sort(),ids.slice().sort());
  const equiv=await Promise.all(ids.map(i=>tWork(i)));assert.deepEqual(equiv.map(w=>w.items.map(i=>i.number)),[[6,7],[6,7]]);
  assert.equal(new Set(equiv.flatMap(w=>w.items.map(i=>i.taskId))).size,4,'group variants must use distinct pins');
  const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();assert.match(db,/^[a-f0-9]{12,64}$/);
