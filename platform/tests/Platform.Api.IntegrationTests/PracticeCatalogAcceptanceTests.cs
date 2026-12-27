@@ -50,6 +50,10 @@ public sealed partial class TeacherSessionTests
         var d=Guid.Parse("11111111-0000-4000-8000-000000000004");
         var firstTopic=Guid.Parse("11111111-0000-4000-8000-000000000005");
         var secondTopic=Guid.Parse("11111111-0000-4000-8000-000000000006");
+        var ruExact=Guid.Parse("11111111-0000-4000-8000-000000000007");
+        var ruChoice=Guid.Parse("11111111-0000-4000-8000-000000000008");
+        var ruEssay=Guid.Parse("11111111-0000-4000-8000-000000000009");
+        var ruBoundary=Guid.Parse("11111111-0000-4000-8000-000000000010");
         var foreign=Guid.Parse("11111111-0000-4000-8000-000000000099");
         var curated=Guid.Parse("22222222-0000-4000-8000-000000000001");
         var skill=Guid.Parse("33333333-0000-4000-8000-000000000001");
@@ -81,8 +85,12 @@ public sealed partial class TeacherSessionTests
             await AddTask(north.WorkspaceId,b,"QA-B",exam,subject,15,"Неравенства","Логарифмы","Средний","QA Course B","8",["fixture-real"]);
             await AddTask(north.WorkspaceId,c,"QA-C",exam,subject,15,"Неравенства","Показательные","Сложный","QA Course C","3",["fixture-fipi"]);
             await AddTask(north.WorkspaceId,d,"QA-D","ОГЭ","Математика QA",8,"Числа","Вычисления","Базовый","QA manual","",["fixture-fipi"],kind:"manual");
-            await AddTask(north.WorkspaceId,firstTopic,"QA-first-topic",exam,subject,16,"А · Первая тема","","Базовый","QA first topic","1",["fixture-fipi"]);
+            await AddTask(north.WorkspaceId,firstTopic,"QA-first-topic",exam,subject,16,"А · Первая тема","","Базовый","QA first topic","AbC",["fixture-fipi"]);
             await AddTask(north.WorkspaceId,secondTopic,"QA-second-topic",exam,subject,16,"Б · Вторая тема","","Базовый","QA second topic","2",["fixture-real"]);
+            await AddTask(north.WorkspaceId,ruExact,"QA-ru-exact","ЕГЭ","Русский язык",7,"QA орфография","","Базовый","QA Russian exact","ЁЛКА ЙОД",["fixture-real"]);
+            await AddTask(north.WorkspaceId,ruChoice,"QA-ru-choice","ЕГЭ","Русский язык",8,"QA выбор","","Базовый","QA Russian choice","A",["fixture-real"],kind:"choice");
+            await AddTask(north.WorkspaceId,ruEssay,"QA-ru-essay","ЕГЭ","Русский язык",27,"QA сочинение","","Базовый","QA Russian essay","",["fixture-real"],kind:"manual");
+            await AddTask(north.WorkspaceId,ruBoundary,"QA-ru-boundary","ЕГЭ","Русский язык",9,"QA граница","","Базовый","QA Russian short limit",new string('Я',1000),["fixture-real"]);
             await AddTask(south.WorkspaceId,a,"QA-A",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-SHARED-ID","555",["fixture-fipi"]);
             await AddTask(south.WorkspaceId,foreign,"QA-foreign",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-ONLY","666",["fixture-fipi"]);
             await Sql("""INSERT INTO platform."PracticeVariants" (workspace_id,id,provider,source_id,title,exam,subject,bank_id,year,difficulty,minutes,request_digest,created_at,collection_id,collection_title) VALUES(@w,@id,'qa','fixture-variant','QA Curated variant',@exam,@subject,'fixture-real',2026,'Средний',235,@hash,now(),'fixture-collection','QA Collection')""",("w",north.WorkspaceId),("id",curated),("exam",exam),("subject",subject),("hash",new string('a',64)));
@@ -111,7 +119,7 @@ public sealed partial class TeacherSessionTests
         Assert.Contains(await Status(learner,tbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
         Assert.Contains(await Status(teacher,sbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
         foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)}){
-            var catalog=await Get(client,path+"/catalog");NoSecrets(catalog);Assert.Equal(2,catalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,catalog.GetProperty("banks").GetArrayLength());
+            var catalog=await Get(client,path+"/catalog");NoSecrets(catalog);Assert.Equal(3,catalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,catalog.GetProperty("banks").GetArrayLength());
             Assert.Equal(2,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==15&&t.GetProperty("subtopic").GetString()=="Логарифмы").GetProperty("count").GetInt32());
             Assert.Equal(1,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==13).GetProperty("count").GetInt32());
             var list=await Get(client,path+"/tasks"+query);NoSecrets(list);Assert.Equal(3,list.GetProperty("total").GetInt32());Assert.Equal(3,TaskIds(list).Distinct().Count());Assert.Contains(a,TaskIds(list));Assert.Contains(b,TaskIds(list));Assert.Contains(c,TaskIds(list));
@@ -136,6 +144,31 @@ public sealed partial class TeacherSessionTests
             using var response=await learner.PostAsJsonAsync(sbase+"/tasks/"+id+"/check",new{revision,answer},ct);response.EnsureSuccessStatusCode();var result=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
             var correct=result.GetProperty("correct");if(expected.HasValue)Assert.Equal(expected.Value,correct.GetBoolean());else Assert.Equal(JsonValueKind.Null,correct.ValueKind);
             Assert.DoesNotContain(secret,result.GetRawText(),StringComparison.Ordinal);
+        }
+        // Exact ЕГЭ Russian answers ignore letter case only (NFC, no ё/е folding,
+        // no internal-space removal). Other subjects and choice answers remain sensitive.
+        foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)}){
+            foreach(var (id,answer,correct) in new[]{
+                (ruExact,"ёлка йод",true),(ruExact,"  ёлка йод  ",true),(ruExact,"е\u0308лка и\u0306од",true),
+                (ruExact,"елка йод",false),(ruExact,"ёлкайод",false),(ruExact,"ёлка  йод",false),
+                (ruExact,"ёлки йод",false),(ruExact,"ёлка йод.",false),
+                (firstTopic,"AbC",true),(firstTopic,"abc",false),(ruChoice,"A",true),(ruChoice,"a",false),
+                (ruBoundary,new string('я',1000),true)}){
+                using var checkedReply=await client.PostAsJsonAsync(path+"/tasks/"+id+"/check",new{revision=1,answer},ct);
+                checkedReply.EnsureSuccessStatusCode();var checkedJson=await checkedReply.Content.ReadFromJsonAsync<JsonElement>(ct);
+                Assert.Equal(correct,checkedJson.GetProperty("correct").GetBoolean());
+            }
+            // The default JSON serializer may escape all Cyrillic code units. The new
+            // check-only body limit admits this real 8000-character multiline essay.
+            var essay=new string('я',7998)+"\n\t";
+            using(var response=await client.PostAsJsonAsync(path+"/tasks/"+ruEssay+"/check",new{revision=1,answer=essay},ct)){
+                response.EnsureSuccessStatusCode();var result=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+                Assert.Equal("manual",result.GetProperty("kind").GetString());Assert.Equal(JsonValueKind.Null,result.GetProperty("correct").ValueKind);
+            }
+            foreach(var (id,answer) in new[]{(ruEssay,essay+"я"),(ruEssay,"а\0б"),(ruBoundary,new string('я',1001)),(ruExact,"ёлка\nйод")}){
+                using var response=await client.PostAsJsonAsync(path+"/tasks/"+id+"/check",new{revision=1,answer},ct);
+                Assert.Equal(HttpStatusCode.BadRequest,response.StatusCode);
+            }
         }
         var request=new{id=v,title="QA My practice",exam,subject,selections=new[]{new{number=15,topic="Неравенства",subtopic="Логарифмы",count=2}},bankId="fixture-real",minutes=45};
         using(var response=await learner.PostAsJsonAsync(sbase+"/variants",request,ct)) {response.EnsureSuccessStatusCode();var result=await response.Content.ReadFromJsonAsync<JsonElement>(ct);NoSecrets(result);Assert.Equal(v,result.GetProperty("id").GetGuid());Assert.Equal(2,result.GetProperty("tasks").GetArrayLength());Assert.Equal(2,result.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).Distinct().Count());}

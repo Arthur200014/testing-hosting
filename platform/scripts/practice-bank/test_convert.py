@@ -65,6 +65,34 @@ class ConverterTests(unittest.TestCase):
         out=self.cf(fixture([self.pdf_fixture()]));self.assertEqual(out['counts']['acceptedTasks'],1)
         self.assertEqual(out['tasks'][0]['pdfEvidence']['reviewStatus'],'machine-verified')
         self.assertEqual(out['tasks'][0]['memberships'][0]['bankId'],'bank-not-verified')
+    def test_variant_pdf_requires_exact_machine_verified_locator(self):
+        valid="https://bank-zadach.ru/variant/11111111-2222-4333-8444-555555555555/pdf/solutions"
+        def task(url, status="machine-verified", source_id=None):
+            t=self.pdf_fixture()
+            t["sourceUrl"]=url
+            t["memberships"][0]["sourceRef"]=url
+            t["reviewStatus"]=status
+            if source_id is not None:t["sourceId"]=source_id
+            if status=="machine-verified":
+                t["reviewEvidence"]["recordSha256"]=convert.sha(convert.canonical({k:v for k,v in t.items() if k not in {"reviewStatus","reviewEvidence"}}))
+            else:t.pop("reviewEvidence")
+            return t
+        self.assertEqual(self.cf(fixture([task(valid)]))["counts"]["acceptedTasks"],1)
+        for bad in (valid.replace("bank-zadach.ru","example.invalid"),
+                    valid.replace("/pdf/solutions","/pdf"), valid+"?x=1", valid+"?",
+                    valid+"#frag",valid.replace("https://","https://user@"),
+                    valid.replace("bank-zadach.ru","bank-zadach.ru:443"),
+                    valid.replace("/variant/","/%76ariant/"),valid+"/",
+                    valid.replace("11111111-2222-4333-8444-555555555555","not-a-uuid")):
+            with self.subTest(url=bad):
+                self.assertEqual(self.cf(fixture([task(bad)]))["counts"]["acceptedTasks"],0)
+        self.assertEqual(self.cf(fixture([task(valid,"human-reviewed")]))["counts"]["acceptedTasks"],0)
+        self.assertEqual(self.cf(fixture([task(valid,source_id="synthetic")]))["counts"]["acceptedTasks"],0)
+        t=task(valid);t["reviewEvidence"]["checks"]["figures"]=False
+        self.assertEqual(self.cf(fixture([t]))["counts"]["acceptedTasks"],0)
+        t=task(valid);t["reviewEvidence"]["ordinal"]=2
+        self.assertEqual(self.cf(fixture([t]))["counts"]["acceptedTasks"],0)
+
     def test_pdf_machine_requires_independent_review(self):
         for mode in ('missing','same','changed','wrong-pdf','incomplete','false-bank','wrong-url'):
             with self.subTest(mode=mode):

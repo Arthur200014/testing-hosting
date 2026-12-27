@@ -35,7 +35,7 @@ internal sealed record PracticeTaskRow(Guid Id, int Revision, string SourceId, s
         AnswerKind, StimulusId, StimulusPosition, classifications=PracticeEndpoints.Json(ClassificationsJson),
         choices = ChoicesJson == null ? (JsonElement?)null : PracticeEndpoints.Json(ChoicesJson) };
 }
-internal sealed record PracticePrivateAnswer(string AnswerJson, string SolutionsJson);
+internal sealed record PracticePrivateAnswer(string AnswerJson, string SolutionsJson, string Exam, string Subject);
 internal sealed record PracticeVariantRow(Guid Id,string Title,string Exam,string Subject,string? BankId,int? Year,
     string? Difficulty,int? Minutes,int TaskCount,bool Personal,string RequestDigest,int Total,string? CollectionId=null,string? CollectionTitle=null,string? SourceUrl=null)
 {
@@ -63,6 +63,8 @@ internal static class PracticeEndpoints
     private const int MaxOffset=100000;
     private const int MaxVariantTasks=50;
     private const int BodyLimit=16*1024;
+    private const int CheckBodyLimit=64*1024; // up to 8000 UTF-16 code units encoded as JSON escapes
+    private const int ShortAnswerLimit=1000, ManualAnswerLimit=8000;
     private const string Cors="practice-browser";
     private const string Writes="practice-writes";
     private const string Reads="practice-reads";
@@ -95,7 +97,7 @@ internal static class PracticeEndpoints
             group.MapGet("/tasks",Tasks).RequireRateLimiting(Reads);
             group.MapGet("/tasks/{id:guid}",TaskDetail).RequireRateLimiting(Reads);
             group.MapGet("/tasks/{id:guid}/solution",Solution).RequireRateLimiting(Reads);
-            group.MapPost("/tasks/{id:guid}/check",Check).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting(Writes);
+            group.MapPost("/tasks/{id:guid}/check",Check).WithMetadata(new RequestSizeLimitAttribute(CheckBodyLimit)).RequireRateLimiting(Writes);
             group.MapGet("/tasks/{id:guid}/assets/{assetId}",TaskAsset).RequireRateLimiting(Assets);
             group.MapGet("/variants",Variants).RequireRateLimiting(Reads);
             group.MapGet("/variants/{id:guid}",VariantDetail).RequireRateLimiting(Reads);
@@ -250,9 +252,10 @@ internal static class PracticeEndpoints
     {
         var v=revision??0;
         return db.Database.SqlQuery<PracticePrivateAnswer>($"""
-            SELECT a.answer::text AS "AnswerJson",a.solutions::text AS "SolutionsJson"
+            SELECT a.answer::text AS "AnswerJson",a.solutions::text AS "SolutionsJson",r.exam AS "Exam",r.subject AS "Subject"
             FROM platform."PracticeTasks" t JOIN platform."PracticeTaskAnswers" a ON
                a.workspace_id=t.workspace_id AND a.task_id=t.id AND a.revision=CASE WHEN {v}=0 THEN t.latest_revision ELSE {v} END
+            JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(a.workspace_id,a.task_id,a.revision)
             WHERE t.workspace_id={a.Workspace} AND t.id={id}
             """).SingleOrDefaultAsync(ct);
     }
@@ -266,18 +269,23 @@ internal static class PracticeEndpoints
     private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
-        if(id==Guid.Empty||input.Revision<=0||!Required(input.Answer,1000))return Invalid();
+        if(id==Guid.Empty||input.Revision<=0||input.Answer is not {Length:<=ManualAnswerLimit} submitted||
+            string.IsNullOrWhiteSpace(submitted)||submitted.Any(c=>char.IsControl(c)&&c is not ('\r' or '\n' or '\t')))return Invalid();
         var row=await ReadAnswer(db,a,id,input.Revision,ct);
         if(row is null)return Results.NotFound();
         var answer=Json(row.AnswerJson);
         var kind=answer.GetProperty("kind").GetString();
         if(kind=="manual")return Results.Ok(new {correct=(bool?)null,kind});
+        if(!Required(submitted,ShortAnswerLimit))return Invalid();
         if(kind is not ("exact" or "choice")||!answer.TryGetProperty("accepted",out var accepted)||accepted.ValueKind!=JsonValueKind.Array)
             return Results.Json(new{code="answer_unavailable"},statusCode:503);
         // Deliberately conservative; do not score arbitrary algebra by guessing equivalence.
         static string Normal(string text)=>text.Trim().Replace('−','-').Normalize(NormalizationForm.FormC);
+        // Russian EGE forms do not score letter case. Retain the existing exact
+        // spelling, internal spacing, punctuation and Unicode canonical form.
+        var comparison=kind=="exact"&&row.Exam=="ЕГЭ"&&row.Subject=="Русский язык"?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal;
         return Results.Ok(new {correct=accepted.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&
-            string.Equals(Normal(v.GetString()!),Normal(input.Answer!),StringComparison.Ordinal)),kind});
+            string.Equals(Normal(v.GetString()!),Normal(submitted),comparison)),kind});
     }
 
     private static async Task<IResult> TaskAsset(Guid id,string assetId,int? revision,ClaimsPrincipal p,PlatformDbContext db,

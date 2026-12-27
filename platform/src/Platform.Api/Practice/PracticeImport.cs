@@ -142,10 +142,15 @@ internal static class PracticeImport
     {
         var ev=task.PdfEvidence;
         var isPdf=task.SourceId.StartsWith("pdf:",StringComparison.Ordinal);
+        // Match the literal authorized variant locator, not a URI-normalized alias.
+        // Thus ports, encoded paths, query/fragment/userinfo and alternate hosts fail closed.
+        var variantPdf=task.SourceUrl is not null&&Regex.IsMatch(task.SourceUrl,
+            @"\Ahttps://bank-zadach\.ru/variant/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/pdf/solutions\z",RegexOptions.CultureInvariant);
+        if(variantPdf&&(!isPdf||ev?.ReviewStatus!="machine-verified"))return false;
         if(isPdf)
         {
             var m=Regex.Match(task.SourceId,@"^pdf:([0-9a-f]{64}):([1-9][0-9]{0,8})$",RegexOptions.CultureInvariant);
-            if(!m.Success||ev is null||ev.PdfSha256!=m.Groups[1].Value||!int.TryParse(m.Groups[2].Value,out var ordinal)||ordinal!=ev.Ordinal||!Uri.TryCreate(task.SourceUrl,UriKind.Absolute,out var url)||url.Scheme!="https"||!url.AbsolutePath.StartsWith("/tasks/",StringComparison.Ordinal)||url.Query.Length!=0||url.Fragment.Length!=0)return false;
+            if(!m.Success||ev is null||ev.PdfSha256!=m.Groups[1].Value||!int.TryParse(m.Groups[2].Value,out var ordinal)||ordinal!=ev.Ordinal||!Uri.TryCreate(task.SourceUrl,UriKind.Absolute,out var url)||url.Scheme!="https"||(!url.AbsolutePath.StartsWith("/tasks/",StringComparison.Ordinal)&&!variantPdf)||url.Query.Length!=0||url.Fragment.Length!=0)return false;
         }
         if(ev is null)return true;
         if(!PracticeAssetRef.ValidDigest(ev.PdfSha256)||ev.Ordinal is <1 or >999999999)return false;

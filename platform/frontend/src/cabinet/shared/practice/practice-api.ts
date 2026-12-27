@@ -8,6 +8,8 @@ export type Bank={id:string;title:string};
 export type Catalog={tracks:Track[];banks:Bank[];topics:Topic[];difficulties:string[];variantCollections:(Track&{bankId:string|null;collectionId:string|null;title:string;count:number})[];skillCategories:(Track&{category:string;count:number})[]};
 export type TaskRef={id:string;revision:number};
 export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual';choices:string[]};
+export const practiceAnswerLimit=(kind:Task['answerKind'])=>kind==='manual'?8000:1000;
+export const practiceAnswerForCheck=(kind:Task['answerKind'],answer:string)=>kind==='manual'?answer:answer.trim();
 export type TaskSolution={answer:{kind:Task['answerKind'];accepted:string[];choices:string[]};solutions:{title:string|null;blocks:Block[]}[]};
 export type Variant=Track&{id:string;title:string;bankId:string|null;year:number|null;difficulty:string|null;taskCount:number;personal:boolean;minutes:number|null;collectionId:string|null;collectionTitle:string|null};
 export type VariantDetail=Variant&{tasks:TaskRef[]};
