@@ -8,7 +8,7 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const emitted=await build({entryPoints:[fileURLToPath(new URL('./works-fixture.tsx',import.meta.url))],bundle:true,format:'esm',write:false,outdir:'out',define:{'process.env.NODE_ENV':'"production"'}});
 const js=emitted.outputFiles.find(f=>f.path.endsWith('.js')).contents,css=emitted.outputFiles.find(f=>f.path.endsWith('.css')).contents;
 const id='11111111-1111-4111-8111-111111111111',deadlineAt=new Date(Date.now()+3600000).toISOString();
-const work={id,title:'Шины: домашняя работа',deadlineAt,policy:{allowLate:false,allowResubmission:true,reveal:'afterSubmission',timerMinutes:1},attempt:{id:'22222222-2222-4222-8222-222222222222',version:0,startedAt:null,submittedAt:null,expiresAt:null},completedCount:0,totalCount:2,items:[{itemId:'first',taskId:'a',revision:1,number:1,topic:'Шины',statement:[{type:'text',text:'Найдите значение:'},{type:'math',latex:'\\frac{3}{2}'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'exact',choices:[],draft:{}},{itemId:'second',taskId:'b',revision:1,number:2,topic:'Шины',statement:[{type:'text',text:'Выберите правильное значение.'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'choice',choices:['2','3'],draft:{}}]};
+const work={id,title:'Шины: домашняя работа',deadlineAt,policy:{allowLate:false,allowResubmission:true,reveal:'afterSubmission',timerMinutes:1},attempt:{id:'22222222-2222-4222-8222-222222222222',version:0,startedAt:null,submittedAt:null,expiresAt:null},completedCount:0,totalCount:2,items:[{itemId:'first',taskId:'a',revision:1,number:6,topic:'Шины',statement:[{type:'text',text:'Найдите значение:'},{type:'math',latex:'\\frac{3}{2}'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'exact',choices:null,draft:{}},{itemId:'second',taskId:'b',revision:1,number:6,topic:'Шины',statement:[{type:'text',text:'Выберите правильное значение.'}],sharedStatement:[{type:'text',text:'Общее условие: диаметр шины в мм.'}],answerKind:'choice',choices:['2','3'],draft:{}}]};
 let operation=null,replayed=false,submissions=0,failFirst=true,startRequests=0,expireOnDraft=false;
 const json=(res,x,status=200)=>{res.statusCode=status;res.setHeader('content-type','application/json');res.end(JSON.stringify(x));};
 const body=async(req)=>{let b='';for await(const c of req)b+=c;return JSON.parse(b);};
@@ -38,9 +38,13 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromiu
 try{
  const page=await browser.newPage({viewport:{width:1366,height:850},reducedMotion:'reduce'});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
+ await page.getByText('Таймер начнётся при открытии.',{exact:false}).waitFor();
  await page.getByTestId('native-homework-open').click();
  await page.getByTestId('native-homework-workspace').waitFor();
  await page.getByTestId('native-homework-answer').fill('1,5');assert.equal(startRequests,1);
+ await page.getByRole('heading',{name:'Задание 1 из 2 · №6'}).waitFor();
+ const first=page.getByRole('button',{name:'Задание 1 из 2, номер 6, заполнено'}),second=page.getByRole('button',{name:'Задание 2 из 2, номер 6, не заполнено'});
+ assert.equal(await first.getAttribute('aria-current'),'step');assert.equal(await second.count(),1);
  await page.getByRole('button',{name:'Повторить сохранение'}).waitFor();
  await page.getByRole('button',{name:'Повторить сохранение'}).click();
  await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
@@ -54,12 +58,17 @@ try{
  await page.getByRole('button',{name:'+ Лист'}).click();await page.getByText('Поле для решения · лист 2 из 2').waitFor();
  await page.getByTestId('native-homework-board').locator('svg[tabindex]').focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');
  await page.waitForFunction(()=>document.querySelector('[data-testid=native-homework-save-state]')?.textContent==='Черновик сохранён');assert.equal(work.items[0].draft.drawing.pages[0].strokes.length,1);
+ await page.setViewportSize({width:390,height:844});
+ await page.getByTestId('native-homework-next').scrollIntoViewIfNeeded();
  await page.getByTestId('native-homework-next').click();await page.getByText('Выберите правильное значение.').waitFor();
+ await page.waitForFunction(()=>{const h=document.querySelector('.native-hw-task h2');const r=h?.getBoundingClientRect();return !!r&&r.top>=0&&r.bottom<=innerHeight;});
+ await page.getByRole('heading',{name:'Задание 2 из 2 · №6'}).waitFor();assert.equal(await second.getAttribute('aria-current'),'step');
  assert.equal(await page.getByText('Общее условие: диаметр шины в мм.').count(),1);
  await page.getByTestId('native-homework-board').locator('svg[tabindex]').focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');
  await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
  assert.equal(work.items[1].draft.answer,undefined);assert(work.items[1].draft.drawing.strokes.length);await page.getByText('Без ответа: 1. Можно отправить работу частично.').waitFor();
  await page.getByRole('button',{name:'‹ К заданиям'}).click();
+ await page.getByText('Таймер запущен до',{exact:false}).waitFor();assert.equal(await page.getByText('Таймер начнётся при открытии.',{exact:false}).count(),0);
  work.attempt.expiresAt=new Date(Date.now()+6000).toISOString();
  await page.getByTestId('native-homework-open').click();
  await page.getByTestId('native-homework-answer').waitFor();
@@ -82,5 +91,5 @@ try{
  await page.getByRole('button',{name:'Вернуться к сданной работе'}).click();
  assert.equal(await page.getByTestId('native-homework-answer').inputValue(),'1,5');
  assert.equal(submissions,1);assert.equal(work.items[0].draft.answer,'1,5');assert.deepEqual(errors,[]);
- console.log('native student work PASS: exact operation replay, MathML, keyboard ink, shared condition, reload, partial official submit, reveal, immutable training, concurrent start adoption, board-only unanswered, timer frozen recovery, mobile');
+ console.log('native student work PASS: exact operation replay, MathML, keyboard ink, shared condition, reload, partial official submit, reveal, immutable training, concurrent start adoption, board-only unanswered, timer frozen recovery, distinct same-exam-number navigation, honest timer card, mobile footer focus and no overflow');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
