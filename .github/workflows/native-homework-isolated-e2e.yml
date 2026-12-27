@@ -1,0 +1,111 @@
+name: Native homework isolated real E2E
+on:
+  pull_request:
+    branches: ['tas/homework-native-20261228']
+    paths:
+      - 'platform/frontend/native-homework-real-e2e.mjs'
+      - 'platform/frontend/native-homework-design-audit.mjs'
+      - 'platform/frontend/native-homework-impeccable-audit.mjs'
+      - 'platform/frontend/src/cabinet/**'
+      - 'platform/scripts/native-homework-qa-runner.sh'
+      - 'platform/test-fixtures/native-homework-qa-bank.sql'
+      - 'platform/src/Platform.Api/Homework/**'
+      - 'platform/src/Platform.Api/Practice/**'
+      - 'platform/src/Platform.Api/Persistence/**'
+      - '.github/workflows/native-homework-isolated-e2e.yml'
+  push:
+    branches: ['tas/homework-native-20261228', 'tas/homework-native-qa-20261228']
+    paths:
+      - 'platform/frontend/native-homework-real-e2e.mjs'
+      - 'platform/frontend/native-homework-design-audit.mjs'
+      - 'platform/frontend/native-homework-impeccable-audit.mjs'
+      - 'platform/frontend/src/cabinet/**'
+      - 'platform/scripts/native-homework-qa-runner.sh'
+      - 'platform/test-fixtures/native-homework-qa-bank.sql'
+      - 'platform/src/Platform.Api/Homework/**'
+      - 'platform/src/Platform.Api/Practice/**'
+      - 'platform/src/Platform.Api/Persistence/**'
+      - '.github/workflows/native-homework-isolated-e2e.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-homework-isolated-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  student-contract-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Student isolated client contract browser (synthetic mock, not real E2E)
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        working-directory: platform/frontend
+        run: node src/cabinet/student/native-homework-browser.mjs
+  real-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Validate targeted test syntax
+        run: |
+          node --check platform/frontend/native-homework-real-e2e.mjs
+          bash -n platform/scripts/native-homework-qa-runner.sh
+      - name: Build exact React candidate
+        run: |
+          npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+          npm --prefix platform/frontend run typecheck
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/native-homework-prior-dist"
+          node platform/frontend/react-cabinets-build.mjs
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify server schema5 asset admission against exact candidate
+        id: schema5
+        continue-on-error: true
+        run: dotnet run --project platform/frontend/studio-assets-admission/StudioAssetsAdmission.csproj -- platform/frontend/react-cabinets-dist platform
+      - name: Materialize reviewed pinned Impeccable detector
+        id: impeccable
+        continue-on-error: true
+        run: |
+          skill="$(bash .ai/skills/fetch-design-skill.sh impeccable)"
+          test -s "$skill/SKILL.md"
+          mkdir -p "$RUNNER_TEMP/native-homework-real"
+          "$skill/scripts/impeccable" context > "$RUNNER_TEMP/native-homework-real/impeccable-context.txt"
+          echo "TAS_IMPECCABLE=$skill/scripts/impeccable" >> "$GITHUB_ENV"
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Real isolated native homework browser and PostgreSQL
+        env:
+          TAS_SCREENSHOT_DIR: ${{ runner.temp }}/native-homework-real
+        run: |
+          test -f platform/frontend/native-homework-design-audit.mjs
+          test -f platform/frontend/native-homework-impeccable-audit.mjs
+          export TAS_NATIVE_HOMEWORK_DESIGN_AUDIT=1
+          bash platform/scripts/native-homework-qa-runner.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-homework-real-e2e-evidence
+          path: ${{ runner.temp }}/native-homework-real/
+          if-no-files-found: warn
+      - name: Enforce independent admission and detector preparation gates
+        if: always()
+        env:
+          ADMISSION_OUTCOME: ${{ steps.schema5.outcome }}
+          IMPECCABLE_OUTCOME: ${{ steps.impeccable.outcome }}
+        run: |
+          echo "Schema5 admission: $ADMISSION_OUTCOME; pinned detector preparation: $IMPECCABLE_OUTCOME"
+          [[ "$ADMISSION_OUTCOME" == success && "$IMPECCABLE_OUTCOME" == success ]]
