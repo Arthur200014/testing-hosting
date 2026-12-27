@@ -1,0 +1,460 @@
+using System.Security.Cryptography;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.Classes;
+using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.Practice;
+
+// Offline conversion contract. JSON is validated before any object or DB write;
+// all references are explicitly resolved and the input cannot choose a bucket.
+internal sealed record PracticeImportSource(string Provider,string SnapshotId);
+internal sealed record PracticeImportBlock(string Type,string? Text,string? Latex,string? AssetId,bool? Display,string? Alt);
+internal sealed record PracticeImportAnswer(string Kind,string[]? Accepted,string[]? Choices);
+internal sealed record PracticeImportSolution(string? Title,PracticeImportBlock[] Blocks);
+internal sealed record PracticeImportBank(string BankId,string? Title,string? SourceRef,int? Year);
+internal sealed record PracticeImportClassification(string Exam,string Subject,int Number,string Topic,string Subtopic);
+internal sealed record PracticeImportPdfEvidence(string PdfSha256,int Ordinal,string ReviewStatus,string? Extractor=null,string? Verifier=null,string? RecordSha256=null,string? VerificationReportSha256=null, Dictionary<string,bool>? Checks=null);
+internal sealed record PracticeImportTask(string SourceId,string? SourceUrl,string Exam,string Subject,int Number,string Topic,string Subtopic,
+    string? FamilyId,string? Difficulty,PracticeImportBank[] Memberships,PracticeImportBlock[] Statement,
+    PracticeImportAnswer Answer,PracticeImportSolution[] Solutions,PracticeImportClassification[]? Classifications,
+    string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null);
+internal sealed record PracticeImportAsset(string Id,string Sha256,string MediaType,string File,int Bytes);
+internal sealed record PracticeImportVariant(string SourceId,string Title,string Exam,string Subject,string[] TaskSourceIds,
+    string? BankId,int? Year,string? Difficulty,int? Minutes,string? SourceUrl,string? CollectionId,string? CollectionTitle);
+internal sealed record PracticeImportSkill(string SourceId,string Title,string Exam,string Subject,string Category,string[] TaskSourceIds,
+    PracticeImportBlock[] Theory,string? TrainerRef,string? SourceUrl);
+internal sealed record PracticeImportManifest(int SchemaVersion,PracticeImportSource Source,PracticeImportTask[] Tasks,
+    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts);
+internal sealed record PracticeImportResult(int Tasks,int Variants,int Skills,int Assets,long AssetBytes,int Quarantined,int Manual,
+    int WithoutSolutions,bool AlreadyCommitted=false);
+internal sealed record PracticeImportLoaded(PracticeImportManifest Manifest,string Directory,string Digest,PracticeImportResult Summary);
+internal sealed record PracticeImportRevision(Guid Id,int Revision,string Digest);
+internal sealed record PracticeImportedMetadata(Guid Id,string Digest);
+
+internal sealed class PracticeImportRejected(string code):Exception(code);
+
+internal static class PracticeImport
+{
+    internal const string PlanCommand="--practice-import-plan";
+    internal const string ApplyCommand="--practice-import-apply";
+    private const int MaxManifestBytes=64*1024*1024;
+    private const int MaxTasks=10000;
+    private const int MaxAssets=10000;
+    private const int MaxVariants=5000;
+    private const int MaxSkills=5000;
+    private static readonly JsonSerializerOptions Strict=new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive=false,
+        AllowDuplicateProperties=false,
+        NumberHandling=JsonNumberHandling.Strict,
+        MaxDepth=20,
+        DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull
+    };
+    private static bool Text(string? text,int max,bool empty=false,bool controls=false)=>text is not null&&text.Length<=max&&
+        (empty||!string.IsNullOrWhiteSpace(text))&&(controls?!text.Any(c=>char.IsControl(c)&&c is not ('\n' or '\r' or '\t')):!text.Any(char.IsControl));
+    private static bool Optional(string? text,int max)=>text is null||Text(text,max,true);
+    private static void Need([DoesNotReturnIf(false)] bool condition,string code){if(!condition)throw new PracticeImportRejected(code);}
+    private static string Encode<T>(T value)=>JsonSerializer.Serialize(value,Strict);
+    internal static Guid StableId(Guid workspace,string provider,string kind,string sourceId)
+    {
+        // Length-delimited JSON avoids ambiguous concatenation and type collision.
+        var hash=PracticeEndpoints.Digest(Encode(new[]{workspace.ToString("D"),provider,kind,sourceId}));
+        return Guid.ParseExact(hash[..32],"N");
+    }
+    private static string FilePath(string root,string relative)
+    {
+        Need(Text(relative,500)&&!Path.IsPathRooted(relative)&&!relative.Contains('\\')&&
+             relative.Split('/').All(part=>part is not ("" or "." or "..")),"PRACTICE_IMPORT_INVALID_ASSET_PATH");
+        var path=root;
+        foreach(var part in relative.Split('/'))
+        {
+            path=Path.Combine(path,part);
+            // Do not follow a symlink out of the selected export directory.
+            var info=File.Exists(path)?(FileSystemInfo)new FileInfo(path):new DirectoryInfo(path);
+            Need(info.LinkTarget is null,"PRACTICE_IMPORT_INVALID_ASSET_PATH");
+        }
+        Need(Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(root)+Path.DirectorySeparatorChar,StringComparison.Ordinal)&&
+            File.Exists(path),"PRACTICE_IMPORT_MISSING_ASSET");
+        return path;
+    }
+    private static bool Blocks(PracticeImportBlock[]? blocks,HashSet<string> referenced,bool allowEmpty=false)
+    {
+        if(blocks is null||blocks.Length>1024||!allowEmpty&&blocks.Length==0)return false;
+        foreach(var b in blocks)
+        {
+            if(b is null)return false;
+            if(b.Type=="text")
+            {
+                if(!Text(b.Text,65536,true,true)||b.Latex is not null||b.AssetId is not null||(b.Display is not null||b.Alt is not null))return false;
+            }
+            else if(b.Type=="math")
+            {
+                if(!Text(b.Latex,8192,false,true)||b.Text is not null||(b.AssetId is not null||b.Alt is not null))return false;
+                string[] unsafeCommands=["\\href","\\url","\\includegraphics","\\html","\\style","\\class","\\def","\\gdef","\\newcommand"];
+                if(unsafeCommands.Any(c=>b.Latex!.Contains(c,StringComparison.OrdinalIgnoreCase)))return false;
+            }
+            else if(b.Type=="image")
+            {
+                if(!PracticeAssetRef.ValidDigest(b.AssetId)||b.Latex is not null||b.Display is not null||
+                    b.Text is not null||!Optional(b.Alt,1024))return false;
+                referenced.Add(b.AssetId!);
+            }
+            else return false;
+        }
+        return true;
+    }
+    private static bool Classification(PracticeImportClassification? c)=>c is not null&&Text(c.Exam,128)&&
+        Text(c.Subject,200)&&c.Number is >=1 and <=1000&&Text(c.Topic,300)&&Text(c.Subtopic,300,true);
+    private static bool Answer(PracticeImportAnswer? answer)
+    {
+        if(answer is null)return false;
+        if(answer.Kind=="manual")return answer.Accepted is null or {Length:0}&&answer.Choices is null or {Length:0};
+        if(answer.Kind is not ("exact" or "choice")||answer.Accepted is not{Length:>=1 and <=100}||
+            answer.Accepted.Any(s=>!Text(s,1000))||answer.Accepted.Distinct(StringComparer.Ordinal).Count()!=answer.Accepted.Length)return false;
+        return answer.Kind=="choice" ? answer.Choices is{Length:>=2 and <=100} &&
+            answer.Choices.All(s=>Text(s,1000))&&answer.Choices.Distinct(StringComparer.Ordinal).Count()==answer.Choices.Length&&
+            answer.Accepted.All(s=>answer.Choices.Contains(s,StringComparer.Ordinal)):answer.Choices is null or {Length:0};
+    }
+    private static bool SourceUrl(string? url)=>url is null || Text(url,2000)&&Uri.TryCreate(url,UriKind.Absolute,out var uri)&&
+        uri.Scheme=="https"&&uri.UserInfo.Length==0;
+    private static HashSet<string> References(PracticeImportTask t)
+    {
+        var refs=new HashSet<string>(StringComparer.Ordinal);
+        Need(Blocks(t.Statement,refs),"PRACTICE_IMPORT_INVALID_BLOCK");
+        foreach(var sol in t.Solutions)
+            Need(sol is not null&&Optional(sol.Title,256)&&Blocks(sol.Blocks,refs),"PRACTICE_IMPORT_INVALID_SOLUTION");
+        return refs;
+    }
+    private static HashSet<string> References(PracticeImportSkill s)
+    {
+        var refs=new HashSet<string>(StringComparer.Ordinal);
+        Need(Blocks(s.Theory,refs,allowEmpty:true),"PRACTICE_IMPORT_INVALID_SKILL_BLOCK");
+        return refs;
+    }
+    private static bool ValidPdfProvenance(PracticeImportTask task)
+    {
+        var ev=task.PdfEvidence;
+        var isPdf=task.SourceId.StartsWith("pdf:",StringComparison.Ordinal);
+        if(isPdf)
+        {
+            var m=Regex.Match(task.SourceId,@"^pdf:([0-9a-f]{64}):([1-9][0-9]{0,8})$",RegexOptions.CultureInvariant);
+            if(!m.Success||ev is null||ev.PdfSha256!=m.Groups[1].Value||!int.TryParse(m.Groups[2].Value,out var ordinal)||ordinal!=ev.Ordinal||!Uri.TryCreate(task.SourceUrl,UriKind.Absolute,out var url)||url.Scheme!="https"||!url.AbsolutePath.StartsWith("/tasks/",StringComparison.Ordinal)||url.Query.Length!=0||url.Fragment.Length!=0)return false;
+        }
+        if(ev is null)return true;
+        if(!PracticeAssetRef.ValidDigest(ev.PdfSha256)||ev.Ordinal is <1 or >999999999)return false;
+        if(ev.ReviewStatus=="human-reviewed")return isPdf&&ev.Extractor is null&&ev.Verifier is null&&ev.RecordSha256 is null&&ev.VerificationReportSha256 is null&&ev.Checks is null;
+        if(ev.ReviewStatus!="machine-verified")return false;
+        string[] checks=["statement","solution","answer","math","figures","readingOrder"];
+        return Text(ev.Extractor,100)&&Text(ev.Verifier,100)&&ev.Extractor!=ev.Verifier&&PracticeAssetRef.ValidDigest(ev.RecordSha256)&&PracticeAssetRef.ValidDigest(ev.VerificationReportSha256)&&new[]{ev.PdfSha256,ev.RecordSha256,ev.VerificationReportSha256}.Distinct(StringComparer.Ordinal).Count()==3&&ev.Checks is not null&&ev.Checks.Count==checks.Length&&checks.All(k=>ev.Checks.TryGetValue(k,out var ok)&&ok);
+    }
+    internal static async Task<PracticeImportLoaded> LoadAsync(string path,CancellationToken ct)
+    {
+        var manifestPath=Path.GetFullPath(path);
+        var directory=Path.GetDirectoryName(manifestPath)!;
+        var info=new FileInfo(manifestPath);
+        Need(info.Exists&&info.LinkTarget is null&&info.Length is >0 and <=MaxManifestBytes,"PRACTICE_IMPORT_INVALID_MANIFEST_FILE");
+        var bytes=await File.ReadAllBytesAsync(manifestPath,ct);
+        Need(bytes.Length<=MaxManifestBytes,"PRACTICE_IMPORT_INVALID_MANIFEST_FILE");
+        PracticeImportManifest? m;
+        try{m=JsonSerializer.Deserialize<PracticeImportManifest>(bytes,Strict);}
+        catch(JsonException){throw new PracticeImportRejected("PRACTICE_IMPORT_INVALID_JSON");}
+        Need(m is not null&&m.SchemaVersion==1&&m.Source is not null&&Text(m.Source.Provider,100)&&Text(m.Source.SnapshotId,300)&&
+            m.Tasks is {Length:<=MaxTasks}&&m.Assets is {Length:<=MaxAssets}&&m.Variants is {Length:<=MaxVariants}&&
+            m.Skills is {Length:<=MaxSkills},"PRACTICE_IMPORT_INVALID_MANIFEST");
+        var manifest=m!;
+        var sourceIds=new HashSet<string>(StringComparer.Ordinal);
+        var groupPositions=new HashSet<(string,string,string,int)>();
+        var refs=new HashSet<string>(StringComparer.Ordinal);
+        var banks=new Dictionary<string,string?>(StringComparer.Ordinal);
+        foreach(var task in manifest.Tasks)
+        {
+            Need(task is not null&&Text(task.SourceId,300)&&sourceIds.Add(task.SourceId)&&SourceUrl(task.SourceUrl)&&ValidPdfProvenance(task)&&
+                Classification(new(task.Exam,task.Subject,task.Number,task.Topic,task.Subtopic))&&Optional(task.FamilyId,300)&&
+                Optional(task.Difficulty,100)&&Optional(task.StimulusId,300)&&
+                (task.StimulusId is null&&task.Position is null||Text(task.StimulusId,300)&&task.Position is >=1 and <=1000&&
+                    groupPositions.Add((task.Exam,task.Subject,task.StimulusId!,task.Position.Value)))&&
+                task.Classifications is null or {Length:<=100}&&
+                (task.Classifications is null||task.Classifications.All(Classification)&&task.Classifications.Distinct().Count()==task.Classifications.Length)&&
+                task.Memberships is {Length:>=1 and <=1000}&&task.Solutions is {Length:<=100}&&Answer(task.Answer),
+                "PRACTICE_IMPORT_INVALID_TASK");
+            foreach(var b in task.Memberships)
+            {
+                Need(b is not null&&Text(b.BankId,120)&&Optional(b.Title,256)&&Optional(b.SourceRef,2048)&&
+                    b.Year is null or >=1900 and <=2200,"PRACTICE_IMPORT_INVALID_MEMBERSHIP");
+                if(b.BankId=="bank-not-verified")
+                    Need(task.Memberships.Length==1&&b.Title=="Банк не установлен (PDF)"&&task.SourceUrl is not null&&b.SourceRef==task.SourceUrl&&b.Year is null,"PRACTICE_IMPORT_INVALID_UNKNOWN_BANK");
+                if(banks.TryGetValue(b.BankId,out var previous)&&!string.IsNullOrWhiteSpace(previous)&&!string.IsNullOrWhiteSpace(b.Title))
+                    Need(previous==b.Title,"PRACTICE_IMPORT_BANK_CONFLICT");
+                if(!banks.ContainsKey(b.BankId)||!string.IsNullOrWhiteSpace(b.Title))banks[b.BankId]=b.Title;
+            }
+            Need(task.Memberships.Select(b=>(b.BankId,b.SourceRef??"",b.Year)).Distinct().Count()==task.Memberships.Length,
+                "PRACTICE_IMPORT_DUPLICATE_MEMBERSHIP");
+            refs.UnionWith(References(task));
+        }
+        sourceIds.Clear();
+        foreach(var v in manifest.Variants)
+            Need(v is not null&&Text(v.SourceId,300)&&sourceIds.Add(v.SourceId)&&Text(v.Title,256)&&Text(v.Exam,128)&&SourceUrl(v.SourceUrl)&&Optional(v.CollectionId,300)&&Optional(v.CollectionTitle,256)&&
+                Text(v.Subject,200)&&Optional(v.BankId,120)&&Optional(v.Difficulty,100)&&v.Year is null or >=1900 and <=2200&&
+                v.Minutes is null or >=1 and <=1440&&v.TaskSourceIds is {Length:>=1 and <=500}&&
+                v.TaskSourceIds.All(s=>Text(s,300)),"PRACTICE_IMPORT_INVALID_VARIANT");
+        sourceIds.Clear();
+        foreach(var skill in manifest.Skills)
+        {
+            Need(skill is not null&&Text(skill.SourceId,300)&&sourceIds.Add(skill.SourceId)&&Text(skill.Title,256)&&SourceUrl(skill.SourceUrl)&&
+                Text(skill.Exam,128)&&Text(skill.Subject,200)&&Text(skill.Category,200)&&Optional(skill.TrainerRef,1024)&&
+                skill.TaskSourceIds is {Length:<=500}&&skill.TaskSourceIds.All(s=>Text(s,300))&&skill.TaskSourceIds.Distinct().Count()==skill.TaskSourceIds.Length,
+                "PRACTICE_IMPORT_INVALID_SKILL");
+            refs.UnionWith(References(skill));
+        }
+        var mediaIds=new HashSet<string>(StringComparer.Ordinal);long mediaBytes=0;
+        foreach(var asset in manifest.Assets)
+        {
+            Need(asset is not null&&PracticeAssetRef.ValidDigest(asset.Id)&&mediaIds.Add(asset.Id)&&asset.Id==asset.Sha256&&
+                asset.MediaType is "image/png" or "image/jpeg"&&asset.Bytes is >=1 and <=PracticeAssetRef.MaxBytes,
+                "PRACTICE_IMPORT_INVALID_ASSET");
+            var assetFile=FilePath(directory,asset.File);
+            Need(new FileInfo(assetFile).Length==asset.Bytes,"PRACTICE_IMPORT_ASSET_SIZE");
+            var contents=await File.ReadAllBytesAsync(assetFile,ct);
+            Need(new PracticeAssetRef(new Guid("00000000-0000-0000-0000-000000000001"),asset.Id,asset.Sha256,asset.MediaType,asset.Bytes).Matches(contents),
+                "PRACTICE_IMPORT_ASSET_DIGEST");
+            mediaBytes+=asset.Bytes;
+        }
+        Need(refs.SetEquals(mediaIds),"PRACTICE_IMPORT_ASSET_REFERENCE_MISMATCH");
+        var quarantine=manifest.Quarantine is{ValueKind:JsonValueKind.Array} q?q.GetArrayLength():0;
+        var summary=new PracticeImportResult(manifest.Tasks.Length,manifest.Variants.Length,manifest.Skills.Length,
+            manifest.Assets.Length,mediaBytes,quarantine,manifest.Tasks.Count(x=>x.Answer.Kind=="manual"),
+            manifest.Tasks.Count(x=>x.Solutions.Length==0));
+        return new(manifest,directory,Convert.ToHexStringLower(SHA256.HashData(bytes)),summary);
+    }
+
+    private static async Task Bank(PlatformDbContext db,Guid workspace,string id,string? title,CancellationToken ct)
+    {
+        var name=string.IsNullOrWhiteSpace(title)?id:title;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) VALUES({workspace},{id},{name})
+            ON CONFLICT(workspace_id,bank_id) DO NOTHING
+            """,ct);
+        var existing=await db.Database.SqlQuery<string>($"""
+            SELECT title AS "Value" FROM platform."PracticeBanks" WHERE workspace_id={workspace} AND bank_id={id}
+            """).SingleAsync(ct);
+        if(!string.IsNullOrWhiteSpace(title)&&existing!=title)
+        {
+            Need(existing==id,"PRACTICE_IMPORT_BANK_CONFLICT");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."PracticeBanks" SET title={title} WHERE workspace_id={workspace} AND bank_id={id} AND title={id}
+                """,ct);
+        }
+    }
+
+    internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
+        PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct)
+    {
+        var m=loaded.Manifest;var provider=m.Source.Provider;var snapshot=m.Source.SnapshotId;
+        Need(workspace!=Guid.Empty&&maxAssetBytes>=0&&loaded.Summary.AssetBytes<=maxAssetBytes,
+            "PRACTICE_IMPORT_BUDGET_REJECTED");
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        var key=$"tas-practice:catalog:{workspace:D}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
+        Need(await db.Workspaces.AsNoTracking().AnyAsync(w=>w.Id==workspace&&w.IsActive,ct),"PRACTICE_IMPORT_WORKSPACE_REJECTED");
+        var receipt=await db.Database.SqlQuery<string>($"""
+            SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND
+                provider={provider} AND snapshot_id={snapshot}
+            """).SingleOrDefaultAsync(ct);
+        if(receipt is not null)
+        {
+            Need(receipt==loaded.Digest,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
+            return loaded.Summary with {AlreadyCommitted=true};
+        }
+        Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
+        // Resolve every asset before relational publication. A failed transaction
+        // may leave immutable, inaccessible content-addressed S3 bytes; retry checks
+        // exact bytes, never overwrites or deletes another object's content.
+        foreach(var asset in m.Assets)
+        {
+            var reference=new PracticeAssetRef(workspace,asset.Id,asset.Sha256,asset.MediaType,asset.Bytes);
+            var prior=await db.Database.SqlQuery<PracticeAssetRef>($"""
+                SELECT workspace_id AS "WorkspaceId",id AS "Id",sha256 AS "Sha256",media_type AS "MediaType",size_bytes AS "SizeBytes"
+                FROM platform."PracticeAssets" WHERE workspace_id={workspace} AND id={asset.Id}
+                """).SingleOrDefaultAsync(ct);
+            if(prior is not null)
+            {
+                Need(prior==reference,"PRACTICE_IMPORT_ASSET_CONFLICT");
+                var verified=await store.ReadVerifiedAsync(reference,ct);
+                Need(verified is not null&&reference.Matches(verified),"PRACTICE_IMPORT_PRIVATE_STORE_READ_FAILED");
+                continue;
+            }
+            var file=FilePath(loaded.Directory,asset.File);
+            Need(new FileInfo(file).Length==asset.Bytes,"PRACTICE_IMPORT_ASSET_SIZE");
+            var bytes=await File.ReadAllBytesAsync(file,ct);
+            Need(reference.Matches(bytes),"PRACTICE_IMPORT_ASSET_DIGEST");
+            Need(await store.PutVerifiedAsync(reference,bytes,ct)==PracticeAssetWrite.Verified,"PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeAssets"(workspace_id,id,sha256,media_type,size_bytes)
+                VALUES({workspace},{asset.Id},{asset.Sha256},{asset.MediaType},{asset.Bytes})
+                """,ct);
+        }
+        var pins=new Dictionary<string,PracticeTaskPin>(StringComparer.Ordinal);
+        foreach(var task in m.Tasks)
+        {
+            var id=StableId(workspace,provider,"task",task.SourceId);
+            var digest=PracticeEndpoints.Digest(Encode(task));
+            var previous=await db.Database.SqlQuery<PracticeImportRevision>($"""
+                SELECT t.id AS "Id",r.revision AS "Revision",r.content_digest AS "Digest" FROM platform."PracticeTasks" t
+                JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                WHERE t.workspace_id={workspace} AND t.provider={provider} AND t.source_id={task.SourceId}
+                """).SingleOrDefaultAsync(ct);
+            if(previous is not null)
+            {
+                Need(previous.Id==id,"PRACTICE_IMPORT_ID_CONFLICT");
+                if(previous.Digest==digest) {pins.Add(task.SourceId,new(id,previous.Revision));continue;}
+            }
+            var revision=checked((previous?.Revision??0)+1);
+            if(previous is null)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision)
+                    VALUES({workspace},{id},{provider},{task.SourceId},{revision})
+                    """,ct);
+            var statement=Encode(task.Statement);var choices=task.Answer.Choices is null?"null":Encode(task.Answer.Choices);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,
+                    family_id,difficulty,stimulus_id,stimulus_position,statement,answer_kind,choices,content_digest)
+                VALUES({workspace},{id},{revision},{task.SourceUrl},{task.Exam},{task.Subject},{task.Number},{task.Topic},{task.Subtopic},
+                    {task.FamilyId},{task.Difficulty},{task.StimulusId},{task.Position},CAST({statement} AS jsonb),{task.Answer.Kind},
+                    NULLIF(CAST({choices} AS jsonb),'null'::jsonb),{digest})
+                """,ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions)
+                VALUES({workspace},{id},{revision},CAST({Encode(task.Answer)} AS jsonb),CAST({Encode(task.Solutions)} AS jsonb))
+                """,ct);
+            foreach(var c in (task.Classifications??[]).Append(new(task.Exam,task.Subject,task.Number,task.Topic,task.Subtopic)).Distinct())
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeTaskClassifications"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic)
+                    VALUES({workspace},{id},{revision},{c.Exam},{c.Subject},{c.Number},{c.Topic},{c.Subtopic})
+                    """,ct);
+            foreach(var bank in task.Memberships)
+            {
+                await Bank(db,workspace,bank.BankId,bank.Title,ct);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeTaskBanks"(workspace_id,task_id,revision,bank_id,source_ref,year)
+                    VALUES({workspace},{id},{revision},{bank.BankId},{bank.SourceRef??""},{bank.Year})
+                    """,ct);
+            }
+            foreach(var asset in References(task))
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeTaskAssets"(workspace_id,task_id,revision,asset_id)
+                    VALUES({workspace},{id},{revision},{asset})
+                    """,ct);
+            if(previous is not null)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE platform."PracticeTasks" SET latest_revision={revision} WHERE workspace_id={workspace} AND id={id}
+                    """,ct);
+            pins.Add(task.SourceId,new(id,revision));
+        }
+        async Task<PracticeTaskPin> Pin(string sourceId)
+        {
+            if(pins.TryGetValue(sourceId,out var p))return p;
+            var stored=await db.Database.SqlQuery<PracticeTaskPin>($"""
+                SELECT id AS "Id",latest_revision AS "Revision" FROM platform."PracticeTasks" WHERE workspace_id={workspace}
+                    AND provider={provider} AND source_id={sourceId}
+                """).SingleOrDefaultAsync(ct);
+            Need(stored is not null,"PRACTICE_IMPORT_MISSING_TASK_REFERENCE");
+            return stored!;
+        }
+        foreach(var v in m.Variants)
+        {
+            var id=StableId(workspace,provider,"variant",v.SourceId);
+            var taskPins=new List<PracticeTaskPin>();
+            foreach(var source in v.TaskSourceIds)taskPins.Add(await Pin(source));
+            var digest=PracticeEndpoints.Digest(Encode(new{variant=v,tasks=taskPins}));
+            var prior=await db.Database.SqlQuery<PracticeImportedMetadata>($"""
+                SELECT id AS "Id",request_digest AS "Digest" FROM platform."PracticeVariants" WHERE workspace_id={workspace}
+                  AND provider={provider} AND source_id={v.SourceId}
+                """).SingleOrDefaultAsync(ct);
+            if(prior is not null){Need(prior.Id==id&&prior.Digest==digest,"PRACTICE_IMPORT_VARIANT_CONFLICT");continue;}
+            if(!string.IsNullOrEmpty(v.BankId))await Bank(db,workspace,v.BankId,null,ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeVariants"(workspace_id,id,provider,source_id,title,exam,subject,bank_id,year,
+                    difficulty,minutes,request_digest,created_at,source_url,collection_id,collection_title)
+                VALUES({workspace},{id},{provider},{v.SourceId},{v.Title},{v.Exam},{v.Subject},{v.BankId},{v.Year},
+                    {v.Difficulty},{v.Minutes},{digest},{DateTimeOffset.UtcNow},{v.SourceUrl},{v.CollectionId},{v.CollectionTitle})
+                """,ct);
+            for(var i=0;i<taskPins.Count;i++)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeVariantTasks"(workspace_id,variant_id,position,task_id,revision)
+                    VALUES({workspace},{id},{i+1},{taskPins[i].Id},{taskPins[i].Revision})
+                    """,ct);
+        }
+        foreach(var skill in m.Skills)
+        {
+            var id=StableId(workspace,provider,"skill",skill.SourceId);
+            var taskPins=new List<PracticeTaskPin>();
+            foreach(var source in skill.TaskSourceIds)taskPins.Add(await Pin(source));
+            var digest=PracticeEndpoints.Digest(Encode(new{skill,tasks=taskPins}));
+            var prior=await db.Database.SqlQuery<PracticeImportedMetadata>($"""
+                SELECT id AS "Id",content_digest AS "Digest" FROM platform."PracticeSkills" WHERE workspace_id={workspace}
+                    AND provider={provider} AND source_id={skill.SourceId}
+                """).SingleOrDefaultAsync(ct);
+            if(prior is not null){Need(prior.Id==id&&prior.Digest==digest,"PRACTICE_IMPORT_SKILL_CONFLICT");continue;}
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeSkills"(workspace_id,id,provider,source_id,title,exam,subject,category,theory,content_digest,source_url,trainer_ref)
+                VALUES({workspace},{id},{provider},{skill.SourceId},{skill.Title},{skill.Exam},{skill.Subject},{skill.Category},
+                    CAST({Encode(skill.Theory)} AS jsonb),{digest},{skill.SourceUrl},{skill.TrainerRef})
+                """,ct);
+            for(var i=0;i<taskPins.Count;i++)
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeSkillTasks"(workspace_id,skill_id,position,task_id,revision)
+                    VALUES({workspace},{id},{i+1},{taskPins[i].Id},{taskPins[i].Revision})
+                    """,ct);
+            foreach(var asset in References(skill))
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeSkillAssets"(workspace_id,skill_id,asset_id) VALUES({workspace},{id},{asset})
+                    """,ct);
+        }
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at)
+            VALUES({workspace},{provider},{snapshot},{loaded.Digest},{DateTimeOffset.UtcNow})
+            """,ct);
+        await tx.CommitAsync(ct);
+        return loaded.Summary;
+    }
+
+    internal static async Task RunOperatorAsync(string[] args)
+    {
+        var plan=args[0]==PlanCommand;
+        Need(plan?args.Length==2:args.Length==4&&args[0]==ApplyCommand,"PRACTICE_IMPORT_COMMAND_REJECTED");
+        using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(90));
+        var ct=timeout.Token;
+        var loaded=await LoadAsync(args[1],ct);
+        if(plan){WriteSummary("PRACTICE_IMPORT_PLAN",loaded.Summary);return;}
+        Need(Guid.TryParseExact(args[2],"D",out var workspace)&&workspace!=Guid.Empty,"PRACTICE_IMPORT_COMMAND_REJECTED");
+        Need(long.TryParse(args[3],out var budget)&&budget is >=0 and <=1024L*1024*1024,"PRACTICE_IMPORT_COMMAND_REJECTED");
+        // This is an explicit primary-site operator command, never startup or HTTP.
+        // Confirm capacity externally and pass the actual approved maximum new bytes.
+        var builder=WebApplication.CreateBuilder([]);
+        Need(builder.Environment.IsProduction()&&builder.Configuration["BoardPrototype:HostedOrigin"]=="https://arthur200014-testing-hosting-8c4e.twc1.net"&&
+            string.IsNullOrEmpty(builder.Configuration["StagingPilotGate:Origin"])&&
+            Guid.TryParseExact(builder.Configuration["Sa09MaterialProducer:WorkspaceId"],"D",out var configured)&&configured==workspace,
+            "PRACTICE_IMPORT_PRIMARY_BINDING_REJECTED");
+        var connection=StartupConfiguration.GetConnectionString(builder.Configuration);
+        builder.Services.AddDbContext<PlatformDbContext>((_,options)=>options.UseNpgsql(connection,
+            postgres=>postgres.MigrationsHistoryTable("__EFMigrationsHistory","public")));
+        builder.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
+        Sa09PrimaryMaterialStore.Register(builder);
+        await using var app=builder.Build();
+        await using var scope=app.Services.CreateAsyncScope();
+        var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Need((await db.Database.GetAppliedMigrationsAsync(ct)).Contains("20261227000000_PracticeCatalog"),
+            "PRACTICE_IMPORT_MIGRATION_REQUIRED");
+        var store=scope.ServiceProvider.GetRequiredService<IPracticeAssetStore>();
+        WriteSummary("PRACTICE_IMPORT_COMMITTED",await ApplyAsync(db,store,workspace,loaded,budget,ct));
+    }
+    private static void WriteSummary(string status,PracticeImportResult result)=>Console.WriteLine(FormattableString.Invariant(
+        $"{status} tasks={result.Tasks} variants={result.Variants} skills={result.Skills} assets={result.Assets} bytes={result.AssetBytes} quarantine={result.Quarantined} manual={result.Manual} without_solutions={result.WithoutSolutions} already_committed={result.AlreadyCommitted}"));
+}

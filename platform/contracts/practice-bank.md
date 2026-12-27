@@ -1,0 +1,74 @@
+# Practice catalog: operator and client contract
+
+This is a workspace-private catalog used by authenticated teacher and student
+cabinets. It does not write official grades or assignments. It is not a new
+service, public asset host, bucket, or database.
+
+The conversion package is external to Git. Publish reviewed, authorized
+content only, via an immutable version-1 JSON manifest and its relative
+PNG/JPEG files; no HTML, scripts, credentials or remote source URL fetching.
+The operator validates assets (SHA-256, type, length, safe file paths), all
+references and identifiers. Unsupported/unreviewed records stay quarantined.
+Quarantine counts are not imported as tasks.
+
+For a PDF lacking upstream item identity, a reviewed occurrence may use an
+explicit internal `pdf:<sha256>:<ordinal>` identifier with the actual catalog
+URL; it is **not** a source-site task identifier or cross-file deduplication
+key. The sentinel bank ID `bank-not-verified` must be the only membership,
+with title «Банк не установлен (PDF)», exact source URL and no year. Never
+infer actual bank membership or difficulty. Machine-verified records carry
+the PDF hash, ordinal, distinct extractor/verifier, exact canonical input
+record digest, actual private verification-report digest, and six completed
+checks (statement, solution, answer, math, figures, reading order).
+The operator must retain and independently verify the report bytes before
+conversion. The converter and importer enforce evidence shape and binding,
+not mathematical correctness; unresolved records remain quarantined.
+
+
+* `dotnet Platform.Api.dll --practice-import-plan /private/package/manifest.json`
+  validates and summarizes locally; never connects to DB/S3.
+* Apply is an explicit primary-site operator operation after migration and
+  approval of available private-bucket capacity:
+  `dotnet Platform.Api.dll --practice-import-apply /private/package/manifest.json <workspace-guid> <max-asset-bytes>`.
+  It fails closed unless environment, primary origin, configured workspace,
+  migration and private storage match. Supply capacity from the actual
+  existing allocation, not an arbitrary number; this command creates no services.
+  Keep original manifest and files private for exact retry.
+* An exact snapshot retry is idempotent. A changed snapshot receives a new ID.
+  Stable workspace/provider/source identifiers remain unchanged; changed tasks
+  get immutable new revisions. Imported variants and skills preserve the
+  original pinned task revisions; conflicts with already-imported variants or
+  skills are rejected rather than silently overwrite historical content.
+* S3 private asset keys are derived exclusively from workspace and SHA-256, not
+  supplied paths. Assets are validated/verified before DB commit. Failure can
+  leave unreachable immutable S3 content, which exact retry can verify and
+  claim; no blind deletion/overwrite is performed.
+
+All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
+
+- `GET catalog`: tracks, banks, taxonomy, difficulties, variant collections,
+  skill categories. Counts refer to distinct current tasks.
+- `GET tasks`: exam, subject, number, topic, subtopic, bankId, difficulty,
+  search, offset, limit. `GET tasks/{id}?revision=` loads a pinned
+  task revision. Ordinary task views expose no solutions or accepted answers.
+- `GET tasks/{id}/solution?revision=` explicitly reveals the solution/answer.
+  `POST tasks/{id}/check` with {revision,answer} checks exact/choice strings;
+  manual work receives no automatic score. This is self-practice, not
+  high-stakes exam security.
+- `GET tasks/{id}/assets/{sha256}?revision=`, and
+  `GET skills/{id}/assets/{sha256}`: private same-workspace image access by
+  relational reference; authorization rechecked after storage read.
+- `GET variants`: exam, subject, bankId, collectionId, difficulty, search,
+  offset, limit; imported variants plus actor-owned variants only.
+  `GET variants/{id}`: ordered revision pins.
+  `POST variants`: client-supplied UUID id, title, exam, subject,
+  optional bankId/difficulty/minutes, selections [{number,topic?,subtopic?,count}].
+  Distinct tasks, exact quota or conflict, max 50 generated tasks, immutable
+  pinned order, exact-request retry.
+- `GET skills`: exam, subject, category, search, offset, limit;
+  `GET skills/{id}`: theory blocks and pinned tasks. Trainer references
+  preserve provenance, not executable third-party content.
+
+Manifest/source package is produced separately by the converter. A lack of
+reviewed input yields an honestly empty catalog; no synthetic content is
+published to the working site.

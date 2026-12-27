@@ -4,8 +4,8 @@ import {makeIntegrationFixture} from './react-integration-fixture.mjs';
 
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const fixture=await makeIntegrationFixture(),manifest=fixture.manifest;
-assert.equal(manifest.schema,3);
-assert.equal(manifest.files.length,25);
+assert.equal(manifest.schema,4);
+assert.equal(manifest.files.length,27);
 for(const role of ['teacher','student']){
  const row=manifest.files.find(row=>row.fileName===manifest.roles[role].studio);
  assert.match(row.fileName,new RegExp('^'+role+'-studio-[A-Za-z0-9_-]{8}\\.mjs$'));

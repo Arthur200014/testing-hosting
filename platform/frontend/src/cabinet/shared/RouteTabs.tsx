@@ -1,11 +1,11 @@
-import {useState,type KeyboardEvent,type ReactNode} from 'react';
+import {useState,type CSSProperties,type KeyboardEvent,type ReactNode} from 'react';
 
 type Tab<K extends string>={id:K;label:string;icon?:ReactNode};
 const tabId=(prefix:string,id:string)=>prefix+'-tab-'+id;
 const panelId=(prefix:string,id:string)=>prefix+'-panel-'+id;
 
 /** Manual-activation APG tabs. Moving focus never starts an async route read. */
-export function RouteTabs<K extends string>({prefix,tabs,active,select,label,className}:{prefix:string;tabs:readonly Tab<K>[];active:K;select:(id:K)=>void;label:string;className?:string}){
+export function RouteTabs<K extends string>({prefix,tabs,active,select,label,className,style,buttonStyle}:{prefix:string;tabs:readonly Tab<K>[];active:K;select:(id:K)=>void;label:string;className?:string;style?:CSSProperties;buttonStyle?:(active:boolean)=>CSSProperties}){
  const [focused,setFocused]=useState<K|null>(null);
  const stop=focused&&tabs.some(t=>t.id===focused)?focused:active;
  function move(e:KeyboardEvent<HTMLButtonElement>,index:number){
@@ -15,8 +15,8 @@ export function RouteTabs<K extends string>({prefix,tabs,active,select,label,cla
   e.preventDefault();
   e.currentTarget.ownerDocument.getElementById(tabId(prefix,tabs[next].id))?.focus();
  }
- return <div className={className} role="tablist" aria-label={label} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(null);}}>{tabs.map((tab,i)=><button key={tab.id} type="button" role="tab"
-  id={tabId(prefix,tab.id)} aria-controls={panelId(prefix,tab.id)} aria-selected={tab.id===active} tabIndex={tab.id===stop?0:-1}
+ return <div className={className} style={style} role="tablist" aria-label={label} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(null);}}>{tabs.map((tab,i)=><button key={tab.id} type="button" role="tab"
+  style={buttonStyle?.(tab.id===active)} id={tabId(prefix,tab.id)} aria-controls={panelId(prefix,tab.id)} aria-selected={tab.id===active} tabIndex={tab.id===stop?0:-1}
   onFocus={()=>setFocused(tab.id)} onKeyDown={e=>move(e,i)} onClick={()=>{if(tab.id!==active)select(tab.id);}}>{tab.icon}<span>{tab.label}</span></button>)}</div>;
 }
 

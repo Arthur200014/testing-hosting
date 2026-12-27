@@ -1,3 +1,4 @@
+import type {AssetRef} from '../shared/practice/practice-api';
 import {localZone} from '../shared/local-time';
 import type {HomeworkAttachmentTransport} from '../shared/homework/attachments';
 import type {StudioMediaType} from '../shared/studio/document';
@@ -14,6 +15,7 @@ export type StudentSessionAdapter=Readonly<{
  subscribe:(listener:()=>void)=>()=>void;
  request:(path:string,body?:unknown,options?:{signal?:AbortSignal})=>Promise<unknown>;
  homeworkAttachments?:HomeworkAttachmentTransport;
+ readPracticeAsset?:(asset:AssetRef,signal:AbortSignal)=>Promise<Blob>;
  readStudioMedia?:(assignmentId:string,blockId:string,type:StudioMediaType,signal:AbortSignal)=>Promise<Blob>;
 }>;
 export type LegacyIntent=Readonly<{kind:'invite'|'representative'|'board'|'live'|'interactive'|'unported-route';routeId?:string;hash?:string}>;

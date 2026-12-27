@@ -1,0 +1,228 @@
+"""Synthetic fixture-only unit tests. No provider content/credentials/network."""
+from __future__ import annotations
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import convert
+import inspect_pdf
+
+
+def fixture_task(sid="example:alpha"):
+    return {
+        "sourceId": sid, "sourceUrl": "https://example.invalid/tasks/alpha",
+        "exam": "ЕГЭ", "subject": "Математика", "number": 6,
+        "topic": "Уравнения", "subtopic": "Синтетический пример", "difficulty": "1",
+        "familyId": "example-family", "memberships": [{"bankId":"synthetic","title":"Тестовый банк","year":2027}],
+        "statement":[{"type":"text","text":"Решите уравнение "},
+                     {"type":"math","latex":"x+11=17","display":False}],
+        "answer":{"kind":"exact","accepted":["6"]},
+        "solutions":[{"title":"Основное решение","blocks":[{"type":"math","latex":"x=17-11=6","display":True}]}],
+        "reviewStatus":"human-reviewed",
+    }
+
+
+def fixture(tasks=None):
+    return {"schemaVersion":1,"source":{"provider":"synthetic-provider","snapshotId":"synthetic-1"},
+            "tasks":tasks if tasks is not None else [fixture_task()],
+            "variants":[],"skills":[],"assetMap":{}}
+
+
+class ConverterTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.base=Path(self.temp.name)
+        self.assets=self.base/"input-assets"
+        self.assets.mkdir()
+        self.output=self.base/"normalized"
+        self.output.mkdir()
+    def tearDown(self):
+        self.temp.cleanup()
+    def cf(self, data):
+        return convert.convert(data,self.assets,self.output)
+    def write_png(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow required for raster fixture")
+        path=self.assets/"synthetic.png"
+        img=Image.new("RGB",(25,20),(255,255,255)); img.putpixel((3,4),(40,90,120)); img.save(path)
+        data=path.read_bytes()
+        return {"file":"synthetic.png","mediaType":"image/png","sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)}
+    def pdf_fixture(self):
+        t=fixture_task('pdf:'+'a'*64+':1')
+        t['sourceUrl']='https://example.invalid/tasks/catalog'
+        t['memberships']=[{'bankId':'bank-not-verified','title':'Банк не установлен (PDF)','sourceRef':t['sourceUrl']}]
+        t.pop('familyId',None); t.pop('difficulty',None)
+        t['reviewStatus']='machine-verified'
+        t['reviewEvidence']={'pdfSha256':'a'*64,'ordinal':1,'extractor':'extractor-a','verifier':'verifier-b','recordSha256':convert.sha(convert.canonical({k:v for k,v in t.items() if k not in {'reviewStatus','reviewEvidence'}})),'verificationReportSha256':'b'*64,'checks':{k:True for k in convert.VERIFY_FIELDS}}
+        return t
+    def test_pdf_machine_provenance(self):
+        out=self.cf(fixture([self.pdf_fixture()]));self.assertEqual(out['counts']['acceptedTasks'],1)
+        self.assertEqual(out['tasks'][0]['pdfEvidence']['reviewStatus'],'machine-verified')
+        self.assertEqual(out['tasks'][0]['memberships'][0]['bankId'],'bank-not-verified')
+    def test_pdf_machine_requires_independent_review(self):
+        for mode in ('missing','same','changed','wrong-pdf','incomplete','false-bank','wrong-url'):
+            with self.subTest(mode=mode):
+                t=self.pdf_fixture()
+                if mode=='missing':del t['reviewEvidence']
+                elif mode=='same':t['reviewEvidence']['verifier']='extractor-a'
+                elif mode=='changed':t['answer']['accepted']=['7']
+                elif mode=='wrong-pdf':t['reviewEvidence']['pdfSha256']='c'*64
+                elif mode=='incomplete':t['reviewEvidence']['checks']['figures']=False
+                elif mode=='false-bank':t['memberships'][0]['title']='ФИПИ'
+                else:t['sourceUrl']='https://example.invalid/task/guessed'
+                self.assertEqual(self.cf(fixture([t]))['tasks'],[])
+    def test_exact_record(self):
+        result=self.cf(fixture())
+        self.assertEqual(result["counts"]["acceptedTasks"],1)
+        self.assertEqual(result["tasks"][0]["answer"],{"kind":"exact","accepted":["6"]})
+        self.assertEqual(result["tasks"][0]["sourceId"],"example:alpha")
+        self.assertNotIn("reviewStatus",result["tasks"][0])
+    def test_missing_review_fails_closed(self):
+        t=fixture_task();del t["reviewStatus"]
+        out=self.cf(fixture([t]))
+        self.assertEqual(out["tasks"],[]); self.assertEqual(out["quarantine"][0]["reason"],"REVIEW_REQUIRED")
+    def test_multiple_bank_memberships_no_duplicate(self):
+        t=fixture_task(); u=copy.deepcopy(t)
+        u["memberships"]=[{"bankId":"synthetic-second","year":2026}]
+        u["sourceUrl"]="https://example.invalid/tasks/alternate"
+        out=self.cf(fixture([t,u]))
+        self.assertEqual(len(out["tasks"]),1)
+        memberships=out["tasks"][0]["memberships"]
+        self.assertEqual({m["bankId"] for m in memberships},{"synthetic","synthetic-second"})
+        self.assertEqual({m["sourceRef"] for m in memberships},{t["sourceUrl"],u["sourceUrl"]})
+    def test_same_id_multiple_subtopics_preserved(self):
+        t=fixture_task();u=copy.deepcopy(t)
+        u["subtopic"]="Second topic"
+        out=self.cf(fixture([t,u]))
+        self.assertEqual(len(out["tasks"]),1)
+        self.assertEqual({c["subtopic"] for c in out["tasks"][0]["classifications"]},{t["subtopic"],u["subtopic"]})
+    def test_differing_content_same_id_quarantines_all(self):
+        t=fixture_task();u=copy.deepcopy(t);u["answer"]["accepted"]=["7"]
+        out=self.cf(fixture([t,u]))
+        self.assertEqual(len(out["tasks"]),0); self.assertEqual(len(out["quarantine"]),2)
+    def test_bad_duplicate_quarantines_valid_duplicate_too(self):
+        t=fixture_task();u=copy.deepcopy(t);del u["solutions"]
+        out=self.cf(fixture([t,u]))
+        self.assertEqual(out["counts"]["acceptedTasks"],0)
+        self.assertEqual({e["reason"] for e in out["quarantine"]},{"SOLUTION_MISSING_OR_AMBIGUOUS","SOURCE_ID_CONFLICT"})
+    def test_formula_semantic_annotation_not_duplicate_html(self):
+        data=fixture();t=data["tasks"][0]
+        t["statement"]=r'<p class="source" style="color:red">Найдите <span class="katex"><span class="katex-mathml"><math><semantics><annotation encoding="application/x-tex">\frac{3}{2}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">32</span></span>.</p><script>window.evil=1</script>'
+        out=self.cf(data)
+        self.assertEqual(out["tasks"][0]["statement"],[
+            {"type":"text","text":"Найдите "},{"type":"math","latex":r"\frac{3}{2}","display":False},{"type":"text","text":"."}])
+    def test_math_display(self):
+        t=fixture_task()
+        t["statement"]=r'<div class="katex-display"><span class="katex"><math><annotation encoding="application/x-tex">\sqrt{7}</annotation></math></span></div>'
+        out=self.cf(fixture([t]))
+        self.assertTrue(out["tasks"][0]["statement"][0]["display"])
+    def test_math_missing_annotation_is_quarantined(self):
+        t=fixture_task();t["statement"]='<span class="katex"><span class="katex-html" aria-hidden="true">2 3</span></span>'
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"MATH_SOURCE_MISSING_OR_AMBIGUOUS")
+    def test_math_ambiguous_annotation_is_quarantined(self):
+        t=fixture_task();t["statement"]='<math><annotation encoding="application/x-tex">x</annotation><annotation encoding="application/x-tex">y</annotation></math>'
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"MATH_SOURCE_MISSING_OR_AMBIGUOUS")
+    def test_untrusted_tex_is_quarantined(self):
+        t=fixture_task();t["statement"]=[{"type":"math","latex":r"\href{https://example.invalid}{x}"}]
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"UNSAFE_LATEX")
+    def test_formula_unbalanced_is_quarantined(self):
+        t=fixture_task();t["statement"]=[{"type":"math","latex":r"\frac{3}{2"}]
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"INVALID_LATEX")
+    def test_table_not_flattened(self):
+        t=fixture_task();t["statement"]="<table><tr><td>12</td></tr></table>"
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"UNSUPPORTED_SEMANTIC_ELEMENT_TABLE")
+    def test_raster_is_content_addressed_and_deduped(self):
+        data=fixture();s=self.write_png(); data["assetMap"]={"exact-source-1":s,"exact-source-2":s}
+        data["tasks"][0]["statement"].append({"type":"image","assetRef":"exact-source-1","alt":"Тестовая фигура"})
+        data["tasks"][0]["solutions"][0]["blocks"].append({"type":"image","assetRef":"exact-source-2"})
+        out=self.cf(data);self.assertEqual(out["counts"]["assets"],1)
+        a=out["assets"][0];self.assertEqual(a["id"],s["sha256"]);self.assertEqual(a["sha256"],s["sha256"])
+        self.assertEqual((self.output/a["file"]).read_bytes(),(self.assets/"synthetic.png").read_bytes())
+        self.assertEqual(out["tasks"][0]["statement"][2]["assetId"],a["id"])
+    def test_uncaptured_remote_image_never_requested(self):
+        t=fixture_task();t["statement"]='<p>Тест</p><img src="https://example.invalid/private.png">'
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"MISSING_ASSET")
+    def test_asset_path_escape_is_rejected(self):
+        data=fixture();data["assetMap"]={"escape":{"file":"../outside.png","mediaType":"image/png"}}
+        data["tasks"][0]["statement"].append({"type":"image","assetRef":"escape"})
+        out=self.cf(data);self.assertEqual(out["quarantine"][0]["reason"],"INVALID_ASSET_PATH")
+    def test_asset_hash_mismatch(self):
+        data=fixture();s=self.write_png();s["sha256"]="0"*64;data["assetMap"]={"a":s}
+        data["tasks"][0]["statement"].append({"type":"image","assetRef":"a"})
+        out=self.cf(data);self.assertEqual(out["quarantine"][0]["reason"],"ASSET_HASH_MISMATCH")
+    def test_asset_content_mismatch(self):
+        data=fixture();(self.assets/"bad.png").write_bytes(b"not an image")
+        data["assetMap"]={"a":{"file":"bad.png","mediaType":"image/png"}}
+        data["tasks"][0]["statement"].append({"type":"image","assetRef":"a"})
+        out=self.cf(data);self.assertEqual(out["quarantine"][0]["reason"],"INVALID_RASTER")
+    def test_manual_proof_no_guessed_answer(self):
+        t=fixture_task();t["answer"]={"kind":"manual"};out=self.cf(fixture([t]))
+        self.assertEqual(out["tasks"][0]["answer"],{"kind":"manual"})
+    def test_choice_acceptance_requires_choices(self):
+        t=fixture_task();t["answer"]={"kind":"choice","accepted":["6"],"choices":["5","7"]}
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"INVALID_ANSWER")
+    def test_variant_and_skill_reference_integrity(self):
+        data=fixture()
+        data["variants"]=[{"sourceId":"syn-var","sourceUrl":"https://example.invalid/variant/1","title":"Тест",
+                          "exam":"ЕГЭ","subject":"Математика","taskSourceIds":["example:alpha"]},
+                          {"sourceId":"bad-var","sourceUrl":"https://example.invalid/variant/2","title":"Тест",
+                          "exam":"ЕГЭ","subject":"Математика","taskSourceIds":["missing"]}]
+        data["skills"]=[{"sourceId":"syn-skill","sourceUrl":"https://example.invalid/skill/1","title":"Тест",
+                        "exam":"ЕГЭ","subject":"Математика","category":"Пример",
+                        "taskSourceIds":["example:alpha"],"theory":[{"type":"text","text":"Теория: тест."}]}]
+        out=self.cf(data)
+        self.assertEqual(len(out["variants"]),1);self.assertEqual(len(out["skills"]),1)
+        self.assertEqual(out["quarantine"][0]["reason"],"VARIANT_MISSING_TASKS")
+    def test_shared_stimulus_position_conflicts(self):
+        a,b=fixture_task("syn-a"),fixture_task("syn-b")
+        a.update(stimulusId="story",position=1);b.update(stimulusId="story",position=1)
+        out=self.cf(fixture([a,b]))
+        self.assertEqual(out["tasks"],[]);self.assertTrue(all(q["reason"]=="STIMULUS_POSITION_CONFLICT" for q in out["quarantine"]))
+    def test_shared_stimulus_position_preserved(self):
+        a,b=fixture_task("syn-a"),fixture_task("syn-b")
+        a.update(stimulusId="story",position=1);b.update(stimulusId="story",position=2)
+        out=self.cf(fixture([a,b]))
+        self.assertEqual([x["position"] for x in out["tasks"]],[1,2])
+    def test_atomic_no_replace(self):
+        source=self.base/"source.json";source.write_text(json.dumps(fixture()),encoding="utf-8")
+        dest=self.base/"fresh"
+        counts=convert.write_package(source,self.assets,dest)
+        self.assertEqual(counts["acceptedTasks"],1)
+        previous=(dest/"manifest.json").read_bytes()
+        with self.assertRaises(convert.Rejected): convert.write_package(source,self.assets,dest)
+        self.assertEqual((dest/"manifest.json").read_bytes(),previous)
+    def test_duplicate_json_keys_rejected(self):
+        source=self.base/"source.json";source.write_text('{"schemaVersion":1,"schemaVersion":2}',encoding="utf-8")
+        with self.assertRaises(convert.Rejected): convert.read_export(source)
+    def test_source_url_secrets_rejected(self):
+        t=fixture_task();t["sourceUrl"]="https://example.invalid/task?a=2&token=secret"
+        out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"INVALID_SOURCE_URL")
+    def test_classification_aliases_preserved(self):
+        a,b=fixture_task(),fixture_task()
+        a["classifications"]=[{"exam":"ЕГЭ","subject":"Математика","number":6,"topic":"A","subtopic":"B"}]
+        b["classifications"]=[{"exam":"ЕГЭ","subject":"Математика","number":7,"topic":"C","subtopic":"D"}]
+        out=self.cf(fixture([a,b]));self.assertEqual(len(out["tasks"]),1);self.assertEqual(len(out["tasks"][0]["classifications"]),2)
+
+
+class PdfProfileTests(unittest.TestCase):
+    def test_marker_profile_distinguishes_math_digits(self):
+        line={"text":"1","bbox":[55,110,62,124],"spans":[{"font":"CMUSerif-Roman","size":12}]}
+        self.assertEqual(inspect_pdf.marker(line,595),1)
+        line["spans"][0]["font"]="CMR12";self.assertIsNone(inspect_pdf.marker(line,595))
+    def test_marker_profile_requires_left_gutter(self):
+        line={"text":"1","bbox":[95,110,102,124],"spans":[{"font":"CMUSerif-Roman","size":12}]}
+        self.assertIsNone(inspect_pdf.marker(line,595))
+    def test_heading_profile(self):
+        line={"text":"Ответ: 23","bbox":[42,110,140,124],"spans":[{"font":"CMUSerif-Bold","size":12}]}
+        self.assertTrue(inspect_pdf.heading(line,595,"Ответ:"))
+        line["spans"][0]["font"]="CMUSerif-Roman";self.assertFalse(inspect_pdf.heading(line,595,"Ответ:"))
+
+
+if __name__ == "__main__":
+    unittest.main()

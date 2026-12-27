@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+import {createHash} from 'node:crypto';
+const root=dirname(fileURLToPath(import.meta.url));
+const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
+ export * from './src/cabinet/shared/practice/practice-api';
+ export * from './src/cabinet/shared/practice/math';
+`},write:false,bundle:true,format:'esm',platform:'node'});
+const {parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
+const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
+test('structured task and optional catalog provenance, no executable content admitted',()=>{
+ assert.equal(parseTask(task).statement[2].text,'\n');
+ assert.equal(parseTask({...task,statement:[{type:'text',text:'<img onerror=alert(1)>'}]}).statement[0].text,'<img onerror=alert(1)>');
+ assert.throws(()=>parseTask({...task,statement:[{type:'html',text:'<script>evil()</script>'}]}));
+ assert.throws(()=>parseTask({...task,statement:[{type:'image',assetId:'https://example.test/x.svg'}]}));
+ const catalog=parseCatalog({tracks:[{exam:'ЕГЭ',subject:'Математика'}],banks:[],topics:[],difficulties:['2'],variantCollections:[{exam:'ЕГЭ',subject:'Математика',bankId:null,collectionId:'collection-1',title:'Сборник',count:3}],skillCategories:[]});
+ assert.equal(catalog.variantCollections[0].collectionId,'collection-1');
+});
+test('native MathML parser preserves fractions, roots, scripts and systems, rejects unapproved TeX commands',()=>{
+ const expressions=[String.raw`\frac{x^2}{\sqrt{3}}\leq 1`,String.raw`\log_{2}(x-1)`,String.raw`\begin{cases}x+y=3\\x-y=1\end{cases}`,String.raw`\begin{aligned}x&=2\\y&=3\end{aligned}`];
+ for(const expr of expressions)assert.ok(parsePracticeMath(expr),expr);
+ assert.match(JSON.stringify(parsePracticeMath(expressions[0])),/mfrac/);
+ assert.match(JSON.stringify(parsePracticeMath(expressions[2])),/mtable/);
+ for(const expr of [String.raw`\href{https://evil.test}{click}`,String.raw`\begin{unknown}x\end{unknown}`,'{x^2'])assert.equal(parsePracticeMath(expr),null);
+});
+test('authorized path allowlist and explicit solution reads, no answer or ledger write on listing',async()=>{
+ assert.ok(isPracticeRead('practice/variants?collectionId=fixture'));
+ assert.ok(isPracticeRead('practice/tasks/'+id+'/solution?revision=1'));
+ assert.ok(isPracticeWrite('practice/tasks/'+id+'/check'));
+ for(const path of ['practice/tasks/../../grades','practice/tasks?bankId=1&bankId=2','practice/tasks?role=teacher','practice/variants?studentId=1','https://foreign.test/','practice/tasks/'+id+'/assets/'+hash])assert.equal(isPracticeRead(path),false,path);
+ assert.equal(isPracticeWrite('grades'),false);
+ assert.equal(practiceAssetPath({kind:'task',id,revision,assetId:hash}),'practice/tasks/'+id+'/assets/'+hash+'?revision=1');
+ const calls=[];const api=createPracticeApi({request:async(path,opts)=>{calls.push({path,body:opts.body});return path.startsWith('practice/tasks?')?{items:[task],total:1,offset:0,limit:10}:path.endsWith('/check')?{kind:'exact',correct:true}:task;},readAsset:()=>Promise.reject(Error())});
+ const signal=new AbortController().signal;
+ await api.tasks({offset:0,limit:10},signal);assert.equal(calls.length,1);assert.equal(calls[0].body,undefined);
+ await api.check({id,revision},'2',signal);assert.deepEqual(calls[1].body,{revision,answer:'2'});
+ await assert.rejects(api.task({id,revision:2},signal));
+});
+test('practice images require raster MIME, byte integrity and expected hash',async()=>{
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR5sAAAAASUVORK5CYII=','base64');
+ const digest=createHash('sha256').update(png).digest('hex'),signal=new AbortController().signal;
+ const response=type=>new Response(png,{headers:{'content-type':type}});
+ assert.equal((await readPracticeMediaResponse(response('image/png'),signal,digest)).size,png.length);
+ await assert.rejects(readPracticeMediaResponse(response('image/png'),signal,hash));
+ await assert.rejects(readPracticeMediaResponse(response('image/svg+xml'),signal,digest));
+});

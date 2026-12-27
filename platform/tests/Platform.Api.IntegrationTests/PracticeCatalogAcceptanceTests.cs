@@ -1,0 +1,156 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.StudentSessions;
+using TestingHosting.Platform.Students;
+using TestingHosting.Platform.Practice;
+using Microsoft.AspNetCore.Hosting;
+using System.Security.Cryptography;
+using Xunit;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed partial class TeacherSessionTests
+{
+    [PracticeQaLoopbackFact]
+    public async Task PracticeQaCatalogFiltersRevealConstructorOwnerIsolationAndOfficialLedger()
+    {
+        if (!PracticeQaLoopbackFactAttribute.IsAllowed()) throw new InvalidOperationException("Explicit disposable database required.");
+        var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
+        if (connection.Host != "127.0.0.1" || connection.Port != 15432 || connection.Database != "platform_tests" || connection.Username != "platform_tests")
+            throw new InvalidOperationException("QA runs on the explicit disposable practice database only.");
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(110));
+        var ct=lifetime.Token;
+        await ResetAsync(factory);
+        var north = await SeedAsync(factory,"qa-practice-north","qa-practice-north@example.invalid","owner");
+        var south = await SeedAsync(factory,"qa-practice-south","qa-practice-south@example.invalid","owner");
+        var studentOne=await SeedStudentAsync(factory,north.WorkspaceId,"Practice QA learner one",true);
+        var studentTwo=await SeedStudentAsync(factory,north.WorkspaceId,"Practice QA learner two",true);
+        const string slug="qa-practice-north", code1="PRACTICE-QA-ONE", code2="PRACTICE-QA-TWO";
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace(slug,out var normalWorkspace));
+            foreach(var pair in new[]{(studentOne,code1),(studentTwo,code2)}){
+                Assert.True(hasher.TryNormalizeCode(pair.Item2,out var normalized));
+                (await db.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==pair.Item1,ct)).CodeHash=hasher.Hash(normalWorkspace,normalized);
+            }
+            await db.SaveChangesAsync(ct);
+        }
+        var a=Guid.Parse("11111111-0000-4000-8000-000000000001");
+        var b=Guid.Parse("11111111-0000-4000-8000-000000000002");
+        var c=Guid.Parse("11111111-0000-4000-8000-000000000003");
+        var d=Guid.Parse("11111111-0000-4000-8000-000000000004");
+        var foreign=Guid.Parse("11111111-0000-4000-8000-000000000099");
+        var curated=Guid.Parse("22222222-0000-4000-8000-000000000001");
+        var skill=Guid.Parse("33333333-0000-4000-8000-000000000001");
+        var v=Guid.Parse("22222222-0000-4000-8000-000000000002");
+        const string secret="82419", sampleAnswer="7", subject="Профильная математика QA", exam="ЕГЭ";
+        var image=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDb8AAAAASUVORK5CYII=");
+        var digest=Convert.ToHexStringLower(SHA256.HashData(image));
+        var fixtureStore=new PracticeQaAssetFixture(north.WorkspaceId,digest,image);
+        await using(var conn=new NpgsqlConnection(connection.ConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var tx=await conn.BeginTransactionAsync(ct);
+            async Task Sql(string sql, params (string Name,object Value)[] args){await using var cmd=new NpgsqlCommand(sql,conn,tx);foreach(var arg in args)cmd.Parameters.AddWithValue(arg.Name,arg.Value);await cmd.ExecuteNonQueryAsync(ct);}
+            foreach(var workspace in new[]{north.WorkspaceId,south.WorkspaceId})foreach(var bank in new[]{("fixture-fipi","QA Банк ФИПИ"),("fixture-real","QA Экзамены")})
+                await Sql("""INSERT INTO platform."PracticeBanks" (workspace_id,bank_id,title) VALUES(@w,@b,@title)""",("w",workspace),("b",bank.Item1),("title",bank.Item2));
+            async Task AddTask(Guid workspace,Guid id,string src,string ex,string subj,int number,string topic,string subtopic,string difficulty,string text,string answer,string[] bankIds,string kind="exact",int latest=1){
+                await Sql("""INSERT INTO platform."PracticeTasks" (workspace_id,id,provider,source_id,latest_revision) VALUES(@w,@id,'qa',@src,@latest)""",("w",workspace),("id",id),("src",src),("latest",latest));
+                for(var rev=1;rev<=latest;rev++){
+                    var claim=rev==1?text:text+" (revision "+rev+")";
+                    var statement=JsonSerializer.Serialize(new[]{new{type="text",text=claim}});
+                    var answerJson=kind=="manual"?"{\"kind\":\"manual\"}":JsonSerializer.Serialize(new{kind,accepted=new[]{rev==1?answer:sampleAnswer}});
+                    var solutions=JsonSerializer.Serialize(new[]{new{title="QA solution",blocks=new[]{new{type="text",text="QA solution "+src}}}});
+                    await Sql("""INSERT INTO platform."PracticeTaskRevisions" (workspace_id,task_id,revision,exam,subject,number,topic,subtopic,difficulty,statement,answer_kind,content_digest) VALUES(@w,@id,@rev,@ex,@subj,@num,@topic,@subtopic,@diff,CAST(@stmt AS jsonb),@kind,@hash)""",("w",workspace),("id",id),("rev",rev),("ex",ex),("subj",subj),("num",number),("topic",topic),("subtopic",subtopic),("diff",difficulty),("stmt",statement),("kind",kind),("hash",new string((char)('0'+rev),64)));
+                    await Sql("""INSERT INTO platform."PracticeTaskAnswers" (workspace_id,task_id,revision,answer,solutions) VALUES(@w,@id,@r,CAST(@ans AS jsonb),CAST(@sol AS jsonb))""",("w",workspace),("id",id),("r",rev),("ans",answerJson),("sol",solutions));
+                    foreach(var bank in bankIds){await Sql("""INSERT INTO platform."PracticeTaskBanks" (workspace_id,task_id,revision,bank_id,source_ref,year) VALUES(@w,@id,@r,@bank,'QA sample 1',2026),(@w,@id,@r,@bank,'QA sample 2',2025)""",("w",workspace),("id",id),("r",rev),("bank",bank));}
+                }
+            }
+            await AddTask(north.WorkspaceId,a,"QA-A",exam,subject,15,"Неравенства","Логарифмы","Базовый","QA Course A",secret,["fixture-fipi","fixture-real"],latest:2);
+            await AddTask(north.WorkspaceId,b,"QA-B",exam,subject,15,"Неравенства","Логарифмы","Средний","QA Course B","8",["fixture-real"]);
+            await AddTask(north.WorkspaceId,c,"QA-C",exam,subject,15,"Неравенства","Показательные","Сложный","QA Course C","3",["fixture-fipi"]);
+            await AddTask(north.WorkspaceId,d,"QA-D","ОГЭ","Математика QA",8,"Числа","Вычисления","Базовый","QA manual","",["fixture-fipi"],kind:"manual");
+            await AddTask(south.WorkspaceId,a,"QA-A",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-SHARED-ID","555",["fixture-fipi"]);
+            await AddTask(south.WorkspaceId,foreign,"QA-foreign",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-ONLY","666",["fixture-fipi"]);
+            await Sql("""INSERT INTO platform."PracticeVariants" (workspace_id,id,provider,source_id,title,exam,subject,bank_id,year,difficulty,minutes,request_digest,created_at,collection_id,collection_title) VALUES(@w,@id,'qa','fixture-variant','QA Curated variant',@exam,@subject,'fixture-real',2026,'Средний',235,@hash,now(),'fixture-collection','QA Collection')""",("w",north.WorkspaceId),("id",curated),("exam",exam),("subject",subject),("hash",new string('a',64)));
+            await Sql("""INSERT INTO platform."PracticeVariantTasks" (workspace_id,variant_id,position,task_id,revision) VALUES(@w,@id,1,@b,1),(@w,@id,2,@a,1)""",("w",north.WorkspaceId),("id",curated),("b",b),("a",a));
+            await Sql("""INSERT INTO platform."PracticeSkills" (workspace_id,id,provider,source_id,title,exam,subject,category,theory,content_digest) VALUES(@w,@id,'qa','fixture-skill','QA Logarithm skill',@exam,@subject,'Алгебра','[{"type":"text","text":"QA Theory"}]'::jsonb,@hash)""",("w",north.WorkspaceId),("id",skill),("exam",exam),("subject",subject),("hash",new string('b',64)));
+            await Sql("""INSERT INTO platform."PracticeTaskClassifications"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic) VALUES(@w,@id,2,@exam,@subject,15,'Неравенства','Логарифмы'),(@w,@id,2,@exam,@subject,13,'Уравнения','Общий навык')""",("w",north.WorkspaceId),("id",a),("exam",exam),("subject",subject));
+            await Sql("""INSERT INTO platform."PracticeAssets"(workspace_id,id,sha256,media_type,size_bytes) VALUES(@w,@hash,@hash,'image/png',@size)""",("w",north.WorkspaceId),("hash",digest),("size",image.Length));
+            await Sql("""INSERT INTO platform."PracticeTaskAssets"(workspace_id,task_id,revision,asset_id) VALUES(@w,@id,1,@hash)""",("w",north.WorkspaceId),("id",b),("hash",digest));
+            await Sql("""INSERT INTO platform."PracticeSkillAssets"(workspace_id,skill_id,asset_id) VALUES(@w,@id,@hash)""",("w",north.WorkspaceId),("id",skill),("hash",digest));
+            await Sql("""INSERT INTO platform."PracticeSkillTasks" (workspace_id,skill_id,position,task_id,revision) VALUES(@w,@id,1,@a,1),(@w,@id,2,@b,1)""",("w",north.WorkspaceId),("id",skill),("a",a),("b",b));
+            await tx.CommitAsync(ct);
+        }
+        const string tbase="/api/v1/teacher/practice", sbase="/api/v1/student/practice";
+        using var host=factory.WithWebHostBuilder(builder=>builder.ConfigureServices(services=>services.AddSingleton<IPracticeAssetStore>(fixtureStore)));
+        using var teacher=host.CreateClient(); using var foreignTeacher=host.CreateClient(); using var learner=host.CreateClient(); using var learnerOther=host.CreateClient(); using var anonymous=host.CreateClient();
+        async Task Teach(HttpClient client,string slug,string email){using var reply=await LoginAsync(client,slug,email,Password);reply.EnsureSuccessStatusCode();var session=Assert.IsType<TeacherLoginResponse>(await reply.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct));client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",session.AccessToken);}
+        async Task Learn(HttpClient client,string code){using var reply=await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace=slug,code},ct);reply.EnsureSuccessStatusCode();var session=Assert.IsType<StudentSessionResponse>(await reply.Content.ReadFromJsonAsync<StudentSessionResponse>(ct));client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",session.AccessToken);}
+        await Teach(teacher,slug,"qa-practice-north@example.invalid");await Teach(foreignTeacher,"qa-practice-south","qa-practice-south@example.invalid");await Learn(learner,code1);await Learn(learnerOther,code2);
+        async Task<JsonElement> Get(HttpClient client,string path){using var r=await client.GetAsync(path,ct);if(!r.IsSuccessStatusCode)throw new Xunit.Sdk.XunitException($"GET {path} returned {r.StatusCode}: {await r.Content.ReadAsStringAsync(ct)}");return await r.Content.ReadFromJsonAsync<JsonElement>(ct);}
+        async Task<HttpStatusCode> Status(HttpClient client,string path){using var r=await client.GetAsync(path,ct);return r.StatusCode;}
+        void NoSecrets(JsonElement json){var raw=json.GetRawText();Assert.DoesNotContain(secret,raw,StringComparison.Ordinal);Assert.DoesNotContain("\"accepted\"",raw,StringComparison.OrdinalIgnoreCase);Assert.DoesNotContain("\"solutions\"",raw,StringComparison.OrdinalIgnoreCase);Assert.DoesNotContain("FOREIGN",raw,StringComparison.Ordinal);}
+        Guid[] TaskIds(JsonElement page)=>page.GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray();
+        string query="?exam="+Uri.EscapeDataString(exam)+"&subject="+Uri.EscapeDataString(subject)+"&number=15";
+        Assert.Equal(HttpStatusCode.Unauthorized,await Status(anonymous,tbase+"/catalog"));
+        Assert.Equal(HttpStatusCode.Unauthorized,await Status(anonymous,sbase+"/tasks/"+a+"/solution"));
+        Assert.Contains(await Status(learner,tbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
+        Assert.Contains(await Status(teacher,sbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
+        foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)}){
+            var catalog=await Get(client,path+"/catalog");NoSecrets(catalog);Assert.Equal(2,catalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,catalog.GetProperty("banks").GetArrayLength());
+            Assert.Equal(2,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==15&&t.GetProperty("subtopic").GetString()=="Логарифмы").GetProperty("count").GetInt32());
+            Assert.Equal(1,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==13).GetProperty("count").GetInt32());
+            var list=await Get(client,path+"/tasks"+query);NoSecrets(list);Assert.Equal(3,list.GetProperty("total").GetInt32());Assert.Equal(3,TaskIds(list).Distinct().Count());Assert.Contains(a,TaskIds(list));Assert.Contains(b,TaskIds(list));Assert.Contains(c,TaskIds(list));
+            var real=await Get(client,path+"/tasks"+query+"&bankId=fixture-real");Assert.Equal(2,real.GetProperty("total").GetInt32());Assert.Equal(2,TaskIds(real).Distinct().Count());
+            var filtered=await Get(client,path+"/tasks"+query+"&bankId=fixture-real&subtopic="+Uri.EscapeDataString("Логарифмы")+"&difficulty="+Uri.EscapeDataString("Средний"));Assert.Equal(b,Assert.Single(TaskIds(filtered)));
+            var p1=await Get(client,path+"/tasks"+query+"&limit=1&offset=0");var p2=await Get(client,path+"/tasks"+query+"&limit=1&offset=1");Assert.NotEqual(Assert.Single(TaskIds(p1)),Assert.Single(TaskIds(p2)));Assert.Equal(3,p1.GetProperty("total").GetInt32());
+            var classification=await Get(client,path+"/tasks?exam="+Uri.EscapeDataString(exam)+"&subject="+Uri.EscapeDataString(subject)+"&number=13");Assert.Equal(a,Assert.Single(TaskIds(classification)));
+            using(var bytes=await client.GetAsync(path+"/tasks/"+b+"/assets/"+digest+"?revision=1",ct)){bytes.EnsureSuccessStatusCode();Assert.Equal("image/png",bytes.Content.Headers.ContentType?.MediaType);Assert.Equal(image,await bytes.Content.ReadAsByteArrayAsync(ct));}
+            Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/tasks/"+a+"/assets/"+digest));
+            using(var bytes=await client.GetAsync(path+"/skills/"+skill+"/assets/"+digest,ct)){bytes.EnsureSuccessStatusCode();Assert.Equal(image,await bytes.Content.ReadAsByteArrayAsync(ct));}
+            var details=await Get(client,path+"/tasks/"+a);NoSecrets(details);Assert.Equal(2,details.GetProperty("revision").GetInt32());Assert.Equal(1,(await Get(client,path+"/tasks/"+a+"?revision=1")).GetProperty("revision").GetInt32());
+            var oldSolution=await Get(client,path+"/tasks/"+a+"/solution?revision=1");Assert.Contains(secret,oldSolution.GetRawText(),StringComparison.Ordinal);Assert.DoesNotContain(secret,(await Get(client,path+"/tasks/"+a+"/solution?revision=2")).GetRawText(),StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/tasks/"+foreign));
+            Assert.Equal("fixture-collection",catalog.GetProperty("variantCollections").EnumerateArray().Single().GetProperty("collectionId").GetString());Assert.Equal(1,(await Get(client,path+"/variants?collectionId=fixture-collection")).GetProperty("total").GetInt32());Assert.Equal(0,(await Get(client,path+"/variants?collectionId=other-collection")).GetProperty("total").GetInt32());var variant=await Get(client,path+"/variants/"+curated);NoSecrets(variant);var pins=variant.GetProperty("tasks").EnumerateArray().ToArray();Assert.Equal(2,pins.Length);Assert.Equal(b,pins[0].GetProperty("id").GetGuid());Assert.Equal(a,pins[1].GetProperty("id").GetGuid());Assert.Equal(1,pins[1].GetProperty("revision").GetInt32());
+            var skills=await Get(client,path+"/skills/"+skill);NoSecrets(skills);Assert.Equal(2,skills.GetProperty("tasks").GetArrayLength());Assert.Contains("QA Theory",skills.GetRawText());
+        }
+        var beforeReads=fixtureStore.Reads;
+        Assert.Equal(HttpStatusCode.NotFound,await Status(foreignTeacher,tbase+"/tasks/"+b+"/assets/"+digest));Assert.Equal(beforeReads,fixtureStore.Reads);
+        fixtureStore.Corrupt=true;Assert.Equal(HttpStatusCode.ServiceUnavailable,await Status(learner,sbase+"/tasks/"+b+"/assets/"+digest));fixtureStore.Corrupt=false;
+        Assert.Equal(HttpStatusCode.NotFound,await Status(foreignTeacher,tbase+"/variants/"+curated));Assert.Equal(HttpStatusCode.NotFound,await Status(foreignTeacher,tbase+"/skills/"+skill));Assert.Contains("FOREIGN-SHARED-ID",(await Get(foreignTeacher,tbase+"/tasks/"+a)).GetRawText());
+        foreach(var (id,revision,answer,expected) in new[]{(a,1,secret,(bool?)true),(a,2,secret,(bool?)false),(d,1,"free text",(bool?)null)}){
+            using var response=await learner.PostAsJsonAsync(sbase+"/tasks/"+id+"/check",new{revision,answer},ct);response.EnsureSuccessStatusCode();var result=await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+            var correct=result.GetProperty("correct");if(expected.HasValue)Assert.Equal(expected.Value,correct.GetBoolean());else Assert.Equal(JsonValueKind.Null,correct.ValueKind);
+            Assert.DoesNotContain(secret,result.GetRawText(),StringComparison.Ordinal);
+        }
+        var request=new{id=v,title="QA My practice",exam,subject,selections=new[]{new{number=15,topic="Неравенства",subtopic="Логарифмы",count=2}},bankId="fixture-real",minutes=45};
+        using(var response=await learner.PostAsJsonAsync(sbase+"/variants",request,ct)) {response.EnsureSuccessStatusCode();var result=await response.Content.ReadFromJsonAsync<JsonElement>(ct);NoSecrets(result);Assert.Equal(v,result.GetProperty("id").GetGuid());Assert.Equal(2,result.GetProperty("tasks").GetArrayLength());Assert.Equal(2,result.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).Distinct().Count());}
+        using(var response=await learner.PostAsJsonAsync(sbase+"/variants",request,ct))response.EnsureSuccessStatusCode();
+        using(var response=await learner.PostAsJsonAsync(sbase+"/variants",new{id=v,title="QA Changed title",exam,subject,selections=request.selections,bankId=request.bankId,minutes=45},ct))Assert.Equal(HttpStatusCode.Conflict,response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerOther,sbase+"/variants/"+v));Assert.Equal(HttpStatusCode.NotFound,await Status(teacher,tbase+"/variants/"+v));
+        var mine=await Get(learner,sbase+"/variants");Assert.Contains(v.ToString(),mine.GetRawText(),StringComparison.OrdinalIgnoreCase);Assert.DoesNotContain(v.ToString(),(await Get(learnerOther,sbase+"/variants")).GetRawText(),StringComparison.OrdinalIgnoreCase);
+        using(var response=await learner.PostAsJsonAsync(sbase+"/variants",new{id=Guid.NewGuid(),title="QA Impossible",exam,subject,selections=new[]{new{number=15,topic="Неравенства",subtopic="Логарифмы",count=300}},bankId="fixture-real"},ct))Assert.Contains(response.StatusCode,new[]{HttpStatusCode.BadRequest,HttpStatusCode.Conflict,HttpStatusCode.UnprocessableEntity});
+        // Overlapping broad and specific selections must find a feasible matching rather than depend on random order.
+        var overlapId=Guid.NewGuid();var overlap=new{id=overlapId,title="QA Overlap",exam,subject,selections=new[]{new{number=15,topic="Неравенства",subtopic=(string?)null,count=1},new{number=13,topic="Уравнения",subtopic=(string?)"Общий навык",count=1}},bankId="fixture-real"};
+        using(var response=await learner.PostAsJsonAsync(sbase+"/variants",overlap,ct)){response.EnsureSuccessStatusCode();var detail=await response.Content.ReadFromJsonAsync<JsonElement>(ct);var pins=detail.GetProperty("tasks").EnumerateArray().ToArray();Assert.Equal(b,pins[0].GetProperty("id").GetGuid());Assert.Equal(a,pins[1].GetProperty("id").GetGuid());}
+        await using(var scope=factory.Services.CreateAsyncScope()) {var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();Assert.Equal(0,await db.TestAttempts.CountAsync(ct));Assert.Equal(0,await db.NativeHomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkSubmissions.CountAsync(ct));Assert.Equal(0,await db.HistoricalTestResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockTaskResults.CountAsync(ct));}
+    }
+    private sealed class PracticeQaAssetFixture(Guid workspace,string digest,byte[] image):IPracticeAssetStore
+    {
+        public int Reads {get;private set;}
+        public bool Corrupt {get;set;}
+        public bool WritesTo(Guid workspaceId)=>false;
+        public Task<PracticeAssetWrite> PutVerifiedAsync(PracticeAssetRef reference,byte[] bytes,CancellationToken ct)=>throw new Xunit.Sdk.XunitException("Read-only QA asset fixture should not be written");
+        public Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct){Reads++;Assert.Equal(workspace,reference.WorkspaceId);Assert.Equal(digest,reference.Id);Assert.StartsWith("practice/v1/",reference.ObjectKey);return Task.FromResult<byte[]?>(Corrupt?new byte[image.Length]:image);}
+    }
+}
