@@ -132,6 +132,12 @@ async function tab(role){
    const bytes=assets.get(name);assert.ok(bytes,'only exact candidate manifest assets');
    return r.fulfill({status:200,body:bytes,contentType:mime[name.split('.').at(-1)],headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
   }
+  // Random-named local DB cannot enable the existing hosted SignalR contract
+  // (its guard requires exact platform_tests). For cabinet read-only metadata
+  // only, use the actual non-hosted IntegrationTests board API, not a mock.
+  if(local&&r.request().method()==='GET'&&/^\/board-pilot\/api\/v1\/(?:student|teacher)\/board-prototype\/(?:classes|boards)$/.test(u.pathname)){
+   return r.continue({url:api+u.pathname.slice('/board-pilot'.length)+u.search});
+  }
   if(local&&u.pathname.startsWith(canonical)){
    const name=u.pathname.slice(canonical.length);assert.match(name,/^[a-zA-Z0-9_-]+\.(?:mjs|css)$/);
    const bytes=await readFile(new URL('../'+name,import.meta.url));return r.fulfill({status:200,body:bytes,contentType:mime[name.split('.').at(-1)]});
@@ -261,11 +267,12 @@ try{
  await reviewCard.locator('button.tas-dz-card').click();
  const review=t.page.locator('[data-tas-structured-review]');await review.waitFor();
  await review.getByRole('navigation',{name:'Задания работы'}).getByRole('button',{name:/№ 6/}).click();
- const overlay=review.getByRole('img',{name:'Рукописное решение и замечания'});await overlay.scrollIntoViewIfNeeded();const tb=await overlay.boundingBox();assert.ok(tb);
+ const overlay=review.getByRole('application',{name:/^Рукописное решение и замечания/});await overlay.scrollIntoViewIfNeeded();const tb=await overlay.boundingBox();assert.ok(tb);
  await t.page.mouse.move(tb.x+tb.width*.18,tb.y+tb.height*.15);await t.page.mouse.down();await t.page.mouse.move(tb.x+tb.width*.62,tb.y+tb.height*.2,{steps:10});await t.page.mouse.up();
+ await overlay.focus();await overlay.press('Space');await overlay.press('ArrowRight');await overlay.press('ArrowDown');await overlay.press('Space');
  await review.getByLabel('Комментарий учителя').fill('QA annotation');
  await review.getByRole('button',{name:'Сохранить проверку'}).click();
- const annotated=await poll(()=>tWork(id),w=>w.items[0].result?.teacherDrawing?.strokes?.length>0,'teacher annotation');
+ const annotated=await poll(()=>tWork(id),w=>w.items[0].result?.teacherDrawing?.strokes?.length>=2,'pointer and keyboard teacher annotations');
  assert.deepEqual(annotated.items[0].draft.drawing,saved.items[0].draft.drawing,'teacher overlay must not replace student ink');
  await review.getByRole('navigation',{name:'Задания работы'}).getByRole('button',{name:/№ 8/}).click();
  await review.getByRole('button',{name:'Неверно',exact:true}).click();
