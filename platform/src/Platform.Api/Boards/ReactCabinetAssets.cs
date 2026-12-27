@@ -13,7 +13,7 @@ internal sealed class ReactCabinetAssets
     private const string Manifest = "react-cabinets.manifest.json";
     private const string Notice = "FONT_NOTICES.txt";
     private const int StudioCap = 240_000;
-    private const int PracticeCap = 100_000;
+    private const int PracticeCap = 140_000;
     private static readonly Regex StudioSuffix = new(@"\A[A-Za-z0-9_-]{8}\.mjs\z", RegexOptions.CultureInvariant);
     // Fixed official PDF.js 6.2.108 artifacts. No general extra module permission.
     private sealed record PinnedPdf(string Name, string Kind, string ContentType, int Bytes, string Sha256);

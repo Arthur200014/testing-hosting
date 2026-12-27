@@ -124,3 +124,20 @@ test('practice image queue stays below server concurrency, skips cancelled queue
  assert.deepEqual(await Promise.all(result),[true,true,false,false,true,true,true,true,true,true]);
  assert.deepEqual(started,[0,1,3,4,5,6,7,8,9]);assert.equal(maxActive,2);assert.equal(active,0);
 });
+test('source skill TeX supports semantic commands and rejects non-equivalent decorative overlays',()=>{
+ const expressions=[
+  [String.raw`a\geqslant 0,\ b\leqslant 2\Longleftrightarrow x\in\mathbb{R}`,['≥','≤','⇔']],
+  [String.raw`\boxed{x^2=1}\implies x=\pm1\quad\blacksquare`,['menclose','⇒','■']],
+  [String.raw`\deg P=2\quad\underbrace{q(x)}_{\text{частное}}`,['deg','munder','частное']],
+  [String.raw`\textcolor{red}{\cancel{x^2=4}}`,['menclose','updiagonalstrike']],
+  [String.raw`\left[\begin{array}{l}\begin{cases}x>0,\\x<2\end{cases}\\[5mm]\begin{cases}x<0,\\x>-2\end{cases}\end{array}\right.`,['mtable','stretchy']],
+  [String.raw`\mathrlap{\mkern1.5mu\color{#1EBE64}\underlinesegment{\phantom{f(x)}\mkern-3mu}}{f(x)}\cdot\colorbox{#FFE3A6}{$\color{#2B2B2B}(x+y)$}`,['munder','f','x','y']],
+ ];
+ for(const [expr,expected] of expressions){const tree=parsePracticeMath(expr);assert.ok(tree,expr);for(const token of expected)assert.ok(JSON.stringify(tree).includes(token),token);}
+ for(const expr of [
+  String.raw`\mathrlap{\mkern1.5mu\color{#1EBE64}\underbrace{\phantom{x}\mkern-3mu}}{y}`,
+  String.raw`\colorbox{url(evil)}{x}`,
+  String.raw`\textcolor{red}{\href{https://evil.test}{click}}`,
+  String.raw`\begin{array}{l}\begin{cases}x=1\end{array}\end{cases}`
+ ])assert.equal(parsePracticeMath(expr),null,expr);
+});

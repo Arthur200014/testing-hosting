@@ -13,7 +13,8 @@ export type Choice={id:string;label:string;latex?:string};
 export type Vertex='A'|'B'|'C'|'D'|'A1'|'B1'|'C1'|'D1';
 export const VERTICES:readonly Vertex[]=['A','B','C','D','A1','B1','C1','D1'];
 export const vertexLabel=(v:Vertex)=>v.endsWith('1')?v[0]+'₁':v;
-export type Figure={kind:'triangle';ab:string;ac:string;bc:string}|{kind:'cube';given:Vertex[];cut:Vertex[]};
+export type SectionPoint={id:string;label:string;xyz:[number,number,number];edge?:string};
+export type Figure={kind:'triangle';ab:string;ac:string;bc:string}|{kind:'cube';given:Vertex[];cut:Vertex[]}|{kind:'cutCube';points:SectionPoint[];given:string[];cut:string[];normal:[number,number,number];offset:number};
 export type TrainerQuestion={instruction:string;latex?:string;mode:'integer'|'one'|'many';choices?:Choice[];answer:number|string[];explanation:string;figure?:Figure};
 const mod=(n:number,b:number)=>((n%b)+b)%b;
 function random(seed:number){let s=(seed>>>0)||0x9e3779b9;return (a:number,b:number)=>{s^=s<<13;s^=s>>>17;s^=s<<5;return a+(s>>>0)%(b-a+1)}}

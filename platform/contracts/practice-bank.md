@@ -40,45 +40,19 @@ not mathematical correctness; unresolved records remain quarantined.
   plan and applies only the identical archive with a short-lived receipt
   bound to the workspace/member and manifest digest. Same-origin bearer and
   current owner authorization are rechecked. Limits: 8 MiB ZIP, 24 MiB
-  expanded, 512 entries, 1 MiB asset bytes per import, 32 MiB cumulative
-  unique practice asset bytes within the existing primary workspace allocation.
-  Plan includes current, new unique, projected and remaining cumulative bytes,
-  plus whether the package fits. This is read-only and advisory: apply atomically
-  rechecks the budget under the catalog lock before storage writes. Exact
-  committed retries remain valid even if the cumulative budget is exhausted. No external URL fetch, bucket
+  expanded, 512 entries, 1 MiB asset bytes per import, 4 MiB cumulative
+  practice asset bytes through this route. No external URL fetch, bucket
   creation, arbitrary tenant ID, or raw source uploads. Existing S3 capacity
   must be sufficient.
-* An individually reviewed occurrence from an authorized solution-variant PDF
-  may use the internal `pdf:<sha256>:<ordinal>` identifier with the exact source
-  `https://bank-zadach.ru/variant/<lowercase-uuid>/pdf/solutions`. It must be
-  machine-verified with matching PDF digest/ordinal, distinct extractor and verifier,
-  canonical record and actual verification report digests, and six true review gates.
-  No alternate hostname, port, userinfo, query, fragment, encoded path, arbitrary PDF
-  URL or human-only variant assertion is accepted. Catalog `/tasks/` rules are unchanged.
-  An exact machine-verified variant occurrence may have literal empty subtopic
-  when the source has none; number and topic remain required. Ordinary catalog
-  records still require a nonempty subtopic.
-  Variant occurrence provenance is not an upstream individual task ID or evidence of
-  bank membership; use unknown-bank attribution for non-catalog occurrences.
 * An exact snapshot retry is idempotent. A changed snapshot receives a new ID.
   Stable workspace/provider/source identifiers remain unchanged; changed tasks
   get immutable new revisions. Imported variants and skills preserve the
   original pinned task revisions; conflicts with already-imported variants or
   skills are rejected rather than silently overwrite historical content.
-* S3 private asset keys are derived exclusively from workspace and SHA-256 as
-  `primary/v1/{workspace:N}/practice/{sha256}`, a disjoint branch of the configured
-  private primary workspace prefix, not supplied paths. Assets are validated/verified before DB commit. Failure can
+* S3 private asset keys are derived exclusively from workspace and SHA-256, not
+  supplied paths. Assets are validated/verified before DB commit. Failure can
   leave unreachable immutable S3 content, which exact retry can verify and
   claim; no blind deletion/overwrite is performed.
-  A deployment changing the original, unaccepted `practice/v1/{workspace}/{sha256}`
-  namespace must first confirm that the target workspace has zero PracticeAssets
-  rows. If any prior asset metadata exists, stop and perform an explicit verified
-  migration; do not silently change historical storage bindings. A failed earlier
-  import may have left unreferenced immutable objects; do not delete them blindly.
-  The owner importer can classify a provider creation or verification failure as
-  WRITE_ACCESS_DENIED, SIGNATURE_REJECTED, READ_ACCESS_DENIED, TIMEOUT,
-  INTEGRITY or OTHER (prefix `PRACTICE_IMPORT_PRIVATE_STORE_`, HTTP 503).
-  No provider message, key, credential, bucket or request ID is returned.
 
 All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
 
@@ -88,13 +62,9 @@ All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
   search, offset, limit. `GET tasks/{id}?revision=` loads a pinned
   task revision. Ordinary task views expose no solutions or accepted answers.
 - `GET tasks/{id}/solution?revision=` explicitly reveals the solution/answer.
-  `POST tasks/{id}/check` with {revision,answer} checks exact/choice strings
-  (1000 UTF-16 code units). Exact ЕГЭ Russian language answers compare NFC
-  case-insensitively; interior spaces and spelling (including ё/е) stay distinct.
-  Other exact/choice checks retain case-sensitive comparison. Manual answers
-  allow 8000 code units and line breaks but receive no automatic score. The
-  bounded JSON body limit for this check alone is 64 KiB. No answer attempt or
-  grade is persisted. This is self-practice, not high-stakes exam security.
+  `POST tasks/{id}/check` with {revision,answer} checks exact/choice strings;
+  manual work receives no automatic score. This is self-practice, not
+  high-stakes exam security.
 - `GET tasks/{id}/assets/{sha256}?revision=`, and
   `GET skills/{id}/assets/{sha256}`: private same-workspace image access by
   relational reference; authorization rechecked after storage read.
@@ -103,11 +73,6 @@ All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
   `GET variants/{id}`: ordered revision pins.
   `POST variants`: client-supplied UUID id, title, exam, subject,
   optional bankId/difficulty/minutes, selections [{number,topic?,subtopic?,count}].
-  An unqualified ОГЭ Mathematics selection of exactly one task per number 1–5
-  is one practical block. All five pins come from one complete current stimulus
-  group scoped to one provider, after applying bank/difficulty filters in the workspace. A missing
-  eligible group returns `insufficient_stimulus_group` (409) before writing;
-  other selections and custom partial practice retain their existing behaviour.
   Distinct tasks, exact quota or conflict, max 50 generated tasks, immutable
   pinned order, exact-request retry.
 - `GET skills`: exam, subject, category, search, offset, limit;
@@ -118,8 +83,15 @@ Manifest/source package is produced separately by the converter. A lack of
 reviewed input yields an honestly empty catalog; no synthetic content is
 published to the working site.
 
-Theory-only original skills may use an empty task list when the theory itself
-is nonempty. Such content is explicitly labeled original TAS teaching material,
-not a downloaded handbook. The eight independent TAS trainers generate
-original exercises in the browser, with first-attempt self-checking only;
-they make no official grade or assignment writes.
+Theory-only skills may use an empty task list when the theory itself is
+nonempty. Source-converted skills retain their verified provenance; TAS-authored
+teaching material is identified separately. Browser trainers generate original
+TAS exercises, not a purported copy of a fixed third-party exercise dataset.
+All eight trainer families have topic/method modes, local self-checking and
+an explanation. Mental arithmetic supports bounded rounds or free practice
+and an optional device-local resume scoped to the signed-in opaque account;
+unscoped legacy storage is never read or migrated. No official grade or
+assignment writes are made by these trainers. The independent practice module
+remains lazy for both roles and retains a bounded 140,000-byte admission cap
+to accommodate the mathematical generators and diagrams; other asset caps
+and exact digest checks are unchanged.

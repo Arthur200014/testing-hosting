@@ -5,8 +5,8 @@ import {createElement,type ReactNode} from 'react';
 type Node={tag:string;attrs?:Record<string,string>;children:(Node|string)[]};
 const m=(tag:string,children:(Node|string)[]=[],attrs?:Record<string,string>):Node=>({tag,children,attrs});
 const row=(children:Node[])=>children.length===1?children[0]:m('mrow',children);
-const symbols:Record<string,string>={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',phi:'φ',varphi:'φ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Pi:'Π',Sigma:'Σ',Omega:'Ω',infty:'∞',partial:'∂',angle:'∠',triangle:'△',perp:'⟂',parallel:'∥',circ:'°',prime:'′',cdot:'·',times:'×',div:'÷',pm:'±',mp:'∓',leq:'≤',le:'≤',geq:'≥',ge:'≥',ne:'≠',neq:'≠',approx:'≈',equiv:'≡',sim:'∼',to:'→',rightarrow:'→',leftarrow:'←',Rightarrow:'⇒',Leftrightarrow:'⇔',in:'∈',notin:'∉',cup:'∪',cap:'∩',setminus:'∖',emptyset:'∅',subset:'⊂',subseteq:'⊆',forall:'∀',exists:'∃',land:'∧',lor:'∨',ldots:'…',dots:'…',cdots:'⋯',sum:'∑',prod:'∏',int:'∫',oint:'∮',langle:'⟨',rangle:'⟩',lvert:'|',rvert:'|',vert:'|',lbrace:'{',rbrace:'}',mid:'|',colon:':','{':'{','}':'}','%':'%','_':'_','#':'#','&':'&','$':'$','|':'∥'};
-const functions=new Set(['sin','cos','tg','ctg','tan','cot','arcsin','arccos','arctg','arctan','log','ln','exp','lim','max','min','gcd','det','mod','bmod']);
+const symbols:Record<string,string>={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',phi:'φ',varphi:'φ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Pi:'Π',Sigma:'Σ',Omega:'Ω',infty:'∞',partial:'∂',angle:'∠',triangle:'△',perp:'⟂',parallel:'∥',circ:'°',prime:'′',cdot:'·',times:'×',div:'÷',pm:'±',mp:'∓',leq:'≤',leqslant:'≤',le:'≤',geq:'≥',geqslant:'≥',ge:'≥',ne:'≠',neq:'≠',approx:'≈',equiv:'≡',sim:'∼',to:'→',rightarrow:'→',leftarrow:'←',Rightarrow:'⇒',Leftrightarrow:'⇔',Longleftrightarrow:'⇔',leftrightarrow:'↔',implies:'⇒',vee:'∨',blacksquare:'■',in:'∈',notin:'∉',cup:'∪',cap:'∩',setminus:'∖',emptyset:'∅',subset:'⊂',subseteq:'⊆',forall:'∀',exists:'∃',land:'∧',lor:'∨',ldots:'…',dots:'…',cdots:'⋯',sum:'∑',prod:'∏',int:'∫',oint:'∮',langle:'⟨',rangle:'⟩',lvert:'|',rvert:'|',vert:'|',lbrace:'{',rbrace:'}',mid:'|',colon:':','{':'{','}':'}','%':'%','_':'_','#':'#','&':'&','$':'$','|':'∥'};
+const functions=new Set(['sin','cos','tg','ctg','tan','cot','arcsin','arccos','arctg','arctan','log','ln','exp','lim','max','min','gcd','det','mod','bmod','deg']);
 const greek=/^[α-ωΑ-Ωεφ]$/u;
 class Parser{
  pos=0;nodes=0;depth=0;
@@ -16,6 +16,15 @@ class Parser{
  budget(){if(++this.nodes>3000||this.depth>32)throw Error('TeX too complex');}
  command(){if(this.next()!=='\\')throw Error('Expected command');const match=this.raw.slice(this.pos).match(/^[A-Za-z]+/);if(match){this.pos+=match[0].length;return match[0];}if(this.pos>=this.raw.length)throw Error('Missing command');return this.next();}
  groupText(){this.space();if(this.next()!=='{')throw Error('Expected text group');let depth=1,text='';while(this.pos<this.raw.length){const c=this.next();if(c==='{')depth++;if(c==='}'&&!--depth)return text;if(c==='}'){}if(c==='\\')throw Error('Unsupported text macro');text+=c;}throw Error('Unclosed text');}
+ // Preserve exact mathematical contents while adapting only verified decorative
+ // source wrappers to native MathML. Raw groups are balanced, not executed.
+ rawGroup(){this.space();if(this.next()!=='{')throw Error('Expected raw group');let d=1,start=this.pos;while(this.pos<this.raw.length){const c=this.next();if(c==='\\'&&this.pos<this.raw.length&&['{','}'].includes(this.peek())){this.next();continue;}if(c==='{')d++;else if(c==='}'&&!--d)return this.raw.slice(start,this.pos-1);}throw Error('Unclosed raw group');}
+ parseSub(raw:string){const p=new Parser(raw);p.depth=this.depth+1;const v=p.list();if(p.pos!==raw.length||!v.length)throw Error('Unsupported nested math');return row(v);}
+ // Source uses colors to repeat a phantom expression under its real expression.
+ // Strip the overlay only when both expressions are byte-equivalent after trim.
+ sourceOverlay(){const overlay=this.rawGroup();const p=new Parser(overlay);const expect=(value:string)=>{if(!p.raw.startsWith(value,p.pos))throw Error('Unexpected overlay');p.pos+=value.length;};
+ expect('\\mkern1.5mu');expect('\\color');const color=p.rawGroup();if(!/^#[0-9A-Fa-f]{6}$/.test(color))throw Error('Invalid source color');const mode=p.command();if(!['underbrace','underlinesegment'].includes(mode))throw Error('Unsupported overlay');const inner=new Parser(p.rawGroup());if(inner.command()!=='phantom')throw Error('Unsupported overlay');const hidden=inner.rawGroup();if(inner.raw.slice(inner.pos)!=='\\mkern-3mu'||p.pos!==overlay.length)throw Error('Unexpected overlay');const visible=this.rawGroup();if(hidden.trim()!==visible.trim())throw Error('Overlay mismatch');return m('munder',[this.parseSub(visible),m('mo',[mode==='underbrace'?'⏟':'_'],{stretchy:'true',mathcolor:color})],{accentunder:'true'});}
+ sourceColor(grouped:boolean){const color=this.rawGroup();if(!/^(?:#[0-9A-Fa-f]{6}|red|black|blue|green)$/.test(color))throw Error('Invalid decorative color');let content=this.rawGroup(),fg='#2B2B2B';if(grouped&&content.startsWith('$')&&content.endsWith('$'))content=content.slice(1,-1);if(grouped&&content.startsWith('\\color')){const p=new Parser(content);p.command();fg=p.rawGroup();if(!/^#[0-9A-Fa-f]{6}$/.test(fg))throw Error('Invalid decorative color');content=p.raw.slice(p.pos);}return m('mstyle',[this.parseSub(content)],grouped?{mathbackground:color,mathcolor:fg}:{mathcolor:color});}
  // A TeX macro argument or script without braces is one token, not a
  // maximal decimal number: \frac12 is 1/2 and x^23 is x² followed by 3.
  group(){this.space();if(this.peek()==='{'){this.next();this.depth++;const nodes=this.list('}');this.depth--;if(this.next()!=='}')throw Error('Unclosed group');return row(nodes);}if(/^\d$/u.test(this.peek()??'')){this.budget();return m('mn',[this.next()]);}return this.atom();}
@@ -26,17 +35,17 @@ class Parser{
  const supported=['cases','aligned','align','gathered','matrix','pmatrix','bmatrix','vmatrix','Vmatrix','smallmatrix','array'];
  if(!supported.includes(name))throw Error('Unsupported math environment');
  if(name==='array'){const spec=this.groupText();if(!/^[lcr|]+$/.test(spec))throw Error('Unsupported column specification');}
- const end='\\end{'+name+'}',i=this.raw.indexOf(end,this.pos);if(i<0)throw Error('Unclosed math environment');
- const content=this.raw.slice(this.pos,i);this.pos=i+end.length;
- if(content.includes('\\begin'))throw Error('Nested environment unsupported');
- const rows:string[][]=[['']];let depth=0;
- for(let j=0;j<content.length;j++){const c=content[j];const last=rows[rows.length-1],k=last.length-1;
- if(c==='\\'&&content[j+1]==='\\'&&depth===0){j++;rows.push(['']);continue;}
+ const end='\\end{'+name+'}';let i=this.pos,stack:string[]=[name];while(i<this.raw.length){const token=this.raw.slice(i).match(/^\\(begin|end)\{([A-Za-z]+)\}/);if(token){if(token[1]==='begin')stack.push(token[2]);else{if(stack.pop()!==token[2])throw Error('Mismatched environment');if(!stack.length)break;}i+=token[0].length;}else i++;}
+ if(stack.length||!this.raw.startsWith(end,i))throw Error('Unclosed math environment');const content=this.raw.slice(this.pos,i);this.pos=i+end.length;
+ const rows:string[][]=[['']];let depth=0,envDepth=0;
+ for(let j=0;j<content.length;j++){const c=content[j];const last=rows[rows.length-1],k=last.length-1;const token=content.slice(j).match(/^\\(begin|end)\{([A-Za-z]+)\}/);
+ if(token){envDepth+=token[1]==='begin'?1:-1;if(envDepth<0)throw Error('Unbalanced nested environment');last[k]+=token[0];j+=token[0].length-1;continue;}
+ if(c==='\\'&&content[j+1]==='\\'&&depth===0&&envDepth===0){j++;const spacer=content.slice(j+1).match(/^\[(?:\d+(?:\.\d+)?)?(?:mm|pt|em|ex|mu)?\]/);if(spacer)j+=spacer[0].length;rows.push(['']);continue;}
  if(c==='\\'&&(content[j+1]==='{'||content[j+1]==='}'||content[j+1]==='&')){last[k]+=c+content[++j];continue;}
- if(c==='{')depth++;if(c==='}')depth--;if(depth<0)throw Error('Unbalanced environment');
- if(c==='&'&&depth===0){last.push('');continue;}last[k]+=c;}
+ if(c==='{')depth++;if(c==='}')depth--;if(depth<0)throw Error('Unbalanced environment');if(c==='&'&&depth===0&&envDepth===0){last.push('');continue;}last[k]+=c;}
+ if(envDepth)throw Error('Unbalanced nested environment');
  if(depth||rows.length>40||rows.some(r=>r.length>20))throw Error('Invalid environment');
- const table=m('mtable',rows.map(r=>m('mtr',r.map(c=>{const parsed=c.trim()?parsePracticeMath(c):m('mrow');if(!parsed)throw Error('Unsupported cell');return m('mtd',[parsed]);}))),{columnalign:name==='cases'||name==='aligned'||name==='align'?'left':'center'});
+ const table=m('mtable',rows.map(r=>m('mtr',r.map(c=>{const parsed=c.trim()?this.parseSub(c):m('mrow');if(!parsed)throw Error('Unsupported cell');return m('mtd',[parsed]);}))),{columnalign:name==='cases'||name==='aligned'||name==='align'?'left':'center'});
  const braces:Record<string,[string,string]>={cases:['{',''],pmatrix:['(',')'],bmatrix:['[',']'],vmatrix:['|','|'],Vmatrix:['∥','∥']};const pair=braces[name];return pair?m('mrow',[m('mo',[pair[0]],{stretchy:'true'}),table,...(pair[1]?[m('mo',[pair[1]],{stretchy:'true'})]:[])]):table;
  }
  atom():Node{this.budget();this.space();const c=this.peek();if(!c)throw Error('Missing token');if(c==='{')return this.group();
@@ -50,6 +59,12 @@ class Parser{
  if(cmd==='text'||cmd==='textrm'||cmd==='textnormal'||cmd==='operatorname')return m(cmd==='operatorname'?'mi':'mtext',[this.groupText()],{mathvariant:'normal'});
  if(['mathrm','mathbf','mathit','mathsf','mathbb','mathcal','boldsymbol'].includes(cmd))return m('mstyle',[this.group()],{mathvariant:cmd==='mathbf'||cmd==='boldsymbol'?'bold':cmd==='mathbb'?'double-struck':cmd==='mathcal'?'script':cmd==='mathit'?'italic':cmd==='mathsf'?'sans-serif':'normal'});
  if(cmd==='overline'||cmd==='bar'||cmd==='vec'||cmd==='hat'||cmd==='widehat')return m('mover',[this.group(),m('mo',[cmd==='vec'?'→':cmd==='hat'||cmd==='widehat'?'^':'¯'])],{accent:'true'});
+ if(cmd==='boxed')return m('menclose',[this.group()],{notation:'box'});
+ if(cmd==='cancel')return m('menclose',[this.group()],{notation:'updiagonalstrike'});
+ if(cmd==='underbrace'){const base=this.group();const brace=m('munder',[base,m('mo',['⏟'],{stretchy:'true'})],{accentunder:'true'});this.space();if(this.peek()==='_'){this.next();return m('munder',[brace,this.group()]);}return brace;}
+ if(cmd==='mathrlap')return this.sourceOverlay();
+ if(cmd==='colorbox')return this.sourceColor(true);
+ if(cmd==='textcolor')return this.sourceColor(false);
  if(cmd==='underline')return m('munder',[this.group(),m('mo',['_'])],{accentunder:'true'});
  if(cmd==='binom'||cmd==='dbinom'||cmd==='tbinom')return m('mrow',[m('mo',['(']),m('mfrac',[this.group(),this.group()],{linethickness:'0'}),m('mo',[')'])]);
  if(functions.has(cmd))return m('mi',[cmd==='bmod'?'mod':cmd],{mathvariant:'normal'});
