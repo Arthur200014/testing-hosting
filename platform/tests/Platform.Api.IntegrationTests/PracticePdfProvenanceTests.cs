@@ -18,6 +18,29 @@ public sealed class PracticePdfProvenanceTests
                 return await PracticeImport.LoadAsync(p,CancellationToken.None);
             }
             Assert.Equal(1,(await Load(manifest)).Summary.Tasks);
+            const string variant="https://bank-zadach.ru/variant/11111111-2222-4333-8444-555555555555/pdf/solutions";
+            JsonNode Variant(string url)
+            {
+                var m=manifest.DeepClone();var t=m["tasks"]![0]!.AsObject();
+                t["sourceUrl"]=url;t["memberships"]![0]!["sourceRef"]=url;
+                return m;
+            }
+            Assert.Equal(1,(await Load(Variant(variant))).Summary.Tasks);
+            foreach(var bad in new[]{variant.Replace("bank-zadach.ru","example.invalid"),variant.Replace("/pdf/solutions","/pdf"),
+                variant+"?x=1",variant+"?",variant+"#fragment",variant.Replace("https://","https://user@"),
+                variant.Replace("bank-zadach.ru","bank-zadach.ru:443"),variant.Replace("/variant/","/%76ariant/"),variant+"/",
+                variant.Replace("11111111-2222-4333-8444-555555555555","not-a-uuid")})
+                await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Variant(bad)));
+            var human=Variant(variant);
+            human["tasks"]![0]!["pdfEvidence"]=JsonNode.Parse("""{"pdfSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"reviewStatus":"human-reviewed"}""");
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(human));
+            var nonPdf=Variant(variant);nonPdf["tasks"]![0]!["sourceId"]="synthetic";
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(nonPdf));
+            var gate=Variant(variant);gate["tasks"]![0]!["pdfEvidence"]!["checks"]!["math"]=false;
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(gate));
+            var ordinalMismatch=Variant(variant);ordinalMismatch["tasks"]![0]!["pdfEvidence"]!["ordinal"]=2;
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(ordinalMismatch));
+
             foreach(var mode in Enumerable.Range(0,5))
             {
                 var m=manifest.DeepClone();var t=m["tasks"]![0]!.AsObject();

@@ -44,6 +44,15 @@ not mathematical correctness; unresolved records remain quarantined.
   practice asset bytes through this route. No external URL fetch, bucket
   creation, arbitrary tenant ID, or raw source uploads. Existing S3 capacity
   must be sufficient.
+* An individually reviewed occurrence from an authorized solution-variant PDF
+  may use the internal `pdf:<sha256>:<ordinal>` identifier with the exact source
+  `https://bank-zadach.ru/variant/<lowercase-uuid>/pdf/solutions`. It must be
+  machine-verified with matching PDF digest/ordinal, distinct extractor and verifier,
+  canonical record and actual verification report digests, and six true review gates.
+  No alternate hostname, port, userinfo, query, fragment, encoded path, arbitrary PDF
+  URL or human-only variant assertion is accepted. Catalog `/tasks/` rules are unchanged.
+  Variant occurrence provenance is not an upstream individual task ID or evidence of
+  bank membership; use unknown-bank attribution for non-catalog occurrences.
 * An exact snapshot retry is idempotent. A changed snapshot receives a new ID.
   Stable workspace/provider/source identifiers remain unchanged; changed tasks
   get immutable new revisions. Imported variants and skills preserve the
@@ -72,9 +81,13 @@ All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
   search, offset, limit. `GET tasks/{id}?revision=` loads a pinned
   task revision. Ordinary task views expose no solutions or accepted answers.
 - `GET tasks/{id}/solution?revision=` explicitly reveals the solution/answer.
-  `POST tasks/{id}/check` with {revision,answer} checks exact/choice strings;
-  manual work receives no automatic score. This is self-practice, not
-  high-stakes exam security.
+  `POST tasks/{id}/check` with {revision,answer} checks exact/choice strings
+  (1000 UTF-16 code units). Exact ЕГЭ Russian language answers compare NFC
+  case-insensitively; interior spaces and spelling (including ё/е) stay distinct.
+  Other exact/choice checks retain case-sensitive comparison. Manual answers
+  allow 8000 code units and line breaks but receive no automatic score. The
+  bounded JSON body limit for this check alone is 64 KiB. No answer attempt or
+  grade is persisted. This is self-practice, not high-stakes exam security.
 - `GET tasks/{id}/assets/{sha256}?revision=`, and
   `GET skills/{id}/assets/{sha256}`: private same-workspace image access by
   relational reference; authorization rechecked after storage read.

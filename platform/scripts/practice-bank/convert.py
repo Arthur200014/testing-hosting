@@ -33,6 +33,8 @@ MAX_RECORDS = 100_000
 MAX_HTML_DEPTH = 256
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$")
 PDF_EVIDENCE_ID = re.compile(r"^pdf:([0-9a-f]{64}):([1-9][0-9]{0,8})$")
+# Exact authorized variant solution PDF locator; no alternate hosts, ports, suffixes or URL decorations.
+VARIANT_PDF_SOURCE = re.compile(r"https://bank-zadach\.ru/variant/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/pdf/solutions")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 UNKNOWN_BANK = "bank-not-verified"
 UNKNOWN_BANK_TITLE = "Банк не установлен (PDF)"
@@ -469,9 +471,13 @@ def normalize_task(r: Any, assets: AssetStore) -> dict:
     check(not o["sourceId"].startswith("pdf:") or match, "INVALID_PDF_EVIDENCE_ID")
     unknown = [m for m in o["memberships"] if m["bankId"] == UNKNOWN_BANK]
     check(not unknown or (len(unknown) == 1 and len(o["memberships"]) == 1 and unknown[0]["sourceRef"] == o["sourceUrl"]), "INVALID_UNKNOWN_BANK")
+    variant_pdf = VARIANT_PDF_SOURCE.fullmatch(o["sourceUrl"]) is not None
+    if variant_pdf:
+        check(match and r.get("reviewStatus") == "machine-verified", "PDF_VARIANT_MACHINE_EVIDENCE_REQUIRED")
     if match:
         p = urlparse(o["sourceUrl"])
-        check(p.path.startswith("/tasks/") and not p.query and r.get("reviewStatus") in {"human-reviewed", "machine-verified"}, "PDF_SOURCE_CATALOG_REQUIRED")
+        catalog_pdf = p.path.startswith("/tasks/") and not p.query and r.get("reviewStatus") in {"human-reviewed", "machine-verified"}
+        check(catalog_pdf or variant_pdf, "PDF_SOURCE_CATALOG_REQUIRED")
     if r.get("reviewStatus") == "machine-verified":
         evidence = req_dict(r.get("reviewEvidence"), "MACHINE_EVIDENCE_REQUIRED")
         required = {"pdfSha256", "ordinal", "extractor", "verifier", "recordSha256", "verificationReportSha256", "checks"}

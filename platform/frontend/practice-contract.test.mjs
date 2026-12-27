@@ -10,7 +10,7 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practicePresetPlan,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -72,4 +72,15 @@ test('preset request leaves all topic choices to server bank filter',async()=>{
  const api=createPracticeApi({request:async(path,opts)=>{calls.push({path,body:opts.body});return {id,personal:true,title:'Fixture',...track,taskCount:1,tasks:[{id,revision}],minutes:null};},readAsset:()=>Promise.reject(Error())});
  await api.createVariant({id,title:'Fixture',...track,selections,bankId:'bank-b'},new AbortController().signal);
  assert.deepEqual(calls,[{path:'practice/variants',body:{id,title:'Fixture',...track,selections:[{number:4,count:1}],bankId:'bank-b'}}]);
+});
+
+test('manual answer keeps 8000-character multiline drafts, short answers retain prior 1000 limit and trim',()=>{
+ assert.equal(practiceAnswerLimit('manual'),8000);
+ assert.equal(practiceAnswerLimit('exact'),1000);
+ assert.equal(practiceAnswerLimit('choice'),1000);
+ const essay='  '+('я'.repeat(7995))+'\n\t ';
+ assert.equal(essay.length,8000);
+ assert.equal(practiceAnswerForCheck('manual',essay),essay);
+ assert.equal(practiceAnswerForCheck('exact','  ЁЛКА ЙОД  '),'ЁЛКА ЙОД');
+ assert.equal(practiceAnswerForCheck('choice',' A '),'A');
 });
