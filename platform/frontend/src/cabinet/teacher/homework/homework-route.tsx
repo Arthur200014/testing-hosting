@@ -41,7 +41,7 @@ const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(x=>x[0]??'
 // Only actual assignment context, not guessed class membership or external legacy rows.
 const workClass=(r:WorkRow)=>r.source==='native'?(r.groupClassId?'group:'+r.groupClassId:r.individualClassId?'individual:'+r.individualClassId:''):'';
 type Props={ controller:TeacherHomeworkController; intent?:HomeworkRouteIntent; onBusyChange?:(busy:boolean)=>void;templateOnly?:boolean;onTemplateDone?:(saved:boolean)=>void;registerLeaveGuard?:(guard:()=>boolean)=>(()=>void)|void };
-type DialogChoice = {kind:'rubric';taskId:string}|{kind:'detail';key:string}|{kind:'compose';draft:Draft}|{kind:'admin';draft:AdminDraft};
+type DialogChoice = {kind:'direct';id:string;readonly:boolean}|{kind:'rubric';taskId:string}|{kind:'detail';key:string}|{kind:'compose';draft:Draft}|{kind:'admin';draft:AdminDraft};
 const adminTitles={catalog:'Добавить внешнюю работу',template:'Создать шаблон','native-bulk':'Назначить встроенное ДЗ ученикам','external-bulk':'Назначить внешнее ДЗ ученикам'} as const;
 
 function Drawer({label,close,busy,children,wide=false}:{label:string;close:()=>void;busy:boolean;children:ReactNode;wide?:boolean}) {
@@ -69,12 +69,13 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const mobileFilterId=useId(),floatingFilters=useFloatingFilters(mobileFilters,setMobileFilters,500);
   const [dialog,setDialog]=useState<DialogChoice|null>(null);
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('');
+  const [reviewDirty,setReviewDirty]=useState(false);
   const [locked,setLocked]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
   const [memberId,setMemberId]=useState(''),[gradeScore,setGradeScore]=useState(''),[feedback,setFeedback]=useState(''),[gradeReview,setGradeReview]=useState<GradeReviewContext|null>(null);
   const handledIntent=useRef(''),busyRef=useRef(false),mounted=useRef(false);
   const nested=controller.lesson,readonly=Boolean(nested&&!nested.writable);
   const leaveRef=useRef<()=>boolean>(()=>true);
-  leaveRef.current=()=>!busyRef.current&&!unconfirmed;
+  leaveRef.current=()=>!busyRef.current&&!unconfirmed&&!reviewDirty;
   useEffect(()=>registerLeaveGuard?.(()=>leaveRef.current()),[registerLeaveGuard]);
   useEffect(()=>{controller.start();mounted.current=true;return ()=>{mounted.current=false;};},[controller]);
   useEffect(()=>{onBusyChange?.(busy);return ()=>onBusyChange?.(false);},[busy,onBusyChange]);
@@ -83,14 +84,14 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     setGradeScore('');setFeedback('');setGradeReview(null);setNotice('');
   };
   useEffect(()=>{
-    if(!intent||status!=='ready'||busyRef.current)return;
+    if(!intent||busyRef.current||status!=='ready'&&!(intent.kind==='open'&&intent.structured&&status==='error'))return;
     const cursor=intent.kind==='open'?['open',intent.key,intent.memberId,intent.eventId].join(':'):intent.kind+':'+intent.key;
     if(handledIntent.current===cursor)return;
     handledIntent.current=cursor;
     if(intent.kind==='open'){
       const card=cards.find(c=>c.key===intent.key||c.rows.some(r=>r.id===intent.key||r.key===intent.key));
-      if(!card){setNotice('Задание недоступно в списке последних назначений.');return;}
-      start({kind:'detail',key:card.key});setMemberId(intent.memberId||'');
+      if(!card){if(intent.structured&&controller.workRequest&&controller.bankTransport){start({kind:'direct',id:intent.key,readonly:Boolean(intent.readonly)});return;}setNotice('Задание недоступно в списке последних назначений.');return;}
+      if(intent.structured&&intent.readonly){start({kind:'direct',id:intent.key,readonly:true});return;}start({kind:'detail',key:card.key});setMemberId(intent.memberId||'');
     }else if(intent.kind==='create-template'){
       beginAdmin('template');
     }else{
@@ -132,11 +133,11 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     }
   };
   const close=()=>{
-    if(busyRef.current)return;
+    if(busyRef.current)return;if(reviewDirty){setNotice('Сохраните проверку или отмените несохранённые изменения.');return;}
     if(!unconfirmed){finishClose();return;}
     // An ambiguous write is not replayed or discarded by closing. Refresh its
     // authoritative list first; the existing retry remains available on failure.
-    if(!dialog||dialog.kind==='rubric')return;
+    if(!dialog||dialog.kind==='rubric'||dialog.kind==='direct')return;
     const required=dialog.kind==='detail'?['nativeAssignments']:
       dialog.kind==='compose'?dialog.draft.mode==='external'?['assignments']:
         (dialog.draft.mode==='new'||dialog.draft.mode==='bank')?['nativeAssignments','nativeTasks']:['nativeAssignments']:
@@ -282,16 +283,20 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
     </RouteTabPanel>)}
     </>}
     {templateOnly&&!dialog&&<Drawer close={close} busy={false} label="Создать шаблон">{status==='error'?<p role="alert" data-tas-read-state="error">Не удалось загрузить список программ. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>:<p role="status" data-tas-read-state="loading">Загружаем форму…</p>}</Drawer>}
+    {dialog?.kind==='direct'&&controller.workRequest&&controller.bankTransport&&<Drawer close={close} busy={busy} label="Домашнее задание" wide>
+      {notice&&<p role="status">{notice}</p>}
+      <NativeHomeworkReview key={dialog.id} id={dialog.id} request={controller.workRequest} transport={controller.bankTransport} readonly={readonly||dialog.readonly} showTitle onDirty={setReviewDirty} onSaved={()=>void controller.refreshStructured()} attachments={controller.attachments?<TeacherHomeworkAttachment assignmentId={dialog.id} transport={controller.attachments}/>:null} onBusy={value=>{busyRef.current=value;setBusy(value);}}/>
+    </Drawer>}
     {dialog?.kind==='detail'&&<Drawer close={close} busy={busy} label="Домашнее задание" wide={structured}>
       {error&&<p role="alert" className="tdz-msg">{error}</p>}
       {notice&&<p role="status" className="tdz-msg" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
       {selected&&detail?<><h3>{detail.title}</h3>
-        {detail.rows.length>1?<label><span>Ученик</span><TasSelect value={selected.id} disabled={busy||locked}
+        {detail.rows.length>1?<label><span>Ученик</span><TasSelect value={selected.id} disabled={busy||locked||reviewDirty}
           onChange={e=>{setMemberId(e.currentTarget.value);setGradeScore('');setFeedback('');setGradeReview(null);setError('');}}>
           {detail.rows.map(r=><option key={r.id} value={r.id}>{r.name} · {rowStates[r.status]}</option>)}</TasSelect></label>:<p>{selected.name}</p>}
         <p><strong>{rowStates[selected.status]}</strong>{selected.completedLate?' · Сдано с опозданием':''}</p>
         <p className="tdz-dim">Срок: {date(selected.deadlineAt)}</p>
-        {selected.source==='native'&&structured?controller.workRequest&&controller.bankTransport?<NativeHomeworkReview key={selected.id} id={selected.id} request={controller.workRequest} transport={controller.bankTransport} readonly={readonly} onSaved={()=>void controller.refresh()} attachments={controller.attachments&&selected.submittedAt?<TeacherHomeworkAttachment key={selected.id} assignmentId={selected.id} transport={controller.attachments}/>:null} onBusy={value=>{busyRef.current=value;setBusy(value);}}/>:<p role="alert">Проверка структурированной работы недоступна.</p>:selected.source==='native'?<>
+        {selected.source==='native'&&structured?controller.workRequest&&controller.bankTransport?<NativeHomeworkReview key={selected.id} id={selected.id} request={controller.workRequest} transport={controller.bankTransport} readonly={readonly} onSaved={()=>void controller.refreshStructured()} onDirty={setReviewDirty} attachments={controller.attachments&&selected.submittedAt?<TeacherHomeworkAttachment key={selected.id} assignmentId={selected.id} transport={controller.attachments}/>:null} onBusy={value=>{busyRef.current=value;setBusy(value);}}/>:<p role="alert">Проверка структурированной работы недоступна.</p>:selected.source==='native'?<>
           <h4>Условие</h4><p className={workTextClass}>{selected.prompt}</p>
           {selected.submittedAt&&<><h4>Ответ ученика</h4><p className={workTextClass}>{selected.answer||'Текст ответа не добавлен.'}</p>{controller.attachments&&<TeacherHomeworkAttachment key={selected.id} assignmentId={selected.id} transport={controller.attachments}/>}</>}
           {(selected.status==='review'&&!readonly||selected.status==='checked'&&!!selected.answer?.trim())&&controller.assistant&&<NumericReviewPanel key={selected.id+':'+selected.status} api={controller.assistant} assignmentId={selected.id} historical={selected.status==='checked'} disabled={busy||locked||readonly||selected.status==='checked'||!selected.answer?.trim()}

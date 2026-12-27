@@ -9,9 +9,9 @@ const root=dirname(fileURLToPath(import.meta.url));
 const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export {createStudioRealtime} from './src/cabinet/shared/studio/realtime-state';
  export {createStudioBlock,validateStudioDocument} from './src/cabinet/shared/studio/document';
- export {validStudioInkSnapshot} from './src/cabinet/shared/studio/drawing-model';
+ export {validStudioInkSnapshot,nearestStudioInkStroke,eraseNearestStudioInkStroke} from './src/cabinet/shared/studio/drawing-model';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {createStudioRealtime,createStudioBlock,validateStudioDocument,validStudioInkSnapshot}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {createStudioRealtime,createStudioBlock,validateStudioDocument,validStudioInkSnapshot,nearestStudioInkStroke,eraseNearestStudioInkStroke}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const own='aabbccdd-1111-2222-3333-444455556666',other='aabbccdd-1111-2222-3333-444455557777',sessionId='aabbccdd-1111-2222-3333-444455558888',workspace='aabbccdd-1111-2222-3333-444455559999';
 const who=id=>id.replaceAll('-','');
 const target=id=>'studio:ink:canvas:'+who(id);
@@ -81,4 +81,17 @@ test('trusted interactive SDK carries bound actor; ROOM_ENDED is terminal both b
   try{await r.start();assert.equal(r.getSnapshot().status,'ended');assert.equal(client.connected,false);assert.equal(client.memberId,null);assert.equal(r.setDrawing('canvas',stroke,'personal'),false);const count=calls.length;await client.flush();assert.equal(calls.length,count);}
   finally{r.dispose();}
  }
+});
+
+test('optional stroke eraser hits nearest segments, respects ends, and leaves original ink untouched',()=>{
+ const ink=[[[10,10],[100,10]],[[10,40],[100,40]],[[40,10],[60,10]],[[90,90]]];
+ assert.equal(nearestStudioInkStroke(ink,[50,12],10),2); // newest overlapping stroke
+ assert.equal(nearestStudioInkStroke(ink,[50,36],10),1); // segment interior
+ assert.equal(nearestStudioInkStroke(ink,[104,10],5),0); // clamped endpoint
+ assert.equal(nearestStudioInkStroke(ink,[90,93],4),3); // single point
+ assert.equal(nearestStudioInkStroke(ink,[500,500],8),-1);
+ assert.equal(eraseNearestStudioInkStroke(ink,[500,500],8),ink);
+ const result=eraseNearestStudioInkStroke(ink,[50,36],10);
+ assert.deepEqual(result,[ink[0],ink[2],ink[3]]);assert.equal(ink.length,4);assert.equal(result[0],ink[0]);
+ assert.equal(nearestStudioInkStroke(ink,[50,36],NaN),-1);
 });

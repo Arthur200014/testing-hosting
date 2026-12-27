@@ -57,7 +57,7 @@ function journalRecord(s:TeacherSnapshot,chosen:Selection,lesson:TeacherLessonVi
 
 export async function openWorkshopHomework(intent:Intent,host:TeacherCabinetController){
   if(intent.kind==='open'){
-    await host.showFeature({kind:'homework',action:'detail',key:intent.key,memberId:intent.memberId},'homework');
+    await host.showFeature({kind:'homework',action:'detail',key:intent.key,memberId:intent.memberId,structured:intent.structured,readonly:intent.readonly},'homework');
   }else await host.showFeature({kind:'homework',action:'create',key:intent.key,recipientId:intent.recipientId,
     recipientKind:intent.recipientKind,templateId:intent.templateId},'homework');
 }
@@ -84,7 +84,7 @@ function Homework({snapshot,host}:{snapshot:TeacherSnapshot;host:TeacherCabinetC
   const owned=useHomework(host,scopeKey(snapshot),Boolean(snapshot.scope?.restricted));
   const feature=snapshot.feature?.kind==='homework'?snapshot.feature:null;
   const intent=useMemo<HomeworkRouteIntent|undefined>(()=>{
-    if(feature?.action==='detail'&&feature.key)return {kind:'open',key:feature.key,memberId:feature.memberId,eventId:crypto.randomUUID()};
+    if(feature?.action==='detail'&&feature.key)return {kind:'open',key:feature.key,memberId:feature.memberId,structured:feature.structured,readonly:feature.readonly,eventId:crypto.randomUUID()};
     if(feature?.action==='create-template'&&feature.key)return {kind:'create-template',key:feature.key};
     if(feature?.action==='create')return {kind:'compose',key:feature.key||crypto.randomUUID(),recipientId:feature.recipientId,
       recipientKind:feature.recipientKind,templateId:feature.templateId};

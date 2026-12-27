@@ -9,7 +9,7 @@ export type ClassPageIntent=Readonly<{
 type CalendarIntent=Readonly<{day:string;minute:number;classId?:string;classKind?:ClassKind;memberIds?:readonly string[]}>;
 type HomeworkIntent=Readonly<{
   kind:'compose';key:string;recipientKind:ClassKind;recipientId:string;templateId?:string;
-}>|Readonly<{kind:'open';key:string;memberId:string}>;
+}>|Readonly<{kind:'open';key:string;memberId:string;structured?:boolean;readonly?:boolean}>;
 type PupilIntent=Readonly<{kind:'card';membershipId:string;tab?:'tasks'|'results'|'profile';classOrigin?:ClassPageIntent}>;
 type LessonIntent=Readonly<{kind:'lesson';id:string;classOrigin?:ClassPageIntent}>;
 export type ClassHostNavigation=Readonly<{
@@ -48,8 +48,8 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
  catalog:ClassNavigation;
  detail:DetailNavigation;
  results:{pupilResults?:(membershipId:string)=>void;pupilReport?:(membershipId:string)=>void;
-   mockTasks?:(membershipId:string,mockId:string,mockDate:string)=>void;homework?:(assignment:{id:string;source:'native'|'imported';membershipId:string})=>void;
-   canOpenHomework?:(assignment:{id:string;source:'native'|'imported';membershipId:string})=>boolean};
+   mockTasks?:(membershipId:string,mockId:string,mockDate:string)=>void;homework?:(assignment:{id:string;source:'native'|'imported';membershipId:string;structured?:boolean})=>void;
+   canOpenHomework?:(assignment:{id:string;source:'native'|'imported';membershipId:string;structured?:boolean})=>boolean};
 }{
  const toPupil:ClassNavigation['student']=host.pupil?(membershipId,origin)=>{
    if(!isId(membershipId)||origin&&!validTarget(origin))return;
@@ -68,9 +68,9 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
  const board:ClassNavigation['board']=host.openClassBoard?target=>{
    if(validTarget(target)&&!target.archived)host.openClassBoard?.(target.id,target.kind,'Назад к классу');
  }:undefined;
- function openHomework(id:string,membershipId:string){
-   if(isId(id)&&isId(membershipId)&&host.hasHomeworkAssignment?.(id,membershipId))
-      host.homework?.({kind:'open',key:id,memberId:membershipId});
+ function openHomework(id:string,membershipId:string,structured=false,readonly=false){
+   if(isId(id)&&isId(membershipId)&&(structured||host.hasHomeworkAssignment?.(id,membershipId)))
+      host.homework?.({kind:'open',key:id,memberId:membershipId,...(structured?{structured:true,readonly}:{})});
  }
  return {
    catalog:{classDetail:host.classPage?(target,tab)=>host.classPage?.(intent(target,tab)):undefined,
@@ -89,9 +89,9 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
      }:undefined,
      openHomework:host.homework&&host.hasHomeworkAssignment?(target,row:NativeAssignmentView)=>{
        if(!validTarget(target)||(target.kind==='group'?row.groupClassId!==target.id:row.individualClassId!==target.id))return;
-       openHomework(row.id,row.membershipId);
+       openHomework(row.id,row.membershipId,(row as NativeAssignmentView&{structured?:boolean}).structured===true,target.archived);
      }:undefined,
-     canOpenHomework:host.hasHomeworkAssignment?row=>host.hasHomeworkAssignment!(row.id,row.membershipId):undefined,
+     canOpenHomework:host.hasHomeworkAssignment?row=>(row as NativeAssignmentView&{structured?:boolean}).structured===true||host.hasHomeworkAssignment!(row.id,row.membershipId):undefined,
      download:host.downloadProtected,
      bindTopicLesson:host.lessonTopic,
      renderScopedHomework:host.renderScopedHomework,
@@ -103,9 +103,9 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
      mockTasks:host.mockTasks?(membershipId,mockId,mockDate)=>{
        if(isId(membershipId)&&mockId&&mockId.length<=200&&validDay(mockDate))host.mockTasks?.(membershipId,mockId,mockDate);
      }:undefined,
-     canOpenHomework:host.hasHomeworkAssignment?assignment=>assignment.source==='native'&&host.hasHomeworkAssignment!(assignment.id,assignment.membershipId):undefined,
+     canOpenHomework:host.hasHomeworkAssignment?assignment=>assignment.source==='native'&&(assignment.structured===true||host.hasHomeworkAssignment!(assignment.id,assignment.membershipId)):undefined,
      homework:host.homework&&host.hasHomeworkAssignment?assignment=>{
-       if(assignment.source==='native')openHomework(assignment.id,assignment.membershipId);
+       if(assignment.source==='native')openHomework(assignment.id,assignment.membershipId,assignment.structured===true);
      }:undefined,
    },
  };

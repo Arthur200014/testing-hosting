@@ -21,7 +21,7 @@ export const stages = [
 export type Stage = typeof stages[number]['id'];
 export type Scope = TeacherHomeworkStageTab | 'templates' | 'external' | 'history';
 type TeacherHomeworkStageTab = 'all' | Stage;
-export type Intent = {key:string;kind:'open';memberId?:string;eventId?:string} | {key:string;kind:'compose';recipientId?:string;recipientKind?:RecipientKind;templateId?:string};
+export type Intent = {key:string;kind:'open';memberId?:string;eventId?:string;structured?:boolean;readonly?:boolean} | {key:string;kind:'compose';recipientId?:string;recipientKind?:RecipientKind;templateId?:string};
 export type HomeworkRouteIntent=Intent|{key:string;kind:'create-template'};
 export type RecipientKind = 'student'|'individual'|'group';
 export type HomeworkLessonScope={lessonId:string;classId:string|null;classKind:'individual'|'group'|null;memberIds:readonly string[];writable:boolean};
@@ -61,7 +61,7 @@ export function bankUnits(items:Task[]):Task[][]{
  return units;
 }
 export function validateBankItems(items:Task[]){
- if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>t.exam!==items[0].exam||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
+ if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, сборник Ященко 2027)'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>t.exam!==items[0].exam||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
  bankUnits(items);
 }
 export function editBankUnit(items:Task[],points:Record<string,number>,id:string,replacement:Task[]=[]){
@@ -89,6 +89,10 @@ export function deadlinePayload(draft:Draft,now=Date.now()){
   return {deadlineAt:new Date(stamp).toISOString()};
  }
  return {deadlineHours:draft.deadlineHours};
+}
+export function equivalentAssignmentError(error:unknown){
+ const code=(error as {code?:unknown}|null)?.code;
+ return code==='equivalent_metadata_missing'?'У выбранных задач нет проверенных метаданных для равнозначных вариантов. Выберите другие задачи или одинаковый вариант.':code==='insufficient_equivalent_tasks'?'В банке недостаточно равнозначных задач для всех получателей. Выберите другие фильтры или одинаковый вариант.':code==='equivalent_selection_limit'?'Слишком большой набор для персонального подбора. Уменьшите число задач или получателей.':undefined;
 }
 export type AdminDraft =
   | {id:string;kind:'catalog';programId:string;taskNumber:string;name:string;url:string}
@@ -281,6 +285,7 @@ export function createTeacherHomeworkController(options:Options) {
     getSnapshot:()=>snapshot,
     subscribe(fn:()=>void){if(disposed)return ()=>{};listeners.add(fn);return ()=>listeners.delete(fn);},
     refresh:()=>load(keys,true),
+    refreshStructured:()=>refreshAfter(['nativeAssignments']),
     dispose(){disposed=true;invalidateTeacherData(cache);listeners.clear();interrupted.clear();snapshot=project();},
     runAdmin: (draft:AdminDraft)=>checkedWrite(async()=>{
       const operation=adminOperation(snapshot.data,draft,options.restricted||Boolean(options.lesson));
@@ -348,8 +353,8 @@ export function createTeacherHomeworkController(options:Options) {
         throw Object.assign(new Error(pending.confirmationMissing ?
           'Проверьте раздел «Шаблоны»: сервер не вернул идентификатор. Повторять создание нельзя.' : pending.conflicting ?
           'Сервер не подтвердил отправку. Повторите с прежними данными.' : pending.createdTaskId ?
-          'Шаблон сохранён, но задание не назначено. Повторите отправку или закройте форму.' :
-          numericReviewError(reason,'Не удалось назначить ДЗ. Проверьте данные и повторите.')),{locked, retrySameRequest:pending.conflicting});
+          (equivalentAssignmentError(reason)?'Шаблон сохранён, но не назначен. '+equivalentAssignmentError(reason):'Шаблон сохранён, но задание не назначено. Повторите отправку или закройте форму.') :
+          equivalentAssignmentError(reason)??numericReviewError(reason,'Не удалось назначить ДЗ. Проверьте данные и повторите.')),{locked, retrySameRequest:pending.conflicting});
       }
       interrupted.delete(draft.id);
       await refreshAfter(draft.mode==='external'?['assignments']:['nativeTasks','nativeAssignments']);
