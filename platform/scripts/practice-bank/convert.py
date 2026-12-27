@@ -42,6 +42,7 @@ VERIFY_FIELDS = {"statement", "solution", "answer", "math", "figures", "readingO
 
 ALLOWED_ASSETS = {
     "image/png": ".png", "image/jpeg": ".jpg", "text/plain": ".txt",
+    "application/vnd.oasis.opendocument.spreadsheet": ".ods",
 }
 # Only inert LaTeX rendering. Not an interpreter / math equivalence proof. Browser
 # must render KaTeX with trust=false and its own limits (never raw HTML).
@@ -139,7 +140,7 @@ def validate_latex(value: str) -> str:
     return value
 
 
-ATTACHMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\.txt")
+ATTACHMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\.(?:txt|ods)")
 MAX_TEXT_ASSET_BYTES = 1024 * 1024
 
 def attachment_name(name: Any) -> str:
@@ -155,6 +156,195 @@ def validate_text_asset(data: bytes) -> None:
         raise Rejected("INVALID_TEXT_ASSET")
     check(all(c in "\t\r\n" or not (ord(c)<32 or 127<=ord(c)<=159) for c in decoded),
           "INVALID_TEXT_ASSET")
+
+ODS_MIME = "application/vnd.oasis.opendocument.spreadsheet"
+ODS_OFFICE = "urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+ODS_TABLE = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+ODS_TEXT = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+ODS_MANIFEST = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"
+ODS_CAPS = {"mimetype": len(ODS_MIME), "content.xml": 4 * 1024 * 1024, "META-INF/manifest.xml": 64 * 1024}
+
+
+def validate_ods_asset(data: bytes) -> None:
+    """Plain data-only ODS, no extraction/preview/office/macro invocation."""
+    import io
+    import math
+    import struct
+    import zipfile
+    import zlib
+    import xml.parsers.expat as expat
+
+    def reject() -> None:
+        raise Rejected("INVALID_ODS_ASSET")
+
+    def u16(p: int) -> int:
+        return struct.unpack_from("<H", data, p)[0]
+
+    def u32(p: int) -> int:
+        return struct.unpack_from("<I", data, p)[0]
+
+    def xml_valid(raw: bytes, manifest: bool) -> None:
+        source = raw.decode("utf-8", errors="strict")
+        parser = expat.ParserCreate(namespace_separator="|")
+        stack: list[list[Any]] = []
+        paths: set[str] = set()
+        roots = nodes = tables = rows = cells = table_rows = row_cells = 0
+
+        def complete(local: str, count: int) -> bool:
+            if local in ("document-content", "body"):
+                return count == 1
+            if local in ("spreadsheet", "table", "table-row"):
+                return count > 0
+            if local == "manifest":
+                return count == 2
+            if local in ("file-entry", "p"):
+                return count == 0
+            return True
+
+        def start(name: str, attrs: dict[str, str]) -> None:
+            nonlocal roots, nodes, tables, rows, cells, table_rows, row_cells
+            nodes += 1
+            check(nodes <= 100_000 and len(stack) < 8 and all(len(v) <= 4096 for v in attrs.values()), "INVALID_ODS_ASSET")
+            ns, sep, local = name.rpartition("|")
+            check(bool(sep), "INVALID_ODS_ASSET")
+            parent = stack[-1][0] if stack else ""
+            if stack:
+                stack[-1][1] += 1
+            else:
+                roots += 1
+                check(roots == 1, "INVALID_ODS_ASSET")
+            stack.append([local, 0])
+
+            def attr(n, k):
+                return attrs.get(n + "|" + k)
+
+            def only(n, *keys):
+                check(set(attrs) <= {n + "|" + k for k in keys}, "INVALID_ODS_ASSET")
+
+            if manifest:
+                check(ns == ODS_MANIFEST and (local, parent) in {("manifest", ""), ("file-entry", "manifest")}, "INVALID_ODS_ASSET")
+                if local == "manifest":
+                    only(ODS_MANIFEST, "version")
+                    check(attr(ODS_MANIFEST, "version") in {"1.2", "1.3"}, "INVALID_ODS_ASSET")
+                else:
+                    only(ODS_MANIFEST, "full-path", "media-type", "version")
+                    path, media, version = (attr(ODS_MANIFEST, k) for k in ("full-path", "media-type", "version"))
+                    check(path not in paths and version in {None, "1.2", "1.3"} and (path, media) in {("/", ODS_MIME), ("content.xml", "text/xml")}, "INVALID_ODS_ASSET")
+                    paths.add(path)
+                return
+            check((ns, local, parent) in {
+                (ODS_OFFICE, "document-content", ""), (ODS_OFFICE, "body", "document-content"),
+                (ODS_OFFICE, "spreadsheet", "body"), (ODS_TABLE, "table", "spreadsheet"),
+                (ODS_TABLE, "table-row", "table"), (ODS_TABLE, "table-cell", "table-row"),
+                (ODS_TEXT, "p", "table-cell"),
+            }, "INVALID_ODS_ASSET")
+            if local == "document-content":
+                only(ODS_OFFICE, "version")
+                check(attr(ODS_OFFICE, "version") in {"1.2", "1.3"}, "INVALID_ODS_ASSET")
+            elif local == "table":
+                only(ODS_TABLE, "name")
+                table_name = attr(ODS_TABLE, "name")
+                tables += 1
+                table_rows = 0
+                check(tables <= 16 and isinstance(table_name, str) and 0 < len(table_name) <= 128, "INVALID_ODS_ASSET")
+            elif local == "table-row":
+                rows += 1
+                table_rows += 1
+                row_cells = 0
+                check(not attrs and rows <= 20_000 and table_rows <= 10_000, "INVALID_ODS_ASSET")
+            elif local == "table-cell":
+                cells += 1
+                row_cells += 1
+                check(cells <= 50_000 and row_cells <= 256, "INVALID_ODS_ASSET")
+                only(ODS_OFFICE, "value-type", "value", "string-value")
+                kind, value = attr(ODS_OFFICE, "value-type"), attr(ODS_OFFICE, "value")
+                check(kind in {None, "string", "float"}, "INVALID_ODS_ASSET")
+                if kind == "float":
+                    check(isinstance(value, str) and bool(re.fullmatch(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", value)) and math.isfinite(float(value)), "INVALID_ODS_ASSET")
+                else:
+                    check(value is None, "INVALID_ODS_ASSET")
+                check(attr(ODS_OFFICE,"string-value") is None or kind=="string", "INVALID_ODS_ASSET")
+            else:
+                check(not attrs, "INVALID_ODS_ASSET")
+
+        def end(_name: str) -> None:
+            nonlocal nodes
+            nodes += 1
+            check(nodes <= 100_000 and bool(stack) and complete(*stack.pop()), "INVALID_ODS_ASSET")
+
+        def chars(value: str) -> None:
+            nonlocal nodes
+            nodes += 1
+            check(nodes <= 100_000 and len(value)<=32768 and (not value.strip() or stack and stack[-1][0]=="p"), "INVALID_ODS_ASSET")
+
+        def declaration(_version, encoding, _standalone):
+            check(encoding is None or encoding.lower()=="utf-8", "INVALID_ODS_ASSET")
+
+        parser.StartElementHandler = start
+        parser.EndElementHandler = end
+        parser.CharacterDataHandler = chars
+        parser.XmlDeclHandler = declaration
+        parser.StartDoctypeDeclHandler = lambda *_: reject()
+        parser.EntityDeclHandler = lambda *_: reject()
+        parser.ExternalEntityRefHandler = lambda *_: 0
+        parser.ProcessingInstructionHandler = lambda *_: reject()
+        parser.CommentHandler = lambda *_: reject()
+        parser.Parse(source, True)
+        check(roots == 1 and not stack and (paths == {"/","content.xml"} if manifest else tables>0 and rows>0 and cells>0), "INVALID_ODS_ASSET")
+
+    try:
+        # Exact ZIP layout: three known parts; no descriptors, encryption, ZIP64,
+        # extras/comments, arbitrary archives, duplicate paths or trailing data.
+        check(22 <= len(data) <= MAX_TEXT_ASSET_BYTES, "INVALID_ODS_ASSET")
+        end = len(data)-22
+        check(u32(end)==0x06054b50 and u16(end+4)==u16(end+6)==0 and u16(end+8)==u16(end+10)==3 and u16(end+20)==0, "INVALID_ODS_ASSET")
+        cd_start, cd_length = u32(end+16),u32(end+12)
+        check(cd_start <= end and cd_length == end-cd_start, "INVALID_ODS_ASSET")
+        cd, local, seen, sizes = cd_start, 0, set(), {}
+        for i in range(3):
+            check(cd<=end-46 and u32(cd)==0x02014b50, "INVALID_ODS_ASSET")
+            flags, method, name_len = u16(cd+8),u16(cd+10),u16(cd+28)
+            compressed,length,crc = u32(cd+20),u32(cd+24),u32(cd+16)
+            attr=u32(cd+38)
+            check(flags & ~0x800 == 0 and method in (0,8) and u16(cd+30)==u16(cd+32)==u16(cd+34)==0
+                and u32(cd+42)==local and 1<=name_len<=64 and cd+46+name_len<=end
+                and ((attr>>16)&0xf000) in (0,0x8000) and attr & 0x410 == 0, "INVALID_ODS_ASSET")
+            name=data[cd+46:cd+46+name_len].decode("utf-8","strict")
+            check(name in ODS_CAPS and name not in seen and 0<length<=ODS_CAPS[name] and 0<compressed<=len(data)
+                and length<=100*compressed and (method!=0 or compressed==length), "INVALID_ODS_ASSET")
+            check(i!=0 or (name=="mimetype" and method==0 and length==len(ODS_MIME)), "INVALID_ODS_ASSET")
+            check(local<=cd_start-30 and u32(local)==0x04034b50 and u16(local+6)==flags and u16(local+8)==method
+                and u32(local+14)==crc and u32(local+18)==compressed and u32(local+22)==length and u16(local+26)==name_len
+                and u16(local+28)==0 and local+30+name_len<=cd_start
+                and data[local+30:local+30+name_len]==data[cd+46:cd+46+name_len], "INVALID_ODS_ASSET")
+            start=local+30+name_len
+            check(compressed<=cd_start-start,"INVALID_ODS_ASSET")
+            local,cd=start+compressed,cd+46+name_len
+            seen.add(name); sizes[name]=(length,compressed,crc,start,method)
+        check(cd==end and local==cd_start and seen==set(ODS_CAPS), "INVALID_ODS_ASSET")
+        with zipfile.ZipFile(io.BytesIO(data), "r") as archive:
+            check(len(archive.infolist())==3, "INVALID_ODS_ASSET")
+            for item in archive.infolist():
+                entry=sizes.get(item.filename)
+                check(entry is not None and entry[:3]==(item.file_size,item.compress_size,item.CRC), "INVALID_ODS_ASSET")
+                length,compressed,crc,start,method=entry
+                packed=data[start:start+compressed]
+                if method==0:
+                    payload=packed
+                else:
+                    decoder=zlib.decompressobj(-15)
+                    payload=decoder.decompress(packed,length+1)
+                    check(decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail,"INVALID_ODS_ASSET")
+                check(len(payload)==length and zlib.crc32(payload)==crc,"INVALID_ODS_ASSET")
+                if item.filename=="mimetype":
+                    check(payload==ODS_MIME.encode("ascii"), "INVALID_ODS_ASSET")
+                else:
+                    xml_valid(payload,item.filename=="META-INF/manifest.xml")
+    except Rejected:
+        raise
+    except (ValueError,TypeError,KeyError,OverflowError,UnicodeError,struct.error,zipfile.BadZipFile,RuntimeError,expat.ExpatError,zlib.error,OSError) as exc:
+        raise Rejected("INVALID_ODS_ASSET") from exc
+
 
 def validate_raster(data: bytes, media_type: str) -> None:
     # Pillow is explicit optional dependency for image validation; fail closed if absent.
@@ -223,10 +413,13 @@ class AssetStore:
             check(type(spec["bytes"]) is int and spec["bytes"] == len(data), "ASSET_SIZE_MISMATCH")
         media = spec.get("mediaType")
         check(media in ALLOWED_ASSETS, "UNSUPPORTED_ASSET_TYPE")
-        check(attachment == (media == "text/plain"), "ASSET_TYPE_MISMATCH")
+        check(attachment == (media in {"text/plain", ODS_MIME}), "ASSET_TYPE_MISMATCH")
         if attachment:
-            check(rel.suffix == ".txt" and "sha256" in spec and "bytes" in spec, "INVALID_TEXT_ASSET")
-            validate_text_asset(data)
+            check(rel.suffix == ALLOWED_ASSETS[media] and "sha256" in spec and "bytes" in spec, "INVALID_TEXT_ASSET")
+            if media == ODS_MIME:
+                validate_ods_asset(data)
+            else:
+                validate_text_asset(data)
         else:
             validate_raster(data, media)
         asset_id = digest
@@ -385,6 +578,7 @@ def normalize_blocks(value: Any, assets: AssetStore) -> list[dict]:
                 normalized = {"type": kind, "assetId": ref}
                 if kind == "attachment":
                     normalized["alt"] = attachment_name(b.get("alt"))
+                    check(normalized["alt"].endswith(ALLOWED_ASSETS[assets.assets[ref].mediaType]),"ASSET_TYPE_MISMATCH")
                 elif b.get("alt"):
                     normalized["alt"] = req_str(b["alt"], "INVALID_ASSET_ALT", 1024)
                 out.append(normalized)

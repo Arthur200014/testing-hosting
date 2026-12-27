@@ -1,4 +1,5 @@
 import {readVerifiedMediaResponse,validStudioMediaId} from '../studio/media-binary';
+import {practiceOdsMime,readPracticeOdsResponse} from './practice-ods';
 
 export type PracticeRole='teacher'|'student';
 export type Block={type:'text';text:string}|{type:'math';latex:string;display?:boolean}|{type:'image';assetId:string;alt?:string}|{type:'attachment';assetId:string;alt:string};
@@ -24,7 +25,7 @@ export type Selection={number:number;topic?:string;subtopic?:string;count:number
 export type VariantInput=Track&{id:string;title:string;selections:Selection[];bankId?:string;difficulty?:string;minutes?:number};
 export type Page<T>={items:T[];total:number;offset:number;limit:number};
 export type PracticeQuery=Partial<Track>&{number?:number;topic?:string;subtopic?:string;bankId?:string;difficulty?:string;search?:string;category?:string;collectionId?:string;offset?:number;limit?:number};
-export type AssetRef=({kind:'task';id:string;revision:number;assetId:string}|{kind:'skill';id:string;assetId:string})&{attachment?:true};
+export type AssetRef=({kind:'task';id:string;revision:number;assetId:string}|{kind:'skill';id:string;assetId:string})&{attachment?:true|'ods'};
 export type PracticeTransport={request:(path:string,opts:{body?:object;signal?:AbortSignal})=>Promise<unknown>;readAsset:(asset:AssetRef,signal:AbortSignal)=>Promise<Blob>};
 const invalid=()=>new Error('Сервер вернул несовместимые данные банка задач.');
 const obj=(x:unknown):Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:(()=>{throw invalid();})();
@@ -33,7 +34,7 @@ const nullable=(x:unknown,max=300):string|null=>x==null||x===''?null:string(x,ma
 const integer=(x:unknown,min:number,max:number):number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max?x:(()=>{throw invalid();})();
 const maybeInt=(x:unknown,min:number,max:number):number|null=>x==null?null:integer(x,min,max);
 const id=(x:unknown):string=>typeof x==='string'&&validStudioMediaId(x)?x:(()=>{throw invalid();})();
-const safeAttachmentName=(x:unknown):string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\.txt$/.test(x)&&!x.includes('..')&&!x.slice(0,-4).endsWith(' ')?x:(()=>{throw invalid();})();
+const safeAttachmentName=(x:unknown):string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\.(?:txt|ods)$/.test(x)&&!x.includes('..')&&!x.slice(0,-4).endsWith(' ')?x:(()=>{throw invalid();})();
 const assetId=(x:unknown):string=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x)?x:(()=>{throw invalid();})();
 const array=<T>(x:unknown,max:number,read:(v:unknown)=>T):T[]=>Array.isArray(x)&&x.length<=max?x.map(read):(()=>{throw invalid();})();
 const bool=(x:unknown):boolean=>typeof x==='boolean'?x:(()=>{throw invalid();})();
@@ -56,6 +57,8 @@ const skill=(x:unknown):Skill=>{const o=obj(x);return {...track(x),id:id(o.id),t
 const skillDetail=(x:unknown):SkillDetail=>{const o=obj(x),s=skill(x),tasks=array(o.tasks,10000,ref);if(s.taskCount!==tasks.length)throw invalid();const practiceTasks=o.practiceTasks===undefined?[]:array(o.practiceTasks,10,ref);if(new Set(practiceTasks.map(t=>t.id)).size!==practiceTasks.length)throw invalid();return {...s,theory:blocks(o.theory),tasks,practiceTasks};};
 const page=<T>(x:unknown,read:(v:unknown)=>T):Page<T>=>{const o=obj(x),limit=integer(o.limit,1,500),offset=integer(o.offset,0,10_000_000),total=integer(o.total,0,10_000_000),items=array(o.items,limit,read);if(items.length>Math.max(0,total-offset))throw invalid();return {items,total,offset,limit};};
 const query=(q:PracticeQuery)=>{const p=new URLSearchParams();for(const [k,v] of Object.entries(q)){if(v!==undefined&&v!=='')p.set(k,String(v));}return p.size?'?'+p.toString():'';};
+export const practiceAttachmentKind=(name:string):true|'ods'=>safeAttachmentName(name).endsWith('.ods')?'ods':true;
+export const practiceAssetAccept=(attachment?:true|'ods')=>attachment==='ods'?practiceOdsMime:attachment===true?'text/plain':'image/png,image/jpeg';
 export const taskPath=(t:TaskRef)=>'practice/tasks/'+id(t.id)+'?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER);
 /** Exact revision only; never consume a URL provided by external task content. */
 export function practiceAssetPath(asset:AssetRef){return asset.kind==='task'?'practice/tasks/'+id(asset.id)+'/assets/'+assetId(asset.assetId)+'?revision='+integer(asset.revision,1,Number.MAX_SAFE_INTEGER):'practice/skills/'+id(asset.id)+'/assets/'+assetId(asset.assetId);}
@@ -110,7 +113,9 @@ export function isPracticeRead(path:string){if(path.length>2500||path.includes('
 }
 export function isPracticeWrite(path:string){if(path==='practice/variants')return true;const m=path.match(/^practice\/tasks\/([a-f0-9-]{36})\/check$/i);return !!m&&validStudioMediaId(m[1]);}
 /** The requested block fixes its media class; text is always a download. */
-export function readPracticeMediaResponse(response:Response,signal:AbortSignal,hash:string,attachment=false):Promise<Blob>{const type=response.headers.get('content-type')?.split(';')[0].trim();
+export function readPracticeMediaResponse(response:Response,signal:AbortSignal,hash:string,attachment:boolean|'ods'=false):Promise<Blob>{
+ if(attachment==='ods')return readPracticeOdsResponse(response,signal,assetId(hash));
+ const type=response.headers.get('content-type')?.split(';')[0].trim();
  if(attachment?type!=='text/plain':type!=='image/png'&&type!=='image/jpeg'){void response.body?.cancel().catch(()=>{});return Promise.reject(Error('Формат материала недоступен.'));}
  return readVerifiedMediaResponse(response,type as 'image/png'|'image/jpeg'|'text/plain',signal,assetId(hash));
 }

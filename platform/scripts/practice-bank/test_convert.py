@@ -388,5 +388,78 @@ class PdfProfileTests(unittest.TestCase):
         line["spans"][0]["font"]="CMUSerif-Roman";self.assertFalse(inspect_pdf.heading(line,595,"Ответ:"))
 
 
+
+class DataOnlyOdsTests(unittest.TestCase):
+    setUp=ConverterTests.setUp
+    tearDown=ConverterTests.tearDown
+    cf=ConverterTests.cf
+    CONTENT = """<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"><office:body><office:spreadsheet><table:table table:name="Data"><table:table-row><table:table-cell office:value-type="string"><text:p>Literal</text:p></table:table-cell><table:table-cell office:value-type="float" office:value="-42.5"><text:p>-42.5</text:p></table:table-cell></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"""
+    MANIFEST = """<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>"""
+
+    def ods(self, content=None, manifest=None, mime=convert.ODS_MIME, extra=None):
+        import zipfile
+        buf=io.BytesIO()
+        with zipfile.ZipFile(buf,"w") as archive:
+            archive.writestr("mimetype",mime,compress_type=zipfile.ZIP_STORED)
+            archive.writestr("content.xml",content or self.CONTENT,compress_type=zipfile.ZIP_DEFLATED)
+            archive.writestr("META-INF/manifest.xml",manifest or self.MANIFEST,compress_type=zipfile.ZIP_DEFLATED)
+            if extra:
+                archive.writestr(extra,"payload")
+        return buf.getvalue()
+
+    def test_ods_exact_attachment_only(self):
+        data=self.ods();convert.validate_ods_asset(data)
+        path=self.assets/"data.ods";path.write_bytes(data);digest=hashlib.sha256(data).hexdigest()
+        task=fixture_task();task["statement"].append({"type":"attachment","alt":"data.ods","assetRef":"ods"})
+        f=fixture([task]);f["assetMap"]={"ods":{"file":"data.ods","mediaType":convert.ODS_MIME,"sha256":digest,"bytes":len(data)}}
+        manifest=self.cf(f)
+        self.assertEqual(len(manifest["tasks"]),1)
+        self.assertEqual(manifest["assets"][0]["id"],digest)
+        self.assertEqual((self.output/"assets"/(digest+".ods")).read_bytes(),data)
+        for alt,kind in [("data.txt","attachment"),("data.ods","image"),("../data.ods","attachment"),("data.xlsx","attachment")]:
+            bad=copy.deepcopy(f);bad["tasks"][0]["statement"][-1]={"type":kind,"alt":alt,"assetRef":"ods"}
+            result=self.cf(bad);self.assertEqual(result["tasks"],[])
+
+    def test_ods_rejects_invalid_and_non_exact_deflate_streams(self):
+        import struct
+        good=self.ods()
+        u16=lambda b,p:struct.unpack_from("<H",b,p)[0]
+        u32=lambda b,p:struct.unpack_from("<I",b,p)[0]
+        def p32(b,p,v):struct.pack_into("<I",b,p,v)
+        cd=u32(good,len(good)-6);c2=cd+46+u16(good,cd+28);c3=c2+46+u16(good,c2+28)
+        l2=u32(good,c2+42);l3=u32(good,c3+42);start=l2+30+u16(good,l2+26)
+        invalid=bytearray(good);invalid[start]=0x07
+        def changed_tail(removed,tail):
+            delta=len(tail)-removed;v=bytearray(good[:l3-removed]+tail+good[l3:])
+            p32(v,l2+18,u32(good,l2+18)+delta)
+            p32(v,c2+delta+20,u32(good,c2+20)+delta)
+            p32(v,c3+delta+42,l3+delta)
+            p32(v,len(v)-6,cd+delta)
+            return bytes(v)
+        with self.assertRaises(convert.Rejected):convert.validate_ods_asset(bytes(invalid))
+        with self.assertRaises(convert.Rejected):convert.validate_ods_asset(changed_tail(0,b"opaque-tail"))
+        with self.assertRaises(convert.Rejected):convert.validate_ods_asset(changed_tail(1,b""))
+
+    def test_ods_rejects_active_complex_and_malformed(self):
+        bad=[
+            self.ods(content=self.CONTENT.replace("<office:body>","<office:scripts/><office:body>")),
+            self.ods(content=self.CONTENT.replace('office:value-type="float"','table:formula="of:=1+1" office:value-type="float"')),
+            self.ods(content=self.CONTENT.replace('office:value-type="float"','table:number-columns-repeated="100000" office:value-type="float"')),
+            self.ods(content=self.CONTENT.replace('office:value-type="float"','xlink:href="https://example.invalid" xmlns:xlink="http://www.w3.org/1999/xlink" office:value-type="float"')),
+            self.ods(content=self.CONTENT.replace('office:value="-42.5"','office:value="NaN"')),
+            self.ods(content=self.CONTENT.replace("<text:p>Literal</text:p>","<text:p>"+("x"*1000000)+"</text:p>")),
+            self.ods(content=self.CONTENT.replace("<office:body>","<?danger exec?><office:body>")),
+            self.ods(content=self.CONTENT.replace("<office:body>","<office:binary-data>payload</office:binary-data><office:body>")),
+            self.ods(content=self.CONTENT.replace("<office:document-content","<!DOCTYPE a [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><office:document-content")),
+            self.ods(manifest=self.MANIFEST.replace("content.xml","../content.xml")),
+            self.ods(mime="application/vnd.oasis.opendocument.text"),
+            self.ods(extra="settings.xml"),self.ods(extra="Basic/script.xml"),self.ods(extra="../escape"),
+            self.ods()+b"junk",self.ods()[:-1],
+        ]
+        for data in bad:
+            with self.assertRaises(convert.Rejected):convert.validate_ods_asset(data)
+        corrupt=bytearray(self.ods());corrupt[45]^=1
+        with self.assertRaises(convert.Rejected):convert.validate_ods_asset(bytes(corrupt))
+
 if __name__ == "__main__":
     unittest.main()

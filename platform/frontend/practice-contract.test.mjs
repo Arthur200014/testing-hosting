@@ -4,6 +4,7 @@ import {dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {createHash} from 'node:crypto';
+import {odsMime,syntheticPracticeOds} from './practice-ods-fixture.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-api';
@@ -11,7 +12,7 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/math';
  export * from './src/cabinet/shared/practice/practice-text';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceTextBoundary,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceTextBoundary,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -255,4 +256,36 @@ test('plain text block boundaries preserve separate rows without changing inline
  const before=JSON.stringify(blocks);
  assert.deepEqual(blocks.map((b,i)=>b.type==='text'?practiceTextBoundary(blocks[i-1],b)+b.text:b.latex),['Пусть ','x^2',' — число.','\nСледующая строка.\n','Существующая строка.']);
  assert.equal(JSON.stringify(blocks),before);
+});
+
+test('ODS practice attachments are safe exact-type, bounded, authenticated-hash downloads only',async()=>{
+ const raw={type:'attachment',assetId:hash,alt:'task-65492.ods'};
+ assert.deepEqual(parseTask({...task,statement:[raw]}).statement,[raw]);
+ assert.equal(practiceAttachmentKind(raw.alt),'ods');
+ assert.equal(practiceAttachmentKind('17.txt'),true);
+ assert.equal(practiceAssetAccept('ods'),odsMime);
+ assert.equal(practiceAssetAccept(true),'text/plain');
+ assert.equal(practiceAssetAccept(undefined),'image/png,image/jpeg');
+ for(const name of ['../x.ods','a/b.ods','evil.zip','bad..name.ods','bad .ods','x.ods\n','/x.ods','x.ODS','Задание.ods','a\u202e.ods','a.ods.exe','a'.repeat(81)+'.ods'])assert.throws(()=>parseTask({...task,statement:[{...raw,alt:name}]}));
+ const bytes=syntheticPracticeOds(),digest=createHash('sha256').update(bytes).digest('hex'),signal=new AbortController().signal;
+ const response=(data,type=odsMime,extra={})=>new Response(data,{headers:{'content-type':type,...extra}});
+ const read=(r,h=digest,a='ods',sig=signal)=>readPracticeMediaResponse(r,sig,h,a);
+ const blob=await read(response(bytes,odsMime,{'content-length':String(bytes.length)}));
+ assert.equal(blob.type,odsMime);assert.deepEqual(Buffer.from(await blob.arrayBuffer()),bytes);
+ await assert.rejects(read(response(bytes,'application/zip')));
+ await assert.rejects(read(response(bytes,'text/plain')));
+ await assert.rejects(read(response(bytes,'text/html')));
+ await assert.rejects(read(response(bytes),hash));
+ await assert.rejects(read(response(bytes),digest,true));
+ await assert.rejects(read(response(bytes),digest,false));
+ await assert.rejects(read(response(bytes,odsMime,{'content-length':String(bytes.length+1)})));
+ await assert.rejects(read(response(bytes,odsMime,{'content-length':'1048577'})));
+ const invalid=Buffer.from(bytes);invalid[30]=120;
+ await assert.rejects(read(response(invalid),createHash('sha256').update(invalid).digest('hex')));
+ const oversized=Buffer.concat([bytes,Buffer.alloc(1024*1024)]);
+ await assert.rejects(read(response(oversized),createHash('sha256').update(oversized).digest('hex')));
+ await assert.rejects(read(response(Buffer.alloc(0)),createHash('sha256').update(Buffer.alloc(0)).digest('hex')));
+ const aborted=new AbortController();aborted.abort();
+ await assert.rejects(read(response(bytes),digest,'ods',aborted.signal));
+ await assert.rejects(read(new Response(bytes,{status:403,headers:{'content-type':odsMime}})));
 });

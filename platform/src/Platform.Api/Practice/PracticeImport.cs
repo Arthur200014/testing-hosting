@@ -263,7 +263,7 @@ internal static class PracticeImport
         {
             Need(asset is not null&&PracticeAssetRef.ValidDigest(asset.Id)&&mediaIds.Add(asset.Id)&&asset.Id==asset.Sha256&&
                 PracticeAssetRef.ValidTypeSize(asset.MediaType,asset.Bytes)&&
-                (asset.MediaType!="text/plain"||asset.File=="assets/"+asset.Id+".txt"),
+                (!PracticeAssetRef.IsAttachment(asset.MediaType)||asset.File=="assets/"+asset.Id+PracticeAssetRef.Extension(asset.MediaType)),
                 "PRACTICE_IMPORT_INVALID_ASSET");
             var assetFile=FilePath(directory,asset.File);
             Need(new FileInfo(assetFile).Length==asset.Bytes,"PRACTICE_IMPORT_ASSET_SIZE");
@@ -277,7 +277,9 @@ internal static class PracticeImport
         var contentBlocks=manifest.Tasks.SelectMany(t=>t.Statement.Concat(t.Solutions.SelectMany(s=>s.Blocks)))
             .Concat(manifest.Skills.SelectMany(s=>s.Theory));
         foreach(var block in contentBlocks.Where(b=>b.Type is "image" or "attachment"))
-            Need((block.Type=="attachment")== (mediaTypes[block.AssetId!]=="text/plain"),"PRACTICE_IMPORT_ASSET_TYPE_MISMATCH");
+            Need((block.Type=="attachment")==PracticeAssetRef.IsAttachment(mediaTypes[block.AssetId!])&&
+                (block.Type!="attachment"||block.Alt!.EndsWith(PracticeAssetRef.Extension(mediaTypes[block.AssetId!])!,StringComparison.Ordinal)),
+                "PRACTICE_IMPORT_ASSET_TYPE_MISMATCH");
         var quarantine=manifest.Quarantine is{ValueKind:JsonValueKind.Array} q?q.GetArrayLength():0;
         var summary=new PracticeImportResult(manifest.Tasks.Length,manifest.Variants.Length,manifest.Skills.Length,
             manifest.Assets.Length,mediaBytes,quarantine,manifest.Tasks.Count(x=>x.Answer.Kind=="manual"),
@@ -348,6 +350,10 @@ internal static class PracticeImport
                 provider={loaded.Manifest.Source.Provider} AND snapshot_id={loaded.Manifest.Source.SnapshotId}
             """).SingleOrDefaultAsync(ct);
 
+    internal static async Task<bool> AssetSchemaReadyAsync(PlatformDbContext db,PracticeImportLoaded loaded,CancellationToken ct)=>
+        !loaded.Manifest.Assets.Any(a=>a.MediaType==PracticeOdsValidator.MediaType)||
+        (await db.Database.GetAppliedMigrationsAsync(ct)).Contains("20261227020000_PracticeOdsAttachments",StringComparer.Ordinal);
+
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
         PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
         Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
@@ -366,6 +372,7 @@ internal static class PracticeImport
             Need(receipt==loaded.Digest,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
             return loaded.Summary with {AlreadyCommitted=true};
         }
+        Need(await AssetSchemaReadyAsync(db,loaded,ct),"PRACTICE_IMPORT_MIGRATION_REQUIRED");
         Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
         // The owner HTTP path has a separate bounded cumulative budget. CLI
         // callers retain their expressly supplied per-operation budget.

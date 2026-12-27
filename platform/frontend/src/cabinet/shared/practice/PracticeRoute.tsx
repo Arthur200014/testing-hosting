@@ -6,7 +6,7 @@ import {PracticeMath} from './math';
 import {practiceTextBoundary} from './practice-text';
 import {PracticeTrainers} from './PracticeTrainers';
 import {groupPracticeNumbers,practiceNumberLabel,practicePresetPlan,practiceTaxonomyOptions} from './practice-presets';
-import {createPracticeApi,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,type AssetRef,type Block,type Catalog,type Page,type PracticeApi,type PracticeRole,type PracticeTransport,type Selection,type Task,type TaskRef,type Topic,type Track,type VariantDetail,type VariantInput} from './practice-api';
+import {createPracticeApi,practiceAttachmentKind,practiceAssetAccept,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,type AssetRef,type Block,type Catalog,type Page,type PracticeApi,type PracticeRole,type PracticeTransport,type Selection,type Task,type TaskRef,type Topic,type Track,type VariantDetail,type VariantInput} from './practice-api';
 
 const tabs=[{id:'constructor',label:'Конструктор'},{id:'variants',label:'Варианты'},{id:'bank',label:'Банк задач'},{id:'skills',label:'Навыки'}] as const;
 type Tab=typeof tabs[number]['id'];
@@ -55,8 +55,9 @@ function BlobImage({blob,alt}:{blob:Blob;alt:string}){const [url,setUrl]=useStat
 function AttachmentBlock({api,owner,block}:{api:PracticeApi;owner:AssetOwner;block:Extract<Block,{type:'attachment'}>}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');const active=useRef<AbortController|null>(null),objectUrl=useRef('');
  const dispose=()=>{if(objectUrl.current){URL.revokeObjectURL(objectUrl.current);objectUrl.current='';}};
- const key=JSON.stringify({...owner,assetId:block.assetId});useEffect(()=>()=>{active.current?.abort();dispose();},[key]);
- async function download(){if(active.current)return;dispose();const c=new AbortController();active.current=c;setBusy(true);setError('');try{const blob=await api.asset({...owner,assetId:block.assetId,attachment:true},c.signal);if(c.signal.aborted)return;if(blob.type!=='text/plain'||blob.size<1||blob.size>1024*1024)throw Error('Файл недоступен.');const next=URL.createObjectURL(blob);objectUrl.current=next;const link=document.createElement('a');link.href=next;link.download=block.alt;document.body.append(link);link.click();link.remove();setTimeout(()=>{if(objectUrl.current===next)dispose();},1000);}catch{if(!c.signal.aborted)setError('Не удалось скачать файл. Повторите попытку.');}finally{if(active.current===c){active.current=null;if(!c.signal.aborted)setBusy(false);}}}
+ const attachment=practiceAttachmentKind(block.alt),expectedMime=practiceAssetAccept(attachment);
+ const key=JSON.stringify({...owner,assetId:block.assetId,attachment});useEffect(()=>()=>{active.current?.abort();dispose();},[key]);
+ async function download(){if(active.current)return;dispose();const c=new AbortController();active.current=c;setBusy(true);setError('');try{const blob=await api.asset({...owner,assetId:block.assetId,attachment},c.signal);if(c.signal.aborted)return;if(blob.type!==expectedMime||blob.size<1||blob.size>1024*1024)throw Error('Файл недоступен.');const next=URL.createObjectURL(blob);objectUrl.current=next;const link=document.createElement('a');link.href=next;link.download=block.alt;document.body.append(link);link.click();link.remove();setTimeout(()=>{if(objectUrl.current===next)dispose();},1000);}catch{if(!c.signal.aborted)setError('Не удалось скачать файл. Повторите попытку.');}finally{if(active.current===c){active.current=null;if(!c.signal.aborted)setBusy(false);}}}
  return <div style={{...row,margin:'12px 0'}}><Btn disabled={busy} onClick={()=>void download()}>{busy?'Загружаем…':'Скачать '+block.alt}</Btn>{error&&<span role="alert" style={quiet}>{error}</span>}</div>;
 }
 function Blocks({blocks,api,owner}:{blocks:Block[];api:PracticeApi;owner:AssetOwner}){
