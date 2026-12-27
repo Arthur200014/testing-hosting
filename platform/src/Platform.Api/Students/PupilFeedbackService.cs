@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Homework;
@@ -44,7 +45,7 @@ public sealed class PupilFeedbackService(PlatformDbContext db, TeacherHistoryRea
     private static FeedbackDraftView View(FeedbackDraftRow row) =>
         new(row.Title, row.Body, row.Revision, row.UpdatedAt, JsonSerializer.Deserialize<FeedbackInput>(row.SnapshotJson, Json)!);
 
-    private async Task<FeedbackInput?> InputAsync(Guid workspace, Guid member, DateTimeOffset at, CancellationToken ct)
+    private async Task<FeedbackInput?> InputAsync(Guid workspace, Guid member, DateTimeOffset at, CancellationToken ct,ClaimsPrincipal? structuredPrincipal=null)
     {
         var identity = await db.WorkspaceStudentMemberships.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == member && x.IsActive)
             .Select(x => new {x.StudentId, x.ProgramId, Name=x.Student.DisplayName, Program=x.Program.DisplayName}).SingleOrDefaultAsync(ct);
@@ -58,7 +59,7 @@ public sealed class PupilFeedbackService(PlatformDbContext db, TeacherHistoryRea
         var assigned = (await homework.AssignmentsAsync(workspace, member, ct)).Where(x => InPeriod(x.AssignedAt)).ToArray();
         var from = PupilHistoryReader.MoscowStart(first);
         var until = PupilHistoryReader.MoscowStart(through.AddDays(1));
-        var native = await db.NativeHomeworkAssignments.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.MembershipId == member &&
+        var native = await StructuredHomeworkVisibility.TeacherAssignments(db,db.NativeHomeworkAssignments.AsNoTracking(),structuredPrincipal).Where(x => x.WorkspaceId == workspace && x.MembershipId == member &&
             x.StudentId == identity.StudentId && x.ProgramId == identity.ProgramId && x.AssignedAt >= from && x.AssignedAt < until)
             .OrderByDescending(x => x.AssignedAt).ThenBy(x => x.Id).Select(x => new FeedbackNativeWork(x.Id, x.MembershipId,
                 db.NativeHomeworkTasks.Where(t => t.WorkspaceId == workspace && t.Id == x.TaskId).Select(t => t.Title).First(),
@@ -69,15 +70,16 @@ public sealed class PupilFeedbackService(PlatformDbContext db, TeacherHistoryRea
         return new(at, member, identity.Name, identity.Program, new(recent, assigned, native, tests, live, mocks));
     }
 
-    public async Task<FeedbackEditorView?> ReadAsync(Guid workspace, Guid member, CancellationToken ct)
+    public async Task<FeedbackEditorView?> ReadAsync(Guid workspace, Guid member, CancellationToken ct,ClaimsPrincipal? structuredPrincipal=null)
     {
-        var input = await InputAsync(workspace, member, clock.GetUtcNow(), ct);
+        if(structuredPrincipal is not null&&await StructuredHomeworkVisibility.FeedbackHasHiddenStructured(db,structuredPrincipal,workspace,member,ct))return null;
+        var input = await InputAsync(workspace, member, clock.GetUtcNow(), ct,structuredPrincipal);
         if (input is null) return null;
         var draft = await DraftAsync(workspace, member, ct);
         return new(input, draft is null ? null : View(draft));
     }
 
-    public async Task<(int Status, object? Value)> SaveAsync(Guid workspace, Guid member, SaveFeedbackRequest request, CancellationToken ct)
+    public async Task<(int Status, object? Value)> SaveAsync(Guid workspace, Guid member, SaveFeedbackRequest request, CancellationToken ct,ClaimsPrincipal? structuredPrincipal=null)
     {
         var title = request.Title?.Trim() ?? "";
         var body = request.Body?.Trim() ?? "";
@@ -90,6 +92,7 @@ public sealed class PupilFeedbackService(PlatformDbContext db, TeacherHistoryRea
         var identity = await db.WorkspaceStudentMemberships.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == member && x.IsActive)
             .Select(x => new { x.StudentId, x.ProgramId }).SingleOrDefaultAsync(ct);
         if (identity is null) return (404, null);
+        if(structuredPrincipal is not null&&await StructuredHomeworkVisibility.FeedbackHasHiddenStructured(db,structuredPrincipal,workspace,member,ct))return (404,null);
         var existing = await DraftAsync(workspace, member, ct);
         if (existing?.RequestId == request.RequestId)
             return existing.Title == title && existing.Body == body && View(existing).Snapshot.GeneratedAt == request.GeneratedAt
@@ -100,7 +103,7 @@ public sealed class PupilFeedbackService(PlatformDbContext db, TeacherHistoryRea
         else
         {
             if (request.GeneratedAt > now || request.GeneratedAt < now.AddDays(-1)) return (400, "Generate a fresh report before saving.");
-            input = await InputAsync(workspace, member, request.GeneratedAt.ToUniversalTime(), ct);
+            input = await InputAsync(workspace, member, request.GeneratedAt.ToUniversalTime(), ct,structuredPrincipal);
         }
         if (input is null) return (404, null);
         if (input.Data.Lessons.Count == 0) return (409, "No lessons for this pupil yet.");

@@ -1,3 +1,4 @@
+using TestingHosting.Platform.Homework;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
 
@@ -90,7 +91,8 @@ internal sealed class StudentProgressReader(PlatformDbContext db, TimeProvider c
             summaries.Any(r => r.ProgramId == x.ProgramId && r.EventId == x.EventId &&
                 r.MockId == x.MockId && r.MockDate == x.MockDate));
 
-        var homework = db.NativeHomeworkAssignments.AsNoTracking().Where(x =>
+        var hiddenHomework=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,member,now);
+        var homework = db.NativeHomeworkAssignments.AsNoTracking().Where(x => !hiddenHomework.Any(id=>id==x.Id) &&
             x.WorkspaceId == workspace && x.MembershipId == member && x.StudentId == student &&
             x.ProgramId == program && active.Any(m => m.ProgramId == program) &&
             x.GradedAt != null && x.ScorePercent != null && x.SubmittedAt != null &&

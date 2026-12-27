@@ -71,7 +71,7 @@ internal static class HomeworkEndpoints
     {
         app.MapGet("/api/v1/teacher/homework/native/tasks", async (ClaimsPrincipal principal,
             NativeHomeworkService homework, PlatformDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.IsRestrictedTeacherAsync(principal,ct) ? await TeacherOperationalReads.Tasks(principal,db,ct) : await homework.TasksAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
+            Results.Ok(await db.IsRestrictedTeacherAsync(principal,ct) ? await TeacherOperationalReads.Tasks(principal,db,ct) : await homework.TasksAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct,principal)))
             .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapPost("/api/v1/teacher/homework/native/tasks", async (CreateNativeTaskRequest request,
             ClaimsPrincipal principal, NativeHomeworkService homework, PlatformDbContext db,
@@ -92,7 +92,7 @@ internal static class HomeworkEndpoints
         }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapGet("/api/v1/teacher/homework/native/assignments", async (ClaimsPrincipal principal,
             NativeHomeworkService homework, PlatformDbContext db, CancellationToken ct) =>
-            Results.Ok(await db.IsRestrictedTeacherAsync(principal,ct) ? await TeacherOperationalReads.NativeAssignments(principal,db,ct) : await homework.TeacherAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct)))
+            Results.Ok(await db.IsRestrictedTeacherAsync(principal,ct) ? await TeacherOperationalReads.NativeAssignments(principal,db,ct) : await homework.TeacherAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), ct,structuredPrincipal:principal)))
             .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
     }
 
@@ -128,7 +128,7 @@ internal static class HomeworkEndpoints
                 return await TeacherOperationalReads.PupilHomework(principal,db,membershipId,page??0,results??false,start,classId,classKind,ct)
                     is {} scopedRows?Results.Ok(scopedRows):Results.NotFound();
             return await homework.PupilAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId,
-                page ?? 0, results ?? false, ct, start, classId, classKind) is { } rows ? Results.Ok(rows) : Results.NotFound();
+                page ?? 0, results ?? false, ct, start, classId, classKind,principal) is { } rows ? Results.Ok(rows) : Results.NotFound();
         })
             .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapGet("/api/v1/teacher/groups/{groupId:guid}/homework", async (Guid groupId, ClaimsPrincipal principal,
@@ -139,7 +139,7 @@ internal static class HomeworkEndpoints
                 if(!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher","group",groupId,db,ct))return Results.NotFound();
                 return Results.Ok(await TeacherOperationalReads.NativeAssignments(principal,db,ct,group:groupId));
             }
-            return await homework.GroupAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),groupId,ct) is {} rows
+            return await homework.GroupAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),groupId,ct,principal) is {} rows
                 ? Results.Ok(rows):Results.NotFound();
         }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapGet("/api/v1/teacher/classes/{classId:guid}/homework", async (Guid classId, ClaimsPrincipal principal,
@@ -150,7 +150,7 @@ internal static class HomeworkEndpoints
                 if(!await ClassResourceAccess.CanAccessAssignedAsync(principal,"teacher","individual",classId,db,ct))return Results.NotFound();
                 return Results.Ok(await TeacherOperationalReads.NativeAssignments(principal,db,ct,individual:classId));
             }
-            return await homework.ClassAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),classId,ct) is {} rows
+            return await homework.ClassAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),classId,ct,principal) is {} rows
                 ? Results.Ok(rows):Results.NotFound();
         }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapGet("/api/v1/teacher/lessons/{lessonId:guid}/homework", async (Guid lessonId, ClaimsPrincipal principal,
@@ -161,7 +161,7 @@ internal static class HomeworkEndpoints
                 if(!await new TeacherEducationalScope(principal,db).Lessons().AnyAsync(l=>l.Id==lessonId,ct))return Results.NotFound();
                 return Results.Ok(await TeacherOperationalReads.NativeAssignments(principal,db,ct,lesson:lessonId));
             }
-            return await homework.LessonAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),lessonId,ct) is {} rows
+            return await homework.LessonAssignmentsAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),lessonId,ct,principal) is {} rows
                 ? Results.Ok(rows):Results.NotFound();
         }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapPost("/api/v1/teacher/homework/native/context-assignments",async(AssignNativeTaskRequest request,ClaimsPrincipal principal,

@@ -8,7 +8,7 @@ export type Track={exam:string;subject:string};
 export type Topic=Track&{number:number;topic:string;subtopic:string|null;count:number};
 export type Bank={id:string;title:string};
 export type Catalog={tracks:Track[];banks:Bank[];topics:Topic[];difficulties:string[];variantCollections:(Track&{bankId:string|null;collectionId:string|null;title:string;count:number})[];skillCategories:(Track&{category:string;count:number})[]};
-export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual'|'ordered-table';choices:string[];answerSpec?:OrderedTableSpec};
+export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;stimulusId?:string;stimulusPosition?:number;provider?:string;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual'|'ordered-table';choices:string[];answerSpec?:OrderedTableSpec};
 export function practiceVariantErrorMessage(error:unknown):string{
  const conflict=error!==null&&typeof error==='object'&&'status' in error&&typeof error.status==='number'?practiceStimulusConflict(error.status,error):undefined;
  if(!conflict)return 'Вариант не собран. Для каждого выбранного номера нужны задачи с учётом банка и сложности. Проверьте фильтры и количество или повторите запрос.';
@@ -53,7 +53,7 @@ export function parseTask(x:unknown):Task{const o=obj(x),kind=answerKind(o.answe
  const spec=kind==='ordered-table'?parseOrderedTableSpec(o.answerSpec):undefined;
  if(kind==='ordered-table'?!spec:o.answerSpec!=null)throw invalid();
  const choices=texts(o.choices);if(kind==='ordered-table'&&choices.length)throw invalid();
- return {...ref(x),...track(x),sourceId:string(o.sourceId,500),number:integer(o.number,1,1000),topic:string(o.topic),subtopic:nullable(o.subtopic),familyId:nullable(o.familyId,160),difficulty:difficulty(o.difficulty),banks:array(o.banks,200,x=>{const b=obj(x);return {bankId:string(b.bankId,160),title:string(b.title),sourceRef:nullable(b.sourceRef,1000),year:maybeInt(b.year,1900,2100)};}),statement:blocks(o.statement),answerKind:kind,choices,...(spec?{answerSpec:spec}:{})};}
+ return {...ref(x),...track(x),sourceId:string(o.sourceId,500),number:integer(o.number,1,1000),topic:string(o.topic),subtopic:nullable(o.subtopic),familyId:nullable(o.familyId,160),...(o.stimulusId!=null?{stimulusId:string(o.stimulusId,300)}:{}),...(o.stimulusPosition!=null?{stimulusPosition:integer(o.stimulusPosition,1,1000)}:{}),...(o.provider!=null?{provider:string(o.provider,160)}:{}),difficulty:difficulty(o.difficulty),banks:array(o.banks,200,x=>{const b=obj(x);return {bankId:string(b.bankId,160),title:string(b.title),sourceRef:nullable(b.sourceRef,1000),year:maybeInt(b.year,1900,2100)};}),statement:blocks(o.statement),answerKind:kind,choices,...(spec?{answerSpec:spec}:{})};}
 export function parseSolution(x:unknown):TaskSolution{const o=obj(x),a=obj(o.answer),kind=answerKind(a.kind);
  let answer:TaskSolution['answer'];
  if(kind==='ordered-table'){

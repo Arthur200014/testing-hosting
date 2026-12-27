@@ -36,11 +36,11 @@ internal static class PupilHistoryEndpoints
         PupilReportExport.Map(app);
         app.MapGet("/api/v1/teacher/students/{membershipId:guid}/feedback", async (Guid membershipId, ClaimsPrincipal principal,
             PupilFeedbackService feedback, CancellationToken ct) =>
-            await feedback.ReadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, ct) is { } value
+            await feedback.ReadAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, ct,principal) is { } value
                 ? Results.Ok(value) : Results.NotFound()).RequireAuthorization("teacher");
         app.MapPost("/api/v1/teacher/students/{membershipId:guid}/feedback", async (Guid membershipId, SaveFeedbackRequest request,
             ClaimsPrincipal principal, PupilFeedbackService feedback, CancellationToken ct) =>
-            NativeWrite(await feedback.SaveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, request, ct)))
+            NativeWrite(await feedback.SaveAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), membershipId, request, ct,principal)))
             .RequireAuthorization("teacher");
         app.MapGet("/api/v1/teacher/students/{membershipId:guid}/history", async (Guid membershipId, string? source, int? page, bool? results,
             string? month, string? mockId, DateOnly? mockDate, ClaimsPrincipal principal, PupilHistoryReader history, PlatformDbContext db, CancellationToken ct) =>
