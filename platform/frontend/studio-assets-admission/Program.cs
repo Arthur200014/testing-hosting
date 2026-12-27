@@ -75,7 +75,7 @@ try
         });
     }, "Oversized deferred module admitted with manifest digest");
     Reject(() => {
-        var bytes = new byte[140001];
+        var bytes = new byte[150001];
         File.WriteAllBytes(Path.Combine(child, practiceTeacher), bytes);
         ChangeManifest(m => {
             var row = m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==practiceTeacher)!;

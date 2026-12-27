@@ -58,25 +58,34 @@ export function intervalQuestion(level:number,seed:number):TrainerQuestion{
   choices.push({id,label:'('+(lo?.label??'−∞')+'; '+(hi?.label??'+∞')+')'});if((signAt(v)>0)===positive)answer.push(id);
   if(hi&&!hi.pole){const id='root-'+i;choices.push({id,label:'Точка x = '+hi.label});if(closed)answer.push(id);}
  }
- if(!answer.length){choices.push({id:'empty',label:'Решений нет'});answer.push('empty');}
+ choices.push({id:'empty',label:'Решений нет'});if(!answer.length)answer.push('empty');
  const explain='Критические точки: '+points.map(z=>z.label+(z.pole?' (знаменатель, исключена)':' (кратность '+z.power+')')).join('; ')+'. Знаки промежутков слева направо: '+Array.from({length:points.length+1},(_,i)=>{const lo=points[i-1],hi=points[i];return signAt(lo&&hi?(lo.n+hi.n)/2:lo?lo.n+1:hi.n-1)>0?'+':'−'}).join(', ')+'. '+(closed?'Допустимые нули включаем.':'Нули исключаем.')+' Выбираем '+(positive?'положительные':'отрицательные')+' промежутки.';
- return {instruction:'Выберите все промежутки и отдельные точки, входящие в решение.',latex:latex+(positive?closed?'\\geq':'>' :closed?'\\leq':'<')+'0',mode:'many',choices,answer,explanation:explain};
+ const critical=points.map((z,i)=>({id:'critical-'+i,label:z.label,pole:!!z.pole}));
+ const decoys=[0,a-1,b+1,c+2].filter(v=>!points.some(p=>Math.abs(p.n-v)<1e-10)).slice(0,2).map((v,i)=>({id:'decoy-'+i,label:String(v)}));
+ const candidates=[...critical,...decoys].map(({id,label})=>({id,label})).sort((a,b)=>a.label.localeCompare(b.label,'ru'));
+ const intervalGuide={critical,candidates,intervals:choices.filter(c=>c.id.startsWith('interval-')).map((c,i)=>{const lo=points[i-1],hi=points[i];return {id:c.id,label:c.label,sign:(signAt(lo&&hi?(lo.n+hi.n)/2:lo?lo.n+1:hi.n-1)>0?1:-1) as 1|-1}})};
+ return {intervalGuide,instruction:'Выберите все промежутки и отдельные точки, входящие в решение.',latex:latex+(positive?closed?'\\geq':'>' :closed?'\\leq':'<')+'0',mode:'many',choices,answer,explanation:explain};
 }
 export function rationalQuestion(level:number,seed:number):TrainerQuestion{
- const r=rng(seed^0x54f27d13),a=r(2,5),u=r(1,8),v=r(1,8),inv=r(0,1)===1,base=inv?'\\frac{1}{'+a+'}':String(a),m=inv?-1:1,sign=Math.sign(u-v);
+ const r=rng(seed^0x54f27d13),a=r(2,5),u=r(1,8),v=r(1,8),inv=r(0,1)===1,base=inv?'\\frac{1}{'+a+'}':String(a),m=(inv?-1:1) as 1|-1;
  const ln=(b:string|number,x:string|number)=>'\\log_{'+b+'}{'+x+'}';
- const s=(latex:string,ans:number,exp:string):TrainerQuestion=>({instruction:'Определите знак выражения, не вычисляя его значение.',latex,mode:'one',choices:[{id:'negative',label:'Отрицательный'},{id:'zero',label:'Нулевой'},{id:'positive',label:'Положительный'}],answer:[ans<0?'negative':ans===0?'zero':'positive'],explanation:exp+' Знак '+signLabel(ans)+'.'});
- const t=(latex:string,ans:number,exp:string,instruction:string):TrainerQuestion=>({instruction,latex,mode:'integer',answer:ans,explanation:exp});
+ const factor=(n:number)=>n===0?'x':n<0?'(x+'+(-n)+')':'(x-'+n+')';
+ const kernel=(coefficient:number,roots:number[],pole?:number)=>{const numerator=(coefficient<0?'-':'')+roots.map(factor).join('');return pole===undefined?numerator:'\\frac{'+numerator+'}{'+factor(pole)+'}'};
+ function choose(latex:string,coefficient:1|-1,roots:number[],explanation:string,domain:string):TrainerQuestion{
+  const correct=kernel(coefficient,roots),shifted=roots.map((x,i)=>i===roots.length-1?x+1:x),opts=[correct,kernel(-coefficient,roots),kernel(coefficient,shifted),kernel(-coefficient,shifted)];
+  const rotate=r(0,3);
+  return {instruction:'Выберите выражение, равносильное по знаку на указанной ОДЗ.',latex:latex+',\\quad '+domain,mode:'one',choices:opts.map((latex,i)=>({id:String(i),label:latex,latex})).sort((a,b)=>(Number(a.id)+rotate)%4-(Number(b.id)+rotate)%4),answer:['0'],explanation:explanation+' После замены сравниваем знаки; исходная ОДЗ сохраняется.'};
+ }
  switch(level){
- case 0:return s('{'+base+'}^{'+u+'}-{'+base+'}^{'+v+'}',m*sign,'Основание '+(inv?'меньше':'больше')+' единицы. Сравниваем показатели '+u+' и '+v+'.');
- case 1:return s(ln(base,u)+'-'+ln(base,v),m*sign,'Аргументы положительны. Логарифм '+(inv?'убывает':'возрастает')+'. Сравниваем '+u+' и '+v+'.');
- case 2:return s('\\sqrt{'+u+'}-\\sqrt{'+v+'}',sign,'Оба подкоренных числа неотрицательны. Корень возрастает, знак совпадает с '+u+' − '+v+'.');
- case 3:{const x=r(2,6),y=r(1,x-1),z=r(1,8);return s(ln('x',u)+'-'+ln('x',v)+',\\quad x=\\frac{'+y+'}{'+x+'}',-sign,'Основание x положительно и меньше 1; умножаем знак разности аргументов на отрицательный знак x−1.');}
- case 4:{const n=r(2,7),c=r(0,1)?n:-n;return s('('+c+')('+ln(base,u)+'-'+ln(base,v)+')',Math.sign(c)*m*sign,'Постоянный множитель '+c+' '+(c>0?'сохраняет':'меняет')+' знак разности логарифмов.');}
- case 5:{const x=inv?'\\frac{1}{\\sqrt{'+a+'}}':'\\sqrt{'+a+'}';return s(ln(x,u)+'-'+ln(x,v),m*sign,'Иррациональное основание '+(inv?'между 0 и 1':'больше 1')+', функция '+(inv?'убывает':'возрастает')+'.');}
- case 6:{const d=r(1,7),e=r(1,7);return s('('+ln(base,u)+'-'+ln(base,v)+')('+a+'^{'+d+'}-'+a+'^{'+e+'})',m*sign*Math.sign(d-e),'Первый множитель имеет знак '+signLabel(m*sign)+', второй — '+signLabel(Math.sign(d-e))+'. Перемножаем знаки.');}
- case 7:return t(ln(base,'x')+'-'+ln(base,u)+',\\quad x>0',m,'На ОДЗ знак совпадает со знаком '+(m>0?'x−'+u:u+'−x')+'. Коэффициент перед (x−'+u+') равен '+m+'.','Какой коэффициент k = ±1 нужен, чтобы k(x−'+u+') имел тот же знак?');
- default:{const b= u===v?v+1:v;return t('\\frac{'+ln(base,'x')+'-'+ln(base,u)+'}{'+a+'^{x}-'+a+'^{'+b+'}}',m,'ОДЗ x>0, x≠'+b+'. Числитель имеет знак '+(m>0?'x−'+u:u+'−x')+', знаменатель — знак x−'+b+'. Коэффициент k = '+m+'.','Найдите k = ±1 для равносильного по знаку выражения k(x−'+u+')/(x−'+b+').');}
+ case 0:return choose('{'+base+'}^{x}-{'+base+'}^{'+u+'}',m,[u],'Основание '+(inv?'меньше':'больше')+' единицы, поэтому знак разности степеней '+(inv?'противоположен знаку':'совпадает со знаком')+' x−'+u+'.','x\\in\\mathbb{R}');
+ case 1:return choose(ln(base,'x')+'-'+ln(base,u),m,[u],'На x>0 логарифм '+(inv?'убывает':'возрастает')+'. Знак совпадает с '+(m>0?'x−'+u:u+'−x')+'.','x>0');
+ case 2:{const kind=r(0,2);if(kind===0)return choose('\\sqrt{x+'+u+'}-\\sqrt{'+v+'}',1,[v-u],'Корень возрастает на неотрицательных аргументах; сравниваем x+'+u+' и '+v+'.','x\\geq-'+u);if(kind===1)return choose('|x|-'+u,1,[-u,u],'Обе величины неотрицательны, поэтому сравнение эквивалентно сравнению их квадратов: x²−'+u*u+'.','x\\in\\mathbb{R}');return choose('x^{3}-'+u**3,1,[u],'Кубическая функция возрастает на всей числовой прямой, достаточно сравнить x и '+u+'.','x\\in\\mathbb{R}');}
+ case 3:{const k=r(2,5),h=k+r(1,4),target=h+r(1,4);return choose(ln('x+'+k,'x+'+h)+'-'+ln('x+'+k,target),1,[1-k,target-h],'Основание x+'+k+' положительно и не равно 1. Знак совпадает с произведением (x+'+(k-1)+') · (x−'+(target-h)+').','x> -'+k+',\\quad x\\ne '+(1-k));}
+ case 4:{const n=r(2,7),c=r(0,1)?n:-n,coefficient=(Math.sign(c)*m) as 1|-1;return choose('('+c+')('+ln(base,'x')+'-'+ln(base,u)+')',coefficient,[u],'Постоянный множитель '+c+' '+(c>0?'сохраняет':'меняет')+' знак разности; основание '+(inv?'меньше':'больше')+' единицы.','x>0');}
+ case 5:{const rad=[2,3,5,7][r(0,3)],x=inv?'\\frac{1}{\\sqrt{'+rad+'}}':'\\sqrt{'+rad+'}';return choose(ln(x,'x')+'-'+ln(x,u),m,[u],'Иррациональное основание '+(inv?'между 0 и 1':'больше 1')+', функция '+(inv?'убывает':'возрастает')+'.','x>0');}
+ case 6:{const b=u===v?v+1:v;return choose('('+ln(base,'x')+'-'+ln(base,u)+')('+a+'^{x}-'+a+'^{'+b+'})',m,[u,b],'Первый множитель даёт '+(m>0?'x−'+u:u+'−x')+', второй — x−'+b+'. Перемножаем знаки.','x>0');}
+ case 7:return {instruction:'Самостоятельно соберите равносильное по знаку линейное выражение.',latex:ln(base,'x')+'-'+ln(base,u),mode:'integer',answer:m,rationalInput:{coefficient:m,numerator:u,denominator:null,domain:'positive'},explanation:'На ОДЗ x>0 знак совпадает с '+(m>0?'x−'+u:u+'−x')+'. Коэффициент перед (x−'+u+') равен '+m+'.'};
+ default:{const b=u===v?v+1:v;return {instruction:'Самостоятельно соберите равносильную по знаку дробь и сохраните ОДЗ.',latex:'\\frac{'+ln(base,'x')+'-'+ln(base,u)+'}{'+a+'^{x}-'+a+'^{'+b+'}}',mode:'integer',answer:m,rationalInput:{coefficient:m,numerator:u,denominator:b,domain:'positive-except'},explanation:'ОДЗ x>0, x≠'+b+'. Числитель имеет знак '+(m>0?'x−'+u:u+'−x')+', знаменатель — знак x−'+b+'. Коэффициент '+m+'.'};}
  }
 }
 export function trigQuestion(level:number,seed:number):TrainerQuestion{
@@ -89,7 +98,7 @@ export function trigQuestion(level:number,seed:number):TrainerQuestion{
  if(level===2){left=r(13,18);right=left+24;lc=true;rc=r(0,1)===1}
  if(level===3){left=p.res[0]+r(-2,2)*p.p;right=left+p.p;lc=r(0,1)===1;rc=r(0,1)===1}
  const correct=Array.from({length:right-left+1},(_,i)=>left+i).filter(n=>(lc?n>=left:n>left)&&(rc?n<=right:n<right)&&p.res.includes(mod(n,p.p)));
- const choices=Array.from({length:right-left+5},(_,i)=>left-2+i).filter(n=>correct.includes(n)||r(0,2)===0).map(n=>({id:String(n),label:n+'π/6',latex:angle(n)}));
- if(!correct.length)choices.push({id:'empty',label:'Корней нет',latex:'\\emptyset'});
- return {instruction:'Выберите все корни уравнения на промежутке.',latex:'\\'+p.f+' x='+p.v+',\\quad x\\in '+(lc?'[':'(')+angle(left)+';'+angle(right)+(rc?']':')'),mode:'many',choices,answer:correct.length?correct.map(String):['empty'],explanation:'При шаге π/6 корни повторяются через '+p.p+' шагов: номера '+p.res.join(', ')+'. Проверяем левую границу '+(lc?'включительно':'строго')+' и правую '+(rc?'включительно':'строго')+'. '+(correct.length?'Подходят '+correct.map(n=>n+'π/6').join(', ')+'.':'Корней нет.')};
+ const choices=Array.from({length:right-left+5},(_,i)=>left-2+i).map(n=>({id:String(n),label:n+'π/6',latex:angle(n)}));
+ choices.push({id:'empty',label:'Корней нет',latex:'\\emptyset'});
+ return {circle:{left,right,leftClosed:lc,rightClosed:rc},instruction:'Выберите все корни уравнения на промежутке.',latex:'\\'+p.f+' x='+p.v+',\\quad x\\in '+(lc?'[':'(')+angle(left)+';'+angle(right)+(rc?']':')'),mode:'many',choices,answer:correct.length?correct.map(String):['empty'],explanation:'При шаге π/6 корни повторяются через '+p.p+' шагов: номера '+p.res.join(', ')+'. Проверяем левую границу '+(lc?'включительно':'строго')+' и правую '+(rc?'включительно':'строго')+'. '+(correct.length?'Подходят '+correct.map(n=>n+'π/6').join(', ')+'.':'Корней нет.')};
 }

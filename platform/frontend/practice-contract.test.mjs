@@ -141,3 +141,14 @@ test('source skill TeX supports semantic commands and rejects non-equivalent dec
   String.raw`\begin{array}{l}\begin{cases}x=1\end{array}\end{cases}`
  ])assert.equal(parsePracticeMath(expr),null,expr);
 });
+
+// Source-converted skills can contain hundreds of structured math/text blocks.
+test('skill theory accepts valid long imported sections, still rejects oversized or invalid blocks',async()=>{
+ const base={id,title:'Long original lesson',exam:'ЕГЭ',subject:'Математика',category:'Алгебра',taskCount:0,tasks:[]};
+ const blocks=Array.from({length:304},(_,i)=>i%2?{type:'math',latex:'x^2+1'}:{type:'text',text:'Proof step'});
+ let fixture={...base,theory:blocks};const api=createPracticeApi({request:async()=>fixture,readAsset:async()=>{throw Error('not needed')}});
+ assert.equal((await api.skill(id,new AbortController().signal)).theory.length,304);
+ fixture={...base,theory:Array.from({length:1024},()=>({type:'text',text:'step'}))};assert.equal((await api.skill(id,new AbortController().signal)).theory.length,1024);
+ fixture={...base,theory:Array.from({length:1025},()=>({type:'text',text:'step'}))};await assert.rejects(api.skill(id,new AbortController().signal));
+ fixture={...base,theory:[{type:'html',text:'unsafe'}]};await assert.rejects(api.skill(id,new AbortController().signal));
+});

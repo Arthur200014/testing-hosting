@@ -88,10 +88,10 @@ nonempty. Source-converted skills retain their verified provenance; TAS-authored
 teaching material is identified separately. Browser trainers generate original
 TAS exercises, not a purported copy of a fixed third-party exercise dataset.
 All eight trainer families have topic/method modes, local self-checking and
-an explanation. Mental arithmetic supports bounded rounds or free practice
+an explanation. The interactive modes include a keyboard-accessible unit circle, guided interval sign steps, rationalization transformations and exact sections of five polyhedron types with selectable vertices. Long imported skill theory uses the same bounded 1024-block admission limit as the server. Mental arithmetic supports bounded rounds or free practice
 and an optional device-local resume scoped to the signed-in opaque account;
 unscoped legacy storage is never read or migrated. No official grade or
 assignment writes are made by these trainers. The independent practice module
-remains lazy for both roles and retains a bounded 140,000-byte admission cap
+remains lazy for both roles and retains a bounded 150,000-byte admission cap
 to accommodate the mathematical generators and diagrams; other asset caps
 and exact digest checks are unchanged.

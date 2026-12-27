@@ -1,8 +1,9 @@
-import type {TrainerQuestion} from './trainer-engine';
+import type {TrainerQuestion,SolidId,SectionDifficulty} from './trainer-engine';
 import {ALGEBRA_LEVELS,intervalQuestion,rationalQuestion,trigQuestion,type AlgebraId} from './algebra-engine';
+import {solidSectionQuestion,sectionLevelsFor} from './solid-engine';
 import {GEOMETRY_LEVELS,triangleQuestion,sectionQuestion,type GeometryId} from './geometry-engine';
 export type TopicTrainerId='logs'|'vectors'|AlgebraId|GeometryId;
-export type TopicConfig={id:TopicTrainerId;mode:'learn'|'free'|'exam';level:number|null};
+export type TopicConfig={id:TopicTrainerId;mode:'learn'|'free'|'exam';level:number|null;sectionSolid?:SolidId|'mixed';sectionDifficulty?:SectionDifficulty};
 export const TOPIC_LEVELS={...ALGEBRA_LEVELS,...GEOMETRY_LEVELS,
  logs:[
   ['Определение и тождество','Логарифм числа b по основанию a — показатель степени, в которую возводят a для получения b. a>0, a≠1, b>0.'],
@@ -32,7 +33,7 @@ export const TOPIC_LEVELS={...ALGEBRA_LEVELS,...GEOMETRY_LEVELS,
 function rng(seed:number){let s=(seed>>>0)||0x9e3779b9;return (a:number,b:number)=>{s^=s<<13;s^=s>>>17;s^=s<<5;return a+(s>>>0)%(b-a+1)}}
 export function makeTopicQuestion(c:TopicConfig,seed:number):TrainerQuestion{
  const r=rng(seed^0x54f27d13),i=c.level??r(0,TOPIC_LEVELS[c.id].length-1);
- if(c.id==='triangle')return triangleQuestion(c.mode==='exam'?21:i,seed);if(c.id==='sections')return sectionQuestion(i,seed);if(c.id==='intervals')return intervalQuestion(i,seed);if(c.id==='rationalization')return rationalQuestion(i,seed);if(c.id==='trig')return trigQuestion(i,seed);
+ if(c.id==='triangle')return triangleQuestion(c.mode==='exam'?21:i,seed);if(c.id==='sections'){if(c.sectionSolid&&c.sectionDifficulty){const levels=sectionLevelsFor(c.sectionSolid),level=c.level??levels[r(0,levels.length-1)];return solidSectionQuestion(level,seed,c.sectionSolid,c.sectionDifficulty)}return sectionQuestion(i,seed);}if(c.id==='intervals')return intervalQuestion(i,seed);if(c.id==='rationalization')return rationalQuestion(i,seed);if(c.id==='trig')return trigQuestion(i,seed);
  const q=(latex:string,answer:number,explanation:string,instruction='Вычислите.'):TrainerQuestion=>({instruction,latex,mode:'integer',answer,explanation});
  if(c.id==='logs'){
   const b=r(2,4),u=r(1,3),v=r(1,3),w=r(1,3),k=r(2,3),a=b**u,h=b**v,z=b**w,ln=(base:number,value:number)=>'\\log_{'+base+'}'+value;
