@@ -85,7 +85,8 @@ async function poll(fn,predicate,label){
  throw new Error('Timed out: '+label);
 }
 const browser=await chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const errors=[];
+const errors=[],failures=[];
+async function phase(name,fn){try{await fn();}catch(e){failures.push(name);console.error('FAIL '+name+': '+e.message);}}
 async function tab(role){
  const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
  // Canonical candidate entry and exact manifest bytes; only React static assets
@@ -137,6 +138,7 @@ async function audit(page,label,root,themes=false){
  await page.screenshot({path:output+'/'+label+'.png'});
 }
 try{
+ await phase('teacher and student browser',async()=>{
  // Require the real teacher composer to create a bank-backed assignment.
  const t=await tab('teacher');await loginTeacher(t.page,north);
  await go(t.page,'homework');
@@ -180,7 +182,6 @@ try{
 
  // Edit actual answer and drawing, wait for persisted API state, and reload.
  const s=await tab('student');await loginStudent(s.page,alice);await go(s.page,'works');
- const card=s.page.getByTestId('native-homework-card').filter({has:s.page.locator('[data-assignment-id="'+id+'"]')});
  const cardById=s.page.locator('[data-testid="native-homework-card"][data-assignment-id="'+id+'"]');
  await cardById.getByTestId('native-homework-open').click();
  const player=s.page.getByTestId('native-homework-workspace');await player.waitFor();
@@ -188,7 +189,7 @@ try{
  await answer.fill('8');
  await poll(()=>work(id,alice.token),w=>w.items[0].draft?.answer==='8','answer autosave');
  const board=player.getByTestId('native-homework-board');
- const svg=board.locator('svg').first();await svg.waitFor();const bounds=await svg.boundingBox();assert.ok(bounds);
+ const svg=board.locator('svg[tabindex]').first();await svg.waitFor();const bounds=await svg.boundingBox();assert.ok(bounds);
  await s.page.mouse.move(bounds.x+bounds.width*.25,bounds.y+bounds.height*.25);
  await s.page.mouse.down();await s.page.mouse.move(bounds.x+bounds.width*.50,bounds.y+bounds.height*.55,{steps:10});await s.page.mouse.up();
  const saved=await poll(()=>work(id,alice.token),w=>w.items[0].draft?.drawing?.strokes?.length>0,'drawing autosave');
@@ -207,7 +208,8 @@ try{
  await call('homework/native/submissions',alice.token,{submissionId:randomUUID(),assignmentId:id,answer:'legacy bypass'},[400,409]);
  assert.deepEqual((await work(id,alice.token)).items[0].draft,saved.items[0].draft);
  console.log('PASS persisted answer/board, reload, partial submission, legacy bypass denied');
-
+ });
+ await phase('manual review, idempotency, privacy, revision and peer isolation',async()=>{
  // Independent exact backend exercises for operations which cannot be inferred
  // from UI success. A fresh task includes one auto and one manual item.
  const manualTask=await makeTask('QA manual review',[p6,p8],{...policy,reveal:'afterGrading'});
@@ -243,7 +245,9 @@ try{
  const aPins=[1,2,3,4,5].map(n=>pin(1,n)),bPins=[1,2,3,4,5].map(n=>pin(2,n));
  const aTask=await makeTask('QA OGE family A',aPins,{...policy,reveal:'never'});
  const bTask=await makeTask('QA OGE family B',bPins,{...policy,reveal:'never'});
- const a=await assign(aTask,alice),b=await assign(bTask,bob);
+ const groupRoute='teacher/homework/native/group-assignments';
+ const groupAssign=async(task,pupil)=>(await call(groupRoute,north.token,{requestId:randomUUID(),taskId:task.id,membershipIds:[pupil.membershipId],groupClassId:north.group.id,deadlineHours:24},201))[0];
+ const a=await groupAssign(aTask,alice),b=await groupAssign(bTask,bob);
  const wa=await tWork(a),wb=await tWork(b);
  assert.deepEqual(wa.items.map(i=>i.taskId),aPins.map(p=>p.taskId));
  assert.deepEqual(wb.items.map(i=>i.taskId),bPins.map(p=>p.taskId));
@@ -260,11 +264,13 @@ try{
  SELECT workspace_id,task_id,2,'{"kind":"exact","accepted":["999"]}'::jsonb,solutions FROM platform."PracticeTaskAnswers" WHERE task_id='${p6.taskId}' AND revision=1;
  UPDATE platform."PracticeTasks" SET latest_revision=2 WHERE id='${p6.taskId}';
  COMMIT;`,stdio:['pipe','ignore','pipe']});
- const pinned=await work(id,alice.token);
- assert.equal(pinned.items[0].revision??1,1);
+ const pinned=await tWork(mid);
+ assert.equal(pinned.items[0].revision,1);
+ assert.equal(pinned.items[0].taskId,p6.taskId);
  assert.doesNotMatch(JSON.stringify(pinned.items[0].statement),/QA updated revision/);
- assert.equal(pinned.items[0].result.correct,true);
- console.log('PASS OGE linked families and immutable pinned revision');
+ console.log('PASS OGE linked group families and immutable pinned revision');
+ });
+ await phase('deadline, late and timer',async()=>{
  // Actual server deadline/timer. No clock mocking or client time manipulation.
  const lateTask=await makeTask('QA late denied',[p7],{...policy,allowLate:false,reveal:'never'});
  const deadlineId=await assign(lateTask,alice,new Date(Date.now()+5000).toISOString());
@@ -280,6 +286,22 @@ try{
  await new Promise(resolve=>setTimeout(resolve,remain+1000));
  await draft(timerId,bob.token,attemptVersion(started),started.items[0].itemId,{answer:'9'},randomUUID(),[400,403,409,410,422]);
  assert.equal((await work(timerId,bob.token)).items[0].draft?.answer??'', '');
- assert.deepEqual(errors,[]);
- console.log('PASS deadline and server-clock timer; all writes isolated real PostgreSQL');
+ const allowTask=await makeTask('QA late permitted',[p7],{...policy,allowLate:true,reveal:'afterDeadline',allowResubmission:false});
+ const lateId=await assign(allowTask,alice,new Date(Date.now()+7000).toISOString());
+ await start(lateId,alice.token);let late=await work(lateId,alice.token);
+ await draft(lateId,alice.token,attemptVersion(late),late.items[0].itemId,{answer:'9'});
+ late=await work(lateId,alice.token);await submit(lateId,alice.token,attemptVersion(late));
+ noLeak(await work(lateId,alice.token));
+ await new Promise(resolve=>setTimeout(resolve,7100));
+ const revealed=await work(lateId,alice.token);assert.equal(revealed.items[0].result.correct,true);
+ await call(teacher+'/'+lateId+'/reopen',north.token,{operationId:randomUUID()},[400,403,409,422]);
+ const allowedLateId=await assign(allowTask,bob,new Date(Date.now()+5000).toISOString());
+ await start(allowedLateId,bob.token);await new Promise(r=>setTimeout(r,5100));
+ const allowedLate=await work(allowedLateId,bob.token);
+ await draft(allowedLateId,bob.token,attemptVersion(allowedLate),allowedLate.items[0].itemId,{answer:'9'});
+ const allowedDraft=await work(allowedLateId,bob.token);await submit(allowedLateId,bob.token,attemptVersion(allowedDraft));
+ assert.ok((await work(allowedLateId,bob.token)).attempt.submittedAt);
+ console.log('PASS deadline, server-clock timer, afterDeadline and late allowed; all writes isolated real PostgreSQL');
+ });
+ assert.deepEqual(errors,[]);assert.deepEqual(failures,[],'independent failed acceptance phases');
 }finally{await browser.close();}
