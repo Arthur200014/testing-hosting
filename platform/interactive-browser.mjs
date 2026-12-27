@@ -766,7 +766,28 @@ export async function runInteractiveBrowser({api,accounts,group,call}){
   await simNumber(simT,'a1',100);await simNumber(simT,'d',-10);await simNumber(simT,'n',4);await simValue(simP,'n',4);assert.match(await simP.f.locator('#progOut').textContent(),/340/);
   const simChoice=simP.f.locator('#dep3-practice .choice-widget').first(),simCorrect=await simChoice.locator('input').getAttribute('data-answer');await clickContent(simChoice.locator('.choice-trigger'));
   const simOption=simP.f.locator('#choicePortal').getByRole('option',{name:simCorrect,exact:true});await simOption.waitFor();
-  const simScroll=await simChoice.locator('.choice-trigger').evaluate(el=>new Promise((resolve,reject)=>{const initial=scrollY,t=setTimeout(()=>reject(Error('No actual choice viewport scroll')),3000);addEventListener('scroll',()=>{clearTimeout(t);requestAnimationFrame(()=>{const box=el.getBoundingClientRect();resolve({delta:scrollY-initial,visible:box.top>=0&&box.bottom<=innerHeight,open:!document.querySelector('#choicePortal').hidden});});},{once:true,passive:true});scrollBy({top:2,behavior:'instant'});}));assert.deepEqual(simScroll,{delta:2,visible:true,open:true});
+  // The menu can receive a stale scroll event from pointer focus/auto-scroll.
+  // Wait for a settled position first, then require our exact commanded scroll
+  // and a real scroll event while the portal remains open and trigger visible.
+  const simScroll=await simChoice.locator('.choice-trigger').evaluate(el=>new Promise((resolve,reject)=>{
+   let last=scrollY,stable=0,initial=null,observed=false,afterStable=0;
+   const portal=document.querySelector('#choicePortal');
+   const onScroll=()=>{if(initial!==null&&scrollY-initial===2)observed=true;};
+   const cleanup=()=>{clearTimeout(timeout);removeEventListener('scroll',onScroll);};
+   const timeout=setTimeout(()=>{cleanup();reject(Error('Choice viewport did not settle or perform exact scroll: '+JSON.stringify({initial,scrollY,observed})));},4000);
+   addEventListener('scroll',onScroll,{passive:true});
+   const tick=()=>{
+    if(!el.isConnected||portal.hidden){cleanup();reject(Error('Choice closed during viewport scroll'));return;}
+    if(initial===null){
+     stable=scrollY===last?stable+1:0;last=scrollY;
+     if(stable>=8){initial=scrollY;scrollBy({top:2,behavior:'instant'});}
+    }else{
+     afterStable=observed&&scrollY-initial===2?afterStable+1:0;
+     if(afterStable>=3){const box=el.getBoundingClientRect();cleanup();resolve({delta:scrollY-initial,visible:box.top>=0&&box.bottom<=innerHeight,open:!portal.hidden});return;}
+    }
+    requestAnimationFrame(tick);
+   };requestAnimationFrame(tick);
+  }));assert.deepEqual(simScroll,{delta:2,visible:true,open:true});
   await simOption.click();await clickContent(simP.f.locator('#dep3-practice .check-practice'));assert.equal(await simChoice.locator('input').inputValue(),simCorrect);assert.equal(await simT.f.locator('#dep3-practice .choice-widget').first().locator('input').inputValue(),'');
   await simP.f.getByRole('button',{name:'Свой экран'}).click();await ready(simP);await simNumber(simP,'pBase',777);await simValue(simT,'pBase',800.125);
   await simP.c.close();const simRestore=await open('student',students[0].accessToken,sim16,null,true);await simRestore.f.getByRole('button',{name:'Свой экран'}).click();await ready(simRestore);await simValue(simRestore,'pBase',777);

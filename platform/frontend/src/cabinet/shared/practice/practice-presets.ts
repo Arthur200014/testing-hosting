@@ -26,3 +26,29 @@ export function practicePresetPlan(track:Track,topics:Topic[],part?:1|2){
  // Number-only selections let the server choose across ALL topics and the chosen filters.
  return {expected,missing,hasParts,availableCount:available.length,available:forNumbers(available.slice(0,50)),full:expected&&missing.length===0?forNumbers(expected):null};
 }
+
+
+// Number is the stable exam category. Different source banks can use alternate
+// topic labels for the same number; keep exact topic/subtopic selectors nested
+// rather than showing duplicate numbers or changing source metadata.
+const profileTitles=['Планиметрия','Векторы','Стереометрия','Начала теории вероятностей','Вероятности сложных событий','Простейшие уравнения','Вычисления и преобразования','Производная и первообразная','Задачи с прикладным содержанием','Текстовые задачи','Графики функций','Исследование функций','Уравнения','Стереометрическая задача','Неравенства','Финансовая грамотность','Планиметрическая задача','Задача с параметром','Числа и их свойства'];
+const ogeTitles=[...Array<string>(5).fill('Практико-ориентированные задачи'),'Числа и вычисления','Числовые неравенства. Координатная прямая','Вычисления','Уравнения','Теория вероятностей','Графики функций','Расчёты по формулам','Неравенства. Системы неравенств','Задачи на прогрессии','Треугольник','Окружность, круг и их элементы','Четырёхугольники','Фигуры на квадратной решётке','Анализ геометрических утверждений','Алгебраические выражения, уравнения, системы уравнений, неравенства','Текстовые задачи','Функции и их свойства. Графики функций','Геометрическая задача на вычисление','Геометрическая задача на доказательство','Геометрическая задача повышенной сложности'];
+type NumberTopic={topic:string;parts:Topic[];total:number};
+export function groupPracticeNumbers(track:Track,topics:Topic[]){
+ const byNumber=new Map<number,Map<string,NumberTopic>>();
+ for(const t of topics){
+  if(normalize(t.exam)!==normalize(track.exam)||normalize(t.subject)!==normalize(track.subject)||!Number.isInteger(t.number)||t.number<1||t.count<=0)continue;
+  const byTopic=byNumber.get(t.number)??new Map<string,NumberTopic>();
+  byNumber.set(t.number,byTopic);
+  const g=byTopic.get(t.topic)??{topic:t.topic,parts:[],total:0};
+  g.parts.push(t);g.total+=t.count;byTopic.set(t.topic,g);
+ }
+ const math=normalize(track.subject)==='математика',exam=normalize(track.exam);
+ const titles=math&&exam==='егэ (профильный уровень)'?profileTitles:math&&exam==='огэ'?ogeTitles:undefined;
+ return [...byNumber].sort(([a],[b])=>a-b).map(([number,topics])=>{
+  const groups=[...topics.values()].sort((a,b)=>b.total-a.total||a.topic.localeCompare(b.topic,'ru'));
+  const label=titles?.[number-1]??groups[0].topic;
+  groups.sort((a,b)=>Number(b.topic===label)-Number(a.topic===label)||b.total-a.total||a.topic.localeCompare(b.topic,'ru'));
+  return {number,label,groups,total:groups.reduce((n,g)=>n+g.total,0)};
+ });
+}
