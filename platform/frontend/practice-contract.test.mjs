@@ -170,3 +170,17 @@ test('OGE numbered practical groups and unfamiliar tracks use stable labels with
  const unknown={exam:'Неизвестный',subject:'Тесты'};
  assert.equal(groupPracticeNumbers(unknown,[{...unknown,number:1,topic:'Б',subtopic:null,count:2},{...unknown,number:1,topic:'А',subtopic:null,count:2}])[0].label,'А');
 });
+
+test('Yaschenko 2027 study collection has independent 20-position structure and cannot change the standard 19-position profile track',()=>{
+ const collection={exam:'ЕГЭ (профильный уровень, сборник Ященко 2027)',subject:'Математика'};
+ const official={exam:'ЕГЭ (профильный уровень)',subject:'Математика'};
+ const topic=(track,number)=>({...track,number,topic:'Тема источника',subtopic:null,count:1});
+ const rows=[...Array.from({length:20},(_,i)=>topic(collection,i+1)),...Array.from({length:19},(_,i)=>topic(official,i+1))];
+ const y=practicePresetPlan(collection,rows),p=practicePresetPlan(official,rows);
+ assert.equal(y.isCollection,true);assert.equal(y.hasParts,false);assert.equal(y.full.length,20);
+ assert.equal(p.isCollection,false);assert.equal(p.hasParts,true);assert.equal(p.full.length,19);
+ assert.equal(groupPracticeNumbers(collection,rows)[5].label,'Математическое ожидание');
+ assert.equal(groupPracticeNumbers(collection,rows)[16].label,'Исследование функций');
+ assert.equal(groupPracticeNumbers(official,rows).length,19);
+ assert.equal(practicePresetPlan(collection,rows.filter(t=>!(t.exam===collection.exam&&t.number===20))).full,null);
+});

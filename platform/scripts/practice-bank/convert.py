@@ -415,7 +415,7 @@ def normalize_memberships(value: Any) -> list[dict]:
     return sorted({canonical(o): o for o in out}.values(), key=canonical)
 
 
-def normalize_task(r: Any, assets: AssetStore) -> dict:
+def normalize_task(r: Any, assets: AssetStore, provider: str) -> dict:
     r = req_dict(r, "INVALID_TASK")
     allowed_keys(r, {"sourceId", "sourceUrl", "exam", "subject", "number", "topic", "subtopic",
                      "familyId", "difficulty", "memberships", "statement", "answer", "solutions",
@@ -482,15 +482,26 @@ def normalize_task(r: Any, assets: AssetStore) -> dict:
     unknown = [m for m in o["memberships"] if m["bankId"] == UNKNOWN_BANK]
     check(not unknown or (len(unknown) == 1 and len(o["memberships"]) == 1 and unknown[0]["sourceRef"] == o["sourceUrl"]), "INVALID_UNKNOWN_BANK")
     variant_pdf = VARIANT_PDF_SOURCE.fullmatch(o["sourceUrl"]) is not None
+    static_pdf = o["sourceUrl"] == "https://bank-zadach.ru/variants"
+    if static_pdf:
+        check(match and provider == "bank-zadach-pdf" and r.get("reviewStatus") == "machine-verified", "STATIC_PDF_MACHINE_EVIDENCE_REQUIRED")
     if variant_pdf:
         check(match and r.get("reviewStatus") == "machine-verified", "PDF_VARIANT_MACHINE_EVIDENCE_REQUIRED")
     if match:
         p = urlparse(o["sourceUrl"])
         catalog_pdf = p.path.startswith("/tasks/") and not p.query and r.get("reviewStatus") in {"human-reviewed", "machine-verified"}
-        check(catalog_pdf or variant_pdf, "PDF_SOURCE_CATALOG_REQUIRED")
+        check(catalog_pdf or variant_pdf or static_pdf, "PDF_SOURCE_CATALOG_REQUIRED")
     if r.get("reviewStatus") == "machine-verified":
         evidence = req_dict(r.get("reviewEvidence"), "MACHINE_EVIDENCE_REQUIRED")
         required = {"pdfSha256", "ordinal", "extractor", "verifier", "recordSha256", "verificationReportSha256", "checks"}
+        if static_pdf:
+            required |= {"staticCollectionId", "staticSourceKey"}
+            collection = evidence.get("staticCollectionId")
+            key = evidence.get("staticSourceKey")
+            check(isinstance(key, str) and (
+                (collection == "bank-zadach-static-100-parameters" and re.fullmatch(r"param(?:00[1-9]|01[0-9]|020)", key)) or
+                (collection == "bank-zadach-static-trigonometry-intensive" and re.fullmatch(r"trig00[1-6]", key))
+            ), "STATIC_PDF_MACHINE_EVIDENCE_REQUIRED")
         check(set(evidence) == required, "MACHINE_EVIDENCE_REQUIRED")
         check(all(isinstance(evidence.get(k), str) and DIGEST_RE.fullmatch(evidence[k]) for k in ("pdfSha256", "recordSha256", "verificationReportSha256")), "MACHINE_EVIDENCE_REQUIRED")
         ordinal = req_int(evidence["ordinal"], "MACHINE_EVIDENCE_REQUIRED", 1, 999999999)
@@ -519,13 +530,41 @@ def references(value, valid_ids, reason):
     return ids
 
 
-def normalize_variant(r: Any, valid_ids: set[str]) -> dict:
+def normalize_variant(r: Any, valid_ids: set[str], provider: str, local_tasks: dict[str, dict]) -> dict:
     r = req_dict(r, "INVALID_VARIANT")
-    allowed_keys(r, {"sourceId", "sourceUrl", "title", "exam", "subject", "taskSourceIds", "bankId", "year", "difficulty", "minutes", "collectionId", "collectionTitle"}, "INVALID_VARIANT")
-    o = {"sourceId": req_id(r.get("sourceId")), "sourceUrl": req_url(r.get("sourceUrl")),
+    allowed_keys(r, {"sourceId", "sourceUrl", "title", "exam", "subject", "taskSourceIds", "taskRefs", "bankId", "year", "difficulty", "minutes", "collectionId", "collectionTitle"}, "INVALID_VARIANT")
+    o = {"sourceId": req_id(r.get("sourceId")),
          "title": req_str(r.get("title"), "INVALID_TITLE", 256),
-         "exam": req_str(r.get("exam"), "INVALID_EXAM", 128), "subject": req_str(r.get("subject"), "INVALID_SUBJECT", 128),
-         "taskSourceIds": references(r.get("taskSourceIds"), valid_ids, "VARIANT_MISSING_TASKS")}
+         "exam": req_str(r.get("exam"), "INVALID_EXAM", 128), "subject": req_str(r.get("subject"), "INVALID_SUBJECT", 128)}
+    explicit = "taskRefs" in r
+    check(explicit != ("taskSourceIds" in r), "INVALID_VARIANT_REFS")
+    if explicit:
+        refs = req_list(r["taskRefs"], "INVALID_VARIANT_REFS", 500)
+        check(bool(refs), "INVALID_VARIANT_REFS")
+        normalized = []
+        seen = set()
+        for ref in refs:
+            ref = req_dict(ref, "INVALID_VARIANT_REFS")
+            allowed_keys(ref, {"provider", "sourceId"}, "INVALID_VARIANT_REFS")
+            p = req_id(ref.get("provider"), "INVALID_VARIANT_REFS")
+            sid = req_id(ref.get("sourceId"), "INVALID_VARIANT_REFS")
+            check(len(p) <= 100 and (p, sid) not in seen, "INVALID_VARIANT_REFS")
+            seen.add((p, sid))
+            # Earlier snapshots are resolved only by the importer under its workspace lock.
+            # If present in this export, reject a known local track mismatch already here.
+            if p == provider and sid in local_tasks:
+                task = local_tasks[sid]
+                check((task["exam"], task["subject"]) == (o["exam"], o["subject"]), "VARIANT_TRACK_MISMATCH")
+            normalized.append({"provider": p, "sourceId": sid})
+        o["taskRefs"] = normalized
+        if r.get("sourceUrl") is not None:
+            o["sourceUrl"] = req_url(r["sourceUrl"])
+    else:
+        o["sourceUrl"] = req_url(r.get("sourceUrl"))
+        ids = references(r.get("taskSourceIds"), valid_ids, "VARIANT_MISSING_TASKS")
+        check(len(ids) <= 500, "INVALID_VARIANT_REFS")
+        check(all((local_tasks[sid]["exam"], local_tasks[sid]["subject"]) == (o["exam"], o["subject"]) for sid in ids), "VARIANT_TRACK_MISMATCH")
+        o["taskSourceIds"] = ids
     if r.get("bankId"):
         o["bankId"] = req_id(r["bankId"], "INVALID_BANK_ID")
     if r.get("year") is not None:
@@ -574,7 +613,7 @@ def convert(raw: dict, asset_dir: Path, output: Path) -> dict:
     for i, record in enumerate(req_list(raw.get("tasks", []), "INVALID_TASKS")):
         sid = record_safe_id(record, i)
         try:
-            t = normalize_task(record, store)
+            t = normalize_task(record, store, src["provider"])
             seen_memberships += len(t["memberships"])
             groups.setdefault(t["sourceId"], []).append((i,t))
         except Rejected as ex:
@@ -648,7 +687,8 @@ def convert(raw: dict, asset_dir: Path, output: Path) -> dict:
             else:
                 out.append(xs[0][1])
         return sorted(out, key=lambda x:x["sourceId"])
-    variants = convert_refs("variants", lambda r:normalize_variant(r,valid_ids))
+    local_tasks = {t["sourceId"]: t for t in valid_tasks}
+    variants = convert_refs("variants", lambda r:normalize_variant(r,valid_ids,src["provider"],local_tasks))
     skills = convert_refs("skills", lambda r:normalize_skill(r,valid_ids,store))
     used = set()
     for task in valid_tasks:

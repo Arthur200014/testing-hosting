@@ -41,6 +41,38 @@ public sealed class PracticePdfProvenanceTests
             var ordinalMismatch=Variant(variant);ordinalMismatch["tasks"]![0]!["pdfEvidence"]!["ordinal"]=2;
             await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(ordinalMismatch));
 
+            JsonNode Static(string url="https://bank-zadach.ru/variants",string collection="bank-zadach-static-100-parameters",string key="param019")
+            {
+                var m=Variant(url);
+                m["source"]!["provider"]="bank-zadach-pdf";
+                m["tasks"]![0]!["pdfEvidence"]!["staticCollectionId"]=collection;
+                m["tasks"]![0]!["pdfEvidence"]!["staticSourceKey"]=key;
+                return m;
+            }
+            Assert.Equal(1,(await Load(Static())).Summary.Tasks);
+            Assert.Equal(1,(await Load(Static(collection:"bank-zadach-static-trigonometry-intensive",key:"trig006"))).Summary.Tasks);
+            foreach(var url in new[]{"https://example.invalid/variants","https://bank-zadach.ru/variants?x=1",
+                "https://bank-zadach.ru/variants/","https://bank-zadach.ru:443/variants","https://bank-zadach.ru/%76ariants",
+                "https://bank-zadach.ru/tasks/synthetic",variant})
+                await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Static(url)));
+            foreach(var pair in new[]{("bad","param001"),("bank-zadach-static-100-parameters","param000"),
+                ("bank-zadach-static-100-parameters","param021"),("bank-zadach-static-100-parameters",new string('a',500)),
+                ("bank-zadach-static-trigonometry-intensive","param001"),("bank-zadach-static-trigonometry-intensive","trig007")})
+                await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Static(collection:pair.Item1,key:pair.Item2)));
+            var wrongProvider=Static();wrongProvider["source"]!["provider"]="wrong-provider";
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(wrongProvider));
+            foreach(var field in new[]{"staticCollectionId","staticSourceKey","verificationReportSha256"})
+            {
+                var missing=Static();missing["tasks"]![0]!["pdfEvidence"]!.AsObject().Remove(field);
+                await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(missing));
+            }
+            var invalidStaticGate=Static();invalidStaticGate["tasks"]![0]!["pdfEvidence"]!["checks"]!["figures"]=false;
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(invalidStaticGate));
+            var invalidStaticOrdinal=Static();invalidStaticOrdinal["tasks"]![0]!["pdfEvidence"]!["ordinal"]=2;
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(invalidStaticOrdinal));
+            var invalidStaticId=Static();invalidStaticId["tasks"]![0]!["sourceId"]="synthetic-static";
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(invalidStaticId));
+
             foreach(var mode in Enumerable.Range(0,5))
             {
                 var m=manifest.DeepClone();var t=m["tasks"]![0]!.AsObject();
