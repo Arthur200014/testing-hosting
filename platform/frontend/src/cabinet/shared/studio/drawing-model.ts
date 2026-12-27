@@ -19,3 +19,10 @@ export function appendStudioInkPoint(stroke:StudioInkStroke,p:StudioInkPoint):St
 }
 export const studioInkPrefix='studio:ink:';
 export const studioInkActor=(id:unknown):string|null=>typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)&&id!=='00000000-0000-0000-0000-000000000000'?id.replaceAll('-','').toLowerCase():null;
+
+// Homework uses the same bounded ink engine with a larger, per-item budget.
+// The default Studio wire validator above remains unchanged for live scenes.
+export type StudioInkLimits=Readonly<{strokes:number;totalPoints:number}>;
+export function validBoundedStudioInkSnapshot(value:unknown,limits:StudioInkLimits):value is StudioInkSnapshot{
+ return Number.isSafeInteger(limits.strokes)&&limits.strokes>=0&&limits.strokes<=128&&Number.isSafeInteger(limits.totalPoints)&&limits.totalPoints>=0&&limits.totalPoints<=4096&&Array.isArray(value)&&value.length<=limits.strokes&&value.every(validStudioInkStroke)&&value.reduce((n,stroke)=>n+stroke.length,0)<=limits.totalPoints;
+}
