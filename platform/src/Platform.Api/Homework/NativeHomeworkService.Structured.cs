@@ -58,8 +58,8 @@ public sealed partial class NativeHomeworkService
             // Keep each reviewed statement intact, rather than copying another question.
             JsonElement? sharedStatement=null;
             items.Add(new { sharedStatement,itemId=pin.TaskId, taskId=pin.TaskId,pin.Revision,pin.MaxPoints,task.Number,task.Topic,task.Subtopic,
-                task.Exam,task.Subject,task.SourceId,task.SourceUrl,task.FamilyId,task.Difficulty,task.StimulusId,task.StimulusPosition,
-                banks=PracticeEndpoints.Json(task.BanksJson),classifications=PracticeEndpoints.Json(task.ClassificationsJson),
+                task.Exam,task.Subject,sourceId=reveal?task.SourceId:null,sourceUrl=reveal?task.SourceUrl:null,task.FamilyId,task.Difficulty,task.StimulusId,task.StimulusPosition,
+                banks=reveal?PracticeEndpoints.Json(task.BanksJson):JsonSerializer.SerializeToElement(Array.Empty<object>()),classifications=PracticeEndpoints.Json(task.ClassificationsJson),
                 statement,task.AnswerKind,
                 choices=task.ChoicesJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.ChoicesJson),
                 answerSpec=task.AnswerSpecJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.AnswerSpecJson),
@@ -141,7 +141,7 @@ public sealed partial class NativeHomeworkService
         if(pin is null)return (404,null);
         var digest=StructuredHomeworkSpec.Digest(request);
         if(state.Operations.TryGetValue(request.OperationId,out var receipt))
-            return receipt.Digest==digest?(200,new {version=receipt.Version}):(409,new {code="operation_conflict"});
+            return receipt.Digest==digest?(200,new {version=state.Version,appliedVersion=receipt.Version,replayed=true}):(409,new {code="operation_conflict"});
         if(state.StartedAt is null||state.SubmittedAt.HasValue||HardLate(a,spec,clock.GetUtcNow())||
             state.ExpiresAt<=clock.GetUtcNow()||state.Version!=request.Version||state.Operations.Count>=2000)
             return (409,new {code="attempt_version_or_time",version=state.Version});
@@ -190,7 +190,7 @@ public sealed partial class NativeHomeworkService
             var rubric=await PracticeEndpoints.ReadAnswer(db,Actor(a.WorkspaceId),pin.TaskId,pin.Revision,ct);
             if(rubric is null)return(409,new{code="pinned_answer_missing"});
             state.Drafts.TryGetValue(pin.TaskId,out var draft);
-            var scalar=string.IsNullOrWhiteSpace(draft?.Answer)?default:JsonSerializer.SerializeToElement(draft.Answer);
+            var scalar=string.IsNullOrWhiteSpace(draft?.Answer)?default:JsonSerializer.SerializeToElement(draft!.Answer);
             var rows=draft?.Rows??default;
             try
             {
@@ -218,12 +218,12 @@ public sealed partial class NativeHomeworkService
         return(201,await StructuredView(a,task,spec,state,false,ct));
     },ct);
 
-    private static void FinalizeIfComplete(NativeHomeworkAssignment a,StructuredHomeworkState state,Guid operation,DateTimeOffset now)
+    private static void FinalizeIfComplete(NativeHomeworkAssignment a,StructuredHomeworkState state,Guid operation,DateTimeOffset now,bool force=false)
     {
         if(state.Results.Count==0||state.Results.Values.Any(x=>x.Points is null))return;
         var max=state.Results.Values.Sum(x=>x.MaxPoints);
         var score=(int)Math.Round(100m*state.Results.Values.Sum(x=>x.Points!.Value)/max,MidpointRounding.AwayFromZero);
-        if(a.GradedAt.HasValue&&a.ScorePercent==score)return;
+        if(!force&&a.GradedAt.HasValue&&a.ScorePercent==score)return;
         a.ScorePercent=score;a.GradeRequestId=operation;a.GradedAt=now;
     }
 
@@ -242,7 +242,7 @@ public sealed partial class NativeHomeworkService
         if(a is null||await StructuredTask(a,ct) is not {} pair)return(404,null);
         var state=StructuredHomeworkState.Read(a);var digest=StructuredHomeworkSpec.Digest(request);
         if(state.Operations.TryGetValue(request.OperationId,out var receipt))
-            return receipt.Digest==digest?(200,new{version=receipt.Version}):(409,new{code="operation_conflict"});
+            return receipt.Digest==digest?(200,await StructuredView(a,pair.Task,pair.Spec,state,true,ct)):(409,new{code="operation_conflict"});
         if(!state.SubmittedAt.HasValue||state.Version!=request.Version||
             !state.Results.TryGetValue(request.ItemId,out var result)||state.Operations.Count>=2000||state.Reviews.Count>=500)
             return(409,new{code="review_unavailable"});
@@ -254,7 +254,7 @@ public sealed partial class NativeHomeworkService
         state.Reviews.Add(new(request.OperationId,Guid.Parse(p.FindFirstValue("membership_id")!),request.ItemId,clock.GetUtcNow(),result,next));
         state.Results[request.ItemId]=next;state.Version++;
         state.Operations[request.OperationId]=new(digest,state.Version);
-        FinalizeIfComplete(a,state,request.OperationId,clock.GetUtcNow());
+        FinalizeIfComplete(a,state,request.OperationId,clock.GetUtcNow(),result.Kind=="manual"&&result.Points!=points);
         if(!state.Save(a))return(409,new{code="state_limit"});
         await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);
         return(200,await StructuredView(a,pair.Task,pair.Spec,state,true,ct));
