@@ -3,6 +3,7 @@ import {Button} from '../Button';
 import {TasSelect} from '../TasSelect';
 import {RouteTabs,RouteTabPanel} from '../RouteTabs';
 import {PracticeMath} from './math';
+import {practiceTextBoundary} from './practice-text';
 import {PracticeTrainers} from './PracticeTrainers';
 import {groupPracticeNumbers,practiceNumberLabel,practicePresetPlan,practiceTaxonomyOptions} from './practice-presets';
 import {createPracticeApi,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,type AssetRef,type Block,type Catalog,type Page,type PracticeApi,type PracticeRole,type PracticeTransport,type Selection,type Task,type TaskRef,type Topic,type Track,type VariantDetail,type VariantInput} from './practice-api';
@@ -59,7 +60,7 @@ function AttachmentBlock({api,owner,block}:{api:PracticeApi;owner:AssetOwner;blo
  return <div style={{...row,margin:'12px 0'}}><Btn disabled={busy} onClick={()=>void download()}>{busy?'Загружаем…':'Скачать '+block.alt}</Btn>{error&&<span role="alert" style={quiet}>{error}</span>}</div>;
 }
 function Blocks({blocks,api,owner}:{blocks:Block[];api:PracticeApi;owner:AssetOwner}){
- return <div style={{fontSize:'1.04rem',lineHeight:1.68,overflowWrap:'anywhere',minWidth:0}}>{blocks.map((b,i)=>b.type==='text'?<span key={i} style={{whiteSpace:'pre-wrap'}}>{b.text}</span>:b.type==='math'?<span key={i} style={{display:b.display?'block':'inline-block',maxWidth:'100%',overflowX:'auto',verticalAlign:'middle'}}><PracticeMath latex={b.latex} display={b.display}/></span>:b.type==='attachment'?<AttachmentBlock key={i} api={api} owner={owner} block={b}/>:<ImageBlock key={i} api={api} owner={owner} block={b}/>)}</div>
+ return <div style={{fontSize:'1.04rem',lineHeight:1.68,overflowWrap:'anywhere',minWidth:0}}>{blocks.map((b,i)=>b.type==='text'?<span key={i} style={{whiteSpace:'pre-wrap'}}>{practiceTextBoundary(blocks[i-1],b)+b.text}</span>:b.type==='math'?<span key={i} style={{display:b.display?'block':'inline-block',maxWidth:'100%',overflowX:'auto',verticalAlign:'middle'}}><PracticeMath latex={b.latex} display={b.display}/></span>:b.type==='attachment'?<AttachmentBlock key={i} api={api} owner={owner} block={b}/>:<ImageBlock key={i} api={api} owner={owner} block={b}/>)}</div>
 }
 function Revealed({api,task,mode}:{api:PracticeApi;task:Task;mode:'answer'|'solution'}){
  const state=useRead(task.id+'/'+task.revision,s=>api.solution(task,s));

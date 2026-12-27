@@ -9,8 +9,9 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-api';
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
+ export * from './src/cabinet/shared/practice/practice-text';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceTextBoundary,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -241,4 +242,17 @@ test('other subjects use number-only titles and retain complete scoped taxonomy 
  const scoped=practiceTaxonomyOptions(track,rows,4),same=scoped.filter(x=>x.subtopic==='Одинаковая');assert.equal(same.length,2);assert.notEqual(same[0].value,same[1].value);assert.deepEqual(same.map(x=>[x.topic,x.subtopic]),[[long,'Одинаковая'],['Другая тема','Одинаковая']]);
  assert.ok(scoped.some(x=>x.topic==='Без подтемы'&&!x.subtopic));assert.ok(!scoped.some(x=>x.topic==='Чужая программа'||x.topic==='Задание № 9'));assert.equal(practiceTaxonomyOptions(track,rows).filter(x=>x.topic===long&&x.subtopic==='Одинаковая').length,1);
  const math={exam:'ЕГЭ (профильный уровень)',subject:'Математика'};assert.equal(practiceNumberLabel(7,groupPracticeNumbers(math,[{...math,number:7,topic:'Другой источник',subtopic:null,count:2}])[0].label),'№ 7 · Вычисления и преобразования');
+});
+
+test('plain text block boundaries preserve separate rows without changing inline math or explicit source line breaks',()=>{
+ const text=t=>({type:'text',text:t}),math={type:'math',latex:'x^2',display:false},image={type:'image',assetId:hash,alt:'diagram'},attachment={type:'attachment',assetId:hash,alt:'data.txt'};
+ assert.equal(practiceTextBoundary(undefined,text('Начало')),'');
+ assert.equal(practiceTextBoundary(text('Интернет.'),text('Запрос — число страниц:')),'\n');
+ assert.equal(practiceTextBoundary(text('Крейсер & Линкор — 400'),text('Линкор — 1800')),'\n');
+ for(const p of [text('строка\n'),text('строка\r\n  '),math,image,attachment])assert.equal(practiceTextBoundary(p,text('Далее')),'');
+ for(const t of ['\nДалее',' \r\nДалее'])assert.equal(practiceTextBoundary(text('строка'),text(t)),'');
+ const blocks=[text('Пусть '),math,text(' — число.'),text('Следующая строка.\n'),text('Существующая строка.')];
+ const before=JSON.stringify(blocks);
+ assert.deepEqual(blocks.map((b,i)=>b.type==='text'?practiceTextBoundary(blocks[i-1],b)+b.text:b.latex),['Пусть ','x^2',' — число.','\nСледующая строка.\n','Существующая строка.']);
+ assert.equal(JSON.stringify(blocks),before);
 });
