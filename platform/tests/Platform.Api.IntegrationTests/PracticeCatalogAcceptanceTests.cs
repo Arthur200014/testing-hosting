@@ -54,6 +54,11 @@ public sealed partial class TeacherSessionTests
         var ruChoice=Guid.Parse("11111111-0000-4000-8000-000000000008");
         var ruEssay=Guid.Parse("11111111-0000-4000-8000-000000000009");
         var ruBoundary=Guid.Parse("11111111-0000-4000-8000-000000000010");
+        var ogeA=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
+        var ogeB=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
+        var ogeForeign=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
+        var ogeMalformed=Enumerable.Range(1,6).Select(_=>Guid.NewGuid()).ToArray();
+        var ogeMixedProviders=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
         var foreign=Guid.Parse("11111111-0000-4000-8000-000000000099");
         var curated=Guid.Parse("22222222-0000-4000-8000-000000000001");
         var skill=Guid.Parse("33333333-0000-4000-8000-000000000001");
@@ -91,6 +96,19 @@ public sealed partial class TeacherSessionTests
             await AddTask(north.WorkspaceId,ruChoice,"QA-ru-choice","ЕГЭ","Русский язык",8,"QA выбор","","Базовый","QA Russian choice","A",["fixture-real"],kind:"choice");
             await AddTask(north.WorkspaceId,ruEssay,"QA-ru-essay","ЕГЭ","Русский язык",27,"QA сочинение","","Базовый","QA Russian essay","",["fixture-real"],kind:"manual");
             await AddTask(north.WorkspaceId,ruBoundary,"QA-ru-boundary","ЕГЭ","Русский язык",9,"QA граница","","Базовый","QA Russian short limit",new string('Я',1000),["fixture-real"]);
+            async Task AddPractical(Guid workspace,Guid id,string group,int position,string difficulty,string[] banks,string suffix="",string provider="qa"){
+                await AddTask(workspace,id,"QA-oge-"+group+"-"+position+suffix,"ОГЭ","Математика",position,"Практические задачи","QA общий сюжет",difficulty,"QA practical "+group+" position "+position,"1",banks);
+                await Sql("""UPDATE platform."PracticeTaskRevisions" SET stimulus_id=@stimulus,stimulus_position=@position WHERE workspace_id=@w AND task_id=@id AND revision=1""",("w",workspace),("id",id),("stimulus",group),("position",position));
+                if(provider!="qa")await Sql("""UPDATE platform."PracticeTasks" SET provider=@provider WHERE workspace_id=@w AND id=@id""",("w",workspace),("id",id),("provider",provider));
+            }
+            for(var i=1;i<=5;i++){
+                await AddPractical(north.WorkspaceId,ogeA[i-1],"qa-oge-a",i,"Базовый",i<=2?["fixture-fipi","fixture-real"]:["fixture-fipi"]);
+                await AddPractical(north.WorkspaceId,ogeB[i-1],"qa-oge-b",i,i==5?"Сложный":"Средний",i>=3?["fixture-fipi","fixture-real"]:["fixture-fipi"]);
+                await AddPractical(south.WorkspaceId,ogeForeign[i-1],"qa-oge-foreign",i,"Базовый",["fixture-real"]);
+                await AddPractical(north.WorkspaceId,ogeMalformed[i-1],"qa-oge-malformed",i,"Сложный",["fixture-real"]);
+                await AddPractical(north.WorkspaceId,ogeMixedProviders[i-1],"qa-oge-shared",i,"Средний",["fixture-real"],provider:i<=2?"qa":"qa-alternate");
+            }
+            await AddPractical(north.WorkspaceId,ogeMalformed[5],"qa-oge-malformed",1,"Сложный",["fixture-real"],"-duplicate");
             await AddTask(south.WorkspaceId,a,"QA-A",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-SHARED-ID","555",["fixture-fipi"]);
             await AddTask(south.WorkspaceId,foreign,"QA-foreign",exam,subject,15,"Неравенства","Логарифмы","Базовый","FOREIGN-ONLY","666",["fixture-fipi"]);
             await Sql("""INSERT INTO platform."PracticeVariants" (workspace_id,id,provider,source_id,title,exam,subject,bank_id,year,difficulty,minutes,request_digest,created_at,collection_id,collection_title) VALUES(@w,@id,'qa','fixture-variant','QA Curated variant',@exam,@subject,'fixture-real',2026,'Средний',235,@hash,now(),'fixture-collection','QA Collection')""",("w",north.WorkspaceId),("id",curated),("exam",exam),("subject",subject),("hash",new string('a',64)));
@@ -119,7 +137,7 @@ public sealed partial class TeacherSessionTests
         Assert.Contains(await Status(learner,tbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
         Assert.Contains(await Status(teacher,sbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
         foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)}){
-            var catalog=await Get(client,path+"/catalog");NoSecrets(catalog);Assert.Equal(3,catalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,catalog.GetProperty("banks").GetArrayLength());
+            var catalog=await Get(client,path+"/catalog");NoSecrets(catalog);Assert.Equal(4,catalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,catalog.GetProperty("banks").GetArrayLength());
             Assert.Equal(2,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==15&&t.GetProperty("subtopic").GetString()=="Логарифмы").GetProperty("count").GetInt32());
             Assert.Equal(1,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==13).GetProperty("count").GetInt32());
             var list=await Get(client,path+"/tasks"+query);NoSecrets(list);Assert.Equal(3,list.GetProperty("total").GetInt32());Assert.Equal(3,TaskIds(list).Distinct().Count());Assert.Contains(a,TaskIds(list));Assert.Contains(b,TaskIds(list));Assert.Contains(c,TaskIds(list));
@@ -194,6 +212,34 @@ public sealed partial class TeacherSessionTests
                 Assert.Equal("insufficient_tasks",reason.GetProperty("code").GetString());Assert.Equal(17,reason.GetProperty("number").GetInt32());Assert.Equal(0,reason.GetProperty("available").GetInt32());
             }
             Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/variants/"+missingId));
+        }
+        // The OGE number-only practical preset must never mix contexts, even
+        // when individual numbers exist across disjoint banks or a malformed group.
+        var practical=Enumerable.Range(1,5).Select(number=>new{number,count=1}).ToArray();
+        foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)}){
+            Guid[] Pins(JsonElement result)=>result.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray();
+            var coherentId=Guid.NewGuid();
+            var input=new{id=coherentId,title="QA ОГЭ practical",exam="ОГЭ",subject="Математика",selections=practical};
+            Guid[] pins;
+            using(var response=await client.PostAsJsonAsync(path+"/variants",input,ct)){
+                response.EnsureSuccessStatusCode();pins=Pins(await response.Content.ReadFromJsonAsync<JsonElement>(ct));
+                Assert.True(pins.SequenceEqual(ogeA)||pins.SequenceEqual(ogeB));
+            }
+            using(var response=await client.PostAsJsonAsync(path+"/variants",input,ct)){
+                response.EnsureSuccessStatusCode();Assert.Equal(pins,Pins(await response.Content.ReadFromJsonAsync<JsonElement>(ct)));
+            }
+            using(var response=await client.PostAsJsonAsync(path+"/variants",new{id=Guid.NewGuid(),title="QA ОГЭ bank and difficulty",exam="ОГЭ",subject="Математика",selections=practical,bankId="fixture-fipi",difficulty="Базовый"},ct)){
+                response.EnsureSuccessStatusCode();Assert.Equal(ogeA,Pins(await response.Content.ReadFromJsonAsync<JsonElement>(ct)));
+            }
+            var unavailableId=Guid.NewGuid();
+            using(var response=await client.PostAsJsonAsync(path+"/variants",new{id=unavailableId,title="QA ОГЭ mixed bank",exam="ОГЭ",subject="Математика",selections=practical,bankId="fixture-real"},ct)){
+                Assert.Equal(HttpStatusCode.Conflict,response.StatusCode);
+                Assert.Equal("insufficient_stimulus_group",(await response.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
+            }
+            Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/variants/"+unavailableId));
+            using(var response=await client.PostAsJsonAsync(path+"/variants",new{id=Guid.NewGuid(),title="QA isolated practical task",exam="ОГЭ",subject="Математика",selections=new[]{new{number=1,count=1}},bankId="fixture-real",difficulty="Базовый"},ct)){
+                response.EnsureSuccessStatusCode();Assert.Equal(ogeA[0],Assert.Single(Pins(await response.Content.ReadFromJsonAsync<JsonElement>(ct))));
+            }
         }
         await using(var scope=factory.Services.CreateAsyncScope()) {var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();Assert.Equal(0,await db.TestAttempts.CountAsync(ct));Assert.Equal(0,await db.NativeHomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkSubmissions.CountAsync(ct));Assert.Equal(0,await db.HistoricalTestResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockTaskResults.CountAsync(ct));}
     }

@@ -10,7 +10,7 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -27,6 +27,23 @@ test('native MathML parser preserves fractions, roots, scripts and systems, reje
  assert.match(JSON.stringify(parsePracticeMath(expressions[0])),/mfrac/);
  assert.match(JSON.stringify(parsePracticeMath(expressions[2])),/mtable/);
  for(const expr of [String.raw`\href{https://evil.test}{click}`,String.raw`\begin{unknown}x\end{unknown}`,'{x^2'])assert.equal(parsePracticeMath(expr),null);
+});
+test('unbraced TeX macro arguments and scripts consume one digit token',()=>{
+ const mn=value=>({tag:'mn',children:[String(value)]});
+ const mi=value=>({tag:'mi',children:[value]});
+ function structure(n){assert.ok(n);return{tag:n.tag,children:n.children.map(v=>typeof v==='string'?v:structure(v))};}
+ assert.deepEqual(structure(parsePracticeMath(String.raw`\frac12`)),{tag:'mfrac',children:[mn(1),mn(2)]});
+ assert.deepEqual(structure(parsePracticeMath(String.raw`\frac43\cdot15`)),{tag:'mrow',children:[{tag:'mfrac',children:[mn(4),mn(3)]},{tag:'mo',children:['·']},mn(15)]});
+ assert.deepEqual(structure(parsePracticeMath(String.raw`\frac{12}{34}`)),{tag:'mfrac',children:[mn(12),mn(34)]});
+ assert.deepEqual(structure(parsePracticeMath(String.raw`\sqrt2`)),{tag:'msqrt',children:[mn(2)]});
+ assert.deepEqual(structure(parsePracticeMath(String.raw`\sqrt25`)),{tag:'mrow',children:[{tag:'msqrt',children:[mn(2)]},mn(5)]});
+ assert.deepEqual(structure(parsePracticeMath(String.raw`\sqrt{25}`)),{tag:'msqrt',children:[mn(25)]});
+ assert.deepEqual(structure(parsePracticeMath('x^23')),{tag:'mrow',children:[{tag:'msup',children:[mi('x'),mn(2)]},mn(3)]});
+ assert.deepEqual(structure(parsePracticeMath('x^{23}')),{tag:'msup',children:[mi('x'),mn(23)]});
+ assert.deepEqual(structure(parsePracticeMath('x_12')),{tag:'mrow',children:[{tag:'msub',children:[mi('x'),mn(1)]},mn(2)]});
+ assert.deepEqual(structure(parsePracticeMath(String.raw`f\prime(x)`)).children[1],{tag:'mo',children:['′']});
+ assert.deepEqual(structure(parsePracticeMath('12.5')),{tag:'mn',children:['12.5']});
+ for(const expr of [String.raw`\frac1`,String.raw`\frac1\href{https://evil.test}{click}`,String.raw`\sqrt\html{x}`,String.raw`\frac{1}{\unknown}`])assert.equal(parsePracticeMath(expr),null,expr);
 });
 test('authorized path allowlist and explicit solution reads, no answer or ledger write on listing',async()=>{
  assert.ok(isPracticeRead('practice/variants?collectionId=fixture'));
@@ -83,4 +100,27 @@ test('manual answer keeps 8000-character multiline drafts, short answers retain 
  assert.equal(practiceAnswerForCheck('manual',essay),essay);
  assert.equal(practiceAnswerForCheck('exact','  ЁЛКА ЙОД  '),'ЁЛКА ЙОД');
  assert.equal(practiceAnswerForCheck('choice',' A '),'A');
+});
+
+test('OGE practical conflict explains missing coherent block without exposing raw code',()=>{
+ const error=Object.assign(new Error('opaque'),{status:409,code:'insufficient_stimulus_group'});
+ assert.match(practiceVariantErrorMessage(error),/Нет целого блока ОГЭ № 1–5/);
+ assert.doesNotMatch(practiceVariantErrorMessage(error),/insufficient_stimulus_group/);
+ assert.match(practiceVariantErrorMessage({status:500,code:'insufficient_stimulus_group'}),/Вариант не собран/);
+});
+
+
+test('practice image queue stays below server concurrency, skips cancelled queued reads, and releases failed slots',async()=>{
+ const refs=Array.from({length:10},(_,i)=>({kind:'task',id,revision,assetId:hash,tag:i}));
+ const controllers=refs.map(()=>new AbortController()),started=[],pending=[];let active=0,maxActive=0;
+ const api=createPracticeApi({request:async()=>{throw Error('unexpected request')},readAsset:(ref,signal)=>new Promise((resolve,reject)=>{
+  started.push(ref.tag);active++;maxActive=Math.max(maxActive,active);
+  pending.push(()=>{active--;ref.tag===3?reject(Error('fixture failure')):resolve(new Blob([String(ref.tag)],{type:'image/png'}));});
+ })});
+ const result=refs.map((ref,i)=>api.asset(ref,controllers[i].signal).then(()=>true,()=>false));
+ await new Promise(resolve=>setImmediate(resolve));assert.deepEqual(started,[0,1]);
+ controllers[2].abort();assert.equal(await result[2],false);
+ while(pending.length){pending.shift()();await new Promise(resolve=>setImmediate(resolve));}
+ assert.deepEqual(await Promise.all(result),[true,true,false,false,true,true,true,true,true,true]);
+ assert.deepEqual(started,[0,1,3,4,5,6,7,8,9]);assert.equal(maxActive,2);assert.equal(active,0);
 });

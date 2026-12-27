@@ -52,7 +52,7 @@ internal static partial class PracticeOwnerImportEndpoints
     internal const int MaxManifestBytes=16*1024*1024;
     internal const int MaxExpandedBytes=24*1024*1024;
     internal const int MaxAssetBytes=1024*1024;
-    internal const int MaxTotalPracticeAssetBytes=4*1024*1024;
+    internal const int MaxTotalPracticeAssetBytes=32*1024*1024;
     internal const int MaxEntries=512;
     private const int BodyLimit=MaxZipBytes+32768;
     internal const string PrimarySite="https://arthur200014-testing-hosting-8c4e.twc1.net";
@@ -196,12 +196,20 @@ internal static partial class PracticeOwnerImportEndpoints
             try
             {
                 var loaded=await LoadZipAsync(zip,temp.FullName,lifetime.Token);
+                // Advisory read-only preview. Applying the same ZIP rechecks
+                // the budget under the catalog transaction lock; a racing
+                // import cannot consume the capacity reported by this plan.
+                var assetBudget=await PracticeImport.ReadAssetBudgetAsync(db,workspace,loaded.Content.Manifest.Assets,
+                    MaxTotalPracticeAssetBytes,lifetime.Token);
+                var receipt=await PracticeImport.ReadReceiptDigestAsync(db,workspace,loaded.Content,lifetime.Token);
+                var exactRetry=receipt==loaded.Content.Digest;
+                var budgetAllowsApply=exactRetry||loaded.Content.Summary.AssetBytes==0||assetBudget.Fits;
                 var now=clock.GetUtcNow();
                 return Results.Ok(new{archiveSha256=loaded.ArchiveDigest,manifestSha256=loaded.Content.Digest,
                     plan=signer.Create(workspace,owner,loaded.ArchiveDigest,loaded.Content.Digest,now),
                     expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds),
-                    summary=loaded.Content.Summary,assetsWritable=loaded.Content.Summary.AssetBytes==0||store.WritesTo(workspace),
-                    maxAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=MaxTotalPracticeAssetBytes});
+                    summary=loaded.Content.Summary,assetsWritable=exactRetry||loaded.Content.Summary.AssetBytes==0||store.WritesTo(workspace),
+                    assetBudget,budgetAllowsApply,exactRetry,maxAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=MaxTotalPracticeAssetBytes});
             }
             finally{temp.Delete(true);}
         }

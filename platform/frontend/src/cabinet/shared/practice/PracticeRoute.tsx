@@ -5,7 +5,7 @@ import {RouteTabs,RouteTabPanel} from '../RouteTabs';
 import {PracticeMath} from './math';
 import {PracticeTrainers} from './PracticeTrainers';
 import {practicePresetPlan} from './practice-presets';
-import {createPracticeApi,practiceAnswerLimit,practiceAnswerForCheck,type AssetRef,type Block,type Catalog,type Page,type PracticeApi,type PracticeRole,type PracticeTransport,type Selection,type SkillDetail,type Task,type TaskRef,type Topic,type Track,type VariantDetail,type VariantInput} from './practice-api';
+import {createPracticeApi,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,type AssetRef,type Block,type Catalog,type Page,type PracticeApi,type PracticeRole,type PracticeTransport,type Selection,type SkillDetail,type Task,type TaskRef,type Topic,type Track,type VariantDetail,type VariantInput} from './practice-api';
 
 const tabs=[{id:'constructor',label:'Конструктор'},{id:'variants',label:'Варианты'},{id:'bank',label:'Банк задач'},{id:'skills',label:'Навыки'}] as const;
 type Tab=typeof tabs[number]['id'];
@@ -86,7 +86,7 @@ function Constructor({api,catalog,track,topics,selections,setSelections,created}
  const get=(s:Omit<Selection,'count'>)=>selections.find(v=>selectionKey(v)===selectionKey(s))?.count??0;
  function change(s:Omit<Selection,'count'>,delta:number,max:number){const n=Math.min(max,get(s)+delta);if(n<0||delta>0&&total>=50||busy)return;setSelections([...selections.filter(v=>selectionKey(v)!==selectionKey(s)),...(n?[{...s,count:n}]:[])]);setError('')}
  function preset(next:Selection[]|null){if(busy||!next?.length)return;setSelections(next);setError('')}
- async function create(){if(op.current||!total||!name.trim())return;const payload={...track,title:name.trim(),selections,...(bank?{bankId:bank}:{}),...(difficulty?{difficulty}:{}),...(minutes?{minutes:Number(minutes)}:{})};const serial=JSON.stringify(payload);if(!request.current||request.current.input!==serial)request.current={input:serial,id:crypto.randomUUID()};const input:VariantInput={...payload,id:request.current.id};const abort=new AbortController();op.current=abort;setBusy(true);setError('');try{const v=await api.createVariant(input,abort.signal);if(!abort.signal.aborted)created(v)}catch{if(!abort.signal.aborted)setError('Вариант не собран. Для каждого выбранного номера нужны задачи с учётом банка и сложности. Проверьте фильтры и количество или повторите запрос.')}finally{if(!abort.signal.aborted){op.current=null;setBusy(false)}}}
+ async function create(){if(op.current||!total||!name.trim())return;const payload={...track,title:name.trim(),selections,...(bank?{bankId:bank}:{}),...(difficulty?{difficulty}:{}),...(minutes?{minutes:Number(minutes)}:{})};const serial=JSON.stringify(payload);if(!request.current||request.current.input!==serial)request.current={input:serial,id:crypto.randomUUID()};const input:VariantInput={...payload,id:request.current.id};const abort=new AbortController();op.current=abort;setBusy(true);setError('');try{const v=await api.createVariant(input,abort.signal);if(!abort.signal.aborted)created(v)}catch(e){if(!abort.signal.aborted)setError(practiceVariantErrorMessage(e))}finally{if(!abort.signal.aborted){op.current=null;setBusy(false)}}}
  const step=(s:Omit<Selection,'count'>,max:number,label:string)=><div style={{...row,gap:5,flexWrap:'nowrap'}}><Btn aria-label={'Убрать '+label} style={{padding:0,width:44}} disabled={busy||get(s)===0} onClick={()=>change(s,-1,max)}>−</Btn><strong aria-live="polite" style={{minWidth:24,textAlign:'center'}}>{get(s)}</strong><Btn aria-label={'Добавить '+label} style={{padding:0,width:44}} disabled={busy||total>=50||get(s)>=max} onClick={()=>change(s,1,max)}>+</Btn></div>;
  return <div style={layout}><Heading>Собери свой вариант</Heading><div style={row}>{plan.expected&&<Btn onClick={()=>preset(plan.full)} disabled={!plan.full||busy}>Полный вариант</Btn>}{first&&second&&<><Btn disabled={!first.full||busy} onClick={()=>preset(first.full)}>Часть 1</Btn><Btn disabled={!second.full||busy} onClick={()=>preset(second.full)}>Часть 2</Btn></>}{!plan.full&&<Btn disabled={!plan.available.length||busy} onClick={()=>preset(plan.available)}>{plan.availableCount>50?'Первые 50 доступных номеров':'Все доступные номера'}</Btn>}<Btn onClick={()=>setSelections([])} disabled={busy||!total}>Очистить</Btn></div>{plan.expected&&plan.missing.length>0?<p role="status" style={quiet}>Для полного варианта пока не хватает заданий № {plan.missing.join(", ")}. Можно собрать тренировку из доступных номеров.</p>:!plan.expected?<p style={quiet}>Структура полного экзамена не подтверждена. Соберите тренировочный вариант из доступных номеров.</p>:null}<Filters catalog={catalog} bank={bank} difficulty={difficulty} onBank={setBank} onDifficulty={setDifficulty}/>{(bank||difficulty)&&<p style={quiet}>При создании проверяется наличие задач для каждого выбранного номера с учётом фильтров.</p>}<div style={cardGrid}><Panel><h3 style={h2}>Задания</h3>{!groups.length&&<p style={quiet}>В этом разделе пока нет задач.</p>}{groups.map(g=>{const s={number:g.number,topic:g.topic},key=selectionKey(s),isOpen=expanded.includes(key);return <div key={key} style={{...layout,gap:6,borderBottom:'1px solid var(--tas-line)',paddingBottom:8}}><div style={{...row,justifyContent:'space-between'}}><Btn style={{flex:'1 1 120px',textAlign:'left'}} aria-expanded={isOpen} onClick={()=>setExpanded(old=>isOpen?old.filter(v=>v!==key):[...old,key])}>№ {g.number} · {g.topic} {isOpen?'⌃':'⌄'}</Btn>{step(s,g.total,'№ '+g.number+' '+g.topic)}</div>{isOpen&&g.parts.filter(t=>t.subtopic).map(t=>{const sub={number:t.number,topic:t.topic,subtopic:t.subtopic!};return <div key={selectionKey(sub)} style={{...row,justifyContent:'space-between',paddingLeft:8}}><span>{t.subtopic}</span>{step(sub,t.count,t.subtopic!)}</div>})}</div>})}</Panel><Panel style={{alignSelf:'start'}}><h3 style={h2}>Твой вариант</h3><div style={{fontSize:'2rem',fontWeight:700,color:'var(--tas-accent)'}}>{total}<span style={{...quiet,marginLeft:8}}>из 50 задач</span></div>{selections.map(s=><div key={selectionKey(s)} style={{...row,justifyContent:'space-between'}}><span>№ {s.number}{s.subtopic?' · '+s.subtopic:s.topic?' · '+s.topic:''}</span><strong>{s.count}</strong></div>)}<label>Название<input style={field} value={name} onChange={e=>setName(e.target.value)} maxLength={200} disabled={busy}/></label><Select label="Таймер" value={minutes} onChange={setMinutes} options={[{value:'',label:'Без таймера'},...['30','60','120','180','235'].map(v=>({value:v,label:v+' мин'}))]}/>{error&&<p role="alert" style={quiet}>{error}</p>}<Btn primary disabled={!total||!name.trim()||busy} onClick={()=>void create()}>{busy?'Собираем…':'Создать вариант'}</Btn></Panel></div></div>
 }
@@ -125,7 +125,8 @@ function Ready({api,catalog,track,role}:{api:PracticeApi;catalog:Catalog;track:T
 function EmptyPractice({role}:{role:PracticeRole}){const [tab,setTab]=useState<Tab>('constructor');const prefix='practice-'+role;return <div style={layout} data-practice-tab={tab}><RouteTabs prefix={prefix} tabs={tabs} active={tab} select={setTab} label="Разделы практики" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:8}} buttonStyle={active=>({minHeight:44,borderRadius:'var(--tas-radius-control,12px)',border:'1px solid var(--tas-line)',background:active?'var(--tas-selected)':'var(--tas-surface-strong)',font:'inherit',fontWeight:600,color:active?'var(--tas-selected-ink,var(--tas-ink))':'var(--tas-ink)'})}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id}>{t.id==='skills'&&<PracticeTrainers/>}<Empty>Материалы для этого раздела пока не загружены.</Empty></RouteTabPanel>)}</div>}
 type PackageImport=(file:File,plan:string|null,signal:AbortSignal)=>Promise<unknown>;
 type ImportSummary={tasks:number;variants:number;skills:number;assets:number;assetBytes:number;quarantined:number;manual:number;withoutSolutions:number;alreadyCommitted:boolean};
-type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean};
+type ImportAssetBudget={existingBytes:number;newUniqueBytes:number;projectedBytes:number;remainingBytes:number;fits:boolean};
+type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number};
 function importSummary(x:unknown):ImportSummary{
  const o=x as Partial<ImportSummary>|null;if(!o||typeof o!=='object')throw Error('Сервер не подтвердил число материалов.');
  const fields=['tasks','variants','skills','assets','assetBytes','quarantined','manual','withoutSolutions'] as const;
@@ -143,14 +144,24 @@ function readPlan(x:unknown):ImportPlan{
    typeof v.expiresAt!=='string'||!Number.isFinite(Date.parse(v.expiresAt))||Date.parse(v.expiresAt)<=Date.now()||typeof v.assetsWritable!=='boolean')
    throw Error('Сервер не подтвердил план.');
  const parts=v.plan.split(':');if(parts[1]!==digests.archiveSha256||parts[2]!==digests.manifestSha256)throw Error('Пакет проверки не совпадает.');
- return {...digests,plan:v.plan,expiresAt:v.expiresAt,assetsWritable:v.assetsWritable};
+ const budget=v.assetBudget,cap=v.maxTotalPracticeAssetBytes;
+ const validByteCount=(n:unknown):n is number=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+ if(!budget||typeof budget!=='object'||!validByteCount(cap)||cap===0||!validByteCount(budget.existingBytes)||
+    !validByteCount(budget.newUniqueBytes)||!validByteCount(budget.projectedBytes)||!validByteCount(budget.remainingBytes)||
+    budget.newUniqueBytes>digests.summary.assetBytes||budget.existingBytes+budget.newUniqueBytes!==budget.projectedBytes||
+    budget.remainingBytes!==Math.max(0,cap-budget.projectedBytes)||budget.fits!==(budget.projectedBytes<=cap)||
+    typeof v.budgetAllowsApply!=='boolean'||typeof v.exactRetry!=='boolean'||
+    v.budgetAllowsApply!==(v.exactRetry||digests.summary.assetBytes===0||budget.fits))
+   throw Error('Сервер не подтвердил доступный объём хранилища.');
+ return {...digests,plan:v.plan,expiresAt:v.expiresAt,assetsWritable:v.assetsWritable,assetBudget:budget,
+   budgetAllowsApply:v.budgetAllowsApply,exactRetry:v.exactRetry,maxTotalPracticeAssetBytes:cap};
 }
 function PracticeImportPanel({send,onImported}:{send:PackageImport;onImported:()=>void}){
  const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|null>(null);
  const active=useRef<AbortController|null>(null);
  useEffect(()=>()=>{active.current?.abort();},[]);
  async function run(apply:boolean){
-  if(!file||active.current||apply&&(!plan||!plan.assetsWritable||plan.summary.quarantined!==0))return;
+  if(!file||active.current||apply&&(!plan||!plan.assetsWritable||!plan.budgetAllowsApply||plan.summary.quarantined!==0))return;
   const abort=new AbortController();active.current=abort;setBusy(apply?'apply':'plan');setMessage('');
   if(!apply)setPlan(null);
   try{
@@ -167,9 +178,13 @@ function PracticeImportPanel({send,onImported}:{send:PackageImport;onImported:()
    <label style={{...layout,gap:6}}>ZIP с подготовленным пакетом<input type="file" accept=".zip,application/zip" disabled={busy!==null}
     onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setPlan(null);if(!selected||!selected.size||selected.size>8*1024*1024){setFile(null);setMessage(selected?'Файл должен быть не больше 8 МБ.':'');return;}setFile(selected);setMessage('');}} style={field}/></label>
    <div style={row}><Btn type="button" disabled={!file||busy!==null} onClick={()=>void run(false)}>{busy==='plan'?'Проверяем…':'Проверить пакет'}</Btn>
-    {plan&&<Btn type="button" primary disabled={busy!==null||!plan.assetsWritable||plan.summary.quarantined!==0||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void run(true)}>{busy==='apply'?'Сохраняем…':'Сохранить проверенный пакет'}</Btn>}</div>
+    {plan&&<Btn type="button" primary disabled={busy!==null||!plan.assetsWritable||!plan.budgetAllowsApply||plan.summary.quarantined!==0||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void run(true)}>{busy==='apply'?'Сохраняем…':'Сохранить проверенный пакет'}</Btn>}</div>
    {plan&&<div role="status" style={layout}><p style={quiet}>Задач: {plan.summary.tasks} · Вариантов: {plan.summary.variants} · Навыков: {plan.summary.skills} · Рисунков: {plan.summary.assets}</p>
     <p style={quiet}>Объём рисунков: {plan.summary.assetBytes.toLocaleString('ru-RU')} байт. Карантина: {plan.summary.quarantined}.</p>
+    <p style={quiet}>Уже в банке: {plan.assetBudget.existingBytes.toLocaleString('ru-RU')} байт · Новых: {plan.assetBudget.newUniqueBytes.toLocaleString('ru-RU')} байт.</p>
+    <p style={quiet}>После сохранения: {plan.assetBudget.projectedBytes.toLocaleString('ru-RU')} из {plan.maxTotalPracticeAssetBytes.toLocaleString('ru-RU')} байт. Останется: {plan.assetBudget.remainingBytes.toLocaleString('ru-RU')} байт.</p>
+    {!plan.budgetAllowsApply&&<p role="alert" style={quiet}>Пакет превышает доступный объём банка задач. Изменения не будут внесены.</p>}
+    {plan.exactRetry&&<p style={quiet}>Пакет уже сохранён. Повторная проверка не создаст новые файлы.</p>}
     {!plan.assetsWritable&&<p role="alert" style={quiet}>Хранилище недоступно для записи.</p>}</div>}
    {message&&<p role="status" style={quiet}>{message}</p>}
   </div></details></Panel>;

@@ -122,6 +122,23 @@ public sealed class PracticeOwnerImportTests
     }
 
     [Fact]
+    public void OwnerImportBudgetUses32MiBTotalAndRetains1MiBPerArchive()
+    {
+        const long cap=32L*1024*1024;
+        Assert.Equal(cap,PracticeOwnerImportEndpoints.MaxTotalPracticeAssetBytes);
+        Assert.Equal(1024*1024,PracticeOwnerImportEndpoints.MaxAssetBytes);
+        var atLimit=PracticeImport.CalculateAssetBudget(cap-19,19,cap);
+        Assert.True(atLimit.Fits);Assert.Equal(cap,atLimit.ProjectedBytes);Assert.Equal(0,atLimit.RemainingBytes);
+        var oneOver=PracticeImport.CalculateAssetBudget(cap-19,20,cap);
+        Assert.False(oneOver.Fits);Assert.Equal(cap+1,oneOver.ProjectedBytes);Assert.Equal(0,oneOver.RemainingBytes);
+        var knownOnly=PracticeImport.CalculateAssetBudget(cap-19,0,cap);
+        Assert.True(knownOnly.Fits);Assert.Equal(19,knownOnly.RemainingBytes);
+        Assert.False(PracticeImport.CalculateAssetBudget(cap+1,0,cap).Fits);
+        Assert.Throws<PracticeImportRejected>(()=>PracticeImport.CalculateAssetBudget(long.MaxValue,1,cap));
+        Assert.Throws<PracticeImportRejected>(()=>PracticeImport.CalculateAssetBudget(-1,0,cap));
+    }
+
+    [Fact]
     public void OwnerImportPlanTokenBindsBothHashesActorAndExpiry()
     {
         var signer=new PracticeImportPlanSigner();
