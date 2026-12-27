@@ -415,7 +415,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
         {controller.bankTransport&&<option value="bank">Из банка задач</option>}<option value="new">Новое задание</option><option value="template">Из шаблона</option>{!scoped&&!controller.restricted&&<option value="external">Из внешнего каталога</option>}
       </TasSelect></label>
       {draft.mode==='bank'&&controller.bankTransport?<><label><span>Название задания</span><input required maxLength={200} value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>
-        <NativeBankBuilder transport={controller.bankTransport} items={draft.bankItems??[]} onChange={bankItems=>change({bankItems})} points={draft.bankPoints??{}} onPoints={bankPoints=>change({bankPoints})} programName={data.programs.find(p=>p.id===recipient?.programId)?.displayName}/>
+        <NativeBankBuilder transport={controller.bankTransport} items={draft.bankItems??[]} onChange={(bankItems,bankPoints)=>change({bankItems,...(bankPoints?{bankPoints}:{})})} points={draft.bankPoints??{}} onPoints={bankPoints=>change({bankPoints})} programName={data.programs.find(p=>p.id===recipient?.programId)?.displayName}/>
       </>:draft.mode==='new'?<>
         <label><span>Название задания</span><input required maxLength={200} value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>
         {draft.tasks.map((t,i)=><div className="tdz-block" key={i}>

@@ -147,3 +147,27 @@ assert.deepEqual(structuredWrites[0].payload.policy,assignmentDraft.policy);
 assert.deepEqual(structuredWrites[1].payload,{taskId:'structured-template',membershipIds:['one','two'],deadlineAt:future.toISOString(),variantMode:'equivalent',groupClassId:'pair'});
 structured.dispose();
 console.log('Structured homework group assignment payload passed');
+
+const {bankUnits,editBankUnit}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
+const second=[1,2,3,4,5].map(n=>task('second-'+n,n,{familyId:'second'}));
+const third=[1,2,3,4,5].map(n=>task('third-'+n,n,{familyId:'third'}));
+const plain=task('number-six',6);
+const multi=[...set,...second,plain];
+assert.deepEqual(bankUnits(multi),[set,second,[plain]]);
+assert.doesNotThrow(()=>validateBankItems(multi));
+assert.throws(()=>validateBankItems([...set,...second.slice(0,4),plain]),/комплектом/);
+assert.throws(()=>validateBankItems([...set,...second.map(t=>({...t,familyId:'shared'}))]),/комплектом/);
+const weights={'linked-1':2,'second-2':3,'number-six':4};
+assert.deepEqual(editBankUnit(multi,weights,'second-3'),{items:[...set,plain],points:{'linked-1':2,'number-six':4}});
+assert.deepEqual(editBankUnit(multi,weights,'second-1',third),{items:[...set,...third,plain],points:{'linked-1':2,'third-2':3,'number-six':4}});
+assert.doesNotThrow(()=>validateBankItems([...second,plain,...set]));
+assert.throws(()=>editBankUnit(multi,weights,'second-1',[plain]),/тех же номеров/);
+console.log('Independent linked OGE kits: add/remove/replace/reorder, weighting and identity passed');
+
+const providerGroup=(provider,prefix,stimulusId='stimulus')=>[1,2,3,4,5].map(n=>task(prefix+n,n,{familyId:'shared-topic',provider,stimulusId,stimulusPosition:n}));
+const a=providerGroup('provider-a','a-'),b=providerGroup('provider-b','b-');
+assert.doesNotThrow(()=>validateBankItems([...a,...b]));
+assert.throws(()=>validateBankItems([...a.slice(0,4),b[4]]),/комплектом/);
+assert.throws(()=>validateBankItems(a.map(t=>t.number===4?{...t,stimulusPosition:3}:t)),/комплектом/);
+assert.doesNotThrow(()=>validateBankItems([...a,...providerGroup('provider-a','c-','other-stimulus')]));
+console.log('Provider-qualified stimulus identifiers and positions validated');

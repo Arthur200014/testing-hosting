@@ -18,6 +18,11 @@ const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef012345678
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
  assert.equal(parseTask(task).statement[2].text,'\n');
+ const linked=parseTask({...task,provider:'exam-bank',stimulusId:'paper-set-1',stimulusPosition:3});
+ assert.equal(linked.provider,'exam-bank');assert.equal(linked.stimulusId,'paper-set-1');assert.equal(linked.stimulusPosition,3);
+ assert.throws(()=>parseTask({...task,stimulusPosition:0}));
+ assert.throws(()=>parseTask({...task,provider:''}));
+ assert.equal(parseTask(task).stimulusId,undefined);
  assert.equal(parseTask({...task,statement:[{type:'text',text:'<img onerror=alert(1)>'}]}).statement[0].text,'<img onerror=alert(1)>');
  assert.throws(()=>parseTask({...task,statement:[{type:'html',text:'<script>evil()</script>'}]}));
  assert.throws(()=>parseTask({...task,statement:[{type:'image',assetId:'https://example.test/x.svg'}]}));

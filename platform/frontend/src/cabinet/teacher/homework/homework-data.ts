@@ -42,10 +42,38 @@ export type Draft = {
 };
 export type HomeworkPolicy={timerMinutes?:number;allowLate:boolean;allowResubmission:boolean;reveal:'afterSubmission'|'afterGrading'|'afterDeadline'|'never'};
 export const defaultPolicy:HomeworkPolicy={allowLate:true,allowResubmission:false,reveal:'afterGrading'};
+export const isLinkedBankTask=(t:Task)=>t.exam==='ОГЭ'&&t.number>=1&&t.number<=5;
+type LinkedMetadata=Task&{stimulusId?:string|null;stimulusPosition?:number|null;provider?:string|null;providerId?:string|null};
+const groupError='Задания ОГЭ 1–5 должны быть полным комплектом в исходном порядке.';
+function identity(t:Task){const x=t as LinkedMetadata;return x.stimulusId??x.familyId??'';}
+function provider(t:Task){const x=t as LinkedMetadata;return x.providerId??x.provider??'';}
+export function bankUnits(items:Task[]):Task[][]{
+ const units:Task[][]=[],seen=new Set<string>();
+ for(let i=0;i<items.length;){
+  const first=items[i];if(!isLinkedBankTask(first)){units.push([first]);i++;continue;}
+  const group=items.slice(i,i+5),key=JSON.stringify([provider(first),identity(first)]);
+  if(group.length!==5||!identity(first)||seen.has(key)||group.some((t,n)=>{
+   const m=t as LinkedMetadata;
+   return !isLinkedBankTask(t)||t.number!==n+1||identity(t)!==identity(first)||provider(t)!==provider(first)||m.stimulusPosition!=null&&m.stimulusPosition!==n+1;
+  }))throw Error(groupError);
+  seen.add(key);units.push(group);i+=5;
+ }
+ return units;
+}
 export function validateBankItems(items:Task[]){
  if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>t.exam!==items[0].exam||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
- const linked=items.filter(t=>t.exam==='ОГЭ'&&t.number>=1&&t.number<=5);
- if(linked.length&&(linked.length!==5||!linked[0].familyId||linked.some(t=>t.familyId!==linked[0].familyId)||new Set(linked.map(t=>t.number)).size!==5||linked.some((t,i)=>t.number!==i+1||items.indexOf(t)!==items.indexOf(linked[0])+i)))throw Error('Задания ОГЭ 1–5 должны быть одним полным комплектом в исходном порядке.');
+ bankUnits(items);
+}
+export function editBankUnit(items:Task[],points:Record<string,number>,id:string,replacement:Task[]=[]){
+ const units=bankUnits(items),index=units.findIndex(unit=>unit.some(t=>t.id===id));
+ if(index<0)throw Error('Выберите задачу для замены.');
+ const old=units[index];
+ if(replacement.length&&(replacement.length!==old.length||replacement.some((t,n)=>t.number!==old[n].number||t.exam!==old[n].exam)))throw Error('Выберите задачи тех же номеров.');
+ const next=units.flatMap((unit,i)=>i===index?replacement:unit);
+ if(next.length)validateBankItems(next);
+ const weights={...points};old.forEach(t=>delete weights[t.id]);
+ replacement.forEach((t,n)=>{const weight=points[old[n].id];if(weight!=null)weights[t.id]=weight;});
+ return {items:next,points:weights};
 }
 export function bankPayload(draft:Draft){
  if(draft.mode!=='bank')return {};
