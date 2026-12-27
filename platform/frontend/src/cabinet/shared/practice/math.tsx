@@ -5,16 +5,19 @@ import {createElement,type ReactNode} from 'react';
 type Node={tag:string;attrs?:Record<string,string>;children:(Node|string)[]};
 const m=(tag:string,children:(Node|string)[]=[],attrs?:Record<string,string>):Node=>({tag,children,attrs});
 const row=(children:Node[])=>children.length===1?children[0]:m('mrow',children);
-const symbols:Record<string,string>={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',phi:'φ',varphi:'φ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Pi:'Π',Sigma:'Σ',Omega:'Ω',infty:'∞',partial:'∂',angle:'∠',triangle:'△',perp:'⟂',parallel:'∥',circ:'°',prime:'′',cdot:'·',times:'×',div:'÷',pm:'±',mp:'∓',leq:'≤',leqslant:'≤',le:'≤',geq:'≥',geqslant:'≥',ge:'≥',ne:'≠',neq:'≠',approx:'≈',equiv:'≡',sim:'∼',to:'→',rightarrow:'→',leftarrow:'←',Rightarrow:'⇒',Leftrightarrow:'⇔',Longleftrightarrow:'⇔',leftrightarrow:'↔',implies:'⇒',vee:'∨',blacksquare:'■',in:'∈',notin:'∉',cup:'∪',cap:'∩',setminus:'∖',emptyset:'∅',subset:'⊂',subseteq:'⊆',forall:'∀',exists:'∃',land:'∧',lor:'∨',ldots:'…',dots:'…',cdots:'⋯',sum:'∑',prod:'∏',int:'∫',oint:'∮',langle:'⟨',rangle:'⟩',lvert:'|',rvert:'|',vert:'|',lbrace:'{',rbrace:'}',mid:'|',colon:':','{':'{','}':'}','%':'%','_':'_','#':'#','&':'&','$':'$','|':'∥'};
+const symbols:Record<string,string>={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',eta:'η',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'φ',varphi:'φ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Pi:'Π',Sigma:'Σ',Omega:'Ω',infty:'∞',partial:'∂',angle:'∠',triangle:'△',perp:'⟂',parallel:'∥',circ:'°',prime:'′',cdot:'·',times:'×',div:'÷',pm:'±',mp:'∓',leq:'≤',leqslant:'≤',le:'≤',geq:'≥',geqslant:'≥',ge:'≥',ne:'≠',neq:'≠',approx:'≈',equiv:'≡',sim:'∼',to:'→',rightarrow:'→',leftarrow:'←',Rightarrow:'⇒',Leftrightarrow:'⇔',Longleftrightarrow:'⇔',iff:'⇔',longleftrightarrow:'⟷',leftrightarrow:'↔',implies:'⇒',vee:'∨',blacksquare:'■',in:'∈',notin:'∉',cup:'∪',cap:'∩',setminus:'∖',emptyset:'∅',subset:'⊂',subseteq:'⊆',forall:'∀',exists:'∃',land:'∧',lor:'∨',ldots:'…',dots:'…',cdots:'⋯',sum:'∑',prod:'∏',int:'∫',oint:'∮',langle:'⟨',rangle:'⟩',lceil:'⌈',rceil:'⌉',frown:'⌢',lvert:'|',rvert:'|',vert:'|',lbrace:'{',rbrace:'}',mid:'|',colon:':','{':'{','}':'}','%':'%','_':'_','#':'#','&':'&','$':'$','|':'∥'};
 const functions=new Set(['sin','cos','tg','ctg','tan','cot','arcsin','arccos','arctg','arctan','log','ln','exp','lim','max','min','gcd','det','mod','bmod','deg']);
 const greek=/^[α-ωΑ-Ωεφ]$/u;
+// These exact source-export token joins have been independently audited against
+// the mathematical readings. Never split arbitrary unsupported command names.
+const joinedSourceTokens:Readonly<Record<string,string>>={nuT:'nu',upsilonT:'upsilon',cdotx:'cdot',cdotb:'cdot',cdotr:'cdot',cdotl:'cdot',quadx:'quad',quadt:'quad'};
 class Parser{
  pos=0;nodes=0;depth=0;
  constructor(readonly raw:string){}
  peek(){return this.raw[this.pos];} next(){return this.raw[this.pos++];}
  space(){while(/\s/u.test(this.peek()??'')&&this.pos<this.raw.length)this.pos++;}
  budget(){if(++this.nodes>3000||this.depth>32)throw Error('TeX too complex');}
- command(){if(this.next()!=='\\')throw Error('Expected command');const match=this.raw.slice(this.pos).match(/^[A-Za-z]+/);if(match){this.pos+=match[0].length;return match[0];}if(this.pos>=this.raw.length)throw Error('Missing command');return this.next();}
+ command(){if(this.next()!=='\\')throw Error('Expected command');const match=this.raw.slice(this.pos).match(/^[A-Za-z]+/);if(match){const prefix=Object.hasOwn(joinedSourceTokens,match[0])?joinedSourceTokens[match[0]]:match[0];this.pos+=prefix.length;return prefix;}if(this.pos>=this.raw.length)throw Error('Missing command');return this.next();}
  groupText(){this.space();if(this.next()!=='{')throw Error('Expected text group');let depth=1,text='';while(this.pos<this.raw.length){const c=this.next();if(c==='{')depth++;if(c==='}'&&!--depth)return text;if(c==='}'){}if(c==='\\')throw Error('Unsupported text macro');text+=c;}throw Error('Unclosed text');}
  // Preserve exact mathematical contents while adapting only verified decorative
  // source wrappers to native MathML. Raw groups are balanced, not executed.
@@ -28,7 +31,7 @@ class Parser{
  // A TeX macro argument or script without braces is one token, not a
  // maximal decimal number: \frac12 is 1/2 and x^23 is x² followed by 3.
  group(){this.space();if(this.peek()==='{'){this.next();this.depth++;const nodes=this.list('}');this.depth--;if(this.next()!=='}')throw Error('Unclosed group');return row(nodes);}if(/^\d$/u.test(this.peek()??'')){this.budget();return m('mn',[this.next()]);}return this.atom();}
- delimiter(){this.space();const c=this.peek()==='\\'?symbols[this.command()]:this.next();if(!c||!['(',')','[',']','{','}','|','∥','⟨','⟩','.','/'].includes(c))throw Error('Unsupported delimiter');return c==='.'?m('mrow'):m('mo',[c],{stretchy:'true'});}
+ delimiter(){this.space();const c=this.peek()==='\\'?symbols[this.command()]:this.next();if(!c||!['(',')','[',']','{','}','|','∥','⟨','⟩','⌈','⌉','.','/'].includes(c))throw Error('Unsupported delimiter');return c==='.'?m('mrow'):m('mo',[c],{stretchy:'true'});}
  list(end?:string):Node[]{const out:Node[]=[];this.space();while(this.pos<this.raw.length&&this.peek()!==end){let a=this.atom();this.space();let sub:Node|null=null,sup:Node|null=null;while(this.peek()==='_'||this.peek()==='^'){const c=this.next(),value=this.group();if(c==='_'&&!sub)sub=value;else if(c==='^'&&!sup)sup=value;else throw Error('Repeated script');this.space();}
  if(sub&&sup)a=m('msubsup',[a,sub,sup]);else if(sub)a=m('msub',[a,sub]);else if(sup)a=m('msup',[a,sup]);out.push(a);this.space();}return out;}
  environment(name:string):Node{
@@ -89,5 +92,5 @@ export function parsePracticeMath(input:string):Node|null{
 function render(n:Node,index=0):ReactNode{return createElement(n.tag,{key:index,...n.attrs},...n.children.map((v,i)=>typeof v==='string'?v:render(v,i)));}
 export function PracticeMath({latex,display=false}:{latex:string;display?:boolean}){
  const node=parsePracticeMath(latex);
- return node?createElement('math',{'aria-label':latex,display:display?'block':'inline',style:{maxWidth:'100%',fontSize:'1.14em',verticalAlign:'middle',overflowWrap:'anywhere'}},render(node)): <span style={{fontFamily:'monospace',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}} title="Исходная формула TeX">{latex}</span>;
+ return node?createElement('math',{'aria-label':latex,display:display?'block':'inline',style:{maxWidth:'100%',fontSize:'1.14em',verticalAlign:'middle',overflowWrap:'anywhere'}},render(node)): <span style={{fontFamily:'monospace',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}} data-practice-math-fallback="true" title="Исходная формула TeX">{latex}</span>;
 }
