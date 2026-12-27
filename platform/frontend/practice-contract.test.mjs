@@ -184,3 +184,20 @@ test('Yaschenko 2027 study collection has independent 20-position structure and 
  assert.equal(groupPracticeNumbers(official,rows).length,19);
  assert.equal(practicePresetPlan(collection,rows.filter(t=>!(t.exam===collection.exam&&t.number===20))).full,null);
 });
+
+test('verified legacy mathematical symbols and exact glued source tokens render without extending arbitrary TeX commands',()=>{
+ const pairs=[
+  [String.raw`a\iff b`,String.raw`a\Leftrightarrow b`],
+  [String.raw`A=\alpha\nuT`,String.raw`A=\alpha\nu T`],
+  [String.raw`A=\alpha\upsilonT`,String.raw`A=\alpha\upsilon T`],
+  [String.raw`x\cdotb_0`,String.raw`x\cdot b_0`],
+  [String.raw`x_1,\quadx_2`,String.raw`x_1,\quad x_2`],
+  [String.raw`t_1,\quadt_2`,String.raw`t_1,\quad t_2`],
+ ];
+ for(const [old,normalized] of pairs){assert.ok(parsePracticeMath(old),old);assert.deepEqual(parsePracticeMath(old),parsePracticeMath(normalized));}
+ assert.ok(parsePracticeMath(String.raw`\left\lceil 7/5\right\rceil=2`));
+ assert.ok(parsePracticeMath(String.raw`\overset{\frown}{ADC}=287^\circ`));
+ assert.ok(parsePracticeMath(String.raw`\eta=2\tau`));
+ assert.ok(parsePracticeMath(String.raw`a\longleftrightarrow b`));
+ for(const latex of [String.raw`\quadfoo`,String.raw`\cdotjavascript`,String.raw`\href{https://evil.test}{click}`,String.raw`\nuTest`])assert.equal(parsePracticeMath(latex),null);
+});
