@@ -19,14 +19,17 @@ internal sealed record PracticeImportAnswer(string Kind,string[]? Accepted,strin
 internal sealed record PracticeImportSolution(string? Title,PracticeImportBlock[] Blocks);
 internal sealed record PracticeImportBank(string BankId,string? Title,string? SourceRef,int? Year);
 internal sealed record PracticeImportClassification(string Exam,string Subject,int Number,string Topic,string Subtopic);
-internal sealed record PracticeImportPdfEvidence(string PdfSha256,int Ordinal,string ReviewStatus,string? Extractor=null,string? Verifier=null,string? RecordSha256=null,string? VerificationReportSha256=null, Dictionary<string,bool>? Checks=null);
+internal sealed record PracticeImportPdfEvidence(string PdfSha256,int Ordinal,string ReviewStatus,string? Extractor=null,string? Verifier=null,string? RecordSha256=null,string? VerificationReportSha256=null, Dictionary<string,bool>? Checks=null,string? StaticCollectionId=null,string? StaticSourceKey=null);
 internal sealed record PracticeImportTask(string SourceId,string? SourceUrl,string Exam,string Subject,int Number,string Topic,string Subtopic,
     string? FamilyId,string? Difficulty,PracticeImportBank[] Memberships,PracticeImportBlock[] Statement,
     PracticeImportAnswer Answer,PracticeImportSolution[] Solutions,PracticeImportClassification[]? Classifications,
     string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null);
 internal sealed record PracticeImportAsset(string Id,string Sha256,string MediaType,string File,int Bytes);
-internal sealed record PracticeImportVariant(string SourceId,string Title,string Exam,string Subject,string[] TaskSourceIds,
-    string? BankId,int? Year,string? Difficulty,int? Minutes,string? SourceUrl,string? CollectionId,string? CollectionTitle);
+internal sealed record PracticeImportTaskRef(string Provider,string SourceId);
+internal sealed record PracticeImportVariant(string SourceId,string Title,string Exam,string Subject,string[]? TaskSourceIds,
+    string? BankId,int? Year,string? Difficulty,int? Minutes,string? SourceUrl,string? CollectionId,string? CollectionTitle,
+    PracticeImportTaskRef[]? TaskRefs=null);
+internal sealed record PracticeImportVariantPin(Guid Id,int Revision,string Exam,string Subject);
 internal sealed record PracticeImportSkill(string SourceId,string Title,string Exam,string Subject,string Category,string[] TaskSourceIds,
     PracticeImportBlock[] Theory,string? TrainerRef,string? SourceUrl);
 internal sealed record PracticeImportManifest(int SchemaVersion,PracticeImportSource Source,PracticeImportTask[] Tasks,
@@ -62,6 +65,18 @@ internal static class PracticeImport
     private static bool Text(string? text,int max,bool empty=false,bool controls=false)=>text is not null&&text.Length<=max&&
         (empty||!string.IsNullOrWhiteSpace(text))&&(controls?!text.Any(c=>char.IsControl(c)&&c is not ('\n' or '\r' or '\t')):!text.Any(char.IsControl));
     private static bool Optional(string? text,int max)=>text is null||Text(text,max,true);
+    // Explicit provider-qualified references follow the offline export identifier grammar.
+    private static bool QualifiedId(string? value,int max)=>value is not null&&value.Length<=max&&
+        Regex.IsMatch(value,@"\A[A-Za-z0-9][A-Za-z0-9._:/-]*\z",RegexOptions.CultureInvariant)&&!value.Contains("..",StringComparison.Ordinal);
+    private static bool VariantReferences(PracticeImportVariant v)
+    {
+        if(v.TaskRefs is null)
+            return v.TaskSourceIds is {Length:>=1 and <=500}&&v.TaskSourceIds.All(s=>Text(s,300))&&
+                v.TaskSourceIds.Distinct(StringComparer.Ordinal).Count()==v.TaskSourceIds.Length;
+        return v.TaskSourceIds is null&&v.TaskRefs is {Length:>=1 and <=500}&&
+            v.TaskRefs.All(r=>r is not null&&QualifiedId(r.Provider,100)&&QualifiedId(r.SourceId,256))&&
+            v.TaskRefs.Select(r=>(r.Provider,r.SourceId)).Distinct().Count()==v.TaskRefs.Length;
+    }
     private static void Need([DoesNotReturnIf(false)] bool condition,string code){if(!condition)throw new PracticeImportRejected(code);}
     private static string Encode<T>(T value)=>JsonSerializer.Serialize(value,Strict);
     internal static Guid StableId(Guid workspace,string provider,string kind,string sourceId)
@@ -140,7 +155,13 @@ internal static class PracticeImport
         Need(Blocks(s.Theory,refs,allowEmpty:true),"PRACTICE_IMPORT_INVALID_SKILL_BLOCK");
         return refs;
     }
-    private static bool ValidPdfProvenance(PracticeImportTask task)
+    private static bool ValidStaticPdfEvidence(PracticeImportPdfEvidence? ev)=>
+        ev is not null&&ev.ReviewStatus=="machine-verified"&&
+        ((ev.StaticCollectionId=="bank-zadach-static-100-parameters"&&ev.StaticSourceKey is not null&&
+          Regex.IsMatch(ev.StaticSourceKey,@"\Aparam(?:00[1-9]|01[0-9]|020)\z",RegexOptions.CultureInvariant))||
+         (ev.StaticCollectionId=="bank-zadach-static-trigonometry-intensive"&&ev.StaticSourceKey is not null&&
+          Regex.IsMatch(ev.StaticSourceKey,@"\Atrig00[1-6]\z",RegexOptions.CultureInvariant)));
+    private static bool ValidPdfProvenance(PracticeImportTask task,string provider)
     {
         var ev=task.PdfEvidence;
         var isPdf=task.SourceId.StartsWith("pdf:",StringComparison.Ordinal);
@@ -149,10 +170,13 @@ internal static class PracticeImport
         var variantPdf=task.SourceUrl is not null&&Regex.IsMatch(task.SourceUrl,
             @"\Ahttps://bank-zadach\.ru/variant/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/pdf/solutions\z",RegexOptions.CultureInvariant);
         if(variantPdf&&(!isPdf||ev?.ReviewStatus!="machine-verified"))return false;
+        var staticPdf=task.SourceUrl=="https://bank-zadach.ru/variants";
+        if(staticPdf&&(!isPdf||provider!="bank-zadach-pdf"||!ValidStaticPdfEvidence(ev)))return false;
+        if(!staticPdf&&(ev?.StaticCollectionId is not null||ev?.StaticSourceKey is not null))return false;
         if(isPdf)
         {
             var m=Regex.Match(task.SourceId,@"^pdf:([0-9a-f]{64}):([1-9][0-9]{0,8})$",RegexOptions.CultureInvariant);
-            if(!m.Success||ev is null||ev.PdfSha256!=m.Groups[1].Value||!int.TryParse(m.Groups[2].Value,out var ordinal)||ordinal!=ev.Ordinal||!Uri.TryCreate(task.SourceUrl,UriKind.Absolute,out var url)||url.Scheme!="https"||(!url.AbsolutePath.StartsWith("/tasks/",StringComparison.Ordinal)&&!variantPdf)||url.Query.Length!=0||url.Fragment.Length!=0)return false;
+            if(!m.Success||ev is null||ev.PdfSha256!=m.Groups[1].Value||!int.TryParse(m.Groups[2].Value,out var ordinal)||ordinal!=ev.Ordinal||!Uri.TryCreate(task.SourceUrl,UriKind.Absolute,out var url)||url.Scheme!="https"||(!url.AbsolutePath.StartsWith("/tasks/",StringComparison.Ordinal)&&!variantPdf&&!staticPdf)||url.Query.Length!=0||url.Fragment.Length!=0)return false;
         }
         if(ev is null)return true;
         if(!PracticeAssetRef.ValidDigest(ev.PdfSha256)||ev.Ordinal is <1 or >999999999)return false;
@@ -182,7 +206,7 @@ internal static class PracticeImport
         var banks=new Dictionary<string,string?>(StringComparer.Ordinal);
         foreach(var task in manifest.Tasks)
         {
-            Need(task is not null&&Text(task.SourceId,300)&&sourceIds.Add(task.SourceId)&&SourceUrl(task.SourceUrl)&&ValidPdfProvenance(task)&&
+            Need(task is not null&&Text(task.SourceId,300)&&sourceIds.Add(task.SourceId)&&SourceUrl(task.SourceUrl)&&ValidPdfProvenance(task,manifest.Source.Provider)&&
                 Classification(new(task.Exam,task.Subject,task.Number,task.Topic,task.Subtopic))&&Optional(task.FamilyId,300)&&
                 Optional(task.Difficulty,100)&&Optional(task.StimulusId,300)&&
                 (task.StimulusId is null&&task.Position is null||Text(task.StimulusId,300)&&task.Position is >=1 and <=1000&&
@@ -209,8 +233,7 @@ internal static class PracticeImport
         foreach(var v in manifest.Variants)
             Need(v is not null&&Text(v.SourceId,300)&&sourceIds.Add(v.SourceId)&&Text(v.Title,256)&&Text(v.Exam,128)&&SourceUrl(v.SourceUrl)&&Optional(v.CollectionId,300)&&Optional(v.CollectionTitle,256)&&
                 Text(v.Subject,200)&&Optional(v.BankId,120)&&Optional(v.Difficulty,100)&&v.Year is null or >=1900 and <=2200&&
-                v.Minutes is null or >=1 and <=1440&&v.TaskSourceIds is {Length:>=1 and <=500}&&
-                v.TaskSourceIds.All(s=>Text(s,300)),"PRACTICE_IMPORT_INVALID_VARIANT");
+                v.Minutes is null or >=1 and <=1440&&VariantReferences(v),"PRACTICE_IMPORT_INVALID_VARIANT");
         sourceIds.Clear();
         foreach(var skill in manifest.Skills)
         {
@@ -428,11 +451,26 @@ internal static class PracticeImport
             Need(stored is not null,"PRACTICE_IMPORT_MISSING_TASK_REFERENCE");
             return stored!;
         }
+        async Task<PracticeTaskPin> VariantPin(PracticeImportTaskRef reference,PracticeImportVariant variant)
+        {
+            // No provider fallback, no caller-selected workspace/revision. Resolve under the same
+            // catalog transaction lock after task writes, and require the latest primary track.
+            var stored=await db.Database.SqlQuery<PracticeImportVariantPin>($"""
+                SELECT t.id AS "Id",t.latest_revision AS "Revision",r.exam AS "Exam",r.subject AS "Subject"
+                FROM platform."PracticeTasks" t
+                JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                WHERE t.workspace_id={workspace} AND t.provider={reference.Provider} AND t.source_id={reference.SourceId}
+                """).SingleOrDefaultAsync(ct);
+            Need(stored is not null,"PRACTICE_IMPORT_MISSING_TASK_REFERENCE");
+            Need(stored.Exam==variant.Exam&&stored.Subject==variant.Subject,"PRACTICE_IMPORT_VARIANT_TRACK_MISMATCH");
+            return new(stored.Id,stored.Revision);
+        }
         foreach(var v in m.Variants)
         {
             var id=StableId(workspace,provider,"variant",v.SourceId);
             var taskPins=new List<PracticeTaskPin>();
-            foreach(var source in v.TaskSourceIds)taskPins.Add(await Pin(source));
+            var references=v.TaskRefs??v.TaskSourceIds!.Select(source=>new PracticeImportTaskRef(provider,source)).ToArray();
+            foreach(var reference in references)taskPins.Add(await VariantPin(reference,v));
             var digest=PracticeEndpoints.Digest(Encode(new{variant=v,tasks=taskPins}));
             var prior=await db.Database.SqlQuery<PracticeImportedMetadata>($"""
                 SELECT id AS "Id",request_digest AS "Digest" FROM platform."PracticeVariants" WHERE workspace_id={workspace}

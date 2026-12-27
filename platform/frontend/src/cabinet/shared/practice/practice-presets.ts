@@ -4,6 +4,7 @@ import type {Selection,Topic,Track} from './practice-api';
 // Keep exact names: an unqualified ЕГЭ / Математика is ambiguous (base or profile).
 const knownCounts:Readonly<Record<string,Readonly<Record<string,number>>>>={
  'ЕГЭ (профильный уровень)':{'Математика':19},
+ 'ЕГЭ (профильный уровень, сборник Ященко 2027)':{'Математика':20},
  'ЕГЭ (базовый уровень)':{'Математика':21},
  'ЕГЭ':{'Информатика':27,'Русский язык':27,'Биология':28,'Физика':26,'Химия':34,'Обществознание':25},
  'ОГЭ':{'Математика':25,'Информатика':16},
@@ -17,6 +18,7 @@ export function practicePresetPlan(track:Track,topics:Topic[],part?:1|2){
  const count=expectedCount(track);
  const present=[...new Set(topics.filter(t=>normalize(t.exam)===normalize(track.exam)&&normalize(t.subject)===normalize(track.subject)&&Number.isInteger(t.number)&&t.number>0&&t.count>0).map(t=>t.number))].sort((a,b)=>a-b);
  const hasParts=normalize(track.exam)==='егэ (профильный уровень)'&&normalize(track.subject)==='математика';
+ const isCollection=normalize(track.exam)==='егэ (профильный уровень, сборник ященко 2027)'&&normalize(track.subject)==='математика';
  const validPart=part===undefined||hasParts;
  const includes=(n:number)=>part===undefined||part===1&&n<=12||part===2&&n>=13;
  const expected=count===undefined||!validPart?null:Array.from({length:count},(_,i)=>i+1).filter(includes);
@@ -24,7 +26,7 @@ export function practicePresetPlan(track:Track,topics:Topic[],part?:1|2){
  const available=present.filter(includes);
  // Full selections retain every expected number, but are admitted only when complete.
  // Number-only selections let the server choose across ALL topics and the chosen filters.
- return {expected,missing,hasParts,availableCount:available.length,available:forNumbers(available.slice(0,50)),full:expected&&missing.length===0?forNumbers(expected):null};
+ return {expected,missing,hasParts,isCollection,availableCount:available.length,available:forNumbers(available.slice(0,50)),full:expected&&missing.length===0?forNumbers(expected):null};
 }
 
 
@@ -32,6 +34,7 @@ export function practicePresetPlan(track:Track,topics:Topic[],part?:1|2){
 // topic labels for the same number; keep exact topic/subtopic selectors nested
 // rather than showing duplicate numbers or changing source metadata.
 const profileTitles=['Планиметрия','Векторы','Стереометрия','Начала теории вероятностей','Вероятности сложных событий','Простейшие уравнения','Вычисления и преобразования','Производная и первообразная','Задачи с прикладным содержанием','Текстовые задачи','Графики функций','Исследование функций','Уравнения','Стереометрическая задача','Неравенства','Финансовая грамотность','Планиметрическая задача','Задача с параметром','Числа и их свойства'];
+const yaschenkoTitles=['Планиметрия','Векторы','Стереометрия','Начала теории вероятностей','Вероятности сложных событий','Математическое ожидание','Уравнения','Вычисления и преобразования','Производная и первообразная','Задачи с прикладным содержанием','Текстовые задачи','Функции и графики','Кредиты','Уравнения','Стереометрическая задача','Неравенства','Исследование функций','Планиметрическая задача','Задача с параметром','Числа и их свойства'];
 const ogeTitles=[...Array<string>(5).fill('Практико-ориентированные задачи'),'Числа и вычисления','Числовые неравенства. Координатная прямая','Вычисления','Уравнения','Теория вероятностей','Графики функций','Расчёты по формулам','Неравенства. Системы неравенств','Задачи на прогрессии','Треугольник','Окружность, круг и их элементы','Четырёхугольники','Фигуры на квадратной решётке','Анализ геометрических утверждений','Алгебраические выражения, уравнения, системы уравнений, неравенства','Текстовые задачи','Функции и их свойства. Графики функций','Геометрическая задача на вычисление','Геометрическая задача на доказательство','Геометрическая задача повышенной сложности'];
 type NumberTopic={topic:string;parts:Topic[];total:number};
 export function groupPracticeNumbers(track:Track,topics:Topic[]){
@@ -44,7 +47,7 @@ export function groupPracticeNumbers(track:Track,topics:Topic[]){
   g.parts.push(t);g.total+=t.count;byTopic.set(t.topic,g);
  }
  const math=normalize(track.subject)==='математика',exam=normalize(track.exam);
- const titles=math&&exam==='егэ (профильный уровень)'?profileTitles:math&&exam==='огэ'?ogeTitles:undefined;
+ const titles=math&&exam==='егэ (профильный уровень)'?profileTitles:math&&exam==='егэ (профильный уровень, сборник ященко 2027)'?yaschenkoTitles:math&&exam==='огэ'?ogeTitles:undefined;
  return [...byNumber].sort(([a],[b])=>a-b).map(([number,topics])=>{
   const groups=[...topics.values()].sort((a,b)=>b.total-a.total||a.topic.localeCompare(b.topic,'ru'));
   const label=titles?.[number-1]??groups[0].topic;

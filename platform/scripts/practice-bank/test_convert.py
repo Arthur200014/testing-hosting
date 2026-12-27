@@ -232,6 +232,65 @@ class ConverterTests(unittest.TestCase):
         self.assertEqual(self.cf(data)["skills"],[])
         skill["taskSourceIds"]=[];skill["theory"]=[]
         self.assertEqual(self.cf(data)["skills"],[])
+    def test_static_solution_source_exact_evidence(self):
+        def task(url="https://bank-zadach.ru/variants", collection="bank-zadach-static-100-parameters", key="param019"):
+            t=self.pdf_fixture()
+            t["sourceUrl"]=url
+            t["memberships"][0]["sourceRef"]=url
+            t["reviewEvidence"]["staticCollectionId"]=collection
+            t["reviewEvidence"]["staticSourceKey"]=key
+            t["reviewEvidence"]["recordSha256"]=convert.sha(convert.canonical({k:v for k,v in t.items() if k not in {"reviewStatus","reviewEvidence"}}))
+            return t
+        def data(t, provider="bank-zadach-pdf"):
+            v=fixture([t]);v["source"]["provider"]=provider;return v
+        valid=self.cf(data(task()))
+        self.assertEqual(valid["counts"]["acceptedTasks"],1)
+        self.assertEqual(valid["tasks"][0]["pdfEvidence"]["staticSourceKey"],"param019")
+        self.assertEqual(self.cf(data(task(collection="bank-zadach-static-trigonometry-intensive",key="trig006")))["counts"]["acceptedTasks"],1)
+        for t in (task(url="https://bank-zadach.ru/variants?x=1"),task(url="https://bank-zadach.ru/variants/"),task(url="https://example.invalid/variants"),
+                  task(url="https://bank-zadach.ru:443/variants"),task(url="https://bank-zadach.ru/%76ariants"),
+                  task(url="https://bank-zadach.ru/tasks/synthetic"),task(key="param000"),task(key="param021"),
+                  task(key="param"+"1"*500),task(collection="bad"),task(collection="bank-zadach-static-trigonometry-intensive",key="param001")):
+            self.assertEqual(self.cf(data(t))["counts"]["acceptedTasks"],0)
+        self.assertEqual(self.cf(data(task(),provider="wrong-provider"))["counts"]["acceptedTasks"],0)
+        for field in ("staticCollectionId","staticSourceKey","checks"):
+            t=task();t["reviewEvidence"].pop(field)
+            self.assertEqual(self.cf(data(t))["counts"]["acceptedTasks"],0)
+        t=task();t["reviewEvidence"]["checks"]["math"]=False
+        self.assertEqual(self.cf(data(t))["counts"]["acceptedTasks"],0)
+        t=task();t["reviewEvidence"]["ordinal"]=2
+        self.assertEqual(self.cf(data(t))["counts"]["acceptedTasks"],0)
+
+    def test_provider_qualified_variant_refs_and_rejection(self):
+        v={"sourceId":"syn-var","title":"TAS QA","exam":"ЕГЭ","subject":"Математика",
+           "taskRefs":[{"provider":"synthetic-provider","sourceId":"example:alpha"},
+                       {"provider":"bank-zadach-pdf","sourceId":"pdf:"+"a"*64+":1"}]}
+        def data(x):
+            d=fixture();d["variants"]=[x];return d
+        out=self.cf(data(v))
+        self.assertEqual(out["counts"]["acceptedVariants"],1)
+        self.assertEqual(out["variants"][0]["taskRefs"],v["taskRefs"])
+        self.assertNotIn("taskSourceIds",out["variants"][0])
+        self.assertNotIn("sourceUrl",out["variants"][0])
+        cases=[
+            dict(v,taskSourceIds=["example:alpha"]),
+            dict(v,taskRefs=[]),
+            dict(v,taskRefs=[v["taskRefs"][0]]*2),
+            dict(v,taskRefs=[{"provider":"bad..path","sourceId":"example:alpha"}]),
+            dict(v,taskRefs=[{"provider":"x"*101,"sourceId":"example:alpha"}]),
+            dict(v,taskRefs=[{"provider":"valid","sourceId":"x"*257}]),
+            dict(v,taskRefs=[{"provider":"valid","sourceId":"A","revision":5}]),
+            dict(v,taskRefs=[{"provider":"valid"}]),
+            dict(v,taskRefs=[{"provider":"valid","sourceId":f"item:{i}"} for i in range(501)]),
+            dict(v,exam="ОГЭ"),
+        ]
+        for bad in cases:
+            self.assertEqual(self.cf(data(bad))["counts"]["acceptedVariants"],0)
+        legacy=dict(v,sourceUrl="https://example.invalid/variant/1",taskSourceIds=["example:alpha"]);legacy.pop("taskRefs")
+        self.assertEqual(self.cf(data(legacy))["counts"]["acceptedVariants"],1)
+        legacy["subject"]="Физика"
+        self.assertEqual(self.cf(data(legacy))["counts"]["acceptedVariants"],0)
+
     def test_variant_and_skill_reference_integrity(self):
         data=fixture()
         data["variants"]=[{"sourceId":"syn-var","sourceUrl":"https://example.invalid/variant/1","title":"Тест",

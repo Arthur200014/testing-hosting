@@ -52,7 +52,7 @@ internal static partial class PracticeOwnerImportEndpoints
     internal const int MaxManifestBytes=16*1024*1024;
     internal const int MaxExpandedBytes=24*1024*1024;
     internal const int MaxAssetBytes=1024*1024;
-    internal const int MaxTotalPracticeAssetBytes=32*1024*1024;
+    internal const int MaxTotalPracticeAssetBytes=64*1024*1024;
     internal const int MaxEntries=512;
     private const int BodyLimit=MaxZipBytes+32768;
     internal const string PrimarySite="https://arthur200014-testing-hosting-8c4e.twc1.net";
