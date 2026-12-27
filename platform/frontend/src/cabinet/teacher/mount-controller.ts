@@ -669,13 +669,13 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   return value;
  }
  async function readPracticeAsset(asset:AssetRef,signal:AbortSignal){
-  if(route!=='practice'||!permitted('practice'))throw Error('Рисунок недоступен.');
+  const requestRoute=route;if(!(route==='practice'&&permitted('practice')||(route==='homework'||route==='overview'&&feature?.kind==='lesson')&&permitted('homework')))throw Error('Рисунок недоступен.');
   const path='teacher/'+practiceAssetPath(asset),expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(20000)]);
   ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
   const response=await requestFetch(apiOrigin+boardApiPath(path),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers:{Authorization:'Bearer '+token,Accept:practiceAssetAccept(asset.attachment)}});
   ensureScope(expected);
   if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
-  const blob=await readPracticeMediaResponse(response,requestSignal,asset.assetId,asset.attachment??false);ensureScope(expected);requestSignal.throwIfAborted();if(route!=='practice')throw Error('Раздел закрыт.');return blob;
+  const blob=await readPracticeMediaResponse(response,requestSignal,asset.assetId,asset.attachment??false);ensureScope(expected);requestSignal.throwIfAborted();if(route!==requestRoute)throw Error('Раздел закрыт.');return blob;
  }
  async function readStudioMedia(target:{kind:'file';fileId:string;sha256:string}|{kind:'session';sessionId:string;blockId:string},type:StudioMediaType,signal:AbortSignal){
   const path=target.kind==='file'&&validStudioMediaId(target.fileId)&&/^[a-f0-9]{64}$/.test(target.sha256)?'teacher/files/'+target.fileId+'/content':
