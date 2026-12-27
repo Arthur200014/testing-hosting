@@ -45,7 +45,9 @@ internal sealed record PracticeVariantRow(Guid Id,string Title,string Exam,strin
         Difficulty,Minutes,TaskCount,Personal,tasks,CollectionId,CollectionTitle,SourceUrl };
 }
 internal sealed record PracticeTaskPin(Guid Id,int Revision);
-internal sealed record PracticeStimulusGroup(string Provider,string StimulusId);
+internal sealed record PracticeStimulusMember(int Number,int Position);
+internal sealed record PracticeStimulusDefinition(string Exam,string Subject,string Key,PracticeStimulusMember[] Members);
+internal sealed record PracticeStimulusPin(string Provider,string StimulusId,int Number,int Position,Guid Id,int Revision);
 internal sealed record PracticeSkillRow(Guid Id,string Title,string Exam,string Subject,string Category,int TaskCount,string TheoryJson,int Total,string? SourceUrl=null,string? TrainerRef=null)
 {
     internal object View() => new {Id,Title,Exam,Subject,Category,TaskCount};
@@ -64,6 +66,13 @@ internal static class PracticeEndpoints
     private const int PageLimit=100;
     private const int MaxOffset=100000;
     private const int MaxVariantTasks=50;
+    // This is the only subject-specific definition. Positions are explicit, not
+    // inferred from task numbers, so new coherent contexts may use any order.
+    private static readonly PracticeStimulusDefinition[] StimulusGroups=
+    [
+        new("ОГЭ","Математика","oge-practical",[new(1,1),new(2,2),new(3,3),new(4,4),new(5,5)]),
+        new("ЕГЭ","Информатика","ege-informatics-game",[new(19,19),new(20,20),new(21,21)])
+    ];
     private const int BodyLimit=16*1024;
     private const int CheckBodyLimit=64*1024; // up to 8000 UTF-16 code units encoded as JSON escapes
     private const int ShortAnswerLimit=1000, ManualAnswerLimit=8000;
@@ -405,40 +414,83 @@ internal static class PracticeEndpoints
         if(existing>=500)return Results.Conflict(new {code="variant_limit"});
         var catalogKey=$"tas-practice:catalog:{a.Workspace:D}";
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({catalogKey},0))",ct);
-        // A number-only OGE mathematics preset with exactly one of each №1–5
-        // is a single practical block, not five unrelated contexts. Resolve
-        // one complete current stimulus under the existing catalog lock.
-        var practicalRules=selections.Where(x=>x!.Number is >=1 and <=5).Select(x=>x!).ToArray();
-        var coherentPractical=e=="ОГЭ"&&s=="Математика"&&practicalRules.Length==5&&
-            practicalRules.Select(x=>x.Number).Distinct().Count()==5&&
-            practicalRules.All(x=>x.Count==1&&Filter(x.Topic)==""&&Filter(x.Subtopic)=="");
-        var selectedStimulus="";var selectedProvider="";
-        if(coherentPractical)
+        // A registered block is coherent if at least two of its numbers are requested.
+        // A single number is ordinary independent practice. Never fall back to mixing
+        // families for an ambiguous or impossible coherent request.
+        var groupedRules=new HashSet<int>();
+        var groupChoices=new List<Dictionary<int,PracticeTaskPin>[]>();
+        foreach(var definition in StimulusGroups.Where(g=>g.Exam==e&&g.Subject==s))
         {
-            var groupSeed=input.Id.ToString("D")+"/oge-practical";
-            var selectedGroup=await db.Database.SqlQuery<PracticeStimulusGroup>($"""
-                SELECT t.provider AS "Provider",r.stimulus_id AS "StimulusId" FROM platform."PracticeTasks" t
+            var numbers=definition.Members.Select(m=>m.Number).ToArray();
+            var requests=selections.Select((rule,index)=>(Rule:rule!,Index:index))
+                .Where(x=>numbers.Contains(x.Rule.Number)).ToArray();
+            if(requests.Select(x=>x.Rule.Number).Distinct().Count()<2)continue;
+            if(requests.Any(x=>x.Rule.Count!=1)||requests.Select(x=>x.Rule.Number).Distinct().Count()!=requests.Length)
+                return Results.Conflict(new {code="insufficient_stimulus_group",reason="ambiguous_selections",numbers});
+            var expectedJson=JsonSerializer.Serialize(definition.Members,JsonOptions);
+            var requestsJson=JsonSerializer.Serialize(requests.Select(x=>new
+                {number=x.Rule.Number,topic=Filter(x.Rule.Topic),subtopic=Filter(x.Rule.Subtopic)}),JsonOptions);
+            var groupSeed=input.Id.ToString("D")+"/"+definition.Key;
+            // Each current task has one provider/stimulus and one primary position.
+            // A complete family must have exactly the declared members, and all
+            // members must satisfy bank/difficulty, even if only a subset is picked.
+            // Requested members additionally respect the same topic/subtopic alias
+            // filters as ordinary selections, without allowing an alias to replace
+            // a required primary number/position.
+            // Distinct candidate families are disjoint task sets. With at most
+            // MaxVariantTasks ordinary slots, retaining MaxVariantTasks+1 families
+            // suffices to find one disjoint from any feasible ordinary assignment.
+            var groupPins=await db.Database.SqlQuery<PracticeStimulusPin>($"""
+                WITH expected AS (
+                    SELECT number,position FROM jsonb_to_recordset(CAST({expectedJson} AS jsonb)) AS x(number int,position int)
+                ), requested AS (
+                    SELECT number,topic,subtopic FROM jsonb_to_recordset(CAST({requestsJson} AS jsonb)) AS x(number int,topic text,subtopic text)
+                ), families AS (
+                    SELECT t.provider,r.stimulus_id FROM platform."PracticeTasks" t
+                    JOIN platform."PracticeTaskRevisions" r
+                        ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                    WHERE t.workspace_id={a.Workspace} AND r.exam={e} AND r.subject={s}
+                        AND r.stimulus_id IS NOT NULL AND r.stimulus_id<>''
+                    GROUP BY t.provider,r.stimulus_id
+                    HAVING count(*)={definition.Members.Length}
+                        AND count(DISTINCT r.stimulus_position)={definition.Members.Length}
+                        AND bool_and(EXISTS (SELECT 1 FROM expected x WHERE x.number=r.number AND x.position=r.stimulus_position))
+                        AND bool_and(({d}='' OR r.difficulty={d}) AND ({b}='' OR EXISTS(
+                            SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
+                            (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b})))
+                        AND bool_and(NOT EXISTS (
+                            SELECT 1 FROM requested q WHERE q.number=r.number AND NOT (
+                                ((q.topic='' OR r.topic=q.topic) AND (q.subtopic='' OR r.subtopic=q.subtopic)) OR EXISTS (
+                                    SELECT 1 FROM platform."PracticeTaskClassifications" c
+                                     WHERE (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                                       AND c.exam={e} AND c.subject={s} AND c.number=q.number
+                                       AND (q.topic='' OR c.topic=q.topic) AND (q.subtopic='' OR c.subtopic=q.subtopic)))))
+                    ORDER BY md5(t.provider || '/' || r.stimulus_id || {groupSeed}),t.provider,r.stimulus_id
+                    LIMIT {MaxVariantTasks+1}
+                )
+                SELECT t.provider AS "Provider",r.stimulus_id AS "StimulusId",r.number AS "Number",
+                       r.stimulus_position AS "Position",t.id AS "Id",r.revision AS "Revision"
+                FROM families f JOIN platform."PracticeTasks" t ON t.provider=f.provider AND t.workspace_id={a.Workspace}
                 JOIN platform."PracticeTaskRevisions" r
                     ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
-                WHERE t.workspace_id={a.Workspace} AND r.exam={e} AND r.subject={s}
-                    AND r.stimulus_id IS NOT NULL AND r.stimulus_id<>''
-                GROUP BY t.provider,r.stimulus_id
-                HAVING count(*)=5 AND count(DISTINCT r.stimulus_position)=5
-                    AND bool_and(r.stimulus_position BETWEEN 1 AND 5 AND r.number=r.stimulus_position)
-                    AND bool_and(({d}='' OR r.difficulty={d}) AND ({b}='' OR EXISTS(
-                        SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
-                        (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b})))
-                ORDER BY md5(t.provider || '/' || r.stimulus_id || {groupSeed}),t.provider,r.stimulus_id LIMIT 1
-                """).SingleOrDefaultAsync(ct);
-            if(selectedGroup is null)return Results.Conflict(new {code="insufficient_stimulus_group"});
-            selectedProvider=selectedGroup.Provider;selectedStimulus=selectedGroup.StimulusId;
+                    AND r.stimulus_id=f.stimulus_id AND r.exam={e} AND r.subject={s}
+                JOIN requested q ON q.number=r.number
+                ORDER BY md5(t.provider || '/' || r.stimulus_id || {groupSeed}),t.provider,r.stimulus_id,r.stimulus_position
+                """).ToListAsync(ct);
+            var choices=groupPins.GroupBy(x=>(x.Provider,x.StimulusId)).Select(group=>requests.ToDictionary(
+                request=>selections.Take(request.Index).Sum(x=>x!.Count),
+                request=>{var pin=group.Single(x=>x.Number==request.Rule.Number);return new PracticeTaskPin(pin.Id,pin.Revision);}))
+                .ToArray();
+            if(choices.Length==0)return Results.Conflict(new {code="insufficient_stimulus_group",reason="no_compatible_family",numbers});
+            groupChoices.Add(choices);
+            foreach(var request in requests)groupedRules.Add(request.Index);
         }
         var slots=new List<PracticeTaskPin[]>();
         for(var selectionIndex=0;selectionIndex<selections.Length;selectionIndex++)
         {
             var rule=selections[selectionIndex]!;var t=Filter(rule.Topic);var st=Filter(rule.Subtopic);
+            if(groupedRules.Contains(selectionIndex)){slots.Add([]);continue;}
             var seed=input.Id.ToString("D")+"/"+selectionIndex;
-            var groupFilter=coherentPractical&&rule.Number is >=1 and <=5?selectedStimulus:"";
             // Each rule needs at most 50 distinct candidates because the entire
             // variant contains at most 50 slots. Matching over these bounded pools
             // finds a solution even for overlapping broad and specific selectors.
@@ -451,8 +503,6 @@ internal static class PracticeEndpoints
                     (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
                     AND c.exam={e} AND c.subject={s} AND c.number={rule.Number}
                     AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st})))
-                  AND ({groupFilter}='' OR (t.provider={selectedProvider} AND r.stimulus_id={groupFilter} AND r.stimulus_position={rule.Number}
-                    AND r.exam={e} AND r.subject={s} AND r.number={rule.Number}))
                   AND ({d}='' OR r.difficulty={d})
                   AND ({b}='' OR EXISTS(SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
                     (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b}))
@@ -462,23 +512,42 @@ internal static class PracticeEndpoints
             var candidates=rows.ToArray();
             for(var i=0;i<rule.Count;i++)slots.Add(candidates);
         }
-        var assigned=new PracticeTaskPin?[slots.Count];
-        var ownerByTask=new Dictionary<Guid,int>();
-        bool Match(int slot,HashSet<Guid> seen)
+        List<PracticeTaskPin>? pins=null;
+        bool MatchAll()
         {
-            foreach(var candidate in slots[slot])
+            var assigned=new PracticeTaskPin?[slots.Count];
+            var ownerByTask=new Dictionary<Guid,int>();
+            bool Match(int slot,HashSet<Guid> seen)
             {
-                if(!seen.Add(candidate.Id))continue;
-                if(ownerByTask.TryGetValue(candidate.Id,out var prior)&&!Match(prior,seen))continue;
-                ownerByTask[candidate.Id]=slot;
-                assigned[slot]=candidate;
-                return true;
+                foreach(var candidate in slots[slot])
+                {
+                    if(!seen.Add(candidate.Id))continue;
+                    if(ownerByTask.TryGetValue(candidate.Id,out var prior)&&!Match(prior,seen))continue;
+                    ownerByTask[candidate.Id]=slot;
+                    assigned[slot]=candidate;
+                    return true;
+                }
+                return false;
+            }
+            for(var slot=0;slot<slots.Count;slot++)
+                if(!Match(slot,new HashSet<Guid>()))return false;
+            pins=assigned.Select(x=>x!).ToList();
+            return true;
+        }
+        // A grouped slot has a singleton candidate within each family. Reusing the
+        // existing matching handles collisions with ordinary/alias selections; try
+        // a different deterministic family rather than returning a false conflict.
+        bool MatchGroups(int index)
+        {
+            if(index==groupChoices.Count)return MatchAll();
+            foreach(var choice in groupChoices[index])
+            {
+                foreach(var (slot,pin) in choice)slots[slot]=[pin];
+                if(MatchGroups(index+1))return true;
             }
             return false;
         }
-        for(var slot=0;slot<slots.Count;slot++)
-            if(!Match(slot,new HashSet<Guid>()))return Results.Conflict(new{code="insufficient_distinct_tasks",requested=slots.Count});
-        var pins=assigned.Select(x=>x!).ToList();
+        if(!MatchGroups(0)||pins is null)return Results.Conflict(new{code="insufficient_distinct_tasks",requested=slots.Count});
         // All selections resolved; only now create the private variant and pins.
         if(await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO platform."PracticeVariants"(workspace_id,id,owner_role,owner_membership_id,title,exam,subject,bank_id,difficulty,minutes,request_digest,created_at)
