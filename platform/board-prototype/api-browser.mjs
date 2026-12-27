@@ -185,6 +185,9 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       await p.locator('dialog iframe').waitFor({state:'detached'});
       const personalTrigger=cards.locator('[data-open-independent-board="'+personalId+'"]');
       await personalTrigger.locator('time').waitFor();
+      // Closing waits for a bounded thumbnail flush and may refresh the catalogue.
+      // Assert eventual focus on exactly the original card, not merely its appearance.
+      await cards.locator('[data-open-independent-board="'+personalId+'"]:focus').waitFor({state:'attached',timeout:5000});
       await personalTrigger.evaluate(node=>{if(document.activeElement!==node)throw new Error('Personal board focus not restored');});
       await p.locator('[data-board-search]').fill('Нет совпадений 73891');
       await cards.getByText('Доски не найдены.',{exact:true}).waitFor();

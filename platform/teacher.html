@@ -1520,7 +1520,18 @@
           if(generation!==state.generation||state.view!=='boards'||!boardEntries().some(board=>board.id===id))return;
           const selector='[data-open-independent-board="'+CSS.escape(id)+'"]';
           const opened=lessonBoard.openPersonal(id,row.title,selector,maySaveLater=>{
-            const reload=()=>{if(generation===state.generation&&state.view==='boards')void loadKey('personalBoards',true).catch(()=>{});};
+            const isCurrent=()=>generation===state.generation&&state.view==='boards';
+            const restoreCard=(force=false)=>{
+              if(!isCurrent()||document.querySelector('dialog[open]'))return;
+              const card=document.querySelector(selector),active=document.activeElement;
+              // Closing is an explicit return to this card. An asynchronous catalogue
+              // refresh may replace its DOM node; don't steal focus from another control.
+              if(card instanceof HTMLElement&&!card.matches(':disabled')&&(force||active===document.body||!active?.isConnected||active===card))
+                card.focus({preventScroll:true});
+            };
+            restoreCard(true);
+            const reload=()=>{if(isCurrent())void loadKey('personalBoards',true)
+              .then(()=>restoreCard(),()=>restoreCard());};
             reload();
             clearTimeout(boardPreviewRefreshTimer);
             if(maySaveLater)boardPreviewRefreshTimer=setTimeout(reload,900);
