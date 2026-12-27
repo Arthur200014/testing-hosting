@@ -9,4 +9,4 @@ export {practiceTextBoundary} from './shared/practice/practice-text';
 export {OrderedTableAnswer} from './shared/practice/OrderedTableAnswer';
 export {blankOrderedTable,parseOrderedTableSpec} from './shared/practice/practice-ordered-table';
 export {StudioDrawingPractice} from './shared/studio/drawing';
-export {studioDrawingLimits,validStudioInkSnapshot} from './shared/studio/drawing-model';
+export {studioDrawingLimits,validBoundedStudioInkSnapshot} from './shared/studio/drawing-model';

@@ -18,6 +18,7 @@ const server=createServer(async(req,res)=>{
  if(req.url==='/works.css'){res.setHeader('content-type','text/css');return res.end(css);}
  if(req.url==='/api/v1/homework/native/assignments')return json(res,[{id,title:work.title,prompt:'',deadlineAt,submittedAt:work.attempt.submittedAt,structured:true},{id:'legacy',title:'Старое задание',prompt:'Обычное',deadlineAt}]);
  if(req.url==='/api/v1/homework/native/assignments/'+id+'/work')return json(res,work);
+ if(req.url==='/api/v1/homework/native/assignments/'+id+'/start'){const data=await body(req);assert(data.operationId);assert.equal(work.attempt.startedAt,null);work.attempt.startedAt=new Date().toISOString();work.attempt.version++;return json(res,work.attempt);}
  if(req.url==='/api/v1/homework/native/assignments/'+id+'/draft'){
   assert.equal(req.method,'PUT');const data=await body(req);
   if(operation&&data.operationId===operation.operationId){assert.deepEqual(data,operation);replayed=true;return json(res,{version:work.attempt.version});}
@@ -28,7 +29,7 @@ const server=createServer(async(req,res)=>{
   if(failFirst){failFirst=false;return json(res,{message:'network simulation'},503);}return json(res,{version:work.attempt.version});
  }
  if(req.url==='/api/v1/homework/native/assignments/'+id+'/submit'){
-  const data=await body(req);assert.equal(data.version,work.attempt.version);assert.equal(work.items[1].draft.answer,undefined);submissions++;work.attempt.submittedAt=new Date().toISOString();work.items[0].result={correct:true,solution:[{type:'text',text:'Разбор после сдачи'}]};return json(res,{submittedAt:work.attempt.submittedAt});
+  const data=await body(req);assert.equal(data.version,work.attempt.version);assert.equal(work.items[1].draft.answer,undefined);submissions++;work.attempt.submittedAt=new Date().toISOString();work.items[0].result={correct:true,solution:[{title:'Решение',blocks:[{type:'text',text:'Разбор после сдачи'}]}]};return json(res,{submittedAt:work.attempt.submittedAt});
  }
  return json(res,[]);
 });
