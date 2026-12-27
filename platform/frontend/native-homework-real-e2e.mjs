@@ -147,17 +147,20 @@ try{
  const compose=t.page.getByRole('dialog',{name:'Назначить ДЗ'});
  await compose.waitFor();
  await chooseSelect(compose.getByLabel('Получатель',{exact:true}),alice.membershipId);
- await compose.getByRole('button',{name:'Далее',exact:true}).click();
+ await compose.getByRole('button',{name:'Далее: задание',exact:true}).click();
+ await compose.getByLabel('Название задания',{exact:true}).fill('QA native bank homework');
  const builder=compose.locator('[data-tas-native-bank-builder]');
  await builder.waitFor();
  await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
  await audit(t.page,'teacher-builder','[data-tas-native-bank-builder]');
- await builder.locator('[data-tas-bank-task="'+p6.taskId+'"]').click();
- await builder.locator('[data-tas-bank-task="'+p7.taskId+'"]').click();
- await builder.locator('[data-tas-bank-task="'+p8.taskId+'"]').click();
+ await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+ for(const [number,pin] of [[6,p6],[7,p7],[8,p8]]){
+  await chooseSelect(builder.getByLabel('Номер',{exact:true}),String(number));
+  await builder.locator('[data-tas-bank-task="'+pin.taskId+'"]').getByRole('button',{name:'Добавить',exact:true}).click();
+ }
  const title='QA native bank homework';
- await compose.getByLabel('Название',{exact:true}).fill(title);
- await compose.getByRole('button',{name:'Далее',exact:true}).click();
+ await compose.getByRole('button',{name:'Далее: срок',exact:true}).click();
+ await chooseSelect(compose.getByLabel('Когда показать решения',{exact:true}),'afterSubmission');
  await audit(t.page,'teacher-settings','dialog[open]');
  const assigned=t.page.waitForResponse(r=>r.request().method()==='POST'&&/homework\/native\/(?:context-)?assignments$/.test(r.url()));
  await compose.getByRole('button',{name:'Создать и назначить',exact:true}).click();
