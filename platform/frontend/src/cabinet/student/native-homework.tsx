@@ -62,7 +62,7 @@ function NativeDrawingBoard({value,onChange,disabled,label,statusLabel}:{value?:
  function apply(next:DrawingPage[],nextPage=current){if(disabled)return;const [first,...extra]=next;if(next.reduce((n,p)=>n+p.strokes.reduce((t,s)=>t+s.points.length,0),0)>4096)return;onChange({...(first??EMPTY_PAGE),...(extra.length?{pages:extra}:{})});setPage(nextPage);}
  return <section className="native-hw-sheets" aria-label={label}>
   <header className="native-hw-sheet-toolbar"><strong>{label} · лист {current+1} из {sheets.length}</strong><div><button type="button" className="tas-student-secondary" onClick={()=>setPage(current-1)} disabled={current===0} aria-label="Предыдущий лист">‹</button><button type="button" className="tas-student-secondary" onClick={()=>setPage(current+1)} disabled={current===sheets.length-1} aria-label="Следующий лист">›</button>{!disabled&&<button type="button" className="tas-student-secondary" onClick={()=>apply([...sheets,EMPTY_PAGE],sheets.length)} disabled={sheets.length>=8}>+ Лист</button>}</div></header>
-  <StudioDrawingPractice key={current} inkLimits={{strokes:128,totalPoints:pointsLeft}} config={{label:'Лист '+(current+1),prompt:disabled?'Только просмотр.':'Пишите, чертите и решайте здесь.',grid:true}} disabled={disabled} control={{kind:'local',own:localInk(sheets[current]),commit:ink=>apply(sheets.map((sheet,i)=>i===current?serverInk(ink):sheet))}} statusLabel={statusLabel+' До 8 листов, 4096 точек на задание.'}/>
+  <StudioDrawingPractice key={current} allowStrokeErase inkLimits={{strokes:128,totalPoints:pointsLeft}} config={{label:'Лист '+(current+1),prompt:disabled?'Только просмотр.':'Пишите, чертите и решайте здесь.',grid:true}} disabled={disabled} control={{kind:'local',own:localInk(sheets[current]),commit:ink=>apply(sheets.map((sheet,i)=>i===current?serverInk(ink):sheet))}} statusLabel={statusLabel+' До 8 листов, 4096 точек на задание.'}/>
  </section>;
 }
 export function NativeHomeworkCard({session,row,assignment,onOpen}:{session:StudentSessionAdapter;row:StudentWork;assignment:StudentAssignment;onOpen:()=>void}){
@@ -153,7 +153,7 @@ export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{s
  const done=work.items.filter(i=>isAnswered(i,drafts[i.itemId])).length;
  const automatic=work.items.filter(i=>i.answerKind!=='manual'&&typeof i.result?.correct==='boolean');
  const automaticCorrect=automatic.filter(i=>i.result?.correct===true).length;
- const manualPending=work.items.filter(i=>i.answerKind==='manual'&&!i.result).length;
+ const manualPending=work.items.filter(i=>i.answerKind==='manual'&&i.result&&i.result.points==null).length;
  const spec=item.answerKind==='ordered-table'?parseOrderedTableSpec(item.answerSpec):null;
  const rows=draft.rows??(spec?blankOrderedTable(spec):[]);
  const annotate=item.teacherAnnotation??item.result?.teacherDrawing??item.result?.teacherAnnotation;
@@ -196,7 +196,7 @@ export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{s
       {training&&item.result&&<button type="button" className="tas-student-secondary" onClick={()=>setTrainingReveal(v=>!v)}>{trainingReveal?'Скрыть разбор':'Показать разбор для самопроверки'}</button>}
       {submitted&&item.result&&(!training||trainingReveal)&&<section className="native-hw-result" data-testid="native-homework-item-result"><h3>{training?'Разбор исходной сдачи':item.result.correct===true?'Верно':item.result.correct===false?(item.result.points&&item.result.points>0?'Частично верно':'Неверно'):'Проверка преподавателем'}</h3>{item.result.points!=null&&<p>Баллы: {item.result.points} из {item.result.maxPoints??item.maxPoints??1}</p>}{item.result.feedback&&<p>{item.result.feedback}</p>}{expectedAnswer(item.result.answer)}{item.result.solution&&solutionBody(item.result.solution)}</section>}
     </article>
-    <div data-testid="native-homework-board" className="native-hw-board" key={item.itemId}>
+    <div data-testid="native-homework-board" className="native-hw-board" key={item.itemId+'-'+(training?'training':submitted?'submitted':'draft')}>
       <NativeDrawingBoard value={draft.drawing} onChange={drawing=>patch({drawing})} disabled={locked} label="Поле для решения" statusLabel={training?'Тренировка не изменяет сданную работу.':submitted?'Решение зафиксировано при сдаче.':'Записи сохраняются вместе с черновиком задания.'}/>
       {submitted&&!training&&annotate&&<NativeDrawingBoard value={annotate} onChange={()=>{}} disabled label="Пометки преподавателя" statusLabel="Ваше исходное решение не изменено."/>}
     </div>

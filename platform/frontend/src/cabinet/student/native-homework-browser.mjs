@@ -55,6 +55,25 @@ try{
  await svg.focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowDown');await page.keyboard.press('Space');
  await page.waitForFunction(()=>document.querySelector('[data-testid=native-homework-save-state]')?.textContent==='Черновик сохранён');
  assert(work.items[0].draft.drawing.strokes.length===1);
+ // Draw a distant second stroke. Erase by actual pointer coordinates, undo, then verify keyboard and cancel.
+ for(let j=0;j<12;j++)await page.keyboard.press('ArrowDown');
+ await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');
+ await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
+ assert.equal(work.items[0].draft.drawing.strokes.length,2);
+ const original=JSON.stringify(work.items[0].draft.drawing.strokes);
+ await page.getByRole('button',{name:'Ластик'}).click();assert.equal(await page.getByRole('button',{name:'Ластик'}).getAttribute('aria-pressed'),'true');
+ await svg.scrollIntoViewIfNeeded();const point=await svg.evaluate(el=>{const p=new DOMPoint(515,430).matrixTransform(el.getScreenCTM());return {x:p.x,y:p.y};});
+ await page.mouse.click(point.x,point.y);await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
+ assert.equal(work.items[0].draft.drawing.strokes.length,1);assert.equal(await page.locator('[data-studio-ink]').count(),1);
+ await page.getByRole('button',{name:'Отменить действие'}).click();await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
+ assert.equal(JSON.stringify(work.items[0].draft.drawing.strokes),original);
+ await svg.focus();await page.keyboard.press('Space');await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();assert.equal(work.items[0].draft.drawing.strokes.length,1);
+ await page.getByRole('button',{name:'Отменить действие'}).click();await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();assert.equal(JSON.stringify(work.items[0].draft.drawing.strokes),original);
+ await svg.scrollIntoViewIfNeeded();const p2=await svg.evaluate(el=>{const p=new DOMPoint(515,430).matrixTransform(el.getScreenCTM());return {x:p.x,y:p.y};});
+ await page.mouse.move(p2.x,p2.y);await page.mouse.down();await page.waitForFunction(()=>document.querySelectorAll('[data-studio-ink]').length===1);await svg.dispatchEvent('pointercancel',{pointerId:1});await page.mouse.up();await page.waitForFunction(()=>document.querySelectorAll('[data-studio-ink]').length===2);assert.equal(JSON.stringify(work.items[0].draft.drawing.strokes),original);
+ await page.getByRole('button',{name:'Очистить',exact:true}).click();await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();assert.equal(work.items[0].draft.drawing.strokes.length,0);
+ await page.getByRole('button',{name:'Отменить действие'}).click();await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();assert.equal(JSON.stringify(work.items[0].draft.drawing.strokes),original);
+ await page.getByRole('button',{name:'Карандаш'}).click();
  await page.getByRole('button',{name:'+ Лист'}).click();await page.getByText('Поле для решения · лист 2 из 2').waitFor();
  await page.getByTestId('native-homework-board').locator('svg[tabindex]').focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');
  await page.waitForFunction(()=>document.querySelector('[data-testid=native-homework-save-state]')?.textContent==='Черновик сохранён');assert.equal(work.items[0].draft.drawing.pages[0].strokes.length,1);
@@ -73,7 +92,7 @@ try{
  await page.getByTestId('native-homework-open').click();
  await page.getByTestId('native-homework-answer').waitFor();
  assert.equal(await page.getByTestId('native-homework-answer').inputValue(),'1,5');
- assert.equal(await page.locator('[data-studio-ink]').count(),1);assert.equal(startRequests,1);
+ assert.equal(await page.locator('[data-studio-ink]').count(),2);assert.equal(JSON.stringify(work.items[0].draft.drawing.strokes),original);assert.equal(startRequests,1);
  expireOnDraft=true;await page.getByTestId('native-homework-answer').fill('999');
  await page.getByRole('button',{name:'Использовать сохранённые ответы'}).waitFor();
  assert.equal(await page.getByTestId('native-homework-submit').isDisabled(),true);
@@ -91,5 +110,5 @@ try{
  await page.getByRole('button',{name:'Вернуться к сданной работе'}).click();
  assert.equal(await page.getByTestId('native-homework-answer').inputValue(),'1,5');
  assert.equal(submissions,1);assert.equal(work.items[0].draft.answer,'1,5');assert.deepEqual(errors,[]);
- console.log('native student work PASS: exact operation replay, MathML, keyboard ink, shared condition, reload, partial official submit, reveal, immutable training, concurrent start adoption, board-only unanswered, timer frozen recovery, distinct same-exam-number navigation, honest timer card, mobile footer focus and no overflow');
+ console.log('native student work PASS: exact operation replay, MathML, keyboard ink, pointer and keyboard stroke erasing/undo, cancel, clear/undo, shared condition, reload, partial official submit, reveal, immutable training, concurrent start adoption, board-only unanswered, timer frozen recovery, distinct same-exam-number navigation, honest timer card, mobile footer focus and no overflow');
 }finally{await browser.close();await new Promise(r=>server.close(r));}
