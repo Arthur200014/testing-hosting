@@ -10,10 +10,12 @@ internal sealed record PracticeAssetRef(Guid WorkspaceId,string Id,string Sha256
     internal const int MaxBytes=5*1024*1024;
     internal const int MaxTextBytes=1024*1024;
     internal static bool ValidAttachmentName(string? name)=>name is not null&&
-        Regex.IsMatch(name,@"\A[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\.txt\z",RegexOptions.CultureInvariant)&&
+        Regex.IsMatch(name,@"\A[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\.(?:txt|ods)\z",RegexOptions.CultureInvariant)&&
         !name.Contains("..",StringComparison.Ordinal)&&name[^5]!=' ';
+    internal static bool IsAttachment(string? type)=>type is "text/plain" or PracticeOdsValidator.MediaType;
+    internal static string? Extension(string? type)=>type switch{"image/png"=>".png","image/jpeg"=>".jpg","text/plain"=>".txt",PracticeOdsValidator.MediaType=>".ods",_=>null};
     internal static bool ValidTypeSize(string? type,int bytes)=>bytes>0&&
-        (type=="text/plain"?bytes<=MaxTextBytes:(type is "image/png" or "image/jpeg")&&bytes<=MaxBytes);
+        (IsAttachment(type)?bytes<=MaxTextBytes:(type is "image/png" or "image/jpeg")&&bytes<=MaxBytes);
     internal static bool ValidText(byte[] bytes)
     {
         try
@@ -31,7 +33,7 @@ internal sealed record PracticeAssetRef(Guid WorkspaceId,string Id,string Sha256
     {
         if(!IsValid||bytes.Length!=SizeBytes)return false;
         // Never allow active SVG, HTML, external links or an arbitrary content type.
-        var magic=MediaType=="text/plain"?ValidText(bytes):MediaType=="image/png"?bytes.AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}):
+        var magic=MediaType=="text/plain"?ValidText(bytes):MediaType==PracticeOdsValidator.MediaType?PracticeOdsValidator.Valid(bytes):MediaType=="image/png"?bytes.AsSpan().StartsWith(new byte[]{137,80,78,71,13,10,26,10}):
             bytes.Length>=4&&bytes[0]==255&&bytes[1]==216&&bytes[2]==255&&bytes[^2]==255&&bytes[^1]==217;
         return magic&&Convert.ToHexStringLower(SHA256.HashData(bytes))==Sha256;
     }

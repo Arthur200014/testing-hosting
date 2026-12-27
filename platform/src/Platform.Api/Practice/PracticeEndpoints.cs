@@ -325,7 +325,7 @@ internal static class PracticeEndpoints
         if(!(await authorization.AuthorizeAsync(p,null,a.Role)).Succeeded)return Results.Forbid();
         if(data is null||!asset.Matches(data))return Results.Json(new{code="asset_unavailable"},statusCode:503);
         // Force inert downloads. The untrusted display name remains presentation-only.
-        return asset.MediaType=="text/plain"?Results.File(data,"text/plain","practice-data.txt"):Results.File(data,asset.MediaType);
+        return PracticeAssetRef.IsAttachment(asset.MediaType)?Results.File(data,asset.MediaType,"practice-data"+PracticeAssetRef.Extension(asset.MediaType)):Results.File(data,asset.MediaType);
     }
 
     private static async Task<IResult> Variants(string? exam,string? subject,string? bankId,string? difficulty,string? search,string? collectionId,

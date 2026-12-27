@@ -1,4 +1,4 @@
-import {isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
+import {isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAssetAccept,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
 import {validHomeworkUploadFile,type HomeworkAttachmentTransport,type HomeworkAttachment} from '../shared/homework/attachments';
 import {disposeHomeworkAttachmentController} from './homework-attachments';
 import {readStudioMediaResponse,validStudioMediaBlock} from '../shared/studio/media-binary';
@@ -35,9 +35,9 @@ export function createStudentSessionOwner(origin=location.origin){if(origin!==lo
   const controller=new AbortController();requests.add(controller);
   const scoped=AbortSignal.any([controller.signal,signal,AbortSignal.timeout(20000)]),token=raw.accessToken;
   try{
-   const response=await fetch(origin+boardApiPath(path),{cache:'no-store',credentials:'same-origin',redirect:'error',referrerPolicy:'no-referrer',signal:scoped,headers:{Authorization:'Bearer '+token,Accept:asset.attachment?'text/plain':'image/png,image/jpeg'}});
+   const response=await fetch(origin+boardApiPath(path),{cache:'no-store',credentials:'same-origin',redirect:'error',referrerPolicy:'no-referrer',signal:scoped,headers:{Authorization:'Bearer '+token,Accept:practiceAssetAccept(asset.attachment)}});
    assert(expected,scoped);if(response.status===401&&raw?.accessToken===token){void response.body?.cancel().catch(()=>{});resetSession('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
-   const blob=await readPracticeMediaResponse(response,scoped,asset.assetId,asset.attachment===true);assert(expected,scoped);return blob;
+   const blob=await readPracticeMediaResponse(response,scoped,asset.assetId,asset.attachment??false);assert(expected,scoped);return blob;
   }finally{requests.delete(controller);}
  }
  async function readStudioMedia(assignmentId:string,blockId:string,type:StudioMediaType,signal:AbortSignal){

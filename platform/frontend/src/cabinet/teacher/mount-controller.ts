@@ -1,4 +1,4 @@
-import {practiceAssetPath,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
+import {practiceAssetPath,practiceAssetAccept,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
 import {personalBoardPath,validBoardId} from './boards/boards-model';
 import {readReportExportResponse} from './report/report-export';
 import {createReminderApi} from './reminders/reminders-api';
@@ -672,10 +672,10 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(route!=='practice'||!permitted('practice'))throw Error('Рисунок недоступен.');
   const path='teacher/'+practiceAssetPath(asset),expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(20000)]);
   ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
-  const response=await requestFetch(apiOrigin+boardApiPath(path),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers:{Authorization:'Bearer '+token,Accept:asset.attachment?'text/plain':'image/png,image/jpeg'}});
+  const response=await requestFetch(apiOrigin+boardApiPath(path),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers:{Authorization:'Bearer '+token,Accept:practiceAssetAccept(asset.attachment)}});
   ensureScope(expected);
   if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
-  const blob=await readPracticeMediaResponse(response,requestSignal,asset.assetId,asset.attachment===true);ensureScope(expected);requestSignal.throwIfAborted();if(route!=='practice')throw Error('Раздел закрыт.');return blob;
+  const blob=await readPracticeMediaResponse(response,requestSignal,asset.assetId,asset.attachment??false);ensureScope(expected);requestSignal.throwIfAborted();if(route!=='practice')throw Error('Раздел закрыт.');return blob;
  }
  async function readStudioMedia(target:{kind:'file';fileId:string;sha256:string}|{kind:'session';sessionId:string;blockId:string},type:StudioMediaType,signal:AbortSignal){
   const path=target.kind==='file'&&validStudioMediaId(target.fileId)&&/^[a-f0-9]{64}$/.test(target.sha256)?'teacher/files/'+target.fileId+'/content':

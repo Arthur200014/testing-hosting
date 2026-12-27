@@ -59,7 +59,7 @@ internal static partial class PracticeOwnerImportEndpoints
     private const string PlanHeader="X-Practice-Plan";
     private static IResult Error(int status,string code)=>Results.Json(new {code},statusCode:status);
 
-    [GeneratedRegex(@"\Aassets/[0-9a-f]{64}\.(?:png|jpg|txt)\z",RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\Aassets/[0-9a-f]{64}\.(?:png|jpg|txt|ods)\z",RegexOptions.CultureInvariant)]
     private static partial Regex AssetName();
 
     internal static void Map(WebApplication app)
@@ -175,7 +175,7 @@ internal static partial class PracticeOwnerImportEndpoints
         if(!names.Contains("manifest.json"))throw new PracticeImportRejected("PRACTICE_ARCHIVE_ENTRY_REJECTED");
         var loaded=await PracticeImport.LoadAsync(Path.Combine(dir,"manifest.json"),ct);
         var used=loaded.Manifest.Assets.Select(a=>a.File).ToHashSet(StringComparer.Ordinal);used.Add("manifest.json");
-        if(loaded.Manifest.Assets.Any(a=>a.File!="assets/"+a.Id+(a.MediaType switch{"image/png"=>".png","image/jpeg"=>".jpg","text/plain"=>".txt",_=>""})))
+        if(loaded.Manifest.Assets.Any(a=>a.File!="assets/"+a.Id+PracticeAssetRef.Extension(a.MediaType)))
             throw new PracticeImportRejected("PRACTICE_ARCHIVE_MANIFEST_MISMATCH");
         if(!names.SetEquals(used)||loaded.Summary.AssetBytes!=assets||loaded.Summary.AssetBytes>MaxAssetBytes||
            loaded.Summary.Quarantined!=0)throw new PracticeImportRejected("PRACTICE_ARCHIVE_MANIFEST_MISMATCH");
@@ -198,6 +198,7 @@ internal static partial class PracticeOwnerImportEndpoints
             try
             {
                 var loaded=await LoadZipAsync(zip,temp.FullName,lifetime.Token);
+                if(!await PracticeImport.AssetSchemaReadyAsync(db,loaded.Content,lifetime.Token))return Error(409,"PRACTICE_IMPORT_MIGRATION_REQUIRED");
                 // Advisory read-only preview. Applying the same ZIP rechecks
                 // the budget under the catalog transaction lock; a racing
                 // import cannot consume the capacity reported by this plan.
@@ -260,6 +261,7 @@ internal static partial class PracticeOwnerImportEndpoints
     }
     private static IResult Rejected(PracticeImportRejected ex)=>ex.Message switch{
         "PRACTICE_IMPORT_OWNER_REVOKED"=>Results.Forbid(),
+        "PRACTICE_IMPORT_MIGRATION_REQUIRED"=>Error(409,ex.Message),
         "PRACTICE_ARCHIVE_SIZE" or "PRACTICE_IMPORT_BUDGET_REJECTED"=>Error(413,ex.Message),
         "PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE" or "PRACTICE_IMPORT_PRIVATE_STORE_READ_FAILED" or
          "PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED" or
