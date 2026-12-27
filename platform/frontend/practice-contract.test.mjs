@@ -10,7 +10,7 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -168,7 +168,7 @@ test('OGE numbered practical groups and unfamiliar tracks use stable labels with
  const rows=[{...track,number:2,topic:'Тарифы',subtopic:'Схема 001',count:3},{...track,number:2,topic:'Практико-ориентированные задачи',subtopic:'Дачный участок',count:5}];
  assert.deepEqual(groupPracticeNumbers(track,rows).map(g=>[g.number,g.label,g.total]),[[2,'Практико-ориентированные задачи',8]]);
  const unknown={exam:'Неизвестный',subject:'Тесты'};
- assert.equal(groupPracticeNumbers(unknown,[{...unknown,number:1,topic:'Б',subtopic:null,count:2},{...unknown,number:1,topic:'А',subtopic:null,count:2}])[0].label,'А');
+ assert.equal(groupPracticeNumbers(unknown,[{...unknown,number:1,topic:'Б',subtopic:null,count:2},{...unknown,number:1,topic:'А',subtopic:null,count:2}])[0].label,null);
 });
 
 test('Yaschenko 2027 study collection has independent 20-position structure and cannot change the standard 19-position profile track',()=>{
@@ -229,4 +229,16 @@ test('practice attachment is validated as a safe download-only text block with e
  await assert.rejects(readPracticeMediaResponse(response(bytes,'text/html'),signal,digest,true));
  await assert.rejects(readPracticeMediaResponse(response(bytes,'text/plain'),signal,hash,true));
  for(const data of [Buffer.from([0xff,0xff]),Buffer.from([1,0,2]),Buffer.alloc(1024*1024+1,49)])await assert.rejects(readPracticeMediaResponse(response(data,'text/plain'),signal,createHash('sha256').update(data).digest('hex'),true));
+});
+
+
+test('other subjects use number-only titles and retain complete scoped taxonomy without accidental first-topic labels',()=>{
+ const track={exam:'ЕГЭ',subject:'Обществознание'};
+ const long='1.8 Типы обществ. Постиндустриальное (информационное) общество и его особенности. Роль массовой коммуникации в современном обществе';
+ const rows=[{...track,number:4,topic:long,subtopic:'Одинаковая',count:21},{...track,number:4,topic:'Другая тема',subtopic:'Одинаковая',count:2},{...track,number:4,topic:'Без подтемы',subtopic:null,count:1},{...track,number:8,topic:long,subtopic:'Одинаковая',count:3},{...track,number:9,topic:'Задание № 9',subtopic:null,count:97},{...track,number:2,topic:'Пустая',subtopic:null,count:0},{...track,number:4,topic:'Чужая программа',subtopic:'Одинаковая',count:99,exam:'ОГЭ'}];
+ const grouped=groupPracticeNumbers(track,rows);assert.deepEqual(grouped.map(g=>[practiceNumberLabel(g.number,g.label),g.total]),[['№ 4',24],['№ 8',3],['№ 9',97]]);
+ assert.equal(grouped[0].groups[0].parts[0],rows[0]);assert.equal(grouped[2].groups[0].parts[0].topic,'Задание № 9');
+ const scoped=practiceTaxonomyOptions(track,rows,4),same=scoped.filter(x=>x.subtopic==='Одинаковая');assert.equal(same.length,2);assert.notEqual(same[0].value,same[1].value);assert.deepEqual(same.map(x=>[x.topic,x.subtopic]),[[long,'Одинаковая'],['Другая тема','Одинаковая']]);
+ assert.ok(scoped.some(x=>x.topic==='Без подтемы'&&!x.subtopic));assert.ok(!scoped.some(x=>x.topic==='Чужая программа'||x.topic==='Задание № 9'));assert.equal(practiceTaxonomyOptions(track,rows).filter(x=>x.topic===long&&x.subtopic==='Одинаковая').length,1);
+ const math={exam:'ЕГЭ (профильный уровень)',subject:'Математика'};assert.equal(practiceNumberLabel(7,groupPracticeNumbers(math,[{...math,number:7,topic:'Другой источник',subtopic:null,count:2}])[0].label),'№ 7 · Вычисления и преобразования');
 });

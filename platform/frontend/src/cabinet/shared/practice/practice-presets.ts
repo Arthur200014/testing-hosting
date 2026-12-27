@@ -50,8 +50,20 @@ export function groupPracticeNumbers(track:Track,topics:Topic[]){
  const titles=math&&exam==='егэ (профильный уровень)'?profileTitles:math&&exam==='егэ (профильный уровень, сборник ященко 2027)'?yaschenkoTitles:math&&exam==='огэ'?ogeTitles:undefined;
  return [...byNumber].sort(([a],[b])=>a-b).map(([number,topics])=>{
   const groups=[...topics.values()].sort((a,b)=>b.total-a.total||a.topic.localeCompare(b.topic,'ru'));
-  const label=titles?.[number-1]??groups[0].topic;
+  const label=titles?.[number-1]??null;
   groups.sort((a,b)=>Number(b.topic===label)-Number(a.topic===label)||b.total-a.total||a.topic.localeCompare(b.topic,'ru'));
   return {number,label,groups,total:groups.reduce((n,g)=>n+g.total,0)};
  });
+}
+
+// A source taxonomy topic is not the title of an entire exam number. Only the
+// explicitly verified mathematical maps above supply a canonical number title.
+export const practiceNumberLabel=(number:number,label:string|null)=>'№ '+number+(label?' · '+label:'');
+export function practiceTaxonomyOptions(track:Track,topics:Topic[],number?:number){
+ const choices=new Map<string,{value:string;label:string;topic:string;subtopic?:string}>();
+ for(const g of groupPracticeNumbers(track,topics))if(number===undefined||g.number===number)for(const t of g.groups){
+  const add=(subtopic?:string)=>{const value=JSON.stringify([t.topic,subtopic??null]);choices.set(value,{value,label:subtopic?t.topic+' · '+subtopic:t.topic,topic:t.topic,...(subtopic?{subtopic}:{})});};
+  add();for(const part of t.parts)if(part.subtopic)add(part.subtopic);
+ }
+ return [...choices.values()];
 }
