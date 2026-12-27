@@ -353,3 +353,26 @@ test('ordered check transmits rows exclusively through exact revision and no inv
  const leakApi=createPracticeApi({request:async()=>({kind:'ordered-table',correct:true,acceptedTables:[[['private']]]}),readAsset:()=>Promise.reject(Error())});
  await assert.rejects(leakApi.check(ordered,[['a','b']],signal));
 });
+
+test('teacher exact linked kit fetches only the clicked provider/stimulus and revision, never a variant or private answer',async()=>{
+ const group=Array.from({length:5},(_,i)=>({...task,id:'aabbccdd-1111-2222-3333-44445555666'+i,revision:2,exam:'ОГЭ',number:i+1,provider:'bank-zadach',stimulusId:'paper:set-7',stimulusPosition:i+1,banks:[{bankId:'official',title:'Банк',sourceRef:null,year:null}]}));
+ let returned=group,reads=[];
+ const api=createPracticeApi({request:async(path,opts)=>{reads.push([path,opts.body]);return {items:returned,total:returned.length,offset:0,limit:5};},readAsset:async()=>new Blob()});
+ const signal=new AbortController().signal;
+ const selected=await api.linkedFamily(parseTask(group[2]),'official',signal);
+ assert.deepEqual(selected.map(t=>t.id),group.map(t=>t.id));assert.equal(reads.length,1);assert.equal(reads[0][1],undefined);
+ const url=new URL(reads[0][0],'https://example.test/');assert.equal(url.pathname,'/practice/tasks');assert.equal(url.searchParams.get('provider'),'bank-zadach');assert.equal(url.searchParams.get('stimulusId'),'paper:set-7');assert.equal(url.searchParams.get('bankId'),'official');
+ assert.equal(isPracticeRead(reads[0][0]),false); // Student transport cannot call the teacher-only filter.
+ for(const bad of [
+  group.slice(0,4),
+  [...group.slice(0,4),{...group[4],provider:'foreign'}],
+  [...group.slice(0,4),{...group[4],stimulusId:'other'}],
+  [...group.slice(0,4),{...group[4],stimulusPosition:4}],
+  [...group.slice(0,4),{...group[4],banks:[]}],
+  group.map((t,i)=>i===2?{...t,revision:3}:t),
+  group.map((t,i)=>i===2?{...t,accepted:['private']}:t),
+  group.map((t,i)=>i===4?{...t,id:group[0].id}:t)
+ ]){returned=bad;await assert.rejects(api.linkedFamily(parseTask(group[2]),'official',signal));}
+ const before=reads.length;
+ await assert.rejects(api.linkedFamily({...parseTask(group[2]),provider:undefined},undefined,signal));assert.equal(reads.length,before);
+});

@@ -61,7 +61,7 @@ export function bankUnits(items:Task[]):Task[][]{
  return units;
 }
 export function validateBankItems(items:Task[]){
- if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>t.exam!==items[0].exam||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
+ if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, сборник Ященко 2027)'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>t.exam!==items[0].exam||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
  bankUnits(items);
 }
 export function editBankUnit(items:Task[],points:Record<string,number>,id:string,replacement:Task[]=[]){

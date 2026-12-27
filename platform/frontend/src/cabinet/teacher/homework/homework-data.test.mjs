@@ -171,3 +171,8 @@ assert.throws(()=>validateBankItems([...a.slice(0,4),b[4]]),/комплекто�
 assert.throws(()=>validateBankItems(a.map(t=>t.number===4?{...t,stimulusPosition:3}:t)),/комплектом/);
 assert.doesNotThrow(()=>validateBankItems([...a,...providerGroup('provider-a','c-','other-stimulus')]));
 console.log('Provider-qualified stimulus identifiers and positions validated');
+
+const yashchenko=task('yashchenko20',20,{exam:'ЕГЭ (профильный уровень, сборник Ященко 2027)'});
+assert.doesNotThrow(()=>validateBankItems([yashchenko]));
+assert.throws(()=>validateBankItems([yashchenko,task('standard19',19,{exam:'ЕГЭ (профильный уровень)'})]),/одного экзамена/);
+console.log('Yashchenko 2027 distinct verified profile classification passed');
