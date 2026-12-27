@@ -53,6 +53,27 @@ class ConverterTests(unittest.TestCase):
         img=Image.new("RGB",(25,20),(255,255,255)); img.putpixel((3,4),(40,90,120)); img.save(path)
         data=path.read_bytes()
         return {"file":"synthetic.png","mediaType":"image/png","sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)}
+    def test_text_attachment_validates_bytes_name_mime_and_order(self):
+        task=fixture_task(); task['answer']['accepted']=['2 42']
+        data=b"42\r\n-17\t43\n"; (self.assets/'17.txt').write_bytes(data)
+        source=fixture([task]); source['assetMap']={'text':{'file':'17.txt','mediaType':'text/plain','sha256':hashlib.sha256(data).hexdigest(),'bytes':len(data)}}
+        task['statement'].append({'type':'attachment','assetRef':'text','alt':'17.txt'})
+        out=self.cf(source); self.assertEqual(out['counts']['acceptedTasks'],1)
+        self.assertEqual(out['tasks'][0]['statement'][-1],{'type':'attachment','assetId':hashlib.sha256(data).hexdigest(),'alt':'17.txt'})
+        self.assertEqual(out['tasks'][0]['answer']['accepted'],['2 42'])
+        self.assertEqual((self.output/out['assets'][0]['file']).read_bytes(),data)
+        for name in ('../17.txt','bad..txt','bad .txt','bad.txt ','data.html','é.txt',''):
+            broken=copy.deepcopy(source);broken['tasks'][0]['statement'][-1]['alt']=name
+            self.assertEqual(self.cf(broken)['counts']['acceptedTasks'],0,name)
+        broken=copy.deepcopy(source);broken['tasks'][0]['statement'][-1]['type']='image'
+        self.assertEqual(self.cf(broken)['counts']['acceptedTasks'],0)
+        for raw in (b'\x00',b'\xc2\x85',b'\xff',b'\xc0\x80',b'x'*(1024*1024+1)):
+            broken=copy.deepcopy(source);(self.assets/'17.txt').write_bytes(raw)
+            broken['assetMap']['text'].update(sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
+            self.assertEqual(self.cf(broken)['counts']['acceptedTasks'],0)
+        (self.assets/'17.txt').write_bytes(data)
+        broken=copy.deepcopy(source);del broken['assetMap']['text']['sha256']
+        self.assertEqual(self.cf(broken)['counts']['acceptedTasks'],0)
     def pdf_fixture(self):
         t=fixture_task('pdf:'+'a'*64+':1')
         t['sourceUrl']='https://example.invalid/tasks/catalog'

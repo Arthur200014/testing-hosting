@@ -131,10 +131,10 @@ internal static class PracticeImport
                 string[] unsafeCommands=["\\href","\\url","\\includegraphics","\\html","\\style","\\class","\\def","\\gdef","\\newcommand"];
                 if(unsafeCommands.Any(c=>b.Latex!.Contains(c,StringComparison.OrdinalIgnoreCase)))return false;
             }
-            else if(b.Type=="image")
+            else if(b.Type is "image" or "attachment")
             {
                 if(!PracticeAssetRef.ValidDigest(b.AssetId)||b.Latex is not null||b.Display is not null||
-                    b.Text is not null||!Optional(b.Alt,1024))return false;
+                    b.Text is not null||(b.Type=="attachment"?!PracticeAssetRef.ValidAttachmentName(b.Alt):!Optional(b.Alt,1024)))return false;
                 referenced.Add(b.AssetId!);
             }
             else return false;
@@ -258,19 +258,26 @@ internal static class PracticeImport
             refs.UnionWith(References(skill));
         }
         var mediaIds=new HashSet<string>(StringComparer.Ordinal);long mediaBytes=0;
+        var mediaTypes=new Dictionary<string,string>(StringComparer.Ordinal);
         foreach(var asset in manifest.Assets)
         {
             Need(asset is not null&&PracticeAssetRef.ValidDigest(asset.Id)&&mediaIds.Add(asset.Id)&&asset.Id==asset.Sha256&&
-                asset.MediaType is "image/png" or "image/jpeg"&&asset.Bytes is >=1 and <=PracticeAssetRef.MaxBytes,
+                PracticeAssetRef.ValidTypeSize(asset.MediaType,asset.Bytes)&&
+                (asset.MediaType!="text/plain"||asset.File=="assets/"+asset.Id+".txt"),
                 "PRACTICE_IMPORT_INVALID_ASSET");
             var assetFile=FilePath(directory,asset.File);
             Need(new FileInfo(assetFile).Length==asset.Bytes,"PRACTICE_IMPORT_ASSET_SIZE");
             var contents=await File.ReadAllBytesAsync(assetFile,ct);
             Need(new PracticeAssetRef(new Guid("00000000-0000-0000-0000-000000000001"),asset.Id,asset.Sha256,asset.MediaType,asset.Bytes).Matches(contents),
                 "PRACTICE_IMPORT_ASSET_DIGEST");
+            mediaTypes.Add(asset.Id,asset.MediaType);
             mediaBytes+=asset.Bytes;
         }
         Need(refs.SetEquals(mediaIds),"PRACTICE_IMPORT_ASSET_REFERENCE_MISMATCH");
+        var contentBlocks=manifest.Tasks.SelectMany(t=>t.Statement.Concat(t.Solutions.SelectMany(s=>s.Blocks)))
+            .Concat(manifest.Skills.SelectMany(s=>s.Theory));
+        foreach(var block in contentBlocks.Where(b=>b.Type is "image" or "attachment"))
+            Need((block.Type=="attachment")== (mediaTypes[block.AssetId!]=="text/plain"),"PRACTICE_IMPORT_ASSET_TYPE_MISMATCH");
         var quarantine=manifest.Quarantine is{ValueKind:JsonValueKind.Array} q?q.GetArrayLength():0;
         var summary=new PracticeImportResult(manifest.Tasks.Length,manifest.Variants.Length,manifest.Skills.Length,
             manifest.Assets.Length,mediaBytes,quarantine,manifest.Tasks.Count(x=>x.Answer.Kind=="manual"),

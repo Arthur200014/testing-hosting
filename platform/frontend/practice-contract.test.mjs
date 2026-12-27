@@ -213,3 +213,20 @@ test('skill practice pins are validated, separated from source exercises and bac
  for(const invalid of [[supplementary,supplementary],[{...supplementary,revision:0}],[{...supplementary,id:'https://external.test'}],null,Array(11).fill(supplementary)]){fixture={...base,practiceTasks:invalid};await assert.rejects(api.skill(id,signal));}
  fixture={...base,taskCount:1,tasks:[{id,revision}],practiceTasks:[supplementary]};assert.deepEqual((await api.skill(id,signal)).tasks,[{id,revision}]);
 });
+
+test('decimal logarithm is natively rendered for all practice tracks',()=>{
+ const result=parsePracticeMath(String.raw`\lg(25x + 60) = 2`);assert.ok(result);assert.match(JSON.stringify(result),/"lg"/);assert.equal(parsePracticeMath(String.raw`\lgfoo(x)`),null);
+});
+
+test('practice attachment is validated as a safe download-only text block with exact content hash',async()=>{
+ const raw={type:'attachment',assetId:hash,alt:'17.txt'};
+ assert.deepEqual(parseTask({...task,statement:[raw]}).statement,[raw]);
+ for(const name of ['../17.txt','a/b.txt','evil.html','..txt','a..b.txt','bad .txt','x.txt\n','/17.txt','x\u202etxt'])assert.throws(()=>parseTask({...task,statement:[{...raw,alt:name}]}));
+ const bytes=Buffer.from('1\n2\n3\n'),digest=createHash('sha256').update(bytes).digest('hex'),signal=new AbortController().signal;
+ const response=(data,type)=>new Response(data,{headers:{'content-type':type}});
+ assert.equal((await readPracticeMediaResponse(response(bytes,'text/plain; charset=utf-8'),signal,digest,true)).size,bytes.length);
+ await assert.rejects(readPracticeMediaResponse(response(bytes,'text/plain'),signal,digest));
+ await assert.rejects(readPracticeMediaResponse(response(bytes,'text/html'),signal,digest,true));
+ await assert.rejects(readPracticeMediaResponse(response(bytes,'text/plain'),signal,hash,true));
+ for(const data of [Buffer.from([0xff,0xff]),Buffer.from([1,0,2]),Buffer.alloc(1024*1024+1,49)])await assert.rejects(readPracticeMediaResponse(response(data,'text/plain'),signal,createHash('sha256').update(data).digest('hex'),true));
+});

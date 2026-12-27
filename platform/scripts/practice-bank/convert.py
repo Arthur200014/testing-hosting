@@ -41,7 +41,7 @@ UNKNOWN_BANK_TITLE = "Банк не установлен (PDF)"
 VERIFY_FIELDS = {"statement", "solution", "answer", "math", "figures", "readingOrder"}
 
 ALLOWED_ASSETS = {
-    "image/png": ".png", "image/jpeg": ".jpg",
+    "image/png": ".png", "image/jpeg": ".jpg", "text/plain": ".txt",
 }
 # Only inert LaTeX rendering. Not an interpreter / math equivalence proof. Browser
 # must render KaTeX with trust=false and its own limits (never raw HTML).
@@ -139,6 +139,23 @@ def validate_latex(value: str) -> str:
     return value
 
 
+ATTACHMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}\.txt")
+MAX_TEXT_ASSET_BYTES = 1024 * 1024
+
+def attachment_name(name: Any) -> str:
+    check(isinstance(name, str) and ATTACHMENT_NAME.fullmatch(name) is not None
+          and ".." not in name and name[-5] != " ", "INVALID_ATTACHMENT_NAME")
+    return name
+
+def validate_text_asset(data: bytes) -> None:
+    check(0 < len(data) <= MAX_TEXT_ASSET_BYTES, "INVALID_ASSET_SIZE")
+    try:
+        decoded = data.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        raise Rejected("INVALID_TEXT_ASSET")
+    check(all(c in "\t\r\n" or not (ord(c)<32 or 127<=ord(c)<=159) for c in decoded),
+          "INVALID_TEXT_ASSET")
+
 def validate_raster(data: bytes, media_type: str) -> None:
     # Pillow is explicit optional dependency for image validation; fail closed if absent.
     try:
@@ -180,7 +197,7 @@ class AssetStore:
         self.mapping = req_dict(mapping, "INVALID_ASSET_MAP")
         self.assets: dict[str, Asset] = {}
 
-    def from_export_ref(self, ref: Any) -> str:
+    def from_export_ref(self, ref: Any, *, attachment: bool = False) -> str:
         # Never resolve a host/path from foreign HTML. Map each exact ref to a
         # separately obtained authorized local file, supplied by acquisition.
         check(isinstance(ref, str) and ref in self.mapping, "MISSING_ASSET")
@@ -206,7 +223,12 @@ class AssetStore:
             check(type(spec["bytes"]) is int and spec["bytes"] == len(data), "ASSET_SIZE_MISMATCH")
         media = spec.get("mediaType")
         check(media in ALLOWED_ASSETS, "UNSUPPORTED_ASSET_TYPE")
-        validate_raster(data, media)
+        check(attachment == (media == "text/plain"), "ASSET_TYPE_MISMATCH")
+        if attachment:
+            check(rel.suffix == ".txt" and "sha256" in spec and "bytes" in spec, "INVALID_TEXT_ASSET")
+            validate_text_asset(data)
+        else:
+            validate_raster(data, media)
         asset_id = digest
         existing = self.assets.get(asset_id)
         if existing:
@@ -357,11 +379,13 @@ def normalize_blocks(value: Any, assets: AssetStore) -> list[dict]:
                 allowed_keys(b, {"type", "latex", "display"}, "INVALID_BLOCK")
                 check(type(b.get("display", False)) is bool, "INVALID_BLOCK")
                 out.append({"type": kind, "latex": validate_latex(b.get("latex")), "display": b.get("display", False)})
-            elif kind == "image":
+            elif kind in {"image", "attachment"}:
                 allowed_keys(b, {"type", "assetRef", "alt"}, "INVALID_BLOCK")
-                ref = assets.from_export_ref(b.get("assetRef"))
+                ref = assets.from_export_ref(b.get("assetRef"), attachment=kind == "attachment")
                 normalized = {"type": kind, "assetId": ref}
-                if b.get("alt"):
+                if kind == "attachment":
+                    normalized["alt"] = attachment_name(b.get("alt"))
+                elif b.get("alt"):
                     normalized["alt"] = req_str(b["alt"], "INVALID_ASSET_ALT", 1024)
                 out.append(normalized)
             else:
@@ -709,10 +733,10 @@ def convert(raw: dict, asset_dir: Path, output: Path) -> dict:
     used = set()
     for task in valid_tasks:
         for b in task["statement"] + [b for s in task["solutions"] for b in s["blocks"]]:
-            if b["type"] == "image": used.add(b["assetId"])
+            if b["type"] in {"image", "attachment"}: used.add(b["assetId"])
     for skill in skills:
         for b in skill["theory"]:
-            if b["type"] == "image": used.add(b["assetId"])
+            if b["type"] in {"image", "attachment"}: used.add(b["assetId"])
     for aid, asset in store.assets.items():
         if aid not in used: (output/asset.file).unlink()
     counters = {"inputTasks":len(raw.get("tasks", [])), "acceptedTasks":len(valid_tasks),

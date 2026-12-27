@@ -28,9 +28,14 @@ function safeImageDimensions(bytes:Uint8Array,type:StudioMediaType){
  return true;
 }
 
-export async function readStudioMediaResponse(response:Response,contentType:StudioMediaType,signal:AbortSignal,hash?:string):Promise<Blob>{
+export function readStudioMediaResponse(response:Response,contentType:StudioMediaType,signal:AbortSignal,hash?:string):Promise<Blob>{return readVerifiedMediaResponse(response,contentType,signal,hash);}
+// All cabinet binary reads remain bounded, scoped and hash-checked. Plain text
+// is download-only and cannot enter the Studio document-media contract.
+export async function readVerifiedMediaResponse(response:Response,contentType:StudioMediaType|'text/plain',signal:AbortSignal,hash?:string):Promise<Blob>{
+ const cap=contentType==='text/plain'?1024*1024:maxBytes;
+ if(contentType==='text/plain'&&(hash===undefined||!/^[a-f0-9]{64}$/.test(hash))){void response.body?.cancel().catch(()=>{});throw unavailable();}
  const rawLength=response.headers.get('content-length'),length=rawLength===null?null:Number(rawLength);
- if(!response.ok||response.headers.get('content-type')?.split(';')[0].trim()!==contentType||length!==null&&(!Number.isSafeInteger(length)||length<=0||length>maxBytes)||!response.body){
+ if(!response.ok||response.headers.get('content-type')?.split(';')[0].trim()!==contentType||length!==null&&(!Number.isSafeInteger(length)||length<=0||length>cap)||!response.body){
   void response.body?.cancel().catch(()=>{});throw unavailable(response.ok?503:response.status);
  }
  const reader=response.body.getReader(),chunks:ArrayBuffer[]=[];
@@ -38,15 +43,20 @@ export async function readStudioMediaResponse(response:Response,contentType:Stud
  try{
   while(true){
    signal.throwIfAborted();const {done,value}=await reader.read();if(done)break;
-   total+=value.byteLength;if(total>maxBytes)throw unavailable();
+   total+=value.byteLength;if(total>cap)throw unavailable();
    const copy=new Uint8Array(value.length);copy.set(value);chunks.push(copy.buffer);
   }
   signal.throwIfAborted();if(total===0||length!==null&&total!==length)throw unavailable();
  }catch(error){void reader.cancel().catch(()=>{});throw error;}finally{reader.releaseLock();}
  const blob=new Blob(chunks,{type:contentType}),bytes=new Uint8Array(await blob.arrayBuffer());
  signal.throwIfAborted();
- const signature=contentType==='application/pdf'?[37,80,68,70,45]:contentType==='image/png'?[137,80,78,71,13,10,26,10]:[255,216,255];
- if(!signature.every((n,i)=>bytes[i]===n)||!safeImageDimensions(bytes,contentType))throw unavailable();
+ if(contentType==='text/plain'){
+  let value:string;try{value=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw unavailable();}
+  if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/.test(value))throw unavailable();
+ }else{
+  const signature=contentType==='application/pdf'?[37,80,68,70,45]:contentType==='image/png'?[137,80,78,71,13,10,26,10]:[255,216,255];
+  if(!signature.every((n,i)=>bytes[i]===n)||!safeImageDimensions(bytes,contentType))throw unavailable();
+ }
  if(hash!==undefined){
   const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
   const actual=Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');

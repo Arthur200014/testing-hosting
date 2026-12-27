@@ -66,7 +66,9 @@ public sealed partial class TeacherSessionTests
         const string secret="82419", sampleAnswer="7", subject="Профильная математика QA", exam="ЕГЭ";
         var image=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDb8AAAAASUVORK5CYII=");
         var digest=Convert.ToHexStringLower(SHA256.HashData(image));
-        var fixtureStore=new PracticeQaAssetFixture(north.WorkspaceId,digest,image);
+        var attachment=System.Text.Encoding.UTF8.GetBytes("14\n-2\n18\n");
+        var attachmentDigest=Convert.ToHexStringLower(SHA256.HashData(attachment));
+        var fixtureStore=new PracticeQaAssetFixture(north.WorkspaceId,new Dictionary<string,byte[]>{{digest,image},{attachmentDigest,attachment}});
         await using(var conn=new NpgsqlConnection(connection.ConnectionString))
         {
             await conn.OpenAsync(ct);
@@ -118,6 +120,9 @@ public sealed partial class TeacherSessionTests
             await Sql("""INSERT INTO platform."PracticeAssets"(workspace_id,id,sha256,media_type,size_bytes) VALUES(@w,@hash,@hash,'image/png',@size)""",("w",north.WorkspaceId),("hash",digest),("size",image.Length));
             await Sql("""INSERT INTO platform."PracticeTaskAssets"(workspace_id,task_id,revision,asset_id) VALUES(@w,@id,1,@hash)""",("w",north.WorkspaceId),("id",b),("hash",digest));
             await Sql("""INSERT INTO platform."PracticeSkillAssets"(workspace_id,skill_id,asset_id) VALUES(@w,@id,@hash)""",("w",north.WorkspaceId),("id",skill),("hash",digest));
+            await Sql("""INSERT INTO platform."PracticeAssets"(workspace_id,id,sha256,media_type,size_bytes) VALUES(@w,@hash,@hash,'text/plain',@size)""",("w",north.WorkspaceId),("hash",attachmentDigest),("size",attachment.Length));
+            await Sql("""INSERT INTO platform."PracticeTaskAssets"(workspace_id,task_id,revision,asset_id) VALUES(@w,@id,1,@hash)""",("w",north.WorkspaceId),("id",a),("hash",attachmentDigest));
+            await Sql("""UPDATE platform."PracticeTaskRevisions" SET statement=statement || CAST(@block AS jsonb) WHERE workspace_id=@w AND task_id=@id AND revision=1""",("w",north.WorkspaceId),("id",a),("block",JsonSerializer.Serialize(new[]{new{type="attachment",assetId=attachmentDigest,alt="17.txt"}})));
             await Sql("""INSERT INTO platform."PracticeSkillTasks" (workspace_id,skill_id,position,task_id,revision) VALUES(@w,@id,1,@a,1),(@w,@id,2,@b,1)""",("w",north.WorkspaceId),("id",skill),("a",a),("b",b));
             await tx.CommitAsync(ct);
         }
@@ -147,6 +152,17 @@ public sealed partial class TeacherSessionTests
             var classification=await Get(client,path+"/tasks?exam="+Uri.EscapeDataString(exam)+"&subject="+Uri.EscapeDataString(subject)+"&number=13");Assert.Equal(a,Assert.Single(TaskIds(classification)));
             using(var bytes=await client.GetAsync(path+"/tasks/"+b+"/assets/"+digest+"?revision=1",ct)){bytes.EnsureSuccessStatusCode();Assert.Equal("image/png",bytes.Content.Headers.ContentType?.MediaType);Assert.Equal(image,await bytes.Content.ReadAsByteArrayAsync(ct));}
             Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/tasks/"+a+"/assets/"+digest));
+            using(var response=await client.GetAsync(path+"/tasks/"+a+"/assets/"+attachmentDigest+"?revision=1",ct))
+            {
+                response.EnsureSuccessStatusCode();Assert.Equal("text/plain",response.Content.Headers.ContentType?.MediaType);
+                Assert.Equal("attachment",response.Content.Headers.ContentDisposition?.DispositionType);
+                Assert.Contains("practice-data.txt",response.Content.Headers.ContentDisposition?.ToString()??"");
+                Assert.Equal("nosniff",response.Headers.GetValues("X-Content-Type-Options").Single());
+                Assert.Equal(attachment,await response.Content.ReadAsByteArrayAsync(ct));
+            }
+            Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/tasks/"+a+"/assets/"+attachmentDigest));
+            Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/tasks/"+a+"/assets/"+attachmentDigest+"?revision=2"));
+            Assert.Equal(HttpStatusCode.NotFound,await Status(client,path+"/tasks/"+b+"/assets/"+attachmentDigest));
             using(var bytes=await client.GetAsync(path+"/skills/"+skill+"/assets/"+digest,ct)){bytes.EnsureSuccessStatusCode();Assert.Equal(image,await bytes.Content.ReadAsByteArrayAsync(ct));}
             var details=await Get(client,path+"/tasks/"+a);NoSecrets(details);Assert.Equal(2,details.GetProperty("revision").GetInt32());Assert.Equal(1,(await Get(client,path+"/tasks/"+a+"?revision=1")).GetProperty("revision").GetInt32());
             var oldSolution=await Get(client,path+"/tasks/"+a+"/solution?revision=1");Assert.Contains(secret,oldSolution.GetRawText(),StringComparison.Ordinal);Assert.DoesNotContain(secret,(await Get(client,path+"/tasks/"+a+"/solution?revision=2")).GetRawText(),StringComparison.Ordinal);
@@ -155,6 +171,9 @@ public sealed partial class TeacherSessionTests
             var skills=await Get(client,path+"/skills/"+skill);NoSecrets(skills);Assert.Equal(2,skills.GetProperty("tasks").GetArrayLength());Assert.Contains("QA Theory",skills.GetRawText());
         }
         var beforeReads=fixtureStore.Reads;
+        Assert.Equal(HttpStatusCode.Unauthorized,await Status(anonymous,tbase+"/tasks/"+a+"/assets/"+attachmentDigest+"?revision=1"));
+        Assert.Contains(await Status(learner,tbase+"/tasks/"+a+"/assets/"+attachmentDigest+"?revision=1"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
+        Assert.Equal(HttpStatusCode.NotFound,await Status(foreignTeacher,tbase+"/tasks/"+a+"/assets/"+attachmentDigest+"?revision=1"));
         Assert.Equal(HttpStatusCode.NotFound,await Status(foreignTeacher,tbase+"/tasks/"+b+"/assets/"+digest));Assert.Equal(beforeReads,fixtureStore.Reads);
         fixtureStore.Corrupt=true;Assert.Equal(HttpStatusCode.ServiceUnavailable,await Status(learner,sbase+"/tasks/"+b+"/assets/"+digest));fixtureStore.Corrupt=false;
         Assert.Equal(HttpStatusCode.NotFound,await Status(foreignTeacher,tbase+"/variants/"+curated));Assert.Equal(HttpStatusCode.NotFound,await Status(foreignTeacher,tbase+"/skills/"+skill));Assert.Contains("FOREIGN-SHARED-ID",(await Get(foreignTeacher,tbase+"/tasks/"+a)).GetRawText());
@@ -243,12 +262,12 @@ public sealed partial class TeacherSessionTests
         }
         await using(var scope=factory.Services.CreateAsyncScope()) {var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();Assert.Equal(0,await db.TestAttempts.CountAsync(ct));Assert.Equal(0,await db.NativeHomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkAssignments.CountAsync(ct));Assert.Equal(0,await db.HomeworkSubmissions.CountAsync(ct));Assert.Equal(0,await db.HistoricalTestResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockResults.CountAsync(ct));Assert.Equal(0,await db.HistoricalMockTaskResults.CountAsync(ct));}
     }
-    private sealed class PracticeQaAssetFixture(Guid workspace,string digest,byte[] image):IPracticeAssetStore
+    private sealed class PracticeQaAssetFixture(Guid workspace,Dictionary<string,byte[]> assets):IPracticeAssetStore
     {
         public int Reads {get;private set;}
         public bool Corrupt {get;set;}
         public bool WritesTo(Guid workspaceId)=>false;
         public Task<PracticeAssetWrite> PutVerifiedAsync(PracticeAssetRef reference,byte[] bytes,CancellationToken ct)=>throw new Xunit.Sdk.XunitException("Read-only QA asset fixture should not be written");
-        public Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct){Reads++;Assert.Equal(workspace,reference.WorkspaceId);Assert.Equal(digest,reference.Id);Assert.Equal($"primary/v1/{workspace:N}/practice/{digest}",reference.ObjectKey);return Task.FromResult<byte[]?>(Corrupt?new byte[image.Length]:image);}
+        public Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct){Reads++;Assert.Equal(workspace,reference.WorkspaceId);Assert.True(assets.ContainsKey(reference.Id));Assert.Equal($"primary/v1/{workspace:N}/practice/{reference.Id}",reference.ObjectKey);var data=assets[reference.Id];return Task.FromResult<byte[]?>(Corrupt?new byte[data.Length]:data);}
     }
 }

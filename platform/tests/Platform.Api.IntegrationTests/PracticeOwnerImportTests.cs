@@ -121,6 +121,59 @@ public sealed class PracticeOwnerImportTests
         }finally{temp.Delete(true);}
     }
 
+    [Theory]
+    [InlineData("17.txt", "attachment", "text/plain", "txt", true)]
+    [InlineData("data file.txt", "attachment", "text/plain", "txt", true)]
+    [InlineData("../17.txt", "attachment", "text/plain", "txt", false)]
+    [InlineData("bad..txt", "attachment", "text/plain", "txt", false)]
+    [InlineData("bad .txt", "attachment", "text/plain", "txt", false)]
+    [InlineData("bad.txt ", "attachment", "text/plain", "txt", false)]
+    [InlineData("data.html", "attachment", "text/plain", "txt", false)]
+    [InlineData("17.txt", "image", "text/plain", "txt", false)]
+    [InlineData("17.txt", "attachment", "text/html", "txt", false)]
+    [InlineData("17.txt", "attachment", "text/plain", "jpg", false)]
+    public async Task OwnerImportTextAssetUseRequiresCanonicalTypeAndName(string name,string block,string mime,string extension,bool valid)
+    {
+        var payload=Encoding.UTF8.GetBytes("42\r\n-17\t43\nПример");
+        var digest=Convert.ToHexStringLower(SHA256.HashData(payload));
+        var file=$"assets/{digest}.{extension}";
+        var manifest=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{
+            schemaVersion=1,source=new{provider="qa",snapshotId="attachment-plan"},
+            assets=new[]{new{id=digest,sha256=digest,mediaType=mime,file,bytes=payload.Length}},
+            quarantine=Array.Empty<object>(),variants=Array.Empty<object>(),skills=Array.Empty<object>(),
+            tasks=new[]{new{sourceId="qa-attachment",exam="ЕГЭ",subject="Информатика",number=17,topic="QA",subtopic="QA",
+                memberships=new[]{new{bankId="qa",title="QA"}},statement=new[]{new{type=block,assetId=digest,alt=name}},
+                answer=new{kind="exact",accepted=new[]{"2 42"}},solutions=new[]{new{blocks=new[]{new{type="text",text="QA solution"}}}}}}
+        });
+        var tmp=Directory.CreateTempSubdirectory("practice-attachment-test-");
+        try
+        {
+            var zip=Zip(("manifest.json",manifest,0),(file,payload,0));
+            if(valid)
+            {
+                var plan=await PracticeOwnerImportEndpoints.LoadZipAsync(zip,tmp.FullName,CancellationToken.None);
+                Assert.Equal(1,plan.Content.Summary.Assets);
+                Assert.Equal(payload,File.ReadAllBytes(Path.Combine(tmp.FullName,file)));
+            }
+            else await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeOwnerImportEndpoints.LoadZipAsync(zip,tmp.FullName,CancellationToken.None));
+        }
+        finally{tmp.Delete(true);}
+    }
+
+    [Fact]
+    public void PracticeTextAssetRejectsControlInvalidUtf8OversizeAndWrongDigest()
+    {
+        foreach(var bytes in new[]{new byte[]{0},new byte[]{0xc2,0x85},new byte[]{0x7f},new byte[]{0xc0,0x80},new byte[]{0xff},new byte[PracticeAssetRef.MaxTextBytes+1]})
+        {
+            var digest=Convert.ToHexStringLower(SHA256.HashData(bytes));
+            Assert.False(new PracticeAssetRef(Guid.NewGuid(),digest,digest,"text/plain",bytes.Length).Matches(bytes));
+        }
+        var payload=Encoding.UTF8.GetBytes("-1\t2\nтретье\r\n");
+        var sha=Convert.ToHexStringLower(SHA256.HashData(payload));
+        var reference=new PracticeAssetRef(Guid.NewGuid(),sha,sha,"text/plain",payload.Length);
+        Assert.True(reference.Matches(payload));Assert.False(reference.Matches(new byte[payload.Length]));
+    }
+
     [Fact]
     public void OwnerImportBudgetUses64MiBTotalAndRetains1MiBPerArchive()
     {

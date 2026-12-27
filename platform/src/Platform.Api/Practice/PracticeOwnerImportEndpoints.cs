@@ -59,7 +59,7 @@ internal static partial class PracticeOwnerImportEndpoints
     private const string PlanHeader="X-Practice-Plan";
     private static IResult Error(int status,string code)=>Results.Json(new {code},statusCode:status);
 
-    [GeneratedRegex(@"\Aassets/[0-9a-f]{64}\.(?:png|jpg)\z",RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\Aassets/[0-9a-f]{64}\.(?:png|jpg|txt)\z",RegexOptions.CultureInvariant)]
     private static partial Regex AssetName();
 
     internal static void Map(WebApplication app)
@@ -175,6 +175,8 @@ internal static partial class PracticeOwnerImportEndpoints
         if(!names.Contains("manifest.json"))throw new PracticeImportRejected("PRACTICE_ARCHIVE_ENTRY_REJECTED");
         var loaded=await PracticeImport.LoadAsync(Path.Combine(dir,"manifest.json"),ct);
         var used=loaded.Manifest.Assets.Select(a=>a.File).ToHashSet(StringComparer.Ordinal);used.Add("manifest.json");
+        if(loaded.Manifest.Assets.Any(a=>a.File!="assets/"+a.Id+(a.MediaType switch{"image/png"=>".png","image/jpeg"=>".jpg","text/plain"=>".txt",_=>""})))
+            throw new PracticeImportRejected("PRACTICE_ARCHIVE_MANIFEST_MISMATCH");
         if(!names.SetEquals(used)||loaded.Summary.AssetBytes!=assets||loaded.Summary.AssetBytes>MaxAssetBytes||
            loaded.Summary.Quarantined!=0)throw new PracticeImportRejected("PRACTICE_ARCHIVE_MANIFEST_MISMATCH");
         return new(Convert.ToHexStringLower(SHA256.HashData(bytes)),loaded);
