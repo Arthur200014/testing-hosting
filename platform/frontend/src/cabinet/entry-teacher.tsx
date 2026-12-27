@@ -31,7 +31,7 @@ export function mountTeacherCabinet(root:HTMLElement,options:TeacherEntryOptions
   return mountRole(root,{...options,formula17,
     mountShell:atlas.mountShell,authEntry:atlas.authEntry,
     features:{...atlas.features,...dimension,...workshop,
-      practice:(snapshot,host)=><StudioModuleGate key={host.scopeKey()} label="Практику" load={loadPractice} render={({PracticeRoute})=><PracticeRoute role="teacher" transport={{request:(path,opts)=>host.authorizedRequest(path,{method:opts.body===undefined?'GET':'POST',...opts}),readAsset:host.readPracticeAsset}}/>}/>,
+      practice:(snapshot,host)=><StudioModuleGate key={host.scopeKey()} label="Практику" load={loadPractice} render={({PracticeRoute})=><PracticeRoute role="teacher" transport={{request:(path,opts)=>host.authorizedRequest(path,{method:opts.body===undefined?'GET':'POST',...opts}),readAsset:host.readPracticeAsset}} importPackage={snapshot.scope?.role==='owner'&&location.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'?host.practiceImportPackage:undefined}/>}/>,
       studio:(snapshot,host)=><StudioModuleGate key={snapshot.account?.accountId} load={loadStudio} render={({TeacherStudioRoute})=><TeacherStudioRoute host={host}/>}/>,
       formula17:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактив недоступен.</p>,
       libraryInteractives:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактивы недоступны.</p>,

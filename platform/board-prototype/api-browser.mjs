@@ -182,6 +182,7 @@ export async function runApiBoardBrowser({api,accounts,group,beforeLessons,call}
       const persisted=(await call('teacher/board-prototype/boards',north.token)).find(row=>row.id===personalId);
       assert.ok(persisted&&persisted.individualClassId===null&&persisted.groupClassId===null&&persisted.lessonId===null);
       await p.getByRole('button',{name:'Назад к доскам',exact:true}).click();
+      await p.locator('dialog iframe').waitFor({state:'detached'});
       const personalTrigger=cards.locator('[data-open-independent-board="'+personalId+'"]');
       await personalTrigger.locator('time').waitFor();
       await personalTrigger.evaluate(node=>{if(document.activeElement!==node)throw new Error('Personal board focus not restored');});

@@ -3,6 +3,7 @@ import {Button} from '../Button';
 import {TasSelect} from '../TasSelect';
 import {RouteTabs,RouteTabPanel} from '../RouteTabs';
 import {PracticeMath} from './math';
+import {PracticeTrainers} from './PracticeTrainers';
 import {createPracticeApi,type AssetRef,type Block,type Catalog,type Page,type PracticeApi,type PracticeRole,type PracticeTransport,type Selection,type SkillDetail,type Task,type TaskRef,type Topic,type Track,type VariantDetail,type VariantInput} from './practice-api';
 
 const tabs=[{id:'constructor',label:'Конструктор'},{id:'variants',label:'Варианты'},{id:'bank',label:'Банк задач'},{id:'skills',label:'Навыки'}] as const;
@@ -108,7 +109,7 @@ function SkillDetailView({api,id,back,begin}:{api:PracticeApi;id:string;back:()=
 function Skills({api,catalog,track,active,setActive,begin}:{api:PracticeApi;catalog:Catalog;track:Track;active:string|null;setActive:(v:string|null)=>void;begin:(s:SkillDetail)=>void}){
  const [category,setCategory]=useState(''),[search,setSearch]=useState(''),[offset,setOffset]=useState(0),query={...track,category,search,offset,limit:20},state=useRead(JSON.stringify(query),s=>api.skills(query,s));
  if(active)return <SkillDetailView api={api} id={active} back={()=>setActive(null)} begin={begin}/>;
- return <div style={layout}><Heading>Навыки</Heading><div style={row}><Select label="Категория навыка" value={category} onChange={v=>{setCategory(v);setOffset(0)}} options={[{value:'',label:'Все категории'},...catalog.skillCategories.filter(c=>sameTrack(c,track)).map(c=>({value:c.category,label:c.category}))]}/><Search label="Поиск навыка" value={search} commit={v=>{setSearch(v);setOffset(0)}}/></div><ReadView state={state}>{p=>p.items.length?<><div style={cardGrid}>{p.items.map(s=><Panel key={s.id}><p style={quiet}>{s.category}</p><h3 style={h2}>{s.title}</h3><p>{countLabel(s.taskCount)}</p><Btn onClick={()=>setActive(s.id)}>Открыть</Btn></Panel>)}</div><Pager page={p} move={setOffset}/></>:<Empty>Навыки по выбранным условиям пока не добавлены.</Empty>}</ReadView></div>
+ return <div style={layout}><Heading>Навыки</Heading>{/математ|math/i.test(track.subject)&&<PracticeTrainers/>}<div style={row}><Select label="Категория навыка" value={category} onChange={v=>{setCategory(v);setOffset(0)}} options={[{value:'',label:'Все категории'},...catalog.skillCategories.filter(c=>sameTrack(c,track)).map(c=>({value:c.category,label:c.category}))]}/><Search label="Поиск навыка" value={search} commit={v=>{setSearch(v);setOffset(0)}}/></div><ReadView state={state}>{p=>p.items.length?<><div style={cardGrid}>{p.items.map(s=><Panel key={s.id}><p style={quiet}>{s.category}</p><h3 style={h2}>{s.title}</h3><p>{countLabel(s.taskCount)}</p><Btn onClick={()=>setActive(s.id)}>Открыть</Btn></Panel>)}</div><Pager page={p} move={setOffset}/></>:<Empty>Навыки по выбранным условиям пока не добавлены.</Empty>}</ReadView></div>
 }
 function Ready({api,catalog,track,role}:{api:PracticeApi;catalog:Catalog;track:Track;role:PracticeRole}){
  const [tab,setTab]=useState<Tab>('constructor'),[selections,setSelections]=useState<Selection[]>([]),[variant,setVariant]=useState<string|null>(null),[skill,setSkill]=useState<string|null>(null),[attempt,setAttempt]=useState<Attempt|null>(null);
@@ -119,9 +120,60 @@ function Ready({api,catalog,track,role}:{api:PracticeApi;catalog:Catalog;track:T
  const prefix='practice-'+role;
  return <div style={layout} data-practice-tab={tab}><RouteTabs prefix={prefix} tabs={tabs} active={tab} select={goto} label="Разделы практики" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:8}} buttonStyle={active=>({minHeight:44,borderRadius:'var(--tas-radius-control,12px)',border:'1px solid var(--tas-line)',background:active?'var(--tas-selected)':'var(--tas-surface-strong)',font:'inherit',fontWeight:600,color:active?'var(--tas-selected-ink,var(--tas-ink))':'var(--tas-ink)',padding:'8px 10px'})}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id}>{<div hidden={!!attempt} style={attempt?{display:'none'}:undefined}>{t.id==='constructor'?<Constructor api={api} catalog={catalog} track={track} topics={topics} selections={selections} setSelections={setSelections} created={v=>{setVariant(v.id);goto('variants')}}/>:t.id==='bank'?<Bank api={api} catalog={catalog} track={track} topics={topics} solve={task=>begin('Решение задачи',[task])} add={add}/>:t.id==='variants'?<Variants api={api} catalog={catalog} track={track} active={variant} setActive={setVariant} begin={begin} construct={()=>goto('constructor')}/>:<Skills api={api} catalog={catalog} track={track} active={skill} setActive={setSkill} begin={s=>begin(s.title,s.tasks)}/>}</div>}{attempt&&<Solver api={api} attempt={attempt} setAttempt={setAttempt} close={()=>setAttempt(null)}/>}</RouteTabPanel>)}</div>
 }
-function EmptyPractice({role}:{role:PracticeRole}){const [tab,setTab]=useState<Tab>('constructor');const prefix='practice-'+role;return <div style={layout} data-practice-tab={tab}><RouteTabs prefix={prefix} tabs={tabs} active={tab} select={setTab} label="Разделы практики" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:8}} buttonStyle={active=>({minHeight:44,borderRadius:'var(--tas-radius-control,12px)',border:'1px solid var(--tas-line)',background:active?'var(--tas-selected)':'var(--tas-surface-strong)',font:'inherit',fontWeight:600,color:active?'var(--tas-selected-ink,var(--tas-ink))':'var(--tas-ink)'})}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id}><Empty>Материалы для этого раздела пока не загружены.</Empty></RouteTabPanel>)}</div>}
-export function PracticeRoute({role,transport}:{role:PracticeRole;transport:PracticeTransport}){
+function EmptyPractice({role}:{role:PracticeRole}){const [tab,setTab]=useState<Tab>('constructor');const prefix='practice-'+role;return <div style={layout} data-practice-tab={tab}><RouteTabs prefix={prefix} tabs={tabs} active={tab} select={setTab} label="Разделы практики" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:8}} buttonStyle={active=>({minHeight:44,borderRadius:'var(--tas-radius-control,12px)',border:'1px solid var(--tas-line)',background:active?'var(--tas-selected)':'var(--tas-surface-strong)',font:'inherit',fontWeight:600,color:active?'var(--tas-selected-ink,var(--tas-ink))':'var(--tas-ink)'})}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id}>{t.id==='skills'&&<PracticeTrainers/>}<Empty>Материалы для этого раздела пока не загружены.</Empty></RouteTabPanel>)}</div>}
+type PackageImport=(file:File,plan:string|null,signal:AbortSignal)=>Promise<unknown>;
+type ImportSummary={tasks:number;variants:number;skills:number;assets:number;assetBytes:number;quarantined:number;manual:number;withoutSolutions:number;alreadyCommitted:boolean};
+type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean};
+function importSummary(x:unknown):ImportSummary{
+ const o=x as Partial<ImportSummary>|null;if(!o||typeof o!=='object')throw Error('Сервер не подтвердил число материалов.');
+ const fields=['tasks','variants','skills','assets','assetBytes','quarantined','manual','withoutSolutions'] as const;
+ if(!fields.every(k=>typeof o[k]==='number'&&Number.isSafeInteger(o[k])&&(o[k] as number)>=0)||typeof o.alreadyCommitted!=='boolean')throw Error('Сервер не подтвердил число материалов.');
+ return o as ImportSummary;
+}
+function importDigests(x:unknown){const v=x as Partial<ImportPlan>|null;
+ if(!v||typeof v.archiveSha256!=='string'||!/[a-f0-9]{64}/.test(v.archiveSha256)||v.archiveSha256.length!==64||
+    typeof v.manifestSha256!=='string'||!/[a-f0-9]{64}/.test(v.manifestSha256)||v.manifestSha256.length!==64)throw Error('Сервер не подтвердил пакет.');
+ return {archiveSha256:v.archiveSha256,manifestSha256:v.manifestSha256,summary:importSummary(v.summary)};
+}
+function readPlan(x:unknown):ImportPlan{
+ const v=x as Partial<ImportPlan>,digests=importDigests(x);
+ if(typeof v.plan!=='string'||!/^\d{9,14}:[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(v.plan)||
+   typeof v.expiresAt!=='string'||!Number.isFinite(Date.parse(v.expiresAt))||Date.parse(v.expiresAt)<=Date.now()||typeof v.assetsWritable!=='boolean')
+   throw Error('Сервер не подтвердил план.');
+ const parts=v.plan.split(':');if(parts[1]!==digests.archiveSha256||parts[2]!==digests.manifestSha256)throw Error('Пакет проверки не совпадает.');
+ return {...digests,plan:v.plan,expiresAt:v.expiresAt,assetsWritable:v.assetsWritable};
+}
+function PracticeImportPanel({send,onImported}:{send:PackageImport;onImported:()=>void}){
+ const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|null>(null);
+ const active=useRef<AbortController|null>(null);
+ useEffect(()=>()=>{active.current?.abort();},[]);
+ async function run(apply:boolean){
+  if(!file||active.current||apply&&(!plan||!plan.assetsWritable||plan.summary.quarantined!==0))return;
+  const abort=new AbortController();active.current=abort;setBusy(apply?'apply':'plan');setMessage('');
+  if(!apply)setPlan(null);
+  try{
+   const result=await send(file,apply?plan!.plan:null,abort.signal);if(abort.signal.aborted)return;
+   if(apply){const receipt=importDigests(result);if(receipt.archiveSha256!==plan!.archiveSha256||receipt.manifestSha256!==plan!.manifestSha256)throw Error('Пакет не совпадает с проверенным.');
+    if(receipt.summary.quarantined!==0||receipt.summary.tasks!==plan!.summary.tasks||receipt.summary.variants!==plan!.summary.variants||receipt.summary.skills!==plan!.summary.skills||receipt.summary.assets!==plan!.summary.assets||receipt.summary.assetBytes!==plan!.summary.assetBytes)throw Error('Состав пакета изменился.');
+    setMessage(receipt.summary.alreadyCommitted?'Этот пакет уже был сохранён.':'Пакет сохранён.');setPlan(null);onImported();}
+   else {setPlan(readPlan(result));setMessage('Пакет проверен. Изменения ещё не внесены.');}
+  }catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Операция не подтверждена.');}
+  finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
+ }
+ return <Panel style={{gap:10}}><details><summary style={{cursor:'pointer',fontWeight:600}}>Импорт материалов</summary>
+  <div style={{...layout,marginTop:12}}><p style={quiet}>Подготовленный ZIP, до 8 МБ. Сначала проверка, затем сохранение в банк задач. Доступно только владельцу.</p>
+   <label style={{...layout,gap:6}}>ZIP с подготовленным пакетом<input type="file" accept=".zip,application/zip" disabled={busy!==null}
+    onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setPlan(null);if(!selected||!selected.size||selected.size>8*1024*1024){setFile(null);setMessage(selected?'Файл должен быть не больше 8 МБ.':'');return;}setFile(selected);setMessage('');}} style={field}/></label>
+   <div style={row}><Btn type="button" disabled={!file||busy!==null} onClick={()=>void run(false)}>{busy==='plan'?'Проверяем…':'Проверить пакет'}</Btn>
+    {plan&&<Btn type="button" primary disabled={busy!==null||!plan.assetsWritable||plan.summary.quarantined!==0||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void run(true)}>{busy==='apply'?'Сохраняем…':'Сохранить проверенный пакет'}</Btn>}</div>
+   {plan&&<div role="status" style={layout}><p style={quiet}>Задач: {plan.summary.tasks} · Вариантов: {plan.summary.variants} · Навыков: {plan.summary.skills} · Рисунков: {plan.summary.assets}</p>
+    <p style={quiet}>Объём рисунков: {plan.summary.assetBytes.toLocaleString('ru-RU')} байт. Карантина: {plan.summary.quarantined}.</p>
+    {!plan.assetsWritable&&<p role="alert" style={quiet}>Хранилище недоступно для записи.</p>}</div>}
+   {message&&<p role="status" style={quiet}>{message}</p>}
+  </div></details></Panel>;
+}
+export function PracticeRoute({role,transport,importPackage}:{role:PracticeRole;transport:PracticeTransport;importPackage?:PackageImport}){
  const latest=useRef(transport);latest.current=transport;const api=useMemo(()=>createPracticeApi({request:(p,o)=>latest.current.request(p,o),readAsset:(a,s)=>latest.current.readAsset(a,s)}),[]);
- const state=useRead('catalog',s=>api.catalog(s)),[selected,setSelected]=useState('');
- return <section aria-label="Практика" data-practice-role={role} style={{...layout,gap:20,color:'var(--tas-ink)',fontFamily:'var(--tas-font)',width:'100%',maxWidth:'100%',boxSizing:'border-box',padding:2}}><ReadView state={state}>{catalog=>{const track=catalog.tracks.find(t=>trackKey(t)===selected)??catalog.tracks[0];return <><div style={{...row,justifyContent:'space-between'}}><h1 style={{margin:0,fontSize:'1.75rem',fontFamily:'var(--tas-font-heading,var(--tas-font))'}}>Практика</h1>{track&&<div style={{width:'min(100%,350px)'}}><Select label="Предмет и экзамен" value={trackKey(track)} onChange={setSelected} options={catalog.tracks.map(t=>({value:trackKey(t),label:title(t)}))}/></div>}</div>{track?<Ready key={trackKey(track)} api={api} catalog={catalog} track={track} role={role}/>:<EmptyPractice role={role}/>}</>}}</ReadView></section>
+ const [catalogVersion,setCatalogVersion]=useState(0),state=useRead('catalog:'+catalogVersion,s=>api.catalog(s)),[selected,setSelected]=useState('');
+ return <section aria-label="Практика" data-practice-role={role} style={{...layout,gap:20,color:'var(--tas-ink)',fontFamily:'var(--tas-font)',width:'100%',maxWidth:'100%',boxSizing:'border-box',padding:2}}>{role==='teacher'&&importPackage&&<PracticeImportPanel send={importPackage} onImported={()=>setCatalogVersion(v=>v+1)}/>}<ReadView state={state}>{catalog=>{const track=catalog.tracks.find(t=>trackKey(t)===selected)??catalog.tracks[0];return <><div style={{...row,justifyContent:'space-between'}}><h1 style={{margin:0,fontSize:'1.75rem',fontFamily:'var(--tas-font-heading,var(--tas-font))'}}>Практика</h1>{track&&<div style={{width:'min(100%,350px)'}}><Select label="Предмет и экзамен" value={trackKey(track)} onChange={setSelected} options={catalog.tracks.map(t=>({value:trackKey(t),label:title(t)}))}/></div>}</div>{track?<Ready key={trackKey(track)} api={api} catalog={catalog} track={track} role={role}/>:<EmptyPractice role={role}/>}</>}}</ReadView></section>
 }

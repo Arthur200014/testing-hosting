@@ -195,8 +195,12 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     console.log('PASS: active restricted board loses access after revoke, pupil class board persists, linked independent board/share removed; personal board retained (metadata API)');
     const classGrant2=await grant('individual',assigned,identity.membershipId);
     const groupGrant=await grant('group',group.id,identity.membershipId);
+    // Refresh the class view after the external regrant, not the boards cache.
+    await t.p.locator('.nav [data-view="overview"]').click();
+    const backAfterGrant=t.p.locator('[data-back-classes]');
+    if(await backAfterGrant.isVisible())await backAfterGrant.click();
     await t.p.locator('#refresh').click();
-    await openTeacherClass(t.p,assigned);
+    await t.p.locator('[data-open-class="'+assigned+'"]').click();
     await t.p.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
     assert.equal(await t.p.locator('[data-class-representatives],[data-edit-class],[data-archive-class]').count(),0);
     await call('teacher/class-representatives/individual/'+assigned,teacher,undefined,403);

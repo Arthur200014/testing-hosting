@@ -78,6 +78,7 @@ internal static class PracticeEndpoints
             options.AddConcurrencyLimiter(Assets,o=> {o.PermitLimit=4;o.QueueLimit=0;});
         });
         builder.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
+        builder.Services.AddSingleton<PracticeImportPlanSigner>();
     }
     internal static void Map(WebApplication app)
     {
@@ -103,6 +104,7 @@ internal static class PracticeEndpoints
             group.MapGet("/skills/{id:guid}",SkillDetail).RequireRateLimiting(Reads);
             group.MapGet("/skills/{id:guid}/assets/{assetId}",SkillAsset).RequireRateLimiting(Assets);
         }
+        PracticeOwnerImportEndpoints.Map(app);
     }
 
     private static bool ValidPage(int? offset,int? limit) => (offset??0) is >=0 and <=MaxOffset && (limit??30) is >=1 and <=PageLimit;

@@ -34,6 +34,16 @@ not mathematical correctness; unresolved records remain quarantined.
   migration and private storage match. Supply capacity from the actual
   existing allocation, not an arbitrary number; this command creates no services.
   Keep original manifest and files private for exact retry.
+* The primary workspace owner may also use Practice → Import materials with
+  a private ZIP containing exactly manifest.json and referenced
+  assets/<sha256>.(png|jpg). The owner session performs an explicit read-only
+  plan and applies only the identical archive with a short-lived receipt
+  bound to the workspace/member and manifest digest. Same-origin bearer and
+  current owner authorization are rechecked. Limits: 8 MiB ZIP, 24 MiB
+  expanded, 512 entries, 1 MiB asset bytes per import, 4 MiB cumulative
+  practice asset bytes through this route. No external URL fetch, bucket
+  creation, arbitrary tenant ID, or raw source uploads. Existing S3 capacity
+  must be sufficient.
 * An exact snapshot retry is idempotent. A changed snapshot receives a new ID.
   Stable workspace/provider/source identifiers remain unchanged; changed tasks
   get immutable new revisions. Imported variants and skills preserve the
@@ -72,3 +82,9 @@ All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
 Manifest/source package is produced separately by the converter. A lack of
 reviewed input yields an honestly empty catalog; no synthetic content is
 published to the working site.
+
+Theory-only original skills may use an empty task list when the theory itself
+is nonempty. Such content is explicitly labeled original TAS teaching material,
+not a downloaded handbook. The eight independent TAS trainers generate
+original exercises in the browser, with first-attempt self-checking only;
+they make no official grade or assignment writes.

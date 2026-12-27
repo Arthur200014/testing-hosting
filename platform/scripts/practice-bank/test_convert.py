@@ -167,6 +167,17 @@ class ConverterTests(unittest.TestCase):
     def test_choice_acceptance_requires_choices(self):
         t=fixture_task();t["answer"]={"kind":"choice","accepted":["6"],"choices":["5","7"]}
         out=self.cf(fixture([t]));self.assertEqual(out["quarantine"][0]["reason"],"INVALID_ANSWER")
+    def test_theory_only_original_skill(self):
+        data=fixture([])
+        skill={"sourceId":"tas-original-skill:sample","sourceUrl":"https://example.invalid/reference","title":"Synthetic theory","category":"Test","exam":"ЕГЭ","subject":"Математика","theory":[{"type":"text","text":"Original explanation."}],"taskSourceIds":[]}
+        data["skills"]=[skill]
+        out=self.cf(data)
+        self.assertEqual(len(out["skills"]),1)
+        self.assertEqual(out["skills"][0]["taskSourceIds"],[])
+        skill["taskSourceIds"]=["nonexistent"]
+        self.assertEqual(self.cf(data)["skills"],[])
+        skill["taskSourceIds"]=[];skill["theory"]=[]
+        self.assertEqual(self.cf(data)["skills"],[])
     def test_variant_and_skill_reference_integrity(self):
         data=fixture()
         data["variants"]=[{"sourceId":"syn-var","sourceUrl":"https://example.invalid/variant/1","title":"Тест",

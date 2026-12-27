@@ -533,7 +533,7 @@ def normalize_skill(r: Any, valid_ids: set[str], assets: AssetStore) -> dict:
          "category": req_str(r.get("category"), "INVALID_CATEGORY", 128),
          "exam": req_str(r.get("exam"), "INVALID_EXAM", 128), "subject": req_str(r.get("subject"), "INVALID_SUBJECT", 128),
          "theory": normalize_blocks(r.get("theory"), assets),
-         "taskSourceIds": references(r.get("taskSourceIds"), valid_ids, "SKILL_MISSING_TASKS")}
+         "taskSourceIds": [] if r.get("taskSourceIds") == [] else references(r.get("taskSourceIds"), valid_ids, "SKILL_MISSING_TASKS")}
     if r.get("trainerRef"):
         o["trainerRef"] = req_str(r["trainerRef"], "INVALID_TRAINER_REF", 1024)
     return o

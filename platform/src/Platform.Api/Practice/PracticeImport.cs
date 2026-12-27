@@ -254,7 +254,8 @@ internal static class PracticeImport
     }
 
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
-        PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct)
+        PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
+        Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
     {
         var m=loaded.Manifest;var provider=m.Source.Provider;var snapshot=m.Source.SnapshotId;
         Need(workspace!=Guid.Empty&&maxAssetBytes>=0&&loaded.Summary.AssetBytes<=maxAssetBytes,
@@ -262,6 +263,7 @@ internal static class PracticeImport
         await using var tx=await db.Database.BeginTransactionAsync(ct);
         var key=$"tas-practice:catalog:{workspace:D}";
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
+        if(authorize is not null)Need(await authorize(ct),"PRACTICE_IMPORT_OWNER_REVOKED");
         Need(await db.Workspaces.AsNoTracking().AnyAsync(w=>w.Id==workspace&&w.IsActive,ct),"PRACTICE_IMPORT_WORKSPACE_REJECTED");
         var receipt=await db.Database.SqlQuery<string>($"""
             SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND
@@ -273,6 +275,27 @@ internal static class PracticeImport
             return loaded.Summary with {AlreadyCommitted=true};
         }
         Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
+        // The owner HTTP path has a separate bounded cumulative budget. CLI
+        // callers retain their expressly supplied per-operation budget.
+        // Exact committed retries returned above; new unique bytes are counted
+        // under the same catalog transaction lock before any provider I/O.
+        if(maxTotalAssetBytes is long totalLimit&&m.Assets.Length>0)
+        {
+            var existingBytes=await db.Database.SqlQuery<long>($"""
+                SELECT COALESCE(SUM(size_bytes),0)::bigint AS "Value" FROM platform."PracticeAssets"
+                WHERE workspace_id={workspace}
+                """).SingleAsync(ct);
+            var ids=m.Assets.Select(a=>a.Id).ToArray();
+            var present=await db.Database.SqlQuery<string>($"""
+                SELECT id AS "Value" FROM platform."PracticeAssets"
+                WHERE workspace_id={workspace} AND id=ANY({ids})
+                """).ToListAsync(ct);
+            var known=present.ToHashSet(StringComparer.Ordinal);
+            var newBytes=m.Assets.Where(a=>!known.Contains(a.Id)).Sum(a=>(long)a.Bytes);
+            Need(totalLimit>=0&&existingBytes>=0&&newBytes>=0&&existingBytes<=totalLimit&&newBytes<=totalLimit-existingBytes,
+                "PRACTICE_IMPORT_BUDGET_REJECTED");
+        }
+
         // Resolve every asset before relational publication. A failed transaction
         // may leave immutable, inaccessible content-addressed S3 bytes; retry checks
         // exact bytes, never overwrites or deletes another object's content.
