@@ -1,0 +1,62 @@
+name: Native homework isolated real E2E
+on:
+  pull_request:
+    branches: ['tas/homework-native-20261228']
+    paths:
+      - 'platform/frontend/native-homework-real-e2e.mjs'
+      - 'platform/frontend/native-homework-design-audit.mjs'
+      - 'platform/frontend/src/cabinet/**'
+      - 'platform/scripts/native-homework-qa-runner.sh'
+      - 'platform/test-fixtures/native-homework-qa-bank.sql'
+      - 'platform/src/Platform.Api/Homework/**'
+      - 'platform/src/Platform.Api/Practice/**'
+      - 'platform/src/Platform.Api/Persistence/**'
+      - '.github/workflows/native-homework-isolated-e2e.yml'
+  push:
+    branches: ['tas/homework-native-20261228', 'tas/homework-native-qa-20261228']
+    paths:
+      - 'platform/frontend/native-homework-real-e2e.mjs'
+      - 'platform/frontend/native-homework-design-audit.mjs'
+      - 'platform/frontend/src/cabinet/**'
+      - 'platform/scripts/native-homework-qa-runner.sh'
+      - 'platform/test-fixtures/native-homework-qa-bank.sql'
+      - 'platform/src/Platform.Api/Homework/**'
+      - 'platform/src/Platform.Api/Practice/**'
+      - 'platform/src/Platform.Api/Persistence/**'
+      - '.github/workflows/native-homework-isolated-e2e.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-homework-isolated-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  real-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Build exact React candidate
+        run: |
+          npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+          npm --prefix platform/frontend run typecheck
+          node platform/frontend/react-cabinets-build.mjs
+      - name: Install Chromium and validate test syntax
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node --check platform/frontend/native-homework-real-e2e.mjs
+          bash -n platform/scripts/native-homework-qa-runner.sh
+      - name: Real isolated native homework browser and PostgreSQL
+        env:
+          TAS_SCREENSHOT_DIR: ${{ runner.temp }}/native-homework-real
+        run: bash platform/scripts/native-homework-qa-runner.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-homework-real-e2e-evidence
+          path: ${{ runner.temp }}/native-homework-real/
+          if-no-files-found: warn
