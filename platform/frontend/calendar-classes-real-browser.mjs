@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {calendarDay,localSlotInstant} from '../teacher-calendar.mjs';
 export function sectionChecks({page,accounts,call,output,today,lessons}){
  const grid=page.locator('[data-sa06-month="1"]'),cards=page.locator('[data-sa06-classes="1"]');
  async function classes(side){
@@ -35,6 +36,10 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   const rule=accounts.north.rule.id;
   await rules.locator('[data-edit-schedule-rule="'+rule+'"]').press('Enter');
   const ruleForm=page.locator('#classScheduleRuleForm');await ruleForm.waitFor();
+  const ruleSourceDay=calendarDay(new Date(),accounts.north.rule.timeZoneId);
+  const localStart=localSlotInstant(ruleSourceDay,accounts.north.rule.startMinute,accounts.north.rule.timeZoneId);
+  assert.equal(await ruleForm.locator('[name="startsOn"]').inputValue(),calendarDay(localStart,'America/Los_Angeles'));
+
   await ruleForm.locator('[name="durationMinutes"]').fill('65');
   const beforeDiscard=(await call('teacher/schedule-rules',accounts.north.token)).find(row=>row.id===rule);
   await tabs.locator('[data-class-detail-tab="summary"]').click();

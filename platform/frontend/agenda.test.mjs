@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {homeAgendaModel,renderTeacherHome} from '../teacher-home.mjs';
+// This scenario explicitly checks Moscow's day boundary, independently of runner TZ.
+process.env.TZ='Europe/Moscow';
+const {homeAgendaModel,renderTeacherHome}=await import('../teacher-home.mjs');
 const now=new Date('2030-06-02T10:00:00Z');
 const data={students:[],lessons:[
  {id:'late',title:'Late',lessonAt:'2030-06-02T14:00:00Z',participants:[]},

@@ -179,6 +179,14 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await t.p.locator('[data-open-class-board="'+assigned+'"]').waitFor({state:'detached'});
     assert.deepEqual((await boardCall(boardPath+'boards',teacher)).map(x=>x.id),[personal]);
     await t.p.locator('.nav [data-view="boards"]').click();
+    await t.p.locator('[data-board-cards]').waitFor();
+    // Metadata was seeded externally after the first view read. Explicitly
+    // refresh the boards view instead of relying on its 30s scoped cache.
+    const freshBoards=t.p.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/board-prototype/boards')&&new URL(r.url()).searchParams.get('personal')==='true');
+    await t.p.locator('#refresh').click();
+    const boardResponse=await freshBoards;
+    assert.equal(boardResponse.status(),200);
+    assert.deepEqual((await boardResponse.json()).map(x=>x.id),[personal]);
     await t.p.locator('[data-board-cards] [data-open-independent-board="'+personal+'"]').waitFor();
     assert.equal(await t.p.locator('[data-board-cards] button[data-open-class-board],[data-board-cards] [data-open-independent-board="'+linked+'"]').count(),0);
     await boardCall(pupilBoardPath+'boards/'+linked+'/permit',pupilToken,{},404);
