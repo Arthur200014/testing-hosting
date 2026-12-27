@@ -296,6 +296,7 @@ try{
  assert.ok(submitted.items[0].result?.correct===true,'auto correct');
  assert.equal(submitted.items[1].result.correct,false,'wrong choice is incorrect');
  assert.ok(!submitted.items[2].draft?.answer,'partial submission with manual item blank allowed');
+ await player.getByTestId('native-homework-result').getByText('Развёрнутые задания, ожидающие проверки: 1',{exact:true}).waitFor();
  await player.getByTestId('native-homework-item-result').getByText('Неверно',{exact:true}).waitFor();
  await player.locator('[data-item-id="'+submitted.items[0].itemId+'"]').click();
  await player.getByTestId('native-homework-item-result').getByText('Верно',{exact:true}).waitFor();
@@ -327,6 +328,7 @@ try{
  assert.equal((await work(id,alice.token)).scorePercent,33);
  await s.page.reload();await s.page.locator('[data-tas-react-shell][data-cabinet-role="student"]').waitFor();await go(s.page,'works');if(!await player.isVisible())await cardById.getByTestId('native-homework-open').click();
  await player.getByTestId('native-homework-result').getByText(/33%/).waitFor();
+ assert.equal(await player.getByTestId('native-homework-result').getByText(/Развёрнутые задания, ожидающие проверки/).count(),0,'completed manual review clears pending count');
  await player.locator('[data-item-id="'+graded.items[2].itemId+'"]').click();
  await player.getByTestId('native-homework-item-result').getByText('QA manual blank',{exact:true}).waitFor();
  // Actual UI logout revokes this browser's session, not the independent bound
