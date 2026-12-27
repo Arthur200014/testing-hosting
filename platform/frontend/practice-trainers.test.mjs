@@ -27,3 +27,9 @@ test('all 8 trainers: 300 deterministic examples each, accurate math and exact a
   if(id==='mental'){const m=q.latex.match(/\d+/g).map(Number);assert.equal(q.answer,q.latex.includes('\\%')?m[0]*m[1]/100:q.latex.includes('\\cdot')?m[0]*m[1]:m[0]+m[1]);}
  }
 });
+
+// The existing CI entry exercises each independently verified trainer family.
+import './mental-trainers.test.mjs';
+import './topic-trainers.test.mjs';
+import './algebra-trainers.test.mjs';
+import './geometry-trainers.test.mjs';

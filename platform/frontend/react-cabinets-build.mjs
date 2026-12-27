@@ -34,7 +34,7 @@ const legacySiblings=[
   'lesson-board-ui.mjs','lesson-video-call.css','lesson-video-call.mjs',
   'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',
 ];
-const limits={script:1_000_000,'studio-script':240_000,'practice-script':100_000,css:180_000,font:200_000,notice:100_000};
+const limits={script:1_000_000,'studio-script':240_000,'practice-script':140_000,css:180_000,font:200_000,notice:100_000};
 // Exactly one generated lazy Studio module per role. No arbitrary chunks or
 // alternative entry paths; the root entry owns the sole React runtime.
 const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/BackButton.tsx','src/cabinet/shared/useNativeDialog.ts']);

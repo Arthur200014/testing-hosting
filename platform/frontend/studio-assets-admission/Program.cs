@@ -75,6 +75,14 @@ try
         });
     }, "Oversized deferred module admitted with manifest digest");
     Reject(() => {
+        var bytes = new byte[140001];
+        File.WriteAllBytes(Path.Combine(child, practiceTeacher), bytes);
+        ChangeManifest(m => {
+            var row = m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==practiceTeacher)!;
+            row["bytes"] = bytes.Length; row["sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        });
+    }, "Oversized practice module admitted with manifest digest");
+    Reject(() => {
         var bytes = new byte[1_000_001];
         File.WriteAllBytes(Path.Combine(child, "teacher-react.mjs"), bytes);
         ChangeManifest(m => {
