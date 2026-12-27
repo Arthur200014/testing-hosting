@@ -177,6 +177,7 @@ try{
  assert.equal((await call(path,outsider.token)).some(x=>x.id===id),false);
  assert.equal((await call(teacher,south.token)).some(x=>x.id===id),false);
  await call('student/practice/tasks/'+p6.taskId+'/solution?revision=1',alice.token,undefined,denied);
+ await call('student/practice/tasks/'+p6.taskId+'/solution',alice.token,undefined,denied);
  await call('student/practice/tasks/'+p6.taskId+'/check',alice.token,{revision:1,answer:'8'},denied);
  console.log('PASS teacher bank assignment, two-tenant and peer IDOR, private solution/check denied');
 
@@ -214,8 +215,13 @@ try{
  // from UI success. A fresh task includes one auto and one manual item.
  const manualTask=await makeTask('QA manual review',[p6,p8],{...policy,reveal:'afterGrading'});
  const mid=await assign(manualTask,bob);
- await start(mid,bob.token);
+ const startOp=randomUUID();await start(mid,bob.token,startOp);
  let m=await work(mid,bob.token);noLeak(m);
+ await start(mid,bob.token,startOp);assert.equal(attemptVersion(await work(mid,bob.token)),attemptVersion(m));
+ await call(path+'/'+mid+'/start',bob.token,{operationId:randomUUID()},409);
+ await draft(mid,bob.token,attemptVersion(m),randomUUID(),{answer:'outside item'},randomUUID(),404);
+ await draft(mid,bob.token,attemptVersion(m),m.items[0].itemId,{answer:'8',drawing:{strokes:[{color:'#222222',width:2,points:[{x:2,y:0}]}]}},randomUUID(),400);
+ assert.equal(attemptVersion(await work(mid,bob.token)),attemptVersion(m),'invalid input must not mutate state');
  const op=randomUUID(),version=attemptVersion(m),item=m.items[0].itemId;
  await draft(mid,bob.token,version,item,{answer:'8'},op);
  const first=await work(mid,bob.token);
@@ -230,6 +236,8 @@ try{
  await submit(mid,bob.token,sv,sid);await submit(mid,bob.token,sv,sid);
  const done=await work(mid,bob.token);noLeak(done);
  assert.ok(done.attempt.submittedAt);const reviewed=await tWork(mid);
+ const hiddenList=(await call(path,bob.token)).find(x=>x.id===mid);assert.equal(hiddenList.scorePercent,null);assert.equal(hiddenList.teacherFeedback,null);
+ await call('teacher/homework/native/grades',north.token,{requestId:randomUUID(),assignmentId:mid,scorePercent:100,feedback:'legacy bypass'},409);
  await call(teacher+'/'+mid+'/review-item',south.token,{operationId:randomUUID(),version:attemptVersion(reviewed),itemId:second,correct:true,feedback:'foreign'},denied);
  await call(teacher+'/'+mid+'/review-item',north.token,{operationId:randomUUID(),version:attemptVersion(reviewed),itemId:second,correct:true,feedback:'QA reviewed'},[200,201]);
  const final=await work(mid,bob.token);assert.equal(final.items[1].result.correct,true);
@@ -253,6 +261,14 @@ try{
  assert.deepEqual(wb.items.map(i=>i.taskId),bPins.map(p=>p.taskId));
  assert.deepEqual(wa.items.map(i=>i.number),[1,2,3,4,5]);
  assert.deepEqual(wb.items.map(i=>i.number),[1,2,3,4,5]);
+ assert.ok(wa.items.slice(1).every(i=>i.sharedStatement),'linked common stimulus available in later rows');
+ const badMix=await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'QA invalid mixture',prompt:'QA',items:[aPins[0],bPins[1]],policy},400);assert.equal(badMix.code,'structured_pins_invalid');
+ const eqTask=await makeTask('QA equivalent parallel group',[p6,p7],{...policy,reveal:'never'});
+ const variantRequest={requestId:randomUUID(),taskId:eqTask.id,membershipIds:[alice.membershipId,bob.membershipId],groupClassId:north.group.id,deadlineHours:24,variantMode:'equivalent'};
+ const ids=await call(groupRoute,north.token,variantRequest,201);assert.equal(ids.length,2);
+ assert.deepEqual(await call(groupRoute,north.token,variantRequest,200),ids);
+ const equiv=await Promise.all(ids.map(i=>tWork(i)));assert.deepEqual(equiv.map(w=>w.items.map(i=>i.number)),[[6,7],[6,7]]);
+ assert.equal(new Set(equiv.flatMap(w=>w.items.map(i=>i.taskId))).size,4,'group variants must use distinct pins');
  const db=execFileSync('docker',['ps','--filter','label=com.docker.compose.project='+process.env.TAS_REAL_COMPOSE_PROJECT,'--filter','label=com.docker.compose.service=db','--format','{{.ID}}'],{encoding:'utf8'}).trim();assert.match(db,/^[a-f0-9]{12,64}$/);
  assert.match(p6.taskId,/^[0-9a-f-]{36}$/);
  execFileSync('docker',['exec','-i',db,'psql','-U','platform_tests','-d','platform_tests','-v','ON_ERROR_STOP=1'],{input:`
