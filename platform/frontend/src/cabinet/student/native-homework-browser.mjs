@@ -49,6 +49,9 @@ try{
  await svg.focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowDown');await page.keyboard.press('Space');
  await page.waitForFunction(()=>document.querySelector('[data-testid=native-homework-save-state]')?.textContent==='Черновик сохранён');
  assert(work.items[0].draft.drawing.strokes.length===1);
+ await page.getByRole('button',{name:'+ Лист'}).click();await page.getByText('Поле для решения · лист 2 из 2').waitFor();
+ await page.getByTestId('native-homework-board').locator('svg[tabindex]').focus();await page.keyboard.press('Space');await page.keyboard.press('ArrowRight');await page.keyboard.press('Space');
+ await page.waitForFunction(()=>document.querySelector('[data-testid=native-homework-save-state]')?.textContent==='Черновик сохранён');assert.equal(work.items[0].draft.drawing.pages[0].strokes.length,1);
  await page.getByTestId('native-homework-next').click();await page.getByText('Выберите правильное значение.').waitFor();
  assert.equal(await page.getByText('Общее условие: диаметр шины в мм.').count(),1);
  await page.getByRole('button',{name:'‹ К заданиям'}).click();

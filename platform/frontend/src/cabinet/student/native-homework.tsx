@@ -12,9 +12,10 @@ import type {StudentSessionAdapter,StudentAssignment,StudentWork} from './contra
 import {dateLabel,statusOf} from './contracts';
 import './native-homework.css';
 
-export type NativeDrawing={strokes:{color:string;width:number;points:{x:number;y:number}[]}[]};
+type DrawingPage={strokes:{color:string;width:number;points:{x:number;y:number}[]}[]};
+export type NativeDrawing=DrawingPage&{pages?:DrawingPage[]};
 type Draft={answer?:string;rows?:OrderedTableRows;drawing?:NativeDrawing};
-type NativeItem={itemId:string;taskId:string;revision:number;number:number;topic:string;subtopic?:string|null;statement:Block[];sharedStatement?:Block[];stimulusId?:string|null;answerKind:'exact'|'choice'|'manual'|'ordered-table';choices?:string[];answerSpec?:unknown;draft?:Draft|null;result?:{correct?:boolean|null;feedback?:string|null;solution?:Block[]|string|null;teacherAnnotation?:NativeDrawing|null}|null;teacherAnnotation?:NativeDrawing|null};
+type NativeItem={itemId:string;taskId:string;revision:number;number:number;topic:string;subtopic?:string|null;statement:Block[];sharedStatement?:Block[];stimulusId?:string|null;answerKind:'exact'|'choice'|'manual'|'ordered-table';choices?:string[];answerSpec?:unknown;draft?:Draft|null;result?:{correct?:boolean|null;feedback?:string|null;solution?:Block[]|string|null;teacherAnnotation?:NativeDrawing|null;teacherDrawing?:NativeDrawing|null;answer?:unknown}|null;teacherAnnotation?:NativeDrawing|null};
 type NativeWork={id:string;title:string;deadlineAt:string;prompt?:string|null;policy:{timerMinutes?:number|null;allowLate:boolean;allowResubmission:boolean;reveal:'afterSubmission'|'afterGrading'|'afterDeadline'|'never'};attempt:{id:string;version:number;startedAt?:string|null;submittedAt?:string|null;expiresAt?:string|null};items:NativeItem[];completedCount:number;totalCount:number};
 type Operation={operationId:string;version:number;itemId:string}&Draft;
 const url=(id:string)=>'homework/native/assignments/'+encodeURIComponent(id);
@@ -26,9 +27,9 @@ const readWork=(v:unknown):NativeWork=>{
 };
 const getVersion=(v:unknown)=>{if(v&&typeof v==='object'&&'version'in v&&typeof v.version==='number'&&Number.isSafeInteger(v.version))return v.version;if(v&&typeof v==='object'&&'attempt'in v)return getVersion(v.attempt);throw Error('Сервер не подтвердил версию.');};
 const getWork=async (session:StudentSessionAdapter,id:string,signal?:AbortSignal)=>readWork(await session.request(url(id)+'/work',undefined,{signal}));
-const isAnswered=(d?:Draft|null)=>!!(d?.answer?.trim()||d?.rows?.some(r=>r.some(c=>c.trim()))||d?.drawing?.strokes?.length);
-const serverInk=(ink:StudioInkSnapshot):NativeDrawing=>({strokes:ink.map(stroke=>({color:'#222222',width:2,points:stroke.map(([x,y])=>({x:x/studioDrawingLimits.width,y:y/studioDrawingLimits.height}))}))});
-const localInk=(drawing?:NativeDrawing|null):StudioInkSnapshot=>{
+const isAnswered=(d?:Draft|null)=>!!(d?.answer?.trim()||d?.rows?.some(r=>r.some(c=>c.trim()))||d?.drawing?.strokes?.length||d?.drawing?.pages?.some(p=>p.strokes.length));
+const serverInk=(ink:StudioInkSnapshot):DrawingPage=>({strokes:ink.map(stroke=>({color:'#222222',width:2,points:stroke.map(([x,y])=>({x:Number((x/studioDrawingLimits.width).toFixed(3)),y:Number((y/studioDrawingLimits.height).toFixed(3))}))}))});
+const localInk=(drawing?:DrawingPage|null):StudioInkSnapshot=>{
  if(!drawing||!Array.isArray(drawing.strokes))return [];
  const s=drawing.strokes.map(stroke=>Array.isArray(stroke.points)?stroke.points.map(p=>[Math.round(p.x*studioDrawingLimits.width),Math.round(p.y*studioDrawingLimits.height)] as const):[]);
  return validStudioInkSnapshot(s)?s:[];
@@ -48,6 +49,16 @@ function NativeAsset({item,session,block}:{item:NativeItem;session:StudentSessio
  return block.type==='image'?<img className="native-hw-figure" src={src} alt={block.alt||'Рисунок к заданию'}/>:<a href={src} download={safeAttachmentName(block.alt)}>Скачать {block.alt}</a>;
 }
 
+const EMPTY_PAGE:DrawingPage={strokes:[]};
+function NativeDrawingBoard({value,onChange,disabled,label,statusLabel}:{value?:NativeDrawing|null;onChange:(drawing:NativeDrawing)=>void;disabled:boolean;label:string;statusLabel:string}){
+ const [page,setPage]=useState(0);const sheets=[{strokes:value?.strokes??[]},...(value?.pages??[])].slice(0,8);
+ const current=Math.min(page,sheets.length-1);
+ function apply(next:DrawingPage[],nextPage=current){if(disabled)return;const [first,...extra]=next;if(next.reduce((n,p)=>n+p.strokes.reduce((t,s)=>t+s.points.length,0),0)>4096)return;onChange({...(first??EMPTY_PAGE),...(extra.length?{pages:extra}:{})});setPage(nextPage);}
+ return <section className="native-hw-sheets" aria-label={label}>
+  <header className="native-hw-sheet-toolbar"><strong>{label} · лист {current+1} из {sheets.length}</strong><div><button type="button" className="tas-student-secondary" onClick={()=>setPage(current-1)} disabled={current===0} aria-label="Предыдущий лист">‹</button><button type="button" className="tas-student-secondary" onClick={()=>setPage(current+1)} disabled={current===sheets.length-1} aria-label="Следующий лист">›</button>{!disabled&&<button type="button" className="tas-student-secondary" onClick={()=>apply([...sheets,EMPTY_PAGE],sheets.length)} disabled={sheets.length>=4}>+ Лист</button>}</div></header>
+  <StudioDrawingPractice key={current} config={{label:'Лист '+(current+1),prompt:disabled?'Только просмотр.':'Пишите, чертите и решайте здесь.',grid:true}} disabled={disabled} control={{kind:'local',own:localInk(sheets[current]),commit:ink=>apply(sheets.map((sheet,i)=>i===current?serverInk(ink):sheet))}} statusLabel={statusLabel}/>
+ </section>;
+}
 export function NativeHomeworkCard({session,row,assignment,onOpen}:{session:StudentSessionAdapter;row:StudentWork;assignment:StudentAssignment;onOpen:()=>void}){
  const [work,setWork]=useState<NativeWork|null>(null),[failed,setFailed]=useState(false);
  useEffect(()=>{const c=new AbortController();setFailed(false);getWork(session,row.id,c.signal).then(w=>{if(!c.signal.aborted)setWork(w);}).catch(()=>{if(!c.signal.aborted)setFailed(true);});return()=>c.abort();},[session,row.id,assignment.submittedAt]);
@@ -55,20 +66,20 @@ export function NativeHomeworkCard({session,row,assignment,onOpen}:{session:Stud
  return <article className="tas-student-panel tas-student-work native-hw-card" data-testid="native-homework-card" data-assignment-id={row.id} id={'student-work-'+row.id} tabIndex={-1}>
   <header className="tas-student-heading"><h3>{row.title}</h3><span className="tas-student-status">{row.status}</span></header>
   <p className="tas-student-muted">Срок: {row.deadline}</p>
-  {work?<><progress max={Math.max(total,1)} value={Math.min(done,total)} aria-label="Решено заданий"/><p className="tas-student-muted">{done} из {total} заданий заполнено{work.policy.timerMinutes?' · '+work.policy.timerMinutes+' мин.':''}</p></>:failed?<p className="tas-student-muted">Прогресс пока недоступен. Откройте работу для обновления.</p>:<p role="status" className="tas-student-muted">Загружаем прогресс…</p>}
+  {work?<><progress max={Math.max(total,1)} value={Math.min(done,total)} aria-label="Решено заданий"/><p className="tas-student-muted">{done} из {total} заданий заполнено{work.policy.timerMinutes?' · '+work.policy.timerMinutes+' мин. Таймер начнётся при открытии.':''}</p></>:failed?<p className="tas-student-muted">Прогресс пока недоступен. Откройте работу для обновления.</p>:<p role="status" className="tas-student-muted">Загружаем прогресс…</p>}
   {row.submitted&&assignment.scorePercent!=null&&<strong>Результат: {assignment.scorePercent}%</strong>}
-  <div className="tas-student-actions"><button data-testid="native-homework-open" className="tas-student-primary" type="button" onClick={onOpen}>{row.submitted?'Посмотреть работу':done>0?'Продолжить':'Открыть работу'}</button></div>
+  <div className="tas-student-actions"><button data-testid="native-homework-open" className="tas-student-primary" type="button" onClick={onOpen}>{row.submitted?'Посмотреть работу':done>0?'Продолжить':work?.policy.timerMinutes&&!work.attempt.startedAt?'Начать · '+work.policy.timerMinutes+' мин.':'Открыть работу'}</button></div>
  </article>;
 }
 
 export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{session:StudentSessionAdapter;assignmentId:string;onBack:()=>void;onDirty:(value:boolean)=>void}){
- const [work,setWork]=useState<NativeWork|null>(null),[loaded,setLoaded]=useState(false),[failure,setFailure]=useState(''),[drafts,setDrafts]=useState<Record<string,Draft>>({}),[index,setIndex]=useState(0),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false),[action,setAction]=useState<'start'|'submit'|null>(null),[refreshing,setRefreshing]=useState(false),[now,setNow]=useState(Date.now()),[training,setTraining]=useState(false),[trainingDraft,setTrainingDraft]=useState<Record<string,Draft>>({});
+ const [work,setWork]=useState<NativeWork|null>(null),[loaded,setLoaded]=useState(false),[failure,setFailure]=useState(''),[conflict,setConflict]=useState(false),[drafts,setDrafts]=useState<Record<string,Draft>>({}),[index,setIndex]=useState(0),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false),[action,setAction]=useState<'start'|'submit'|null>(null),[refreshing,setRefreshing]=useState(false),[now,setNow]=useState(Date.now()),[training,setTraining]=useState(false),[trainingReveal,setTrainingReveal]=useState(false),[trainingDraft,setTrainingDraft]=useState<Record<string,Draft>>({});
  const pending=useRef(new Map<string,Draft>()),retryOp=useRef<Operation|null>(null),running=useRef<Promise<boolean>|null>(null),version=useRef(0),startOp=useRef<string|null>(null),submitOp=useRef<{submissionId:string;version:number;attachmentIds?:readonly string[]}|null>(null),latest=useRef<Record<string,Draft>>({}),active=useRef(true),scope=useRef(session.getSnapshot()),abort=useRef(new AbortController()),accepted=useRef(false),heading=useRef<HTMLHeadingElement>(null);
  const {controller:attachments,view:attachmentView}=useHomeworkAttachmentView(session,assignmentId);
  const valid=useCallback(()=>{const s=session.getSnapshot(),a=scope.current;return active.current&&s.phase==='ready'&&s.sessionVersion===a.sessionVersion&&s.account?.id===a.account?.id&&s.account?.workspaceId===a.account?.workspaceId;},[session]);
  const syncDirty=useCallback(()=>{const value=!!pending.current.size||!!retryOp.current||!!submitOp.current||!!startOp.current;setDirty(value);onDirty(value||!!running.current);},[onDirty]);
  const install=useCallback((w:NativeWork)=>{version.current=w.attempt.version;const next=Object.fromEntries(w.items.map(i=>[i.itemId,i.draft??{}]));latest.current=next;setDrafts(next);setWork(w);},[]);
- const load=useCallback(async()=>{setLoaded(false);setFailure('');try{const w=await getWork(session,assignmentId,abort.current.signal);if(!valid())return;install(w);setIndex(0);}catch{if(valid())setFailure('Не удалось загрузить работу. Повторите попытку.');}finally{if(valid())setLoaded(true);}},[session,assignmentId,valid,install]);
+ const load=useCallback(async()=>{setLoaded(false);setFailure('');setConflict(false);try{const w=await getWork(session,assignmentId,abort.current.signal);if(!valid())return;install(w);setIndex(0);}catch{if(valid())setFailure('Не удалось загрузить работу. Повторите попытку.');}finally{if(valid())setLoaded(true);}},[session,assignmentId,valid,install]);
  useEffect(()=>{active.current=true;scope.current=session.getSnapshot();abort.current=new AbortController();void load();const clock=window.setInterval(()=>setNow(Date.now()),1000);return()=>{active.current=false;abort.current.abort();clearInterval(clock);};},[load,session]);
  useLayoutEffect(()=>{onDirty(dirty||saving||!!action||attachmentBlocksSubmit(attachmentView));},[onDirty,dirty,saving,action,attachmentView]);
  useEffect(()=>{if(!dirty&&!saving&&!action)return;const warn=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[dirty,saving,action]);
@@ -76,13 +87,13 @@ export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{s
   if(running.current)return running.current;
   if(!valid())return Promise.resolve(false);
   if(!pending.current.size&&!retryOp.current)return Promise.resolve(true);
-  setSaving(true);setFailure('');onDirty(true);
+  setSaving(true);setFailure('');setConflict(false);onDirty(true);
   const task=(async()=>{try{while(valid()){
    let op=retryOp.current; if(!op){const next=pending.current.entries().next();if(next.done)break;const [itemId,d]=next.value;pending.current.delete(itemId);op={operationId:crypto.randomUUID(),version:version.current,itemId,...d};retryOp.current=op;}
    const response=await session.request(url(assignmentId)+'/draft',op,{signal:abort.current.signal,method:'PUT'});if(!valid())return false;
    version.current=getVersion(response);
    retryOp.current=null;
-  }return valid();}catch(e){if(valid())setFailure(statusOf(e)===409?'Версия работы изменилась. Ваш черновик не перезаписан. Повторите сохранение или обновите страницу после согласования.':'Не удалось сохранить. Черновик остался на этой странице. Повторите сохранение.');return false;}
+  }return valid();}catch(e){if(valid()){setConflict(statusOf(e)===409);setFailure(statusOf(e)===409?'Версия работы изменилась. Ваш черновик не перезаписан. Повторите сохранение или обновите страницу после согласования.':'Не удалось сохранить. Черновик остался на этой странице. Повторите сохранение.');}return false;}
   finally{running.current=null;if(valid()){setSaving(false);syncDirty();}}})();
   running.current=task;return task;
  },[assignmentId,onDirty,session,syncDirty,valid]);
@@ -90,42 +101,59 @@ export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{s
   const next={...(latest.current[itemId]??{}),...patch};latest.current={...latest.current,[itemId]:next};setDrafts(latest.current);pending.current.set(itemId,next);setDirty(true);onDirty(true);
  }
  useEffect(()=>{if(!dirty||failure||action)return;const timeout=window.setTimeout(()=>void flush(),700);return()=>clearTimeout(timeout);},[drafts,dirty,failure,action,flush]);
- async function go(next:number){if(!work||next<0||next>=work.items.length||next===index)return;if(!training&&!await flush())return;if(!valid())return;setIndex(next);requestAnimationFrame(()=>heading.current?.focus({preventScroll:true}));}
- async function back(){if(saving||action||attachmentBlocksSubmit(attachmentView)||submitOp.current||startOp.current)return;if(await flush()&&valid()){onDirty(false);onBack();}}
+ async function go(next:number){if(!work||next<0||next>=work.items.length||next===index)return;if(!training&&!await flush())return;if(!valid())return;setIndex(next);setTrainingReveal(false);requestAnimationFrame(()=>heading.current?.focus({preventScroll:true}));}
+ async function back(){if(saving||action||attachmentBlocksSubmit(attachmentView)||submitOp.current)return;if(await flush()&&valid()){startOp.current=null;onDirty(false);onBack();}}
+ async function discardConflict(){if(saving||action)return;pending.current.clear();retryOp.current=null;submitOp.current=null;syncDirty();await load();}
  async function start(){
   if(!work||action)return;setAction('start');setFailure('');startOp.current??=crypto.randomUUID();syncDirty();
   try{await session.request(url(assignmentId)+'/start',{operationId:startOp.current},{signal:abort.current.signal});if(!valid())return;
-   const w=await getWork(session,assignmentId,abort.current.signal);if(!valid())return;install(w);startOp.current=null;
-  }catch{if(valid())setFailure('Не удалось подтвердить начало работы. Повторите запуск.');}finally{if(valid()){setAction(null);syncDirty();}}
+   const w=await getWork(session,assignmentId,abort.current.signal);if(!valid())return;if(!w.attempt.startedAt)throw Error('Не подтверждено начало.');install(w);startOp.current=null;
+  }catch(e){if(valid()){if((statusOf(e)??500)<500)startOp.current=null;setFailure('Не удалось подтвердить начало работы. Таймер мог начаться. Повторите запуск.');}}finally{if(valid()){setAction(null);syncDirty();}}
  }
  async function refreshSubmitted(){
   setRefreshing(true);try{const w=await getWork(session,assignmentId,abort.current.signal);if(!valid())return;install(w);if(!w.attempt.submittedAt){setFailure('Работа отправлена, но результат ещё не подтверждён. Обновите.');return;}accepted.current=false;submitOp.current=null;setFailure('');}catch{if(valid())setFailure('Работа отправлена. Не удалось загрузить результат; обновите.');}finally{if(valid()){setRefreshing(false);syncDirty();}}
  }
  async function submit(){
-  if(!work||action||attachmentBlocksSubmit(attachmentView)||training)return;
+  if(!work||action||attachmentBlocksSubmit(attachmentView)||training||(!work.policy.allowLate&&Date.parse(work.deadlineAt)<=Date.now()&&!submitOp.current))return;
   if(accepted.current){await refreshSubmitted();return;}
   if(work.attempt.submittedAt)return;
   setAction('submit');setFailure('');
   try{
    if(!await flush()||!valid())return;
    const ids=stagedAttachmentIds(attachmentView);submitOp.current??={submissionId:crypto.randomUUID(),version:version.current,...(ids.length?{attachmentIds:ids}:{})};syncDirty();
-   await session.request(url(assignmentId)+'/submit',submitOp.current,{signal:abort.current.signal});
+   const result=await session.request(url(assignmentId)+'/submit',submitOp.current,{signal:abort.current.signal});
    if(!valid())return;
    accepted.current=true;if(ids.length)attachments.confirm(assignmentId);
-   await refreshSubmitted();
-  }catch(e){if(valid()){const status=statusOf(e);if(status&&status<500){submitOp.current=null;setFailure(status===409?'Работа изменилась. Обновите работу, чтобы проверить отправку.':'Сервер не принял работу. Проверьте срок и повторите.');}else setFailure('Не удалось подтвердить сдачу. Повторите отправку без изменения ответов.');}}
+   let saved:NativeWork|null=null;try{saved=readWork(result);}catch{/* fallback to authoritative read */}
+   if(saved?.attempt.submittedAt){install(saved);accepted.current=false;submitOp.current=null;setFailure('');}else await refreshSubmitted();
+  }catch(e){if(valid()){const status=statusOf(e);if(status&&status<500){submitOp.current=null;setConflict(status===409);setFailure(status===409?'Работа изменилась. Обновите работу, чтобы проверить отправку.':'Сервер не принял работу. Проверьте срок и повторите.');}else setFailure('Не удалось подтвердить сдачу. Повторите отправку без изменения ответов.');}}
   finally{if(valid()){setAction(null);syncDirty();}}
  }
+ // Opening the workspace is the deliberate start gesture; card previews never start the timer.
+ useEffect(()=>{if(work&&loaded&&work.policy.timerMinutes&&!work.attempt.startedAt&&!work.attempt.submittedAt&&!startOp.current&&(work.policy.allowLate||Date.parse(work.deadlineAt)>Date.now()))void start();},[work,loaded]);
  if(!work)return <section className="tas-student-view native-hw-workspace" data-testid="native-homework-workspace"><button type="button" className="tas-student-secondary native-hw-back" onClick={onBack}>‹ К заданиям</button><section className="tas-student-panel">{!loaded?<p role="status" data-tas-read-state="loading">Открываем работу…</p>:<><p role="alert">{failure}</p><button className="tas-student-secondary" onClick={()=>void load()}>Повторить</button></>}</section></section>;
  const item=work.items[index]??work.items[0]!,submitted=!!work.attempt.submittedAt,expires=deadline(work),remaining=Math.max(0,Math.ceil((expires-now)/1000));
  const requiresStart=!!work.policy.timerMinutes&&!work.attempt.startedAt&&!submitted;
  const locked=!training&&(!!lockedReason(work,now)||!!submitOp.current||accepted.current||!!action||requiresStart);
  const draft=(training?trainingDraft:drafts)[item.itemId]??{};
  const done=work.items.filter(i=>isAnswered(drafts[i.itemId])).length;
+ const automatic=work.items.filter(i=>i.answerKind!=='manual'&&typeof i.result?.correct==='boolean');
+ const automaticCorrect=automatic.filter(i=>i.result?.correct===true).length;
+ const manualPending=work.items.filter(i=>i.answerKind==='manual'&&!i.result).length;
  const spec=item.answerKind==='ordered-table'?parseOrderedTableSpec(item.answerSpec):null;
  const rows=draft.rows??(spec?blankOrderedTable(spec):[]);
- const annotate=item.teacherAnnotation??item.result?.teacherAnnotation;
+ const annotate=item.teacherAnnotation??item.result?.teacherDrawing??item.result?.teacherAnnotation;
+ const sharedOwner=item.stimulusId?work.items.find(i=>i.stimulusId===item.stimulusId&&!i.sharedStatement?.length)??item:item;
+ const hardLate=!work.policy.allowLate&&Date.parse(work.deadlineAt)<=now;
  const patch=(value:Draft)=>{if(training){setTrainingDraft(old=>({...old,[item.itemId]:{...(old[item.itemId]??{}),...value}}));}else if(!locked)update(item.itemId,value);};
+ function expectedAnswer(value:unknown):ReactNode{
+ if(typeof value==='string')return <p>Ответ: {value}</p>;
+ if(!value||typeof value!=='object')return null;
+ const answer=value as {accepted?:unknown;acceptedTables?:unknown};
+ if(Array.isArray(answer.accepted)&&answer.accepted.length&&answer.accepted.every(a=>typeof a==='string'))return <p>Ответ: {answer.accepted.join(' / ')}</p>;
+ if(Array.isArray(answer.acceptedTables)&&answer.acceptedTables.length&&Array.isArray(answer.acceptedTables[0]))return <div><p>Правильная таблица:</p>{(answer.acceptedTables[0] as unknown[]).map((r,i)=>Array.isArray(r)?<p key={i}>{r.filter(c=>typeof c==='string').join(' · ')}</p>:null)}</div>;
+ return null;
+ }
  function answerField():ReactNode{
   if(spec)return <OrderedTableAnswer spec={spec} rows={rows} onChange={rows=>patch({rows})} disabled={locked}/>;
   if(item.answerKind==='choice'&&item.choices?.length)return <fieldset className="native-hw-choices"><legend>Ваш ответ</legend>{item.choices.map((choice,i)=><label key={i}><input data-native-choice type="radio" name={'native-answer-'+item.itemId} checked={draft.answer===choice} value={choice} disabled={locked} onChange={()=>patch({answer:choice})}/><span>{choice}</span></label>)}</fieldset>;
@@ -133,26 +161,27 @@ export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{s
   return <label className="native-hw-label">Ваш ответ<input data-testid="native-homework-answer" value={draft.answer??''} onChange={e=>patch({answer:e.target.value})} readOnly={locked} maxLength={1000} placeholder="Введите ответ" autoComplete="off"/></label>;
  }
  return <section className="tas-student-view native-hw-workspace" data-testid="native-homework-workspace" aria-label="Домашняя работа">
-  <header className="native-hw-header"><button type="button" className="tas-student-secondary native-hw-back" onClick={()=>void back()} disabled={saving||!!action||!!submitOp.current||!!startOp.current}>‹ К заданиям</button><div><h1>{work.title}</h1><p className="tas-student-muted">Срок: {dateLabel(work.deadlineAt)}{training?' · Тренировка':''}</p></div>{Number.isFinite(expires)&&!submitted&&!requiresStart&&<span className="native-hw-timer" aria-label="Оставшееся время">{Math.floor(remaining/3600).toString().padStart(2,'0')}:{Math.floor(remaining%3600/60).toString().padStart(2,'0')}:{(remaining%60).toString().padStart(2,'0')}</span>}</header>
+  <header className="native-hw-header"><button type="button" className="tas-student-secondary native-hw-back" onClick={()=>void back()} disabled={saving||!!action||!!submitOp.current}>‹ К заданиям</button><div><h1>{work.title}</h1><p className="tas-student-muted">Срок: {dateLabel(work.deadlineAt)}{training?' · Тренировка':''}</p></div>{Number.isFinite(expires)&&!submitted&&!requiresStart&&<span className="native-hw-timer" aria-label="Оставшееся время">{Math.floor(remaining/3600).toString().padStart(2,'0')}:{Math.floor(remaining%3600/60).toString().padStart(2,'0')}:{(remaining%60).toString().padStart(2,'0')}</span>}</header>
   <section className="tas-student-panel native-hw-progress"><div className="tas-student-heading"><strong>{done} / {work.items.length} заданий заполнено</strong><span data-testid="native-homework-save-state" role="status" className="tas-student-muted">{submitted?'Сдано':saving?'Сохраняем…':dirty?'Не сохранено':'Черновик сохранён'}</span></div><progress max={work.items.length} value={done} aria-label="Прогресс работы"/></section>
-  {failure&&<section role="alert" className="tas-student-panel native-hw-message"><p>{failure}</p>{retryOp.current||pending.current.size?<button disabled={saving} className="tas-student-secondary" onClick={()=>void flush()}>Повторить сохранение</button>:null}{accepted.current&&<button disabled={refreshing} className="tas-student-secondary" onClick={()=>void refreshSubmitted()}>Обновить результат</button>}</section>}
-  {requiresStart?<section className="tas-student-panel"><h2>Работа на время</h2><p>После запуска будет доступно {work.policy.timerMinutes} мин. Таймер не останавливается при закрытии страницы. Можно сдавать не все задания.</p><button className="tas-student-primary" disabled={!!action} onClick={()=>void start()}>{action==='start'?'Запускаем…':'Начать работу'}</button></section>:<>
-  {submitted&&<section className="tas-student-panel native-hw-message" data-testid="native-homework-result"><strong>Работа сдана</strong><p>{work.policy.reveal==='never'?'Разбор ответов не предусмотрен.':item.result?'Разбор доступен в каждом задании.':'Разбор ещё не доступен.'}</p>{work.policy.allowResubmission&&<p>Повторную официальную сдачу открывает преподаватель.</p>}<button type="button" className="tas-student-secondary" onClick={()=>{setTraining(v=>!v);setTrainingDraft({});}}>{training?'Вернуться к сданной работе':'Потренироваться отдельно'}</button></section>}
-  {lockedReason(work,now)&&!training&&!submitted&&<p role="status" className="tas-student-muted">{lockedReason(work,now)} Сохранённые ответы доступны для сдачи.</p>}
+  {failure&&<section role="alert" className="tas-student-panel native-hw-message"><p>{failure}</p>{retryOp.current||pending.current.size?<button disabled={saving} className="tas-student-secondary" onClick={()=>void flush()}>Повторить сохранение</button>:null}{conflict&&<button type="button" className="tas-student-secondary" disabled={saving||!!action} onClick={()=>void discardConflict()}>Отбросить неподтверждённый черновик и обновить</button>}{accepted.current&&<button disabled={refreshing} className="tas-student-secondary" onClick={()=>void refreshSubmitted()}>Обновить результат</button>}</section>}
+  {requiresStart?<section className="tas-student-panel"><h2>Работа на время</h2><p>После запуска будет доступно {work.policy.timerMinutes} мин. Таймер не останавливается при закрытии страницы. Можно сдавать не все задания.</p><button className="tas-student-primary" disabled={!!action||hardLate} onClick={()=>void start()}>{action==='start'?'Запускаем…':'Начать работу'}</button></section>:<>
+  {submitted&&<section className="tas-student-panel native-hw-message" data-testid="native-homework-result"><strong>Работа сдана</strong>{automatic.length>0&&<p>Первая часть: <strong>{automaticCorrect} из {automatic.length}</strong></p>}{manualPending>0&&<p>Развёрнутые задания, ожидающие проверки: {manualPending}</p>}<p>{work.policy.reveal==='never'?'Разбор ответов не предусмотрен.':item.result?'Разбор доступен в каждом задании.':'Разбор ещё не доступен.'}</p>{work.policy.allowResubmission&&<p>Повторную официальную сдачу открывает преподаватель.</p>}{(training||work.policy.allowResubmission&&work.items.some(i=>!!i.result))&&<button type="button" className="tas-student-secondary" onClick={()=>{setTraining(v=>!v);setTrainingReveal(false);setTrainingDraft({});}}>{training?'Вернуться к сданной работе':'Потренироваться отдельно'}</button>}</section>}
+  {lockedReason(work,now)&&!training&&!submitted&&<p role="status" className="tas-student-muted">{lockedReason(work,now)} {hardLate?'Срок сдачи истёк.':'Сохранённые ответы доступны для сдачи.'}</p>}
   <nav className="native-hw-task-nav" aria-label="Задания">{work.items.map((it,i)=><button type="button" key={it.itemId} data-item-id={it.itemId} aria-current={i===index?'step':undefined} aria-label={'Задание '+it.number+(isAnswered(drafts[it.itemId])?', заполнено':', не заполнено')} data-filled={isAnswered(drafts[it.itemId])?'true':'false'} className="tas-student-secondary" onClick={()=>void go(i)} disabled={!!action}>{it.number}</button>)}</nav>
   <div className="native-hw-grid">
     <article className="tas-student-panel native-hw-task"><h2 ref={heading} tabIndex={-1}>Задание {item.number}</h2><p className="tas-student-muted">{item.topic}{item.subtopic?' · '+item.subtopic:''}</p>{work.prompt&&<p className="tas-student-copy">{work.prompt}</p>}
-      {item.sharedStatement?.length?<section className="native-hw-common"><h3>Общее условие</h3><NativeBlocks blocks={item.sharedStatement} session={session} item={item}/></section>:null}
+      {item.sharedStatement?.length?<section className="native-hw-common"><h3>Общее условие и контекст первого задания</h3><NativeBlocks blocks={item.sharedStatement} session={session} item={sharedOwner}/></section>:null}
       <NativeBlocks blocks={item.statement} session={session} item={item}/>{answerField()}
-      {submitted&&!training&&item.result&&<section className="native-hw-result" data-testid="native-homework-item-result"><h3>{item.result.correct===true?'Верно':item.result.correct===false?'Неверно':'Проверка преподавателем'}</h3>{item.result.feedback&&<p>{item.result.feedback}</p>}{item.result.solution&&(Array.isArray(item.result.solution)?<NativeBlocks blocks={item.result.solution} session={session} item={item}/>:<p className="tas-student-copy">{item.result.solution}</p>)}</section>}
+      {training&&item.result&&<button type="button" className="tas-student-secondary" onClick={()=>setTrainingReveal(v=>!v)}>{trainingReveal?'Скрыть разбор':'Показать разбор для самопроверки'}</button>}
+      {submitted&&item.result&&(!training||trainingReveal)&&<section className="native-hw-result" data-testid="native-homework-item-result"><h3>{training?'Разбор исходной сдачи':item.result.correct===true?'Верно':item.result.correct===false?'Неверно':'Проверка преподавателем'}</h3>{item.result.feedback&&<p>{item.result.feedback}</p>}{expectedAnswer(item.result.answer)}{item.result.solution&&(Array.isArray(item.result.solution)?<NativeBlocks blocks={item.result.solution} session={session} item={item}/>:<p className="tas-student-copy">{item.result.solution}</p>)}</section>}
     </article>
     <div data-testid="native-homework-board" className="native-hw-board" key={item.itemId}>
-      <StudioDrawingPractice config={{label:'Поле для решения',prompt:'Пишите, чертите и решайте здесь.',grid:true}} disabled={locked} control={{kind:'local',own:localInk(draft.drawing),commit:ink=>patch({drawing:serverInk(ink)})}} statusLabel={training?'Тренировка не изменяет сданную работу.':submitted?'Решение зафиксировано при сдаче.':'Записи сохраняются вместе с черновиком задания.'}/>
-      {submitted&&!training&&annotate&&<StudioDrawingPractice config={{label:'Пометки преподавателя',prompt:'Ваше исходное решение не изменено.',grid:true}} disabled control={{kind:'local',own:localInk(annotate),commit:()=>{}}} statusLabel="Пометки преподавателя. Только просмотр."/>}
+      <NativeDrawingBoard value={draft.drawing} onChange={drawing=>patch({drawing})} disabled={locked} label="Поле для решения" statusLabel={training?'Тренировка не изменяет сданную работу.':submitted?'Решение зафиксировано при сдаче.':'Записи сохраняются вместе с черновиком задания.'}/>
+      {submitted&&!training&&annotate&&<NativeDrawingBoard value={annotate} onChange={()=>{}} disabled label="Пометки преподавателя" statusLabel="Ваше исходное решение не изменено."/>}
     </div>
   </div>
   {!training&&work.items.some(i=>i.answerKind==='manual')&&<section className="tas-student-panel"><h3>Фото решения (необязательно)</h3><p className="tas-student-muted">Можно приложить одно фото развёрнутого решения ко всей работе.</p><HomeworkAttachmentPicker session={session} id={assignmentId} submitted={submitted} locked={locked}/></section>}
-  <footer className="native-hw-footer"><div className="tas-student-actions"><button type="button" className="tas-student-secondary" disabled={index===0||!!action} onClick={()=>void go(index-1)}>‹ Предыдущее</button><button type="button" className="tas-student-secondary" data-testid="native-homework-next" disabled={index===work.items.length-1||!!action} onClick={()=>void go(index+1)}>Следующее ›</button></div>{!submitted&&!training&&<div className="native-hw-submit"><p className="tas-student-muted">{work.items.length-done>0?'Не заполнено: '+(work.items.length-done)+'. Можно отправить работу частично.':'Все задания заполнены.'}</p><button type="button" data-testid="native-homework-submit" className="tas-student-primary" disabled={!!action||saving||refreshing||attachmentBlocksSubmit(attachmentView)} onClick={()=>void submit()}>{action==='submit'?'Отправляем…':accepted.current?'Обновить результат':submitOp.current?'Повторить отправку':'Сдать работу'}</button></div>}</footer>
+  <footer className="native-hw-footer"><div className="tas-student-actions"><button type="button" className="tas-student-secondary" disabled={index===0||!!action} onClick={()=>void go(index-1)}>‹ Предыдущее</button><button type="button" className="tas-student-secondary" data-testid="native-homework-next" disabled={index===work.items.length-1||!!action} onClick={()=>void go(index+1)}>Следующее ›</button></div>{!submitted&&!training&&<div className="native-hw-submit"><p className="tas-student-muted">{work.items.length-done>0?'Не заполнено: '+(work.items.length-done)+'. Можно отправить работу частично.':'Все задания заполнены.'}</p><button type="button" data-testid="native-homework-submit" className="tas-student-primary" disabled={!!action||saving||refreshing||attachmentBlocksSubmit(attachmentView)||(hardLate&&!submitOp.current)} onClick={()=>void submit()}>{action==='submit'?'Отправляем…':accepted.current?'Обновить результат':submitOp.current?'Повторить отправку':'Сдать работу'}</button></div>}</footer>
   </>}
  </section>;
 }

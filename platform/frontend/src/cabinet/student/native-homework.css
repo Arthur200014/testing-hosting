@@ -41,3 +41,8 @@
 @media(max-width:1050px){.native-hw-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:540px){.native-hw-header{gap:10px}.native-hw-header>div{flex:1 1 100%;order:2}.native-hw-task-nav{gap:6px}.native-hw-task-nav button{min-width:44px}.native-hw-footer>*{flex:1 1 100%}.native-hw-board svg[tabindex]{min-height:210px}.native-hw-statement{font-size:1.1rem}}
 @media(prefers-reduced-motion:reduce){.native-hw-workspace button:not(:disabled){transition:none}.native-hw-workspace button:not(:disabled):active{transform:none}}
+
+.native-hw-sheets{display:grid;gap:8px;min-width:0}
+.native-hw-sheet-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.native-hw-sheet-toolbar>div{display:flex;gap:6px;flex-wrap:wrap}
+.native-hw-sheet-toolbar button{min-width:44px;padding:8px 12px}

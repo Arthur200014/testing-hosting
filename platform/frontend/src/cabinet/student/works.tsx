@@ -6,7 +6,7 @@ import {attachmentMessage} from '../shared/homework/attachments';
 import {DataNumber} from '../shared/data-motion';
 import {noticeReadState} from '../shared/ReadState';
 import {IconButton} from '../shared/Button';
-import {useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type FormEvent,type ReactNode} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,lazy,Suspense,type FormEvent,type ReactNode} from 'react';
 import type {StudentSessionAdapter,StudentAssignment,StudentWorks,StudentWork} from './contracts';
 import {dateLabel,statusOf,errorText} from './contracts';
 import {getStudentSubmissionController} from './writer';
@@ -15,7 +15,9 @@ import {studentWorksModel} from '../../../../student-cabinet-view.mjs';
 // @ts-expect-error Presentation-only shared deadline module is plain JavaScript.
 import {nativeHomeworkDeadlineStatus} from '../../../../homework-deadline.mjs';
 import './student.css';
-import {NativeHomeworkCard,NativeHomeworkWorkspace} from './native-homework';
+const loadNativeHomework=()=>import('./native-homework');
+const NativeHomeworkCard=lazy(()=>loadNativeHomework().then(m=>({default:m.NativeHomeworkCard})));
+const NativeHomeworkWorkspace=lazy(()=>loadNativeHomework().then(m=>({default:m.NativeHomeworkWorkspace})));
 import {StudentNextLesson,StudentProgress,studentProgressHeading} from './learning';
 // Color reinforces the real deadline state but never replaces the visible label.
 const workTone=(status:string)=>status.startsWith('Просрочено')||status==='Сдано с опозданием'?'late':status==='Сдано вовремя'||status==='Ответ отправлен'?'ok':status==='Ожидает сдачи'?'wait':'neutral';
@@ -92,12 +94,12 @@ function StudentWorksContent({session,refreshVersion,version,accountId,workspace
  const learningScope={session,version,accountId,workspaceId,refreshVersion:refreshVersion+learningRefresh};
  const card=(row:StudentWork)=>{
   const prior=writer.get(row.id),source=items?.find(a=>a.id===row.id);
-  if(source?.structured)return <NativeHomeworkCard key={row.id} session={session} row={row} assignment={source} onOpen={()=>setNativeId(row.id)}/>;
+  if(source?.structured)return <Suspense key={row.id} fallback={<StudentPanel role="status">Загружаем задание…</StudentPanel>}><NativeHomeworkCard session={session} row={row} assignment={source} onOpen={()=>setNativeId(row.id)}/></Suspense>;
   return <WorkCard key={row.id} session={session} row={row} draft={prior?.answer??drafts[row.id]??''} retryIds={prior?prior.attachmentIds??[]:undefined} onDraft={value=>setDrafts(old=>({...old,[row.id]:value}))}
    state={acceptedIds.has(row.id)?{kind:'refresh',locked:true,message:'Ответ отправлен. Список заданий ещё не обновлён.'}:prior&&!prior.accepted?{kind:prior.sending?'sending':'error',locked:true,message:prior.sending?'Отправляем ответ…':'Повторите отправку с тем же ответом и вложением.'}:states[row.id]||{kind:'idle'}}
    refreshBusy={busy} onSubmit={ids=>void submit(row,ids)}/>;
  };
- if(nativeId)return <NativeHomeworkWorkspace key={nativeId} session={session} assignmentId={nativeId} onDirty={markNativeDirty} onBack={()=>{nativeDirty.current=false;setNativeId(null);void refresh();}}/>;
+ if(nativeId)return <Suspense fallback={<StudentPanel role="status">Открываем работу…</StudentPanel>}><NativeHomeworkWorkspace key={nativeId} session={session} assignmentId={nativeId} onDirty={markNativeDirty} onBack={()=>{nativeDirty.current=false;setNativeId(null);void refresh();}}/></Suspense>;
  return <section className="tas-student-view tas-student-today" aria-label="Учёба"><header className="tas-student-heading"><div><ChapterTitle icon="learningPath" tone="lesson">Сегодня</ChapterTitle><p className="tas-student-muted">{new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,weekday:'long',day:'numeric',month:'long'}).format(new Date())}</p></div><div className="tas-student-actions"><button type="button" className="tas-student-secondary" onClick={()=>{const target=document.getElementById(studentProgressHeading);target?.scrollIntoView({block:'start'});target?.focus({preventScroll:true});}}>К моему прогрессу</button><IconButton icon="refresh" label={busy?'Обновляем…':'Обновить'} className="tas-student-secondary" onClick={()=>{setLearningRefresh(n=>n+1);void refresh();}} disabled={busy}/></div></header>
   <StudentNextLesson {...learningScope}/>
   {notice&&<p role="status" className="tas-student-notice" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}{error&&<StudentRetry message={error} onRetry={()=>void refresh()} busy={busy}/>}
