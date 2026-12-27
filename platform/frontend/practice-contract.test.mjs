@@ -10,7 +10,7 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -140,4 +140,33 @@ test('source skill TeX supports semantic commands and rejects non-equivalent dec
   String.raw`\textcolor{red}{\href{https://evil.test}{click}}`,
   String.raw`\begin{array}{l}\begin{cases}x=1\end{array}\end{cases}`
  ])assert.equal(parsePracticeMath(expr),null,expr);
+});
+
+// Source-converted skills can contain hundreds of structured math/text blocks.
+test('skill theory accepts valid long imported sections, still rejects oversized or invalid blocks',async()=>{
+ const base={id,title:'Long original lesson',exam:'ЕГЭ',subject:'Математика',category:'Алгебра',taskCount:0,tasks:[]};
+ const blocks=Array.from({length:304},(_,i)=>i%2?{type:'math',latex:'x^2+1'}:{type:'text',text:'Proof step'});
+ let fixture={...base,theory:blocks};const api=createPracticeApi({request:async()=>fixture,readAsset:async()=>{throw Error('not needed')}});
+ assert.equal((await api.skill(id,new AbortController().signal)).theory.length,304);
+ fixture={...base,theory:Array.from({length:1024},()=>({type:'text',text:'step'}))};assert.equal((await api.skill(id,new AbortController().signal)).theory.length,1024);
+ fixture={...base,theory:Array.from({length:1025},()=>({type:'text',text:'step'}))};await assert.rejects(api.skill(id,new AbortController().signal));
+ fixture={...base,theory:[{type:'html',text:'unsafe'}]};await assert.rejects(api.skill(id,new AbortController().signal));
+});
+
+test('constructor groups alternative source-bank topics under one canonical exam number',()=>{
+ const track={exam:'ЕГЭ (профильный уровень)',subject:'Математика'};
+ const topic=(number,topic,subtopic,count)=>({...track,number,topic,subtopic,count});
+ const rows=[topic(1,'Простая планиметрия',null,2),topic(1,'Планиметрия','Углы фигуры',18),topic(7,'Логарифмы',null,12),topic(7,'Вычисления и преобразования','Логарифмы',45),topic(7,'Тригонометрия',null,8),topic(19,'Свойства чисел',null,9),topic(19,'Числа и их свойства','Последовательности',5),{...topic(1,'Чужой номер',null,99),exam:'ОГЭ'},topic(9,'Пустая',null,0)];
+ const grouped=groupPracticeNumbers(track,rows);
+ assert.deepEqual(grouped.map(g=>[g.number,g.label,g.total]),[[1,'Планиметрия',20],[7,'Вычисления и преобразования',65],[19,'Числа и их свойства',14]]);
+ assert.deepEqual(grouped[1].groups.map(g=>[g.topic,g.total]),[['Вычисления и преобразования',45],['Логарифмы',12],['Тригонометрия',8]]);
+ assert.equal(grouped[1].groups[0].parts[0],rows[3]); // exact server selection keys retained
+ assert.deepEqual(practicePresetPlan(track,rows).available,[{number:1,count:1},{number:7,count:1},{number:19,count:1}]);
+});
+test('OGE numbered practical groups and unfamiliar tracks use stable labels without merging distinct source selectors',()=>{
+ const track={exam:'ОГЭ',subject:'Математика'};
+ const rows=[{...track,number:2,topic:'Тарифы',subtopic:'Схема 001',count:3},{...track,number:2,topic:'Практико-ориентированные задачи',subtopic:'Дачный участок',count:5}];
+ assert.deepEqual(groupPracticeNumbers(track,rows).map(g=>[g.number,g.label,g.total]),[[2,'Практико-ориентированные задачи',8]]);
+ const unknown={exam:'Неизвестный',subject:'Тесты'};
+ assert.equal(groupPracticeNumbers(unknown,[{...unknown,number:1,topic:'Б',subtopic:null,count:2},{...unknown,number:1,topic:'А',subtopic:null,count:2}])[0].label,'А');
 });

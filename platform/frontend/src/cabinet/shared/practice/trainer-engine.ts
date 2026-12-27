@@ -5,7 +5,7 @@ export const TRAINERS=[
  {id:'trig',title:'Отбор тригонометрических корней',hint:'Выбираем все корни на отрезке'},
  {id:'vectors',title:'Векторы',hint:'Координаты и скалярное произведение'},
  {id:'triangle',title:'Элементы треугольника',hint:'Катеты, гипотенуза и теорема Пифагора'},
- {id:'sections',title:'Сечения многогранников',hint:'Вершины сечения куба'},
+ {id:'sections',title:'Сечения многогранников',hint:'Вершины сечения разных многогранников'},
  {id:'mental',title:'Устный счёт',hint:'Проценты, умножение и сложение'}
 ] as const;
 export type TrainerId=typeof TRAINERS[number]['id'];
@@ -13,9 +13,14 @@ export type Choice={id:string;label:string;latex?:string};
 export type Vertex='A'|'B'|'C'|'D'|'A1'|'B1'|'C1'|'D1';
 export const VERTICES:readonly Vertex[]=['A','B','C','D','A1','B1','C1','D1'];
 export const vertexLabel=(v:Vertex)=>v.endsWith('1')?v[0]+'₁':v;
-export type SectionPoint={id:string;label:string;xyz:[number,number,number];edge?:string};
-export type Figure={kind:'triangle';ab:string;ac:string;bc:string}|{kind:'cube';given:Vertex[];cut:Vertex[]}|{kind:'cutCube';points:SectionPoint[];given:string[];cut:string[];normal:[number,number,number];offset:number};
-export type TrainerQuestion={instruction:string;latex?:string;mode:'integer'|'one'|'many';choices?:Choice[];answer:number|string[];explanation:string;figure?:Figure};
+export type SolidId='cube'|'cuboid'|'prism'|'tetra'|'pyramid';
+export type SectionDifficulty='easy'|'normal'|'hard';
+export type Point3=[number,number,number];
+export type SectionPoint={id:string;label:string;xyz:Point3;edge?:string;edgeIds?:[string,string];ratio?:string};
+export type SolidFigure={kind:'cutPoly';solid:SolidId;solidName:string;difficulty:SectionDifficulty;vertices:SectionPoint[];edges:[string,string][];faces:string[][];points:SectionPoint[];given:string[];cut:string[];normal:Point3;offset:number;relation:{kind:'through'}|{kind:'parallel-line'|'parallel-face'|'perpendicular-line';ids:string[]}};
+export type Figure=SolidFigure|{kind:'triangle';ab:string;ac:string;bc:string}|{kind:'cube';given:Vertex[];cut:Vertex[]}|{kind:'cutCube';points:SectionPoint[];given:string[];cut:string[];normal:[number,number,number];offset:number};
+export type RationalInput={coefficient:1|-1;numerator:number;denominator:number|null;domain:'positive'|'positive-except'};
+export type TrainerQuestion={rationalInput?:RationalInput;intervalGuide?:{critical:{id:string;label:string;pole:boolean}[];candidates:{id:string;label:string}[];intervals:{id:string;label:string;sign:1|-1}[]};circle?:{left:number;right:number;leftClosed:boolean;rightClosed:boolean};instruction:string;latex?:string;mode:'integer'|'one'|'many';choices?:Choice[];answer:number|string[];explanation:string;figure?:Figure};
 const mod=(n:number,b:number)=>((n%b)+b)%b;
 function random(seed:number){let s=(seed>>>0)||0x9e3779b9;return (a:number,b:number)=>{s^=s<<13;s^=s>>>17;s^=s<<5;return a+(s>>>0)%(b-a+1)}}
 const ln=(b:string|number,x:number)=>'\\log_{'+b+'}'+x;
@@ -41,5 +46,5 @@ export function makeQuestion(id:TrainerId,seed:number):TrainerQuestion{
   case 'mental':{const t=r(0,3),a=r(11,29),b=r(3,9);if(t===0)return {instruction:'Посчитайте устно.',latex:a+'\\cdot'+b,mode:'integer',answer:a*b,explanation:'Разбейте '+a+' на '+(Math.floor(a/10)*10)+' и '+(a%10)+', умножьте части и сложите. Ответ: '+(a*b)+'.'};if(t===1){const x=r(4,45)*4;return {instruction:'Найдите 25% от числа.',latex:'25\\%\\text{ от }'+x,mode:'integer',answer:x/4,explanation:'25% — четверть числа. '+x+' : 4 = '+(x/4)+'.'};}if(t===2){const n=r(25,99),m=r(25,99);return {instruction:'Посчитайте устно.',latex:n+'+'+m,mode:'integer',answer:n+m,explanation:'Сложим десятки и единицы. Ответ: '+(n+m)+'.'};}const x=r(2,20)*10;return {instruction:'Найдите 15% от числа.',latex:'15\\%\\text{ от }'+x,mode:'integer',answer:x*15/100,explanation:'10% = '+(x/10)+'; 5% = '+(x/20)+'; сумма равна '+(x*15/100)+'.'};}
  }
 }
-export function checkQuestion(q:TrainerQuestion,integer:string,selected:readonly string[]){if(typeof q.answer==='number'){const v=integer.trim().replace(/−/g,'-').replace(',','.');return /^[+-]?\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)===q.answer}const s=new Set(selected);return s.size===selected.length&&s.size===q.answer.length&&q.answer.every(a=>s.has(a))}
-export function answerLabel(q:TrainerQuestion){return typeof q.answer==='number'?String(q.answer).replace('.',','):q.answer.map(id=>q.choices?.find(c=>c.id===id)?.label??id).join('; ')}
+export function checkQuestion(q:TrainerQuestion,integer:string,selected:readonly string[]){if(q.rationalInput){try{const v=JSON.parse(integer);return v&&v.coefficient===q.rationalInput.coefficient&&v.numerator===q.rationalInput.numerator&&v.denominator===q.rationalInput.denominator&&v.domain===q.rationalInput.domain}catch{return false}}if(typeof q.answer==='number'){const v=integer.trim().replace(/−/g,'-').replace(',','.');return /^[+-]?\d+(?:\.\d+)?$/.test(v)&&Number.isFinite(Number(v))&&Number(v)===q.answer}const s=new Set(selected);return s.size===selected.length&&s.size===q.answer.length&&q.answer.every(a=>s.has(a))}
+export function answerLabel(q:TrainerQuestion){if(q.rationalInput){const p=q.rationalInput,lin=(x:number)=>'(x−'+x+')';return (p.coefficient<0?'−':'')+lin(p.numerator)+(p.denominator===null?'':' / '+lin(p.denominator))+'; x > 0'+(p.denominator===null?'':', x ≠ '+p.denominator)}return typeof q.answer==='number'?String(q.answer).replace('.',','):q.answer.map(id=>q.choices?.find(c=>c.id===id)?.label??id).join('; ')}

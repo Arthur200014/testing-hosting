@@ -33,3 +33,4 @@ import './mental-trainers.test.mjs';
 import './topic-trainers.test.mjs';
 import './algebra-trainers.test.mjs';
 import './geometry-trainers.test.mjs';
+import './solid-trainers.test.mjs';
