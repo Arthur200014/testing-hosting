@@ -418,9 +418,14 @@ try{
  await call(teacher+'/'+id+'/work',legacyStaff,undefined,denied);
  assert.equal((await call(teacher,legacyStaff)).some(x=>x.id===id),false,'legacy unrelated staff must not receive new structured work');
  const feedbackPath='teacher/students/'+alice.membershipId+'/feedback';
+ await call('teacher/lessons',north.token,{requestId:randomUUID(),title:'QA lesson for report',lessonAt:new Date(Date.now()-60000).toISOString(),individualClassId:alice.individual.id,participants:[{membershipId:alice.membershipId,durationMinutes:60,attendanceStatus:'Unknown'}]},201);
  const feedback=await call(feedbackPath,north.token);assert.ok(feedback.current.generatedAt);
+ assert.equal(feedback.current.data.nativeAssignments.find(x=>x.id===id)?.scorePercent,100);
+ const report=await call(feedbackPath,north.token,{requestId:randomUUID(),expectedRevision:0,generatedAt:feedback.current.generatedAt,title:'QA owner report',body:'QA structured grade 100%'},201);
+ assert.equal(report.snapshot.data.nativeAssignments.find(x=>x.id===id)?.scorePercent,100);
  await call(feedbackPath,legacyStaff,undefined,denied);
- await call(feedbackPath,legacyStaff,{requestId:randomUUID(),expectedRevision:0,generatedAt:feedback.current.generatedAt,title:'QA denied',body:'QA denied'},denied);
+ await call(feedbackPath,legacyStaff,{requestId:randomUUID(),expectedRevision:report.revision,generatedAt:report.snapshot.generatedAt,title:'QA unauthorized overwrite',body:'QA denied'},denied);
+ assert.equal((await call(feedbackPath,north.token)).draft.body,report.body,'unauthorized feedback update must preserve owner snapshot');
  const historyPath='teacher/students/'+alice.membershipId+'/homework';
  const historical=await call(historyPath,legacyStaff,undefined,[200,403,404]);assert.equal((historical?.items??[]).some(x=>x.id===id),false);
  const legacyBefore=await tWork(id);
