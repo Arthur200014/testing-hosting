@@ -51,8 +51,15 @@ function ImageBlock({api,owner,block}:{api:PracticeApi;owner:AssetOwner;block:Ex
  return <ReadView state={read}>{blob=><BlobImage blob={blob} alt={block.alt||'Рисунок к материалу'}/>}</ReadView>
 }
 function BlobImage({blob,alt}:{blob:Blob;alt:string}){const [url,setUrl]=useState('');useEffect(()=>{const src=URL.createObjectURL(blob);setUrl(src);return()=>URL.revokeObjectURL(src)},[blob]);return url?<img src={url} alt={alt} style={{display:'block',maxWidth:'100%',maxHeight:420,objectFit:'contain',margin:'12px auto',borderRadius:8}}/>:null;}
+function AttachmentBlock({api,owner,block}:{api:PracticeApi;owner:AssetOwner;block:Extract<Block,{type:'attachment'}>}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');const active=useRef<AbortController|null>(null),objectUrl=useRef('');
+ const dispose=()=>{if(objectUrl.current){URL.revokeObjectURL(objectUrl.current);objectUrl.current='';}};
+ const key=JSON.stringify({...owner,assetId:block.assetId});useEffect(()=>()=>{active.current?.abort();dispose();},[key]);
+ async function download(){if(active.current)return;dispose();const c=new AbortController();active.current=c;setBusy(true);setError('');try{const blob=await api.asset({...owner,assetId:block.assetId,attachment:true},c.signal);if(c.signal.aborted)return;if(blob.type!=='text/plain'||blob.size<1||blob.size>1024*1024)throw Error('Файл недоступен.');const next=URL.createObjectURL(blob);objectUrl.current=next;const link=document.createElement('a');link.href=next;link.download=block.alt;document.body.append(link);link.click();link.remove();setTimeout(()=>{if(objectUrl.current===next)dispose();},1000);}catch{if(!c.signal.aborted)setError('Не удалось скачать файл. Повторите попытку.');}finally{if(active.current===c){active.current=null;if(!c.signal.aborted)setBusy(false);}}}
+ return <div style={{...row,margin:'12px 0'}}><Btn disabled={busy} onClick={()=>void download()}>{busy?'Загружаем…':'Скачать '+block.alt}</Btn>{error&&<span role="alert" style={quiet}>{error}</span>}</div>;
+}
 function Blocks({blocks,api,owner}:{blocks:Block[];api:PracticeApi;owner:AssetOwner}){
- return <div style={{fontSize:'1.04rem',lineHeight:1.68,overflowWrap:'anywhere',minWidth:0}}>{blocks.map((b,i)=>b.type==='text'?<span key={i} style={{whiteSpace:'pre-wrap'}}>{b.text}</span>:b.type==='math'?<span key={i} style={{display:b.display?'block':'inline-block',maxWidth:'100%',overflowX:'auto',verticalAlign:'middle'}}><PracticeMath latex={b.latex} display={b.display}/></span>:<ImageBlock key={i} api={api} owner={owner} block={b}/>)}</div>
+ return <div style={{fontSize:'1.04rem',lineHeight:1.68,overflowWrap:'anywhere',minWidth:0}}>{blocks.map((b,i)=>b.type==='text'?<span key={i} style={{whiteSpace:'pre-wrap'}}>{b.text}</span>:b.type==='math'?<span key={i} style={{display:b.display?'block':'inline-block',maxWidth:'100%',overflowX:'auto',verticalAlign:'middle'}}><PracticeMath latex={b.latex} display={b.display}/></span>:b.type==='attachment'?<AttachmentBlock key={i} api={api} owner={owner} block={b}/>:<ImageBlock key={i} api={api} owner={owner} block={b}/>)}</div>
 }
 function Revealed({api,task,mode}:{api:PracticeApi;task:Task;mode:'answer'|'solution'}){
  const state=useRead(task.id+'/'+task.revision,s=>api.solution(task,s));
