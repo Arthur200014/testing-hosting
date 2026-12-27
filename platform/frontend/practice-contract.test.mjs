@@ -201,3 +201,15 @@ test('verified legacy mathematical symbols and exact glued source tokens render 
  assert.ok(parsePracticeMath(String.raw`a\longleftrightarrow b`));
  for(const latex of [String.raw`\quadfoo`,String.raw`\cdotjavascript`,String.raw`\href{https://evil.test}{click}`,String.raw`\nuTest`])assert.equal(parsePracticeMath(latex),null);
 });
+
+// Supplementary exercise pins are separate from immutable source skill tasks.
+test('skill practice pins are validated, separated from source exercises and backward compatible',async()=>{
+ const base={id,title:'Skill',exam:'ЕГЭ',subject:'Математика',category:'Алгебра',taskCount:0,tasks:[],theory:[]};
+ const supplementary={id:'aabbccdd-1111-2222-3333-444455556667',revision:4};
+ let fixture=base;const api=createPracticeApi({request:async()=>fixture,readAsset:async()=>{throw Error('not needed')}});
+ const signal=new AbortController().signal;
+ assert.deepEqual((await api.skill(id,signal)).practiceTasks,[]);
+ fixture={...base,practiceTasks:[supplementary]};const result=await api.skill(id,signal);assert.deepEqual(result.practiceTasks,[supplementary]);assert.deepEqual(result.tasks,[]);assert.equal(result.taskCount,0);
+ for(const invalid of [[supplementary,supplementary],[{...supplementary,revision:0}],[{...supplementary,id:'https://external.test'}],null,Array(11).fill(supplementary)]){fixture={...base,practiceTasks:invalid};await assert.rejects(api.skill(id,signal));}
+ fixture={...base,taskCount:1,tasks:[{id,revision}],practiceTasks:[supplementary]};assert.deepEqual((await api.skill(id,signal)).tasks,[{id,revision}]);
+});

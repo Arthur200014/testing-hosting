@@ -154,3 +154,6 @@ and exact digest checks are unchanged.
 The standard profile mathematics constructor retains 19 positions. The separately identified
 Ященко 2027 study collection has 20 positions and must not be mixed into the standard
 numbering; its full preset is a collection practice variant, not an official exam.
+
+### TAS-authored skill practice bundles
+Owner import may add a variant using provider tas-original, exact sourceId and collectionId equal to tas-skill-practice: followed by SHA-256 of UTF-8 skillRef.provider + newline + skillRef.sourceId, and collectionTitle Практика TAS по навыку. Explicit skillRef identifies an existing same-workspace, same-primary-track skill; taskRefs provides 1–10 distinct qualified tasks. This is separate authored practice, not the original skill's exercises. No sourceUrl, bankId, year, difficulty or minutes; immutable pins and one bundle per skill. Reserved source/collection prefix cannot be used with any other representation. General variant lists and catalog collections exclude this prefix; authorized detail by exact ID remains supported. Skill detail adds separate practiceTasks, which does not replace original skill tasks or mutate the source skill.

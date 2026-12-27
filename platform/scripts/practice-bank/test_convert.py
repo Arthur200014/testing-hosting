@@ -291,6 +291,25 @@ class ConverterTests(unittest.TestCase):
         legacy["subject"]="Физика"
         self.assertEqual(self.cf(data(legacy))["counts"]["acceptedVariants"],0)
 
+    def test_skill_practice_reserved_bundle(self):
+        sr={"provider":"bank-zadach","sourceId":"skill:one"}
+        sid="tas-skill-practice:"+hashlib.sha256(b"bank-zadach\nskill:one").hexdigest()
+        v={"sourceId":sid,"collectionId":sid,"collectionTitle":"Практика TAS по навыку",
+           "title":"Практика TAS","exam":"ЕГЭ","subject":"Математика",
+           "skillRef":sr,"taskRefs":[{"provider":"synthetic-provider","sourceId":"example:alpha"}]}
+        def data(x,provider="tas-original"):
+            d=fixture([]);d["source"]["provider"]=provider;d["variants"]=[x];return d
+        self.assertEqual(self.cf(data(v))["variants"][0]["skillRef"],sr)
+        for bad in [dict(v,sourceId="tas-skill-practice:"+"a"*64),dict(v,collectionId="ordinary"),
+                    dict(v,sourceUrl="https://example.invalid"),dict(v,bankId="fake"),dict(v,minutes=1),
+                    dict(v,skillRef={"provider":"bank-zadach","sourceId":"other"}),
+                    dict(v,taskRefs=[{"provider":"a","sourceId":f"t:{i}"} for i in range(11)]),
+                    dict(v,sourceId="ordinary",collectionId="ordinary")]:
+            self.assertEqual(self.cf(data(bad))["counts"]["acceptedVariants"],0)
+        self.assertEqual(self.cf(data(v,"bank-zadach"))["counts"]["acceptedVariants"],0)
+        missing=dict(v);missing.pop("skillRef")
+        self.assertEqual(self.cf(data(missing))["counts"]["acceptedVariants"],0)
+
     def test_variant_and_skill_reference_integrity(self):
         data=fixture()
         data["variants"]=[{"sourceId":"syn-var","sourceUrl":"https://example.invalid/variant/1","title":"Тест",

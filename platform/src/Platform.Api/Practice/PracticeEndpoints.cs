@@ -25,6 +25,7 @@ internal sealed record PracticeTrack(string Exam, string Subject);
 internal sealed record PracticeBank(string Id, string Title);
 internal sealed record PracticeTopic(string Exam, string Subject, int Number, string Topic, string Subtopic, int Count);
 internal sealed record PracticeVariantCollection(string Exam,string Subject,string? BankId,string Title,int Count,string? CollectionId);
+internal sealed record PracticeSkillIdentity(string Provider,string SourceId);
 internal sealed record PracticeSkillCategory(string Exam,string Subject,string Category,int Count);
 internal sealed record PracticeTaskRow(Guid Id, int Revision, string SourceId, string? SourceUrl,
     string Exam, string Subject, int Number, string Topic, string Subtopic, string? FamilyId, string? Difficulty,
@@ -48,7 +49,7 @@ internal sealed record PracticeStimulusGroup(string Provider,string StimulusId);
 internal sealed record PracticeSkillRow(Guid Id,string Title,string Exam,string Subject,string Category,int TaskCount,string TheoryJson,int Total,string? SourceUrl=null,string? TrainerRef=null)
 {
     internal object View() => new {Id,Title,Exam,Subject,Category,TaskCount};
-    internal object Detail(IReadOnlyList<PracticeTaskPin> tasks) => new {Id,Title,Exam,Subject,Category,TaskCount,theory=PracticeEndpoints.Json(TheoryJson),tasks,SourceUrl,TrainerRef};
+    internal object Detail(IReadOnlyList<PracticeTaskPin> tasks,IReadOnlyList<PracticeTaskPin> practiceTasks) => new {Id,Title,Exam,Subject,Category,TaskCount,theory=PracticeEndpoints.Json(TheoryJson),tasks,SourceUrl,TrainerRef,practiceTasks};
 }
 internal sealed record PracticeVariantSelection(int Number,string? Topic,string? Subtopic,int Count);
 internal sealed record PracticeVariantInput(Guid Id,string? Title,string? Exam,string? Subject,PracticeVariantSelection?[]? Selections,
@@ -157,7 +158,7 @@ internal static class PracticeEndpoints
         var variantCollections=await db.Database.SqlQuery<PracticeVariantCollection>($"""
             SELECT v.exam AS "Exam",v.subject AS "Subject",v.bank_id AS "BankId",COALESCE(v.collection_title,b.title,'Без банка') AS "Title",count(*)::int AS "Count",v.collection_id AS "CollectionId"
             FROM platform."PracticeVariants" v LEFT JOIN platform."PracticeBanks" b ON (b.workspace_id,b.bank_id)=(v.workspace_id,v.bank_id)
-            WHERE v.workspace_id={a.Workspace} AND v.owner_role IS NULL GROUP BY v.exam,v.subject,v.bank_id,b.title,v.collection_id,v.collection_title ORDER BY v.exam,v.subject,b.title,v.collection_title
+            WHERE v.workspace_id={a.Workspace} AND v.owner_role IS NULL AND NOT starts_with(COALESCE(v.source_id,''),{PracticeImport.SkillPracticePrefix}) AND NOT starts_with(COALESCE(v.collection_id,''),{PracticeImport.SkillPracticePrefix}) GROUP BY v.exam,v.subject,v.bank_id,b.title,v.collection_id,v.collection_title ORDER BY v.exam,v.subject,b.title,v.collection_title
             """).ToListAsync(ct);
         var skillCategories=await db.Database.SqlQuery<PracticeSkillCategory>($"""
             SELECT exam AS "Exam",subject AS "Subject",category AS "Category",count(*)::int AS "Count"
@@ -338,14 +339,14 @@ internal static class PracticeEndpoints
                 v.year AS "Year",v.difficulty AS "Difficulty",v.minutes AS "Minutes",
                 (SELECT count(*)::int FROM platform."PracticeVariantTasks" t WHERE (t.workspace_id,t.variant_id)=(v.workspace_id,v.id)) AS "TaskCount",
                 (v.owner_role IS NOT NULL) AS "Personal",v.request_digest AS "RequestDigest",(count(*) OVER())::int AS "Total",v.collection_id AS "CollectionId",v.collection_title AS "CollectionTitle",v.source_url AS "SourceUrl"
-            FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND
+            FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND NOT starts_with(COALESCE(v.source_id,''),{PracticeImport.SkillPracticePrefix}) AND NOT starts_with(COALESCE(v.collection_id,''),{PracticeImport.SkillPracticePrefix}) AND
                 (v.owner_role IS NULL OR (v.owner_role={a.Role} AND v.owner_membership_id={a.Membership})) AND
                 ({e}='' OR v.exam={e}) AND ({s}='' OR v.subject={s}) AND ({b}='' OR v.bank_id={b}) AND
                 ({d}='' OR v.difficulty={d}) AND ({c}='' OR v.collection_id={c}) AND ({q}='' OR strpos(lower(v.title),lower({q}))>0)
             ORDER BY v.created_at DESC,v.id LIMIT {l} OFFSET {o}
             """).ToListAsync(ct);
         var total=rows.FirstOrDefault()?.Total??(o==0?0:await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND
+            SELECT count(*)::int AS "Value" FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND NOT starts_with(COALESCE(v.source_id,''),{PracticeImport.SkillPracticePrefix}) AND NOT starts_with(COALESCE(v.collection_id,''),{PracticeImport.SkillPracticePrefix}) AND
               (v.owner_role IS NULL OR (v.owner_role={a.Role} AND v.owner_membership_id={a.Membership})) AND
               ({e}='' OR v.exam={e}) AND ({s}='' OR v.subject={s}) AND ({b}='' OR v.bank_id={b}) AND
               ({d}='' OR v.difficulty={d}) AND ({c}='' OR v.collection_id={c}) AND ({q}='' OR strpos(lower(v.title),lower({q}))>0)
@@ -530,6 +531,20 @@ internal static class PracticeEndpoints
         var pins=await db.Database.SqlQuery<PracticeTaskPin>($"""
             SELECT task_id AS "Id",revision AS "Revision" FROM platform."PracticeSkillTasks" WHERE workspace_id={a.Workspace} AND skill_id={id} ORDER BY position
             """).ToListAsync(ct);
-        return Results.Ok(row.Detail(pins));
+        var skillIdentity=await db.Database.SqlQuery<PracticeSkillIdentity>($"""
+            SELECT provider AS "Provider",source_id AS "SourceId" FROM platform."PracticeSkills"
+            WHERE workspace_id={a.Workspace} AND id={id}
+            """).SingleAsync(ct);
+        var bundleSourceId=PracticeImport.SkillPracticeSourceId(skillIdentity.Provider,skillIdentity.SourceId);
+        var bundleId=PracticeImport.StableId(a.Workspace,"tas-original","variant",bundleSourceId);
+        var practiceTasks=await db.Database.SqlQuery<PracticeTaskPin>($"""
+            SELECT t.task_id AS "Id",t.revision AS "Revision" FROM platform."PracticeVariants" v
+            JOIN platform."PracticeVariantTasks" t ON (t.workspace_id,t.variant_id)=(v.workspace_id,v.id)
+            WHERE v.workspace_id={a.Workspace} AND v.id={bundleId} AND v.provider='tas-original'
+              AND v.owner_role IS NULL AND v.source_id={bundleSourceId} AND v.collection_id={bundleSourceId}
+              AND v.exam={row.Exam} AND v.subject={row.Subject}
+            ORDER BY t.position
+            """).ToListAsync(ct);
+        return Results.Ok(row.Detail(pins,practiceTasks));
     }
 }

@@ -19,7 +19,7 @@ export type TaskSolution={answer:{kind:Task['answerKind'];accepted:string[];choi
 export type Variant=Track&{id:string;title:string;bankId:string|null;year:number|null;difficulty:string|null;taskCount:number;personal:boolean;minutes:number|null;collectionId:string|null;collectionTitle:string|null};
 export type VariantDetail=Variant&{tasks:TaskRef[]};
 export type Skill=Track&{id:string;title:string;category:string;taskCount:number};
-export type SkillDetail=Skill&{theory:Block[];tasks:TaskRef[]};
+export type SkillDetail=Skill&{theory:Block[];tasks:TaskRef[];practiceTasks:TaskRef[]};
 export type Selection={number:number;topic?:string;subtopic?:string;count:number};
 export type VariantInput=Track&{id:string;title:string;selections:Selection[];bankId?:string;difficulty?:string;minutes?:number};
 export type Page<T>={items:T[];total:number;offset:number;limit:number};
@@ -52,7 +52,7 @@ export function parseSolution(x:unknown):TaskSolution{const o=obj(x),a=obj(o.ans
 const variant=(x:unknown):Variant=>{const o=obj(x);return {...track(x),id:id(o.id),title:string(o.title),bankId:nullable(o.bankId,160),year:maybeInt(o.year,1900,2100),difficulty:difficulty(o.difficulty),taskCount:integer(o.taskCount,0,500),personal:bool(o.personal),minutes:maybeInt(o.minutes,1,600),collectionId:nullable(o.collectionId),collectionTitle:nullable(o.collectionTitle)};};
 const variantDetail=(x:unknown):VariantDetail=>{const o=obj(x),v=variant(x),tasks=array(o.tasks,500,ref);if(v.taskCount!==tasks.length)throw invalid();return {...v,tasks};};
 const skill=(x:unknown):Skill=>{const o=obj(x);return {...track(x),id:id(o.id),title:string(o.title),category:string(o.category),taskCount:integer(o.taskCount,0,10000)};};
-const skillDetail=(x:unknown):SkillDetail=>{const o=obj(x),s=skill(x),tasks=array(o.tasks,10000,ref);if(s.taskCount!==tasks.length)throw invalid();return {...s,theory:blocks(o.theory),tasks};};
+const skillDetail=(x:unknown):SkillDetail=>{const o=obj(x),s=skill(x),tasks=array(o.tasks,10000,ref);if(s.taskCount!==tasks.length)throw invalid();const practiceTasks=o.practiceTasks===undefined?[]:array(o.practiceTasks,10,ref);if(new Set(practiceTasks.map(t=>t.id)).size!==practiceTasks.length)throw invalid();return {...s,theory:blocks(o.theory),tasks,practiceTasks};};
 const page=<T>(x:unknown,read:(v:unknown)=>T):Page<T>=>{const o=obj(x),limit=integer(o.limit,1,500),offset=integer(o.offset,0,10_000_000),total=integer(o.total,0,10_000_000),items=array(o.items,limit,read);if(items.length>Math.max(0,total-offset))throw invalid();return {items,total,offset,limit};};
 const query=(q:PracticeQuery)=>{const p=new URLSearchParams();for(const [k,v] of Object.entries(q)){if(v!==undefined&&v!=='')p.set(k,String(v));}return p.size?'?'+p.toString():'';};
 export const taskPath=(t:TaskRef)=>'practice/tasks/'+id(t.id)+'?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER);

@@ -28,7 +28,7 @@ internal sealed record PracticeImportAsset(string Id,string Sha256,string MediaT
 internal sealed record PracticeImportTaskRef(string Provider,string SourceId);
 internal sealed record PracticeImportVariant(string SourceId,string Title,string Exam,string Subject,string[]? TaskSourceIds,
     string? BankId,int? Year,string? Difficulty,int? Minutes,string? SourceUrl,string? CollectionId,string? CollectionTitle,
-    PracticeImportTaskRef[]? TaskRefs=null);
+    PracticeImportTaskRef[]? TaskRefs=null,PracticeImportTaskRef? SkillRef=null);
 internal sealed record PracticeImportVariantPin(Guid Id,int Revision,string Exam,string Subject);
 internal sealed record PracticeImportSkill(string SourceId,string Title,string Exam,string Subject,string Category,string[] TaskSourceIds,
     PracticeImportBlock[] Theory,string? TrainerRef,string? SourceUrl);
@@ -76,6 +76,20 @@ internal static class PracticeImport
         return v.TaskSourceIds is null&&v.TaskRefs is {Length:>=1 and <=500}&&
             v.TaskRefs.All(r=>r is not null&&QualifiedId(r.Provider,100)&&QualifiedId(r.SourceId,256))&&
             v.TaskRefs.Select(r=>(r.Provider,r.SourceId)).Distinct().Count()==v.TaskRefs.Length;
+    }
+    internal const string SkillPracticePrefix="tas-skill-practice:";
+    internal static string SkillPracticeSourceId(string provider,string sourceId)=>
+        SkillPracticePrefix+PracticeEndpoints.Digest(provider+"\n"+sourceId);
+    private static bool ValidSkillPractice(string provider,PracticeImportVariant v)
+    {
+        bool reserved=(v.SourceId.StartsWith(SkillPracticePrefix,StringComparison.Ordinal)||
+            v.CollectionId?.StartsWith(SkillPracticePrefix,StringComparison.Ordinal)==true);
+        if(!reserved)return v.SkillRef is null;
+        return provider=="tas-original"&&v.SkillRef is {} skill&&QualifiedId(skill.Provider,100)&&
+            QualifiedId(skill.SourceId,256)&&v.SourceId==SkillPracticeSourceId(skill.Provider,skill.SourceId)&&
+            v.CollectionId==v.SourceId&&v.TaskRefs is {Length:>=1 and <=10}&&v.TaskSourceIds is null&&
+            v.SourceUrl is null&&v.BankId is null&&v.Year is null&&v.Difficulty is null&&v.Minutes is null&&
+            v.CollectionTitle=="Практика TAS по навыку";
     }
     private static void Need([DoesNotReturnIf(false)] bool condition,string code){if(!condition)throw new PracticeImportRejected(code);}
     private static string Encode<T>(T value)=>JsonSerializer.Serialize(value,Strict);
@@ -233,7 +247,7 @@ internal static class PracticeImport
         foreach(var v in manifest.Variants)
             Need(v is not null&&Text(v.SourceId,300)&&sourceIds.Add(v.SourceId)&&Text(v.Title,256)&&Text(v.Exam,128)&&SourceUrl(v.SourceUrl)&&Optional(v.CollectionId,300)&&Optional(v.CollectionTitle,256)&&
                 Text(v.Subject,200)&&Optional(v.BankId,120)&&Optional(v.Difficulty,100)&&v.Year is null or >=1900 and <=2200&&
-                v.Minutes is null or >=1 and <=1440&&VariantReferences(v),"PRACTICE_IMPORT_INVALID_VARIANT");
+                v.Minutes is null or >=1 and <=1440&&VariantReferences(v)&&ValidSkillPractice(manifest.Source.Provider,v),"PRACTICE_IMPORT_INVALID_VARIANT");
         sourceIds.Clear();
         foreach(var skill in manifest.Skills)
         {
@@ -467,6 +481,16 @@ internal static class PracticeImport
         }
         foreach(var v in m.Variants)
         {
+            if(v.SkillRef is {} skillReference)
+            {
+                var skill=await db.Database.SqlQuery<PracticeImportVariantPin>($"""
+                    SELECT id AS "Id",1 AS "Revision",exam AS "Exam",subject AS "Subject" 
+                    FROM platform."PracticeSkills" WHERE workspace_id={workspace} AND provider={skillReference.Provider}
+                      AND source_id={skillReference.SourceId}
+                    """).SingleOrDefaultAsync(ct);
+                Need(skill is not null,"PRACTICE_IMPORT_MISSING_SKILL_REFERENCE");
+                Need(skill.Exam==v.Exam&&skill.Subject==v.Subject,"PRACTICE_IMPORT_SKILL_TRACK_MISMATCH");
+            }
             var id=StableId(workspace,provider,"variant",v.SourceId);
             var taskPins=new List<PracticeTaskPin>();
             var references=v.TaskRefs??v.TaskSourceIds!.Select(source=>new PracticeImportTaskRef(provider,source)).ToArray();
