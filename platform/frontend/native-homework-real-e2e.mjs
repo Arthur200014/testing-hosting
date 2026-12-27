@@ -185,6 +185,22 @@ async function go(page,route){
 }
 const audits=process.env.TAS_NATIVE_HOMEWORK_DESIGN_AUDIT==='1'?await import('./native-homework-design-audit.mjs'):null;
 const impeccable=process.env.TAS_NATIVE_HOMEWORK_DESIGN_AUDIT==='1'?await import('./native-homework-impeccable-audit.mjs'):null;
+async function assertSelectionSurface(page){
+ const panel=page.locator('.tdz-native-selection');await panel.waitFor();
+ const sample=await panel.evaluate(el=>{
+  const style=getComputedStyle(el),color=style.backgroundColor,image=style.backgroundImage;
+  const probe=document.createElement('span');probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';
+  el.append(probe);
+  try{
+   probe.style.backgroundColor='var(--tas-surface)';const expected=getComputedStyle(probe).backgroundColor;
+   return {tag:el.tagName,color,image,expected};
+  }finally{probe.remove();}
+ });
+ assert.equal(sample.image,'none','native selection must not inherit fixed legacy sidebar gradient');
+ assert.equal(sample.tag,'SECTION','homework selection is not global legacy ASIDE');
+ assert.equal(sample.color,sample.expected,'native selection background must use actual theme surface');
+ console.log('PASS homework selection uses scoped theme surface without legacy sidebar gradient');
+}
 async function audit(page,label,root,themes=false){
  if(audits){try{await audits.auditHomeworkScreen(page,{label,artifactDir:output,root});if(themes)await audits.auditHomeworkThemes(page,{label,artifactDir:output,root});}catch(e){failures.push('design '+label);console.error('FAIL design '+label+': '+e.message);}}
  await page.screenshot({path:output+'/'+label+'.png'});
@@ -213,6 +229,7 @@ try{
  const builder=compose.locator('[data-tas-native-bank-builder]');
  await builder.waitFor();
  await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
+ await assertSelectionSurface(t.page);
  await audit(t.page,'teacher-builder','[data-tas-native-bank-builder]');
  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
  for(const [number,pin] of [[6,p6],[7,p7],[8,p8]]){
@@ -395,6 +412,7 @@ try{
  assert.equal(await preview.locator('article').count(),5);
  const visual=await preview.innerText();assert.match(visual,/QA общее условие: комплект 2/);assert.doesNotMatch(visual,/QA общее условие: комплект [13]/);
  for(let n=1;n<=5;n++)assert.match(visual,new RegExp('QA номер '+n+':'));
+ await assertSelectionSurface(t.page);
  await audit(t.page,'teacher-exact-kit','[data-tas-linked-kit-preview]');
  await preview.getByRole('button',{name:'Добавить этот комплект',exact:true}).click();
  await compose.getByRole('button',{name:'Далее: срок',exact:true}).click();
