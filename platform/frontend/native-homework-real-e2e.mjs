@@ -218,6 +218,27 @@ try{
  await call(path+'/'+id+'/draft',bob.token,{operationId:randomUUID(),version:attemptVersion(saved),itemId:saved.items[0].itemId,answer:'attacker'},denied,'PUT');
  await call('homework/native/submissions',alice.token,{submissionId:randomUUID(),assignmentId:id,answer:'legacy bypass'},[400,409]);
  assert.deepEqual((await work(id,alice.token)).items[0].draft,saved.items[0].draft);
+ // Review exact assignment in teacher queue, preserve pupil ink, add a distinct overlay.
+ await t.page.reload();await t.page.locator('[data-tas-react-shell][data-cabinet-role="teacher"]').waitFor();await go(t.page,'homework');
+ const reviewCard=t.page.locator('li[data-tas-homework-card]').filter({hasText:title});
+ await reviewCard.locator('button.tas-dz-card').click();
+ const review=t.page.locator('[data-tas-structured-review]');await review.waitFor();
+ await review.getByRole('navigation',{name:'Задания работы'}).getByRole('button',{name:/№ 6/}).click();
+ const overlay=review.getByRole('img',{name:'Рукописное решение и замечания'});const tb=await overlay.boundingBox();assert.ok(tb);
+ await t.page.mouse.move(tb.x+tb.width*.18,tb.y+tb.height*.15);await t.page.mouse.down();await t.page.mouse.move(tb.x+tb.width*.62,tb.y+tb.height*.2,{steps:10});await t.page.mouse.up();
+ await review.getByLabel('Комментарий учителя').fill('QA annotation');
+ await review.getByRole('button',{name:'Сохранить проверку'}).click();
+ const annotated=await poll(()=>tWork(id),w=>w.items[0].result?.teacherDrawing?.strokes?.length>0,'teacher annotation');
+ assert.deepEqual(annotated.items[0].draft.drawing,saved.items[0].draft.drawing,'teacher overlay must not replace student ink');
+ await review.getByRole('navigation',{name:'Задания работы'}).getByRole('button',{name:/№ 8/}).click();
+ await review.getByRole('button',{name:'Неверно',exact:true}).click();
+ await review.getByLabel('Комментарий учителя').fill('QA manual blank');
+ await review.getByRole('button',{name:'Сохранить проверку'}).click();
+ const graded=await poll(()=>tWork(id),w=>w.scorePercent===33,'final score after teacher review');
+ assert.equal(graded.items[2].result.correct,false);
+ await audit(t.page,'teacher-review','[data-tas-structured-review]');
+ assert.equal((await work(id,alice.token)).scorePercent,33);
+ console.log('PASS real teacher review, immutable pupil ink, separate teacher overlay and final persisted grade');
  console.log('PASS persisted answer/board, reload, partial submission, legacy bypass denied');
  });
  await phase('manual review, idempotency, privacy, revision and peer isolation',async()=>{
