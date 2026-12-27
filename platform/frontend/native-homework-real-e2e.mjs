@@ -85,7 +85,7 @@ const path='homework/native/assignments';
 const teacher='teacher/'+path;
 const tasks='teacher/homework/native/tasks';
 const bank=await call('teacher/practice/tasks?'+new URLSearchParams({exam:'ОГЭ',subject:'Математика',limit:'100'}),north.token);
-assert.equal(bank.items.length,18,'all synthetic bank tasks present');
+assert.equal(bank.items.length,23,'all synthetic bank tasks present');
 // Pin one family deterministically using its source identifiers, not random order.
 const pin=(f,n)=>{const t=bank.items.find(t=>t.sourceId==='fixture-'+f+'-'+n);assert.ok(t);return {taskId:t.id,revision:t.revision};};
 const p6=pin(1,6),p7=pin(1,7),p8=pin(1,8);
@@ -344,6 +344,72 @@ try{
  console.log('PASS actual browser logout revokes structured work read/write without revoking independent bound session');
  console.log('PASS real teacher review, immutable pupil ink, separate teacher overlay and final persisted grade');
  console.log('PASS persisted answer/board, reload, partial submission, legacy bypass denied');
+ });
+ await phase('advanced exact OGE family and all exam sources',async()=>{
+ const q=(provider,stimulusId,extra={})=>new URLSearchParams({exam:'ОГЭ',subject:'Математика',provider,stimulusId,offset:'0',limit:'5',...extra});
+ const exactPath=(provider,stimulus,extra={})=>'teacher/practice/tasks?'+q(provider,stimulus,extra);
+ const families=[[1,'qa-homework-a','qa-stimulus-shared'],[2,'qa-homework-b','qa-stimulus-shared'],[3,'qa-homework-a','qa-stimulus-alt']];
+ const groups=[];
+ for(const [f,provider,stimulus] of families){
+  const r=await call(exactPath(provider,stimulus,{bankId:'qa-homework-bank'}),north.token);
+  assert.equal(r.total,5);assert.equal(r.offset,0);assert.equal(r.limit,5);assert.deepEqual(r.items.map(t=>t.number),[1,2,3,4,5]);
+  assert.deepEqual(r.items.map(t=>({taskId:t.id,revision:t.revision})),[1,2,3,4,5].map(n=>pin(f,n)));
+  assert.ok(r.items.every(t=>t.provider===provider&&t.stimulusId===stimulus));noLeak(r);groups.push(r.items);
+ }
+ assert.equal(new Set(groups.flatMap(g=>g.map(t=>t.id))).size,15,'provider-qualified families never silently mix');
+ for(const [provider,stimulus,extra] of [
+   ['qa-homework-b','qa-stimulus-alt',{}],
+   ['qa-other-provider','qa-stimulus-shared',{}],
+   ['qa-homework-b','qa-stimulus-shared',{bankId:'qa-does-not-exist'}],
+   ['qa-homework-b','qa-stimulus-shared',{bankId:'qa-partial-bank'}],
+ ])assert.equal((await call(exactPath(provider,stimulus,extra),north.token,undefined,409)).code,'linked_group_unavailable');
+ await call(exactPath('qa-homework-b','qa-stimulus-shared',{number:'1'}),north.token,undefined,400);
+ await call('student/practice/tasks?'+q('qa-homework-b','qa-stimulus-shared'),bob.token,undefined,403);
+ console.log('PASS three exact provider/stimulus families, wrong bank/provider/partial rejected, student exact query denied');
+ const t=await tab('teacher');await loginTeacher(t.page,north);await go(t.page,'homework');
+ let variantPosts=0;t.page.on('request',req=>{if(req.method()==='POST'&&req.url().endsWith('/practice/variants'))variantPosts++;});
+ await t.page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+ const compose=t.page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});await compose.waitFor();
+ await chooseSelect(compose.getByLabel('Получатель',{exact:true}),bob.membershipId);
+ await compose.getByRole('button',{name:'Далее: задание',exact:true}).click();
+ const title='QA exact selected OGE kit';await compose.getByLabel('Название задания',{exact:true}).fill(title);
+ const builder=compose.locator('[data-tas-native-bank-builder]');await builder.waitFor();
+ await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
+ // Real catalog and visible builder support all three canonical EGE sources.
+ for(const exam of ['ЕГЭ (базовый уровень)','ЕГЭ (профильный уровень)','ЕГЭ (профильный уровень, сборник Ященко 2027)']){
+  const page=await call('teacher/practice/tasks?'+new URLSearchParams({exam,subject:'Математика',limit:'100'}),north.token);
+  assert.equal(page.items.length,1);await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),exam);
+  await builder.locator('[data-tas-bank-task="'+page.items[0].id+'"]').waitFor();
+ }
+ await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+ await chooseSelect(builder.getByLabel('Номер',{exact:true}),'1');
+ const picked=pin(2,1);
+ const selectedCard=builder.locator('[data-tas-bank-task="'+picked.taskId+'"]');
+ const [previewResponse]=await Promise.all([
+  t.page.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/teacher/practice/tasks')&&new URL(r.url()).searchParams.get('provider')==='qa-homework-b'&&new URL(r.url()).searchParams.get('stimulusId')==='qa-stimulus-shared'),
+  selectedCard.getByRole('button',{name:'Просмотреть этот комплект 1–5',exact:true}).click(),
+ ]);
+ assert.equal(previewResponse.status(),200);
+ const preview=builder.locator('[data-tas-linked-kit-preview]');await preview.waitFor();
+ assert.equal(await preview.locator('article').count(),5);
+ const visual=await preview.innerText();assert.match(visual,/QA общее условие: комплект 2/);assert.doesNotMatch(visual,/QA общее условие: комплект [13]/);
+ for(let n=1;n<=5;n++)assert.match(visual,new RegExp('QA номер '+n+':'));
+ await audit(t.page,'teacher-exact-kit','[data-tas-linked-kit-preview]');
+ await preview.getByRole('button',{name:'Добавить этот комплект',exact:true}).click();
+ await compose.getByRole('button',{name:'Далее: срок',exact:true}).click();
+ const [created,assigned]=await Promise.all([
+  t.page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/teacher/homework/native/tasks')),
+  t.page.waitForResponse(r=>r.request().method()==='POST'&&/homework\/native\/(?:context-)?assignments$/.test(r.url())),
+  compose.getByRole('button',{name:'Создать и назначить',exact:true}).click(),
+ ]);
+ assert.ok(created.ok()&&assigned.ok());
+ const pins=created.request().postDataJSON().items.map(i=>({taskId:i.taskId,revision:i.revision}));
+ assert.deepEqual(pins,[1,2,3,4,5].map(n=>pin(2,n)));
+ await compose.waitFor({state:'hidden'});
+ const row=(await call(teacher,north.token)).find(x=>x.title===title&&x.membershipId===bob.membershipId);assert.ok(row);
+ assert.deepEqual((await tWork(row.id)).items.map(i=>({taskId:i.taskId,revision:i.revision})),pins);
+ assert.equal(variantPosts,0,'advanced exact selection must never generate a random variant');
+ console.log('PASS all EGE sources selectable; exact selected OGE card previews and assigns same five persisted pins without generation');
  });
  await phase('manual review, idempotency, privacy, revision and peer isolation',async()=>{
  // Independent exact backend exercises for operations which cannot be inferred
