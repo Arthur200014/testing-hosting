@@ -8,11 +8,12 @@ import {odsMime,syntheticPracticeOds} from './practice-ods-fixture.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-api';
+ export * from './src/cabinet/shared/practice/practice-ordered-table';
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
  export * from './src/cabinet/shared/practice/practice-text';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceTextBoundary,practiceStimulusConflict,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceTextBoundary,practiceStimulusConflict,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parseSolution,parseOrderedTableSpec,validateOrderedTable,blankOrderedTable,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -305,4 +306,45 @@ test('ODS practice attachments are safe exact-type, bounded, authenticated-hash 
  const aborted=new AbortController();aborted.abort();
  await assert.rejects(read(response(bytes),digest,'ods',aborted.signal));
  await assert.rejects(read(new Response(bytes,{status:403,headers:{'content-type':odsMime}})));
+});
+
+test('ordered-table public task parses only bounded public spec; private answer fields rejected',()=>{
+ const t={...task,answerKind:'ordered-table',answerSpec:{columns:2,maxRows:4,requiredRows:3}};
+ assert.deepEqual(parseTask(t).answerSpec,{columns:2,maxRows:4,requiredRows:3});
+ assert.deepEqual(parseTask({...t,answerSpec:{columns:8,maxRows:50,requiredRows:null}}).answerSpec,{columns:8,maxRows:50});
+ assert.deepEqual(parseTask({...task,answerSpec:null}),parseTask(task));
+ for(const answerSpec of [undefined,{}, {columns:9,maxRows:1},{columns:0,maxRows:2},{columns:2,maxRows:51},{columns:2,maxRows:2,requiredRows:3},{columns:2,maxRows:2,requiredRows:0},{columns:2.5,maxRows:2},{columns:2,maxRows:2,acceptedTables:[[['private']]]}])assert.throws(()=>parseTask({...t,answerSpec}));
+ assert.throws(()=>parseTask({...t,acceptedTables:[[['private']]]}));
+ assert.throws(()=>parseTask({...t,choices:['private']}));
+ assert.throws(()=>parseTask({...task,answerSpec:t.answerSpec}));
+});
+test('ordered table enforces rectangular order, nonempty cells, raw UTF16 and exact blank-tail semantics',()=>{
+ const fixed=parseOrderedTableSpec({columns:2,maxRows:5,requiredRows:3}),variable=parseOrderedTableSpec({columns:2,maxRows:5});
+ assert.deepEqual(blankOrderedTable(fixed),[['',''],['',''],['','']]);
+ assert.deepEqual(blankOrderedTable(variable),[['','']]);
+ const rows=[['  А','−2'],['3  4','x'],['😀','0'],[' ',' ']];
+ assert.deepEqual(validateOrderedTable(fixed,rows),{rows:rows.slice(0,3),issue:null});
+ for(const omitted of [[['a','b']], [['a','b'],['',''],['c','d']], [['a','b'],['c','']], [['a']], [['a','b','c']], [['','']]])assert.equal(validateOrderedTable(fixed,omitted).rows,null);
+ for(const bad of ['a\tb','a\nb','\u0000','\u0085','\ufffd','\ud800','a'.repeat(129),'😀'.repeat(65)])assert.equal(validateOrderedTable(variable,[[bad,'b']]).rows,null);
+ assert.equal(validateOrderedTable(variable,[['a','b'],['',''],['c','d']]).rows,null);
+ assert.deepEqual(validateOrderedTable(variable,[['a','b'],['','']]).rows,[['a','b']]);
+ assert.deepEqual(validateOrderedTable(variable,[['\ufeff','b']]).rows,[['\ufeff','b']]);
+ assert.equal(validateOrderedTable({columns:8,maxRows:50},Array.from({length:8},()=>Array(8).fill('a'.repeat(128)))).issue,'total');
+});
+test('ordered-table answer data is admitted only by explicit reveal and verified shape',()=>{
+ const spec={columns:2,maxRows:2,requiredRows:2},a={kind:'ordered-table',spec,acceptedTables:[[['x','1'],['y','2']],[['a','1'],['b','2']]]};
+ assert.deepEqual(parseSolution({answer:a,solutions:[]}).answer,a);
+ for(const acceptedTables of [[],[[['x','1']]],[ [['x','1'],['y','']] ],Array(17).fill(a.acceptedTables[0])])assert.throws(()=>parseSolution({answer:{...a,acceptedTables},solutions:[]}));
+ assert.throws(()=>parseSolution({answer:{...a,accepted:['private']},solutions:[]}));
+ assert.throws(()=>parseSolution({answer:{kind:'exact',accepted:['2'],acceptedTables:a.acceptedTables},solutions:[]}));
+});
+test('ordered check transmits rows exclusively through exact revision and no invalid network calls',async()=>{
+ const ordered=parseTask({...task,answerKind:'ordered-table',answerSpec:{columns:2,maxRows:3}});
+ const calls=[],signal=new AbortController().signal;
+ const api=createPracticeApi({request:async(path,opts)=>{calls.push({path,body:opts.body});return {kind:'ordered-table',correct:true};},readAsset:()=>Promise.reject(Error())});
+ await api.check(ordered,[['  А','−2'],['','']],signal);
+ assert.deepEqual(calls,[{path:'practice/tasks/'+id+'/check',body:{revision,rows:[['  А','−2']]}}]);
+ await assert.rejects(api.check(ordered,'a b',signal));await assert.rejects(api.check(ordered,[['a','']],signal));await assert.rejects(api.check({id,revision},[['a','b']],signal));assert.equal(calls.length,1);
+ const leakApi=createPracticeApi({request:async()=>({kind:'ordered-table',correct:true,acceptedTables:[[['private']]]}),readAsset:()=>Promise.reject(Error())});
+ await assert.rejects(leakApi.check(ordered,[['a','b']],signal));
 });

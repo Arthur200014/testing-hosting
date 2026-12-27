@@ -29,14 +29,15 @@ internal sealed record PracticeSkillIdentity(string Provider,string SourceId);
 internal sealed record PracticeSkillCategory(string Exam,string Subject,string Category,int Count);
 internal sealed record PracticeTaskRow(Guid Id, int Revision, string SourceId, string? SourceUrl,
     string Exam, string Subject, int Number, string Topic, string Subtopic, string? FamilyId, string? Difficulty,
-    string BanksJson, string StatementJson, string AnswerKind, string? ChoicesJson, string? StimulusId, int? StimulusPosition, string ClassificationsJson, int Total)
+    string BanksJson, string StatementJson, string AnswerKind, string? ChoicesJson, string? AnswerSpecJson, string? StimulusId, int? StimulusPosition, string ClassificationsJson, int Total)
 {
     internal object View() => new { Id, Revision, SourceId, SourceUrl, Exam, Subject, Number, Topic, Subtopic,
         FamilyId, Difficulty, banks = PracticeEndpoints.Json(BanksJson), statement = PracticeEndpoints.Json(StatementJson),
         AnswerKind, StimulusId, StimulusPosition, classifications=PracticeEndpoints.Json(ClassificationsJson),
-        choices = ChoicesJson == null ? (JsonElement?)null : PracticeEndpoints.Json(ChoicesJson) };
+        choices = ChoicesJson == null ? (JsonElement?)null : PracticeEndpoints.Json(ChoicesJson),
+        answerSpec = AnswerSpecJson == null ? (JsonElement?)null : PracticeEndpoints.Json(AnswerSpecJson) };
 }
-internal sealed record PracticePrivateAnswer(string AnswerJson, string SolutionsJson, string Exam, string Subject);
+internal sealed record PracticePrivateAnswer(string AnswerJson, string SolutionsJson, string Exam, string Subject,string AnswerKind,string? AnswerSpecJson);
 internal sealed record PracticeVariantRow(Guid Id,string Title,string Exam,string Subject,string? BankId,int? Year,
     string? Difficulty,int? Minutes,int TaskCount,bool Personal,string RequestDigest,int Total,string? CollectionId=null,string? CollectionTitle=null,string? SourceUrl=null)
 {
@@ -56,7 +57,7 @@ internal sealed record PracticeSkillRow(Guid Id,string Title,string Exam,string 
 internal sealed record PracticeVariantSelection(int Number,string? Topic,string? Subtopic,int Count);
 internal sealed record PracticeVariantInput(Guid Id,string? Title,string? Exam,string? Subject,PracticeVariantSelection?[]? Selections,
     string? BankId,string? Difficulty,int? Minutes);
-internal sealed record PracticeCheckInput(int Revision,string? Answer);
+internal sealed record PracticeCheckInput(int Revision,JsonElement Answer=default,JsonElement Rows=default);
 
 internal static class PracticeEndpoints
 {
@@ -192,7 +193,7 @@ internal static class PracticeEndpoints
                          ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
                        ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)
                        WHERE (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision)), '[]'::jsonb)::text AS "BanksJson",
-              r.statement::text AS "StatementJson",r.answer_kind AS "AnswerKind",r.choices::text AS "ChoicesJson",
+              r.statement::text AS "StatementJson",r.answer_kind AS "AnswerKind",r.choices::text AS "ChoicesJson",r.answer_spec::text AS "AnswerSpecJson",
               r.stimulus_id AS "StimulusId",r.stimulus_position AS "StimulusPosition",
               COALESCE((SELECT jsonb_agg(jsonb_build_object('exam',c.exam,'subject',c.subject,'number',c.number,'topic',c.topic,'subtopic',c.subtopic)
                      ORDER BY c.exam,c.subject,c.number,c.topic,c.subtopic)
@@ -241,7 +242,7 @@ internal static class PracticeEndpoints
                          ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
                        ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)
                        WHERE (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision)),'[]'::jsonb)::text AS "BanksJson",
-              r.statement::text AS "StatementJson",r.answer_kind AS "AnswerKind",r.choices::text AS "ChoicesJson",
+              r.statement::text AS "StatementJson",r.answer_kind AS "AnswerKind",r.choices::text AS "ChoicesJson",r.answer_spec::text AS "AnswerSpecJson",
               r.stimulus_id AS "StimulusId",r.stimulus_position AS "StimulusPosition",
               COALESCE((SELECT jsonb_agg(jsonb_build_object('exam',c.exam,'subject',c.subject,'number',c.number,'topic',c.topic,'subtopic',c.subtopic)
                      ORDER BY c.exam,c.subject,c.number,c.topic,c.subtopic)
@@ -263,7 +264,8 @@ internal static class PracticeEndpoints
     {
         var v=revision??0;
         return db.Database.SqlQuery<PracticePrivateAnswer>($"""
-            SELECT a.answer::text AS "AnswerJson",a.solutions::text AS "SolutionsJson",r.exam AS "Exam",r.subject AS "Subject"
+            SELECT a.answer::text AS "AnswerJson",a.solutions::text AS "SolutionsJson",r.exam AS "Exam",r.subject AS "Subject",
+                   r.answer_kind AS "AnswerKind",r.answer_spec::text AS "AnswerSpecJson"
             FROM platform."PracticeTasks" t JOIN platform."PracticeTaskAnswers" a ON
                a.workspace_id=t.workspace_id AND a.task_id=t.id AND a.revision=CASE WHEN {v}=0 THEN t.latest_revision ELSE {v} END
             JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(a.workspace_id,a.task_id,a.revision)
@@ -280,12 +282,43 @@ internal static class PracticeEndpoints
     private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
-        if(id==Guid.Empty||input.Revision<=0||input.Answer is not {Length:<=ManualAnswerLimit} submitted||
-            string.IsNullOrWhiteSpace(submitted)||submitted.Any(c=>char.IsControl(c)&&c is not ('\r' or '\n' or '\t')))return Invalid();
+        var hasScalar=input.Answer.ValueKind!=JsonValueKind.Undefined;
+        var hasRows=input.Rows.ValueKind!=JsonValueKind.Undefined;
+        if(id==Guid.Empty||input.Revision<=0||hasScalar==hasRows)return Invalid();
+        string? submitted=null;
+        string[][] rows=[];
+        if(hasScalar)
+        {
+            if(input.Answer.ValueKind!=JsonValueKind.String)return Invalid();
+            try{submitted=input.Answer.GetString();}
+            catch(InvalidOperationException){return Invalid();}
+            catch(JsonException){return Invalid();}
+            if(submitted is not {Length:<=ManualAnswerLimit}||string.IsNullOrWhiteSpace(submitted)||
+                submitted.Any(c=>char.IsControl(c)&&c is not ('\r' or '\n' or '\t')))return Invalid();
+        }
+        else if(!PracticeOrderedTable.TryReadRows(input.Rows,out rows))return Invalid();
         var row=await ReadAnswer(db,a,id,input.Revision,ct);
         if(row is null)return Results.NotFound();
         var answer=Json(row.AnswerJson);
         var kind=answer.GetProperty("kind").GetString();
+        if(kind==PracticeOrderedTable.Kind||row.AnswerKind==PracticeOrderedTable.Kind)
+        {
+            if(hasScalar)return Invalid();
+            PracticeImportAnswer? table;
+            PracticeOrderedTableSpec? publicSpec;
+            try
+            {
+                table=answer.Deserialize<PracticeImportAnswer>(JsonOptions);
+                publicSpec=row.AnswerSpecJson is {} specJson?JsonSerializer.Deserialize<PracticeOrderedTableSpec>(specJson,JsonOptions):null;
+            }
+            catch(JsonException){return Results.Json(new{code="answer_unavailable"},statusCode:503);}
+            if(row.AnswerKind!=PracticeOrderedTable.Kind||table?.Kind!=PracticeOrderedTable.Kind||table.Spec!=publicSpec||
+                table.Accepted is not null||table.Choices is not null||!PracticeOrderedTable.ValidAccepted(publicSpec,table.AcceptedTables))
+                return Results.Json(new{code="answer_unavailable"},statusCode:503);
+            if(!PracticeOrderedTable.TryNormalize(publicSpec,rows,true,out var normalized))return Invalid();
+            return Results.Ok(new {correct=PracticeOrderedTable.Matches(publicSpec!,table.AcceptedTables!,normalized),kind});
+        }
+        if(hasRows||submitted is null)return Invalid();
         if(kind=="manual")return Results.Ok(new {correct=(bool?)null,kind});
         if(!Required(submitted,ShortAnswerLimit))return Invalid();
         if(kind is not ("exact" or "choice")||!answer.TryGetProperty("accepted",out var accepted)||accepted.ValueKind!=JsonValueKind.Array)

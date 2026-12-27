@@ -103,8 +103,12 @@ internal static partial class PracticeOwnerImportEndpoints
         if(allowed)await tx.CommitAsync(ct);
         return allowed;
     }
-    private static async Task<bool> Migrated(PlatformDbContext db,CancellationToken ct)=>
-        (await db.Database.GetAppliedMigrationsAsync(ct)).Contains("20261227000000_PracticeCatalog",StringComparer.Ordinal);
+    private static async Task<bool> Migrated(PlatformDbContext db,CancellationToken ct)
+    {
+        var migrations=await db.Database.GetAppliedMigrationsAsync(ct);
+        return migrations.Contains("20261227000000_PracticeCatalog",StringComparer.Ordinal)&&
+            migrations.Contains("20261227030000_PracticeOrderedTableAnswers",StringComparer.Ordinal);
+    }
 
     private static async Task<byte[]> ReadArchive(HttpRequest request,CancellationToken ct)
     {

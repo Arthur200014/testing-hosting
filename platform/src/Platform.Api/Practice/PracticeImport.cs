@@ -15,7 +15,8 @@ namespace TestingHosting.Platform.Practice;
 // all references are explicitly resolved and the input cannot choose a bucket.
 internal sealed record PracticeImportSource(string Provider,string SnapshotId);
 internal sealed record PracticeImportBlock(string Type,string? Text,string? Latex,string? AssetId,bool? Display,string? Alt);
-internal sealed record PracticeImportAnswer(string Kind,string[]? Accepted,string[]? Choices);
+internal sealed record PracticeImportAnswer(string Kind,string[]? Accepted,string[]? Choices,
+    PracticeOrderedTableSpec? Spec=null,string[][][]? AcceptedTables=null);
 internal sealed record PracticeImportSolution(string? Title,PracticeImportBlock[] Blocks);
 internal sealed record PracticeImportBank(string BankId,string? Title,string? SourceRef,int? Year);
 internal sealed record PracticeImportClassification(string Exam,string Subject,int Number,string Topic,string Subtopic);
@@ -146,6 +147,9 @@ internal static class PracticeImport
     private static bool Answer(PracticeImportAnswer? answer)
     {
         if(answer is null)return false;
+        if(answer.Kind==PracticeOrderedTable.Kind)return answer.Accepted is null&&answer.Choices is null&&
+            PracticeOrderedTable.ValidAccepted(answer.Spec,answer.AcceptedTables);
+        if(answer.Spec is not null||answer.AcceptedTables is not null)return false;
         if(answer.Kind=="manual")return answer.Accepted is null or {Length:0}&&answer.Choices is null or {Length:0};
         if(answer.Kind is not ("exact" or "choice")||answer.Accepted is not{Length:>=1 and <=100}||
             answer.Accepted.Any(s=>!Text(s,1000))||answer.Accepted.Distinct(StringComparer.Ordinal).Count()!=answer.Accepted.Length)return false;
@@ -350,9 +354,16 @@ internal static class PracticeImport
                 provider={loaded.Manifest.Source.Provider} AND snapshot_id={loaded.Manifest.Source.SnapshotId}
             """).SingleOrDefaultAsync(ct);
 
-    internal static async Task<bool> AssetSchemaReadyAsync(PlatformDbContext db,PracticeImportLoaded loaded,CancellationToken ct)=>
-        !loaded.Manifest.Assets.Any(a=>a.MediaType==PracticeOdsValidator.MediaType)||
-        (await db.Database.GetAppliedMigrationsAsync(ct)).Contains("20261227020000_PracticeOdsAttachments",StringComparer.Ordinal);
+    internal static async Task<bool> AssetSchemaReadyAsync(PlatformDbContext db,PracticeImportLoaded loaded,CancellationToken ct)
+    {
+        var requiresOds=loaded.Manifest.Assets.Any(a=>a.MediaType==PracticeOdsValidator.MediaType);
+        // Every newly written task revision has an answer_spec column (null for
+        // scalar kinds). Metadata-only imports have no such schema dependency.
+        if(!requiresOds&&loaded.Manifest.Tasks.Length==0)return true;
+        var migrations=await db.Database.GetAppliedMigrationsAsync(ct);
+        return (!requiresOds||migrations.Contains("20261227020000_PracticeOdsAttachments",StringComparer.Ordinal))&&
+            (loaded.Manifest.Tasks.Length==0||migrations.Contains("20261227030000_PracticeOrderedTableAnswers",StringComparer.Ordinal));
+    }
 
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
         PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
@@ -434,12 +445,13 @@ internal static class PracticeImport
                     VALUES({workspace},{id},{provider},{task.SourceId},{revision})
                     """,ct);
             var statement=Encode(task.Statement);var choices=task.Answer.Choices is null?"null":Encode(task.Answer.Choices);
+            var answerSpec=task.Answer.Spec is null?"null":Encode(task.Answer.Spec);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,
-                    family_id,difficulty,stimulus_id,stimulus_position,statement,answer_kind,choices,content_digest)
+                    family_id,difficulty,stimulus_id,stimulus_position,statement,answer_kind,choices,answer_spec,content_digest)
                 VALUES({workspace},{id},{revision},{task.SourceUrl},{task.Exam},{task.Subject},{task.Number},{task.Topic},{task.Subtopic},
                     {task.FamilyId},{task.Difficulty},{task.StimulusId},{task.Position},CAST({statement} AS jsonb),{task.Answer.Kind},
-                    NULLIF(CAST({choices} AS jsonb),'null'::jsonb),{digest})
+                    NULLIF(CAST({choices} AS jsonb),'null'::jsonb),NULLIF(CAST({answerSpec} AS jsonb),'null'::jsonb),{digest})
                 """,ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions)

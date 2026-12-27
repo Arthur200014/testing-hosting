@@ -1,4 +1,4 @@
-import {isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAssetAccept,practiceStimulusConflict,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
+import {isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAssetAccept,practiceStimulusConflict,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-transport';
 import {validHomeworkUploadFile,type HomeworkAttachmentTransport,type HomeworkAttachment} from '../shared/homework/attachments';
 import {disposeHomeworkAttachmentController} from './homework-attachments';
 import {readStudioMediaResponse,validStudioMediaBlock} from '../shared/studio/media-binary';
