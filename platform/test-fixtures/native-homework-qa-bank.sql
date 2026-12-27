@@ -14,10 +14,10 @@ INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title)
 INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision)
  SELECT workspace_id,task_id,'qa-homework','fixture-'||f||'-'||n,1 FROM homework_fixture;
 INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic,
- family_id,stimulus_id,stimulus_position,statement,answer_kind,choices,content_digest)
+ family_id,difficulty,stimulus_id,stimulus_position,statement,answer_kind,choices,content_digest)
  SELECT workspace_id,task_id,1,'ОГЭ','Математика',n,
  CASE WHEN n<=5 THEN 'Практическая математика' ELSE 'Числа' END,'QA прототип',
- 'qa-family-'||f,
+ 'qa-prototype-'||n,'easy',
  CASE WHEN n<=5 THEN 'qa-stimulus-'||f END,
  CASE WHEN n<=5 THEN n END,
  CASE WHEN n<=5 THEN jsonb_build_array(jsonb_build_object('type','text','text','QA общее условие: комплект '||f),
