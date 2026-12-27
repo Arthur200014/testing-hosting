@@ -1,0 +1,16 @@
+.tas-homework-attention{display:grid;gap:12px;min-width:0;padding:16px;border:1px solid var(--tas-surface-edge);border-radius:var(--tas-radius-panel);background:var(--tas-surface);color:var(--tas-ink)}
+.tas-homework-attention header{display:grid;gap:4px}
+.tas-homework-attention h2{margin:0;font:650 1.15rem/1.35 var(--tas-font-heading)}
+.tas-homework-attention p,.tas-homework-attention small{margin:0;color:var(--tas-muted);font-size:.875rem;overflow-wrap:anywhere}
+.tas-homework-attention ul{list-style:none;padding:0;margin:0;display:grid;gap:8px;min-width:0}
+.tas-homework-attention button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:44px;min-width:0;padding:10px 12px;text-align:start;font:inherit;color:var(--tas-ink);background:var(--tas-field);border:1px solid var(--tas-control-border);border-radius:var(--tas-radius-control);cursor:pointer}
+.tas-homework-attention button:hover:not(:disabled){background:var(--tas-field-hover)}
+.tas-homework-attention button:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px}
+.tas-homework-attention button:disabled{opacity:.65;cursor:not-allowed}
+.tas-homework-attention-copy{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.tas-homework-attention-state{font-size:.875rem;font-weight:650}
+.tas-homework-attention-state[data-tone=wait]{color:var(--tas-wait)}
+.tas-homework-attention-state[data-tone=late]{color:var(--tas-late)}
+.tas-homework-attention-state[data-tone=review]{color:var(--tas-review)}
+.tas-homework-attention-state[data-tone=ok]{color:var(--tas-ok)}
+@media(max-width:390px){.tas-homework-attention{padding:12px}.tas-homework-attention button{padding:10px}}
