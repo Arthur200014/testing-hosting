@@ -1,3 +1,4 @@
+using TestingHosting.Platform.Practice;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -61,6 +62,13 @@ internal sealed class StructuredHomeworkState
 internal sealed record StructuredHomeworkHistory(Guid Id, Guid SubmissionId, DateTimeOffset SubmittedAt,
     Dictionary<Guid,StructuredHomeworkAnswer> Drafts, Dictionary<Guid,StructuredHomeworkItemResult> Results, int? ScorePercent, Guid? StartOperation, Guid? ReopenOperation, List<StructuredHomeworkReviewAudit> Reviews);
 internal sealed record StructuredHomeworkReviewAudit(Guid OperationId, Guid TeacherMembershipId, Guid ItemId, DateTimeOffset At, StructuredHomeworkItemResult Before, StructuredHomeworkItemResult After);
+internal static class StructuredHomeworkDraftRows
+{
+    // An explicit empty grid clears an ordered-table answer. Other shapes
+    // retain the existing bounded parser, never accept a scalar as rows.
+    internal static bool Valid(JsonElement rows) => rows.ValueKind==JsonValueKind.Array&&
+        (rows.GetArrayLength()==0||PracticeOrderedTable.TryReadRows(rows,out _));
+}
 internal static class StructuredHomeworkDrawing
 {
     internal static bool Valid(JsonElement? drawing)

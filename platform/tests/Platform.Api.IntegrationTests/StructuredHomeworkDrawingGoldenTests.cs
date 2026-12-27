@@ -43,4 +43,15 @@ public sealed class StructuredHomeworkDrawingGoldenTests
         Assert.False(new StructuredHomeworkAnswer(null,null,Draw([],[])).HasEvidence);
         Assert.True(new StructuredHomeworkAnswer(null,null,Draw([],[Stroke(1)])).HasEvidence);
     }
+
+    [Fact]
+    public void Explicit_empty_ordered_table_draft_clears_answer_without_evidence()
+    {
+        var empty=JsonSerializer.SerializeToElement(Array.Empty<string[]>());
+        Assert.True(StructuredHomeworkDraftRows.Valid(empty));
+        Assert.False(new StructuredHomeworkAnswer(null,empty,null).HasEvidence);
+        Assert.True(StructuredHomeworkDraftRows.Valid(JsonSerializer.SerializeToElement(new[]{new[]{"","2"}})));
+        Assert.False(StructuredHomeworkDraftRows.Valid(JsonSerializer.SerializeToElement("not rows")));
+        Assert.False(StructuredHomeworkDraftRows.Valid(JsonSerializer.SerializeToElement(new object[]{new object[]{42}})));
+    }
 }

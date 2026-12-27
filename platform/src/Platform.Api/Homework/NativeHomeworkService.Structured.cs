@@ -161,9 +161,8 @@ public sealed partial class NativeHomeworkService
             return (409,new {code="attempt_version_or_time",version=state.Version});
         if(request.Rows is {} rows)
         {
-            if(!PracticeOrderedTable.TryReadRows(rows,out _))return (400,new{code="rows_invalid"});
             var row=await PracticeEndpoints.ReadTask(db,Actor(a.WorkspaceId),pin.TaskId,pin.Revision,ct);
-            if(row?.AnswerKind!="ordered-table")return (400,new{code="rows_invalid"});
+            if(row?.AnswerKind!="ordered-table"||!StructuredHomeworkDraftRows.Valid(rows))return (400,new{code="rows_invalid"});
         }
         else if(request.Answer is not null)
         {
