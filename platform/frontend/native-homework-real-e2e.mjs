@@ -338,8 +338,9 @@ try{
   s.page.getByRole('region',{name:'Аккаунт',exact:true}).getByRole('button',{name:'Выйти',exact:true}).click(),
  ]);assert.equal(logout.status(),204);
  await s.page.getByLabel('Логин',{exact:true}).waitFor();
- await call(path+'/'+id+'/work',browserToken,undefined,401);
- await call(path+'/'+id+'/draft',browserToken,{operationId:randomUUID(),version:attemptVersion(graded),itemId:graded.items[0].itemId,answer:'revoked'},401,'PUT');
+ const revokedRead=await call(path+'/'+id+'/work',browserToken,undefined,[401,403]);
+ assert.ok(!revokedRead?.items&&revokedRead?.scorePercent==null,'revoked session returns no work or grade');noLeak(revokedRead);
+ const revokedWrite=await call(path+'/'+id+'/draft',browserToken,{operationId:randomUUID(),version:attemptVersion(graded),itemId:graded.items[0].itemId,answer:'revoked'},[401,403],'PUT');noLeak(revokedWrite);
  assert.equal((await work(id,alice.token)).scorePercent,33,'separate active session remains valid and durable grade unchanged');
  console.log('PASS actual browser logout revokes structured work read/write without revoking independent bound session');
  console.log('PASS real teacher review, immutable pupil ink, separate teacher overlay and final persisted grade');
