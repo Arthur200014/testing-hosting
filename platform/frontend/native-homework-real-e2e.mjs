@@ -335,7 +335,7 @@ try{
  // API token. Even a previously authorized token cannot replay work afterward.
  await go(s.page,'account');
  const logout=s.page.waitForResponse(r=>r.url()===api+'/api/v1/student-sessions/logout'&&r.request().method()==='POST');
- await s.page.getByRole('button',{name:'Выйти',exact:true}).click();assert.equal((await logout).status(),204);
+ await s.page.getByRole('region',{name:'Аккаунт',exact:true}).getByRole('button',{name:'Выйти',exact:true}).click();assert.equal((await logout).status(),204);
  await s.page.getByLabel('Логин',{exact:true}).waitFor();
  await call(path+'/'+id+'/work',browserToken,undefined,401);
  await call(path+'/'+id+'/draft',browserToken,{operationId:randomUUID(),version:attemptVersion(graded),itemId:graded.items[0].itemId,answer:'revoked'},401,'PUT');
