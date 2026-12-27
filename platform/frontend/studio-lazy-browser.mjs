@@ -4,13 +4,29 @@ import {makeIntegrationFixture} from './react-integration-fixture.mjs';
 
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const fixture=await makeIntegrationFixture(),manifest=fixture.manifest;
-assert.equal(manifest.schema,4);
-assert.equal(manifest.files.length,27);
+// Schema 4 was the exact pre-homework package; schema 5 adds one role-local
+// JS/CSS pair per role. No unknown schema or extra assets are admitted here.
+assert.ok(manifest.schema===4||manifest.schema===5,'known exact role package');
+assert.equal(manifest.files.length,manifest.schema===5?31:27);
+const hasHomework=manifest.schema===5;
+assert.equal(manifest.files.filter(row=>row.kind==='homework-script'||row.kind==='homework-css').length,hasHomework?4:0);
 for(const role of ['teacher','student']){
  const row=manifest.files.find(row=>row.fileName===manifest.roles[role].studio);
  assert.match(row.fileName,new RegExp('^'+role+'-studio-[A-Za-z0-9_-]{8}\\.mjs$'));
  assert.equal(row.kind,'studio-script');assert.ok(row.bytes>0&&row.bytes<=240000);
  assert.ok(manifest.files.find(row=>row.fileName===manifest.roles[role].script).bytes<=1000000);
+ if(hasHomework){
+  for(const [field,kind,extension,cap] of [['homework','homework-script','mjs',240000],['homeworkStylesheet','homework-css','css',55000]]){
+   const file=manifest.roles[role][field];
+   assert.match(file,new RegExp('^'+role+'-homework-[A-Za-z0-9_-]{8}\\.'+extension+'$'));
+   const rows=manifest.files.filter(row=>row.fileName===file);
+   assert.equal(rows.length,1);assert.equal(rows[0].kind,kind);
+   assert.ok(rows[0].bytes>0&&rows[0].bytes<=cap,role+' '+kind+' within cap');
+  }
+ }else{
+  assert.equal(manifest.roles[role].homework,undefined);
+  assert.equal(manifest.roles[role].homeworkStylesheet,undefined);
+ }
 }
 const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const errors=[];
@@ -42,6 +58,7 @@ async function run(role,fail=false){
   if(await retry.isVisible())await retry.click();await shell.waitFor();
   const nav=p.locator('[data-cabinet-nav=studio]');
   assert.equal(requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path)).length,0,'Studio must not be fetched in initial cabinet');
+  assert.equal(requested.filter(path=>/\/(?:teacher|student)-homework-/.test(path)).length,0,'Homework must not be fetched in initial cabinet');
   await nav.click();await p.getByText('Открываем Studio…',{exact:true}).waitFor();release();
   if(fail){
    await p.getByText('Не удалось открыть Studio.',{exact:false}).waitFor();
@@ -60,6 +77,7 @@ async function run(role,fail=false){
   const chunks=requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path));
   assert.equal(chunks.length,1,'Role Studio module loaded once, no extra chunk');
   assert.ok(chunks[0].endsWith('/'+urlForRole));
+  assert.equal(requested.filter(path=>/\/(?:teacher|student)-homework-/.test(path)).length,0,'Opening Studio must not fetch role homework JS/CSS');
  }finally{release();await ctx.close();}
 }
 try{
