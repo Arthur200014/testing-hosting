@@ -40,8 +40,12 @@ not mathematical correctness; unresolved records remain quarantined.
   plan and applies only the identical archive with a short-lived receipt
   bound to the workspace/member and manifest digest. Same-origin bearer and
   current owner authorization are rechecked. Limits: 8 MiB ZIP, 24 MiB
-  expanded, 512 entries, 1 MiB asset bytes per import, 4 MiB cumulative
-  practice asset bytes through this route. No external URL fetch, bucket
+  expanded, 512 entries, 1 MiB asset bytes per import, 32 MiB cumulative
+  unique practice asset bytes within the existing primary workspace allocation.
+  Plan includes current, new unique, projected and remaining cumulative bytes,
+  plus whether the package fits. This is read-only and advisory: apply atomically
+  rechecks the budget under the catalog lock before storage writes. Exact
+  committed retries remain valid even if the cumulative budget is exhausted. No external URL fetch, bucket
   creation, arbitrary tenant ID, or raw source uploads. Existing S3 capacity
   must be sufficient.
 * An individually reviewed occurrence from an authorized solution-variant PDF
@@ -51,6 +55,9 @@ not mathematical correctness; unresolved records remain quarantined.
   canonical record and actual verification report digests, and six true review gates.
   No alternate hostname, port, userinfo, query, fragment, encoded path, arbitrary PDF
   URL or human-only variant assertion is accepted. Catalog `/tasks/` rules are unchanged.
+  An exact machine-verified variant occurrence may have literal empty subtopic
+  when the source has none; number and topic remain required. Ordinary catalog
+  records still require a nonempty subtopic.
   Variant occurrence provenance is not an upstream individual task ID or evidence of
   bank membership; use unknown-bank attribution for non-catalog occurrences.
 * An exact snapshot retry is idempotent. A changed snapshot receives a new ID.
@@ -96,6 +103,11 @@ All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
   `GET variants/{id}`: ordered revision pins.
   `POST variants`: client-supplied UUID id, title, exam, subject,
   optional bankId/difficulty/minutes, selections [{number,topic?,subtopic?,count}].
+  An unqualified ОГЭ Mathematics selection of exactly one task per number 1–5
+  is one practical block. All five pins come from one complete current stimulus
+  group scoped to one provider, after applying bank/difficulty filters in the workspace. A missing
+  eligible group returns `insufficient_stimulus_group` (409) before writing;
+  other selections and custom partial practice retain their existing behaviour.
   Distinct tasks, exact quota or conflict, max 50 generated tasks, immutable
   pinned order, exact-request retry.
 - `GET skills`: exam, subject, category, search, offset, limit;

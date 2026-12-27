@@ -424,14 +424,24 @@ def normalize_task(r: Any, assets: AssetStore) -> dict:
     # Explicit reviewed status for source types which may have lost math, or
     # structured export where semantic blocks preserve exact source.
     check(r.get("reviewStatus") in {"semantic-export", "human-reviewed", "machine-verified"}, "REVIEW_REQUIRED")
+    source_id = req_id(r.get("sourceId"))
+    source_url = req_url(r.get("sourceUrl"))
+    # An occurrence in a complete original solution variant may lack a
+    # source subtopic. Permit literal empty only for exact variant provenance;
+    # all machine evidence gates are still checked below before acceptance.
+    allow_unknown_subtopic = (PDF_EVIDENCE_ID.fullmatch(source_id) is not None
+                              and VARIANT_PDF_SOURCE.fullmatch(source_url) is not None
+                              and r.get("reviewStatus") == "machine-verified")
+    def subtopic(value):
+        return "" if allow_unknown_subtopic and value == "" else req_str(value, "INVALID_SUBTOPIC", 256)
     o = {
-        "sourceId": req_id(r.get("sourceId")),
-        "sourceUrl": req_url(r.get("sourceUrl")),
+        "sourceId": source_id,
+        "sourceUrl": source_url,
         "exam": req_str(r.get("exam"), "INVALID_EXAM", 128),
         "subject": req_str(r.get("subject"), "INVALID_SUBJECT", 128),
         "number": req_int(r.get("number"), "INVALID_NUMBER", 1, 1000),
         "topic": req_str(r.get("topic"), "INVALID_TOPIC", 256),
-        "subtopic": req_str(r.get("subtopic"), "INVALID_SUBTOPIC", 256),
+        "subtopic": subtopic(r.get("subtopic")),
         "memberships": normalize_memberships(r.get("memberships")),
         "statement": normalize_blocks(r.get("statement"), assets),
         "answer": normalize_answer(r.get("answer")),
@@ -451,7 +461,7 @@ def normalize_task(r: Any, assets: AssetStore) -> dict:
                        "subject":req_str(c["subject"],"INVALID_SUBJECT",128),
                        "number":req_int(c["number"],"INVALID_NUMBER",1,1000),
                        "topic":req_str(c["topic"],"INVALID_TOPIC",256),
-                       "subtopic":req_str(c["subtopic"],"INVALID_SUBTOPIC",256)})
+                       "subtopic":subtopic(c["subtopic"])})
         o["classifications"] = sorted({canonical(c):c for c in cs}.values(),key=canonical)
     if r.get("stimulusId") is not None or r.get("position") is not None:
         o["stimulusId"] = req_id(r.get("stimulusId"),"INVALID_STIMULUS_ID")

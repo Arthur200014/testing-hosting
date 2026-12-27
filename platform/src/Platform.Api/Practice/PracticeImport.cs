@@ -33,6 +33,8 @@ internal sealed record PracticeImportManifest(int SchemaVersion,PracticeImportSo
     PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts);
 internal sealed record PracticeImportResult(int Tasks,int Variants,int Skills,int Assets,long AssetBytes,int Quarantined,int Manual,
     int WithoutSolutions,bool AlreadyCommitted=false);
+internal sealed record PracticeImportAssetBudgetCounts(long ExistingBytes,long NewUniqueBytes);
+internal sealed record PracticeImportAssetBudget(long ExistingBytes,long NewUniqueBytes,long ProjectedBytes,long RemainingBytes,bool Fits);
 internal sealed record PracticeImportLoaded(PracticeImportManifest Manifest,string Directory,string Digest,PracticeImportResult Summary);
 internal sealed record PracticeImportRevision(Guid Id,int Revision,string Digest);
 internal sealed record PracticeImportedMetadata(Guid Id,string Digest);
@@ -271,6 +273,37 @@ internal static class PracticeImport
         _=>"PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED"
     };
 
+    // Read-only, single statement snapshot. Asset IDs are content-addressed and
+    // validated unique by LoadAsync. Match only this workspace; existing objects
+    // count once and the manifest contributes the bytes of new unique IDs only.
+    internal static async Task<PracticeImportAssetBudget> ReadAssetBudgetAsync(PlatformDbContext db,Guid workspace,
+        PracticeImportAsset[] assets,long limit,CancellationToken ct)
+    {
+        var ids=assets.Select(a=>a.Id).ToArray();
+        var sizes=assets.Select(a=>(long)a.Bytes).ToArray();
+        var counts=await db.Database.SqlQuery<PracticeImportAssetBudgetCounts>($"""
+            SELECT
+              (SELECT COALESCE(SUM(size_bytes),0)::bigint FROM platform."PracticeAssets"
+                WHERE workspace_id={workspace}) AS "ExistingBytes",
+              (SELECT COALESCE(SUM(input.bytes),0)::bigint
+                FROM unnest({ids}::text[],{sizes}::bigint[]) AS input(id,bytes)
+                WHERE NOT EXISTS (SELECT 1 FROM platform."PracticeAssets" a
+                  WHERE a.workspace_id={workspace} AND a.id=input.id)) AS "NewUniqueBytes"
+            """).SingleAsync(ct);
+        return CalculateAssetBudget(counts.ExistingBytes,counts.NewUniqueBytes,limit);
+    }
+    internal static PracticeImportAssetBudget CalculateAssetBudget(long existing,long addition,long limit)
+    {
+        Need(existing>=0&&addition>=0&&limit>=0&&addition<=long.MaxValue-existing,"PRACTICE_IMPORT_BUDGET_REJECTED");
+        var projected=existing+addition;
+        return new(existing,addition,projected,projected<=limit?limit-projected:0,projected<=limit);
+    }
+    internal static async Task<string?> ReadReceiptDigestAsync(PlatformDbContext db,Guid workspace,PracticeImportLoaded loaded,CancellationToken ct)=>
+        await db.Database.SqlQuery<string>($"""
+            SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND
+                provider={loaded.Manifest.Source.Provider} AND snapshot_id={loaded.Manifest.Source.SnapshotId}
+            """).SingleOrDefaultAsync(ct);
+
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
         PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
         Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
@@ -283,10 +316,7 @@ internal static class PracticeImport
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
         if(authorize is not null)Need(await authorize(ct),"PRACTICE_IMPORT_OWNER_REVOKED");
         Need(await db.Workspaces.AsNoTracking().AnyAsync(w=>w.Id==workspace&&w.IsActive,ct),"PRACTICE_IMPORT_WORKSPACE_REJECTED");
-        var receipt=await db.Database.SqlQuery<string>($"""
-            SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND
-                provider={provider} AND snapshot_id={snapshot}
-            """).SingleOrDefaultAsync(ct);
+        var receipt=await ReadReceiptDigestAsync(db,workspace,loaded,ct);
         if(receipt is not null)
         {
             Need(receipt==loaded.Digest,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
@@ -299,19 +329,8 @@ internal static class PracticeImport
         // under the same catalog transaction lock before any provider I/O.
         if(maxTotalAssetBytes is long totalLimit&&m.Assets.Length>0)
         {
-            var existingBytes=await db.Database.SqlQuery<long>($"""
-                SELECT COALESCE(SUM(size_bytes),0)::bigint AS "Value" FROM platform."PracticeAssets"
-                WHERE workspace_id={workspace}
-                """).SingleAsync(ct);
-            var ids=m.Assets.Select(a=>a.Id).ToArray();
-            var present=await db.Database.SqlQuery<string>($"""
-                SELECT id AS "Value" FROM platform."PracticeAssets"
-                WHERE workspace_id={workspace} AND id=ANY({ids})
-                """).ToListAsync(ct);
-            var known=present.ToHashSet(StringComparer.Ordinal);
-            var newBytes=m.Assets.Where(a=>!known.Contains(a.Id)).Sum(a=>(long)a.Bytes);
-            Need(totalLimit>=0&&existingBytes>=0&&newBytes>=0&&existingBytes<=totalLimit&&newBytes<=totalLimit-existingBytes,
-                "PRACTICE_IMPORT_BUDGET_REJECTED");
+            var budget=await ReadAssetBudgetAsync(db,workspace,m.Assets,totalLimit,ct);
+            Need(budget.Fits,"PRACTICE_IMPORT_BUDGET_REJECTED");
         }
 
         // Resolve every asset before relational publication. A failed transaction

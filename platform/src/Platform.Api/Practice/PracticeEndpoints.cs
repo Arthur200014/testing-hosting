@@ -44,6 +44,7 @@ internal sealed record PracticeVariantRow(Guid Id,string Title,string Exam,strin
         Difficulty,Minutes,TaskCount,Personal,tasks,CollectionId,CollectionTitle,SourceUrl };
 }
 internal sealed record PracticeTaskPin(Guid Id,int Revision);
+internal sealed record PracticeStimulusGroup(string Provider,string StimulusId);
 internal sealed record PracticeSkillRow(Guid Id,string Title,string Exam,string Subject,string Category,int TaskCount,string TheoryJson,int Total,string? SourceUrl=null,string? TrainerRef=null)
 {
     internal object View() => new {Id,Title,Exam,Subject,Category,TaskCount};
@@ -401,11 +402,40 @@ internal static class PracticeEndpoints
         if(existing>=500)return Results.Conflict(new {code="variant_limit"});
         var catalogKey=$"tas-practice:catalog:{a.Workspace:D}";
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({catalogKey},0))",ct);
+        // A number-only OGE mathematics preset with exactly one of each №1–5
+        // is a single practical block, not five unrelated contexts. Resolve
+        // one complete current stimulus under the existing catalog lock.
+        var practicalRules=selections.Where(x=>x!.Number is >=1 and <=5).Select(x=>x!).ToArray();
+        var coherentPractical=e=="ОГЭ"&&s=="Математика"&&practicalRules.Length==5&&
+            practicalRules.Select(x=>x.Number).Distinct().Count()==5&&
+            practicalRules.All(x=>x.Count==1&&Filter(x.Topic)==""&&Filter(x.Subtopic)=="");
+        var selectedStimulus="";var selectedProvider="";
+        if(coherentPractical)
+        {
+            var groupSeed=input.Id.ToString("D")+"/oge-practical";
+            var selectedGroup=await db.Database.SqlQuery<PracticeStimulusGroup>($"""
+                SELECT t.provider AS "Provider",r.stimulus_id AS "StimulusId" FROM platform."PracticeTasks" t
+                JOIN platform."PracticeTaskRevisions" r
+                    ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                WHERE t.workspace_id={a.Workspace} AND r.exam={e} AND r.subject={s}
+                    AND r.stimulus_id IS NOT NULL AND r.stimulus_id<>''
+                GROUP BY t.provider,r.stimulus_id
+                HAVING count(*)=5 AND count(DISTINCT r.stimulus_position)=5
+                    AND bool_and(r.stimulus_position BETWEEN 1 AND 5 AND r.number=r.stimulus_position)
+                    AND bool_and(({d}='' OR r.difficulty={d}) AND ({b}='' OR EXISTS(
+                        SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
+                        (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b})))
+                ORDER BY md5(t.provider || '/' || r.stimulus_id || {groupSeed}),t.provider,r.stimulus_id LIMIT 1
+                """).SingleOrDefaultAsync(ct);
+            if(selectedGroup is null)return Results.Conflict(new {code="insufficient_stimulus_group"});
+            selectedProvider=selectedGroup.Provider;selectedStimulus=selectedGroup.StimulusId;
+        }
         var slots=new List<PracticeTaskPin[]>();
         for(var selectionIndex=0;selectionIndex<selections.Length;selectionIndex++)
         {
             var rule=selections[selectionIndex]!;var t=Filter(rule.Topic);var st=Filter(rule.Subtopic);
             var seed=input.Id.ToString("D")+"/"+selectionIndex;
+            var groupFilter=coherentPractical&&rule.Number is >=1 and <=5?selectedStimulus:"";
             // Each rule needs at most 50 distinct candidates because the entire
             // variant contains at most 50 slots. Matching over these bounded pools
             // finds a solution even for overlapping broad and specific selectors.
@@ -418,6 +448,8 @@ internal static class PracticeEndpoints
                     (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
                     AND c.exam={e} AND c.subject={s} AND c.number={rule.Number}
                     AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st})))
+                  AND ({groupFilter}='' OR (t.provider={selectedProvider} AND r.stimulus_id={groupFilter} AND r.stimulus_position={rule.Number}
+                    AND r.exam={e} AND r.subject={s} AND r.number={rule.Number}))
                   AND ({d}='' OR r.difficulty={d})
                   AND ({b}='' OR EXISTS(SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
                     (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b}))

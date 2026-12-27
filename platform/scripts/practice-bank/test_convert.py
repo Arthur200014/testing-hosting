@@ -93,6 +93,32 @@ class ConverterTests(unittest.TestCase):
         t=task(valid);t["reviewEvidence"]["ordinal"]=2
         self.assertEqual(self.cf(fixture([t]))["counts"]["acceptedTasks"],0)
 
+    def test_only_exact_machine_verified_variant_may_have_literal_empty_subtopic(self):
+        valid="https://bank-zadach.ru/variant/11111111-2222-4333-8444-555555555555/pdf/solutions"
+        def task(url, subtopic="", classification=False):
+            t=self.pdf_fixture()
+            t["sourceUrl"]=url
+            t["memberships"][0]["sourceRef"]=url
+            if classification:
+                t["classifications"]=[{k:t[k] for k in ("exam","subject","number","topic","subtopic")}]
+                t["classifications"][0]["subtopic"]=subtopic
+            else:
+                t["subtopic"]=subtopic
+            t["reviewEvidence"]["recordSha256"]=convert.sha(convert.canonical({k:v for k,v in t.items() if k not in {"reviewStatus","reviewEvidence"}}))
+            return t
+        for classification in (False,True):
+            with self.subTest(classification=classification):
+                out=self.cf(fixture([task(valid,classification=classification)]))
+                self.assertEqual(out["counts"]["acceptedTasks"],1)
+                result=out["tasks"][0]
+                self.assertEqual(result["classifications"][0]["subtopic"] if classification else result["subtopic"],"")
+                self.assertEqual(self.cf(fixture([task("https://bank-zadach.ru/tasks/example",classification=classification)]))["counts"]["acceptedTasks"],0)
+                for bad in (None," ","\n"):
+                    self.assertEqual(self.cf(fixture([task(valid,bad,classification)]))["counts"]["acceptedTasks"],0)
+                t=task(valid,classification=classification)
+                t["reviewEvidence"]["checks"]["figures"]=False
+                self.assertEqual(self.cf(fixture([t]))["counts"]["acceptedTasks"],0)
+
     def test_pdf_machine_requires_independent_review(self):
         for mode in ('missing','same','changed','wrong-pdf','incomplete','false-bank','wrong-url'):
             with self.subTest(mode=mode):
