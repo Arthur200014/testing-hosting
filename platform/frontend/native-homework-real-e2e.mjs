@@ -55,7 +55,7 @@ const path='homework/native/assignments';
 const teacher='teacher/'+path;
 const tasks='teacher/homework/native/tasks';
 const bank=await call('teacher/practice/tasks?'+new URLSearchParams({exam:'ОГЭ',subject:'Математика',limit:'100'}),north.token);
-assert.equal(bank.items.length,16,'all synthetic bank tasks present');
+assert.equal(bank.items.length,18,'all synthetic bank tasks present');
 // Pin one family deterministically using its source identifiers, not random order.
 const pin=(f,n)=>{const t=bank.items.find(t=>t.sourceId==='fixture-'+f+'-'+n);assert.ok(t);return {taskId:t.id,revision:t.revision};};
 const p6=pin(1,6),p7=pin(1,7),p8=pin(1,8);
@@ -295,6 +295,21 @@ try{
  assert.equal(pinned.items[0].taskId,p6.taskId);
  assert.doesNotMatch(JSON.stringify(pinned.items[0].statement),/QA updated revision/);
  console.log('PASS OGE linked group families and immutable pinned revision');
+ });
+ await phase('blank and drawing-only automatic grading',async()=>{
+ const pins=[6,7,9,8].map(n=>pin(2,n));
+ const blankTask=await makeTask('QA evidence and blank grading',pins,{...policy,reveal:'afterSubmission'});
+ const id=await assign(blankTask,alice);await start(id,alice.token);let w=await work(id,alice.token);
+ await draft(id,alice.token,attemptVersion(w),w.items[0].itemId,{drawing:{strokes:[{color:'#222222',width:2,points:[{x:0.1,y:0.1},{x:0.4,y:0.4}]}]}});
+ w=await work(id,alice.token);await draft(id,alice.token,attemptVersion(w),w.items[2].itemId,{rows:[]});
+ w=await work(id,alice.token);await submit(id,alice.token,attemptVersion(w));
+ const complete=await tWork(id);assert.deepEqual(complete.items.map(i=>i.result.correct),[false,false,false,null]);
+ assert.equal(complete.scorePercent,null,'manual item pending until review');
+ await call(teacher+'/'+id+'/review-item',north.token,{operationId:randomUUID(),version:attemptVersion(complete),itemId:complete.items[3].itemId,correct:false,feedback:'QA blank'},[200,201]);
+ assert.equal((await work(id,alice.token)).scorePercent,0);
+ const otherBank=await call('teacher/practice/tasks?'+new URLSearchParams({exam:'ОГЭ',subject:'Математика',limit:'100'}),south.token);assert.ok(otherBank.items[0]);
+ await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'QA foreign pin',prompt:'QA',items:[{taskId:otherBank.items[0].id,revision:1}],policy},400);
+ console.log('PASS blank exact/choice/table, drawing-only incorrect, manual pending, zero grade and foreign bank pin rejected');
  });
  await phase('deadline, late and timer',async()=>{
  // Actual server deadline/timer. No clock mocking or client time manipulation.
