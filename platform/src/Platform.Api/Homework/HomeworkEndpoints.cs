@@ -26,6 +26,29 @@ internal static class HomeworkEndpoints
 {
     private static IResult StructuredWrite((int Status, object? Value) result) => result.Value is null
         ? Results.StatusCode(result.Status) : Results.Json(result.Value,statusCode:result.Status);
+    private static async Task<IResult?> TryAssignStructured(AssignNativeTaskRequest request,ClaimsPrincipal p,
+        NativeHomeworkService service,PlatformDbContext db,IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)
+    {
+        var workspace=TeacherOperationalMutations.Workspace(p);
+        if(!await db.NativeHomeworkTasks.AsNoTracking().AnyAsync(t=>t.WorkspaceId==workspace&&t.Id==request.TaskId&&t.StructuredSpec!=null,ct))return null;
+        if(request.RequestId==Guid.Empty||request.RubricVersion.HasValue||request.MembershipIds is not {Length:>=1 and <=100} members||
+            members.Any(x=>x==Guid.Empty)||members.Distinct().Count()!=members.Length)
+            return StructuredWrite((400,new{code="structured_assignment_invalid"}));
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await NativeHomeworkRubricStore.BeginTeacherWrite(db,p,authorization,clock,ct))return Results.Forbid();
+        await NativeHomeworkRubricStore.LockNativeRequest(db,workspace,request.RequestId,ct);
+        if(await NativeHomeworkRubricStore.VisibleTask(db,p,request.TaskId,ct) is null||
+            !await NativeHomeworkRubricStore.LockContext(db,p,request.IndividualClassId,request.GroupClassId,request.LessonId,members,clock,ct))
+            return Results.NotFound();
+        // Recheck request ownership on a replay as well as a fresh assignment.
+        var scope=new TeacherEducationalScope(p,db);
+        if(await db.NativeHomeworkAssignments.AsNoTracking().AnyAsync(a=>a.WorkspaceId==workspace&&
+            a.RequestId==request.RequestId&&!scope.NativeHomework().Any(x=>x.Id==a.Id),ct))return Results.NotFound();
+        var result=await service.AssignAsync(workspace,request,ct);
+        if(result.Status is 200 or 201)await tx.CommitAsync(ct);
+        return StructuredWrite(result);
+    }
+
     internal static void Register(IServiceCollection services)
     {
         services.AddScoped<TeacherHomeworkReader>();
@@ -54,6 +77,9 @@ internal static class HomeworkEndpoints
             ClaimsPrincipal principal, NativeHomeworkService homework, PlatformDbContext db,
             Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
         {
+            if(request.Items is not null||request.Policy is not null)
+                return await TeacherOperationalMutations.Run(principal,db,authorization,
+                    async()=>StructuredWrite(await homework.CreateOwnedAsync(principal,request,ct)),ct);
             if(!await db.IsRestrictedTeacherAsync(principal,ct))
             {
                 if(principal.FindFirstValue("workspace_role")=="teacher")
@@ -142,6 +168,7 @@ internal static class HomeworkEndpoints
             NativeHomeworkService homework,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)=>
         {
             if(request.GroupClassId is null && request.IndividualClassId is null)return NativeWrite((400,"Class context is required."));
+            if(await TryAssignStructured(request,principal,homework,db,authorization,clock,ct) is {} structured)return structured;
             if(request.RubricVersion.HasValue)return await NativeHomeworkReviewEndpoints.AssignPinned(request,principal,homework,db,authorization,clock,ct);
             async Task<IResult> Execute()=>NativeWrite(await homework.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct));
             if(!await db.IsRestrictedTeacherAsync(principal,ct))return await Execute();
@@ -152,6 +179,7 @@ internal static class HomeworkEndpoints
             NativeHomeworkService service,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)=>
         {
             if(request.GroupClassId is null)return NativeWrite((400,"Class context is required."));
+            if(await TryAssignStructured(request,principal,service,db,authorization,clock,ct) is {} structured)return structured;
             if(request.RubricVersion.HasValue)return await NativeHomeworkReviewEndpoints.AssignPinned(request,principal,service,db,authorization,clock,ct);
             async Task<IResult> Execute()=>NativeWrite(await service.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct));
             if(!await db.IsRestrictedTeacherAsync(principal,ct))return await Execute();
@@ -162,6 +190,7 @@ internal static class HomeworkEndpoints
         app.MapPost("/api/v1/teacher/homework/native/assignments",async(AssignNativeTaskRequest request,ClaimsPrincipal principal,
             NativeHomeworkService homework,PlatformDbContext db,Microsoft.AspNetCore.Authorization.IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)=>
         {
+            if(await TryAssignStructured(request,principal,homework,db,authorization,clock,ct) is {} structured)return structured;
             if(request.RubricVersion.HasValue)return await NativeHomeworkReviewEndpoints.AssignPinned(request,principal,homework,db,authorization,clock,ct);
             async Task<IResult> Execute()=>NativeWrite(await homework.AssignAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!),request,ct));
             if(!await db.IsRestrictedTeacherAsync(principal,ct))return await Execute();

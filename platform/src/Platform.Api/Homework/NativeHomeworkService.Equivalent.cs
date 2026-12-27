@@ -24,6 +24,7 @@ public sealed partial class NativeHomeworkService
                 return(null,"equivalent_metadata_missing");
             tasks.Add(task);
             var seed=$"{request:D}/{i}";var familyKey=task.FamilyId??"";
+            var linked=task.Exam=="ОГЭ"&&task.Number is >=1 and <=5;
             var rows=await db.Database.SqlQuery<EquivalentCandidate>($"""
                 SELECT t.id AS "Id",r.revision AS "Revision",t.provider AS "Provider",r.stimulus_id AS "StimulusId",r.stimulus_position AS "Position"
                 FROM platform."PracticeTasks" t
@@ -33,6 +34,15 @@ public sealed partial class NativeHomeworkService
                     AND r.number={task.Number} AND r.topic={task.Topic} AND r.subtopic={task.Subtopic}
                     AND r.difficulty={task.Difficulty} AND r.answer_kind={task.AnswerKind}
                     AND ({familyKey}='' OR r.family_id={familyKey})
+                    AND (NOT {linked} OR (r.stimulus_id IS NOT NULL AND r.stimulus_position=r.number AND EXISTS (
+                        SELECT 1 FROM platform."PracticeTasks" ft
+                        JOIN platform."PracticeTaskRevisions" fr ON (ft.workspace_id,ft.id,ft.latest_revision)=(fr.workspace_id,fr.task_id,fr.revision)
+                        WHERE ft.workspace_id=t.workspace_id AND ft.provider=t.provider AND fr.stimulus_id=r.stimulus_id
+                            AND fr.exam=r.exam AND fr.subject=r.subject
+                        GROUP BY ft.provider,fr.stimulus_id
+                        HAVING count(*)=5 AND count(DISTINCT fr.stimulus_position)=5
+                            AND bool_and(fr.number BETWEEN 1 AND 5 AND fr.number=fr.stimulus_position)
+                    )))
                     AND (NOT EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" original WHERE
                         (original.workspace_id,original.task_id,original.revision)=({workspace},{pin.TaskId},{pin.Revision}))
                         OR EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" nb
@@ -45,55 +55,65 @@ public sealed partial class NativeHomeworkService
             if(rows.Count<members.Length)return(null,"insufficient_equivalent_tasks");
             candidates.Add(rows.ToArray());
         }
-        var result=members.ToDictionary(x=>x,x=>new StructuredHomeworkPin?[baseline.Items.Length]);
+        var result=members.ToDictionary(x=>x,x=>new EquivalentCandidate?[baseline.Items.Length]);
         var used=new HashSet<Guid>();
         var grouped=new HashSet<int>();
-        // For each selected ОГЭ 1–5 family, choose an entire candidate family
-        // matching the five corresponding taxonomy rows and never mix stimuli.
+        var groupSlots=new List<(int Start,Guid Member)>();
+        var groupPools=new List<IReadOnlyList<EquivalentCandidate[]>>();
+        // Each candidate family has exact cardinality five in the current
+        // bank snapshot. Match provider-qualified complete families across all
+        // group slots; selecting greedily can miss a feasible assignment.
         foreach(var start in Enumerable.Range(0,tasks.Count).Where(i=>tasks[i].Exam=="ОГЭ"&&tasks[i].Number==1))
         {
             var ix=Enumerable.Range(start,5).ToArray();
             if(ix[^1]>=tasks.Count||!ix.Select(i=>tasks[i].Number).SequenceEqual(Enumerable.Range(1,5)))return(null,"equivalent_metadata_missing");
             foreach(var k in ix)grouped.Add(k);
-            var families=candidates[ix[0]].Where(c=>c.StimulusId is not null&&c.Position==1)
-                .Select(c=>(c.Provider,Id:c.StimulusId!)).Distinct().ToArray();
-            foreach(var member in members)
+            var lookup=ix.Select(slot=>candidates[slot].Where(c=>c.StimulusId is not null&&c.Position==tasks[slot].Number)
+                .ToDictionary(c=>(c.Provider,Id:c.StimulusId!))).ToArray();
+            List<EquivalentCandidate[]> familyPool=[];
+            foreach(var family in lookup[0].Keys)
             {
-                EquivalentCandidate[]? chosen=null;
-                foreach(var family in families)
-                {
-                    List<EquivalentCandidate> pins=[];
-                    for(int j=0;j<ix.Length;j++)
-                    {
-                        var pin=candidates[ix[j]].FirstOrDefault(c=>c.Provider==family.Provider&&c.StimulusId==family.Id&&
-                            c.Position==j+1&&!used.Contains(c.Id));
-                        if(pin is null)break;
-                        pins.Add(pin);
-                    }
-                    if(pins.Count==5&&pins.Select(x=>x.Id).Distinct().Count()==5){chosen=pins.ToArray();break;}
-                }
-                if(chosen is null)return(null,"insufficient_equivalent_tasks");
-                for(int j=0;j<ix.Length;j++){used.Add(chosen[j].Id);result[member][ix[j]]=new(chosen[j].Id,chosen[j].Revision,baseline.Items[ix[j]].MaxPoints);}
+                if(!lookup.All(bySlot=>bySlot.ContainsKey(family)))continue;
+                var pins=lookup.Select(bySlot=>bySlot[family]).ToArray();
+                if(pins.Select(x=>x.Id).Distinct().Count()==5)familyPool.Add(pins);
+            }
+            if(familyPool.Count<members.Length)return(null,"insufficient_equivalent_tasks");
+            foreach(var member in members){groupSlots.Add((start,member));groupPools.Add(familyPool);}
+        }
+        if(!StructuredHomeworkMatching.TryAssign(groupPools,family=>(family[0].Provider,family[0].StimulusId!),out EquivalentCandidate[][] matchedGroups,out var groupLimit))
+            return(null,groupLimit?"equivalent_selection_limit":"insufficient_equivalent_tasks");
+        for(int i=0;i<matchedGroups.Length;i++)
+        {
+            var slot=groupSlots[i];var family=matchedGroups[i];
+            for(int j=0;j<family.Length;j++)
+            {
+                if(!used.Add(family[j].Id))return(null,"insufficient_equivalent_tasks");
+                result[slot.Member][slot.Start+j]=family[j];
             }
         }
-        // Narrowest pools first, unique exact task id across the entire batch.
-        // Fail closed on insufficient compatible candidates instead of relabelling a task.
-        foreach(var i in Enumerable.Range(0,tasks.Count).Where(i=>!grouped.Contains(i)).OrderBy(i=>candidates[i].Length))
+        var normalSlots=new List<(int Index,Guid Member)>();
+        var normalPools=new List<IReadOnlyList<EquivalentCandidate>>();
+        foreach(var i in Enumerable.Range(0,tasks.Count).Where(i=>!grouped.Contains(i)))
         {
-            foreach(var member in members)
-            {
-                var choice=candidates[i].FirstOrDefault(c=>!used.Contains(c.Id));
-                if(choice is null)return(null,"insufficient_equivalent_tasks");
-                used.Add(choice.Id);
-                result[member][i]=new(choice.Id,choice.Revision,baseline.Items[i].MaxPoints);
-            }
+            var pool=candidates[i].Where(c=>!used.Contains(c.Id)).ToArray();
+            if(pool.Length<members.Length)return(null,"insufficient_equivalent_tasks");
+            foreach(var member in members){normalSlots.Add((i,member));normalPools.Add(pool);}
+        }
+        if(!StructuredHomeworkMatching.TryAssign(normalPools,candidate=>candidate.Id,out EquivalentCandidate[] matched,out var limit))
+            return(null,limit?"equivalent_selection_limit":"insufficient_equivalent_tasks");
+        for(int i=0;i<matched.Length;i++)
+        {
+            var slot=normalSlots[i];result[slot.Member][slot.Index]=matched[i];
         }
         Dictionary<Guid,StructuredHomeworkSpec> specs=[];
         foreach(var member in members)
         {
-            var pins=result[member].Select(x=>x??throw new InvalidOperationException("Equivalent slot not filled.")).ToArray();
-            var spec=new StructuredHomeworkSpec(pins,baseline.Policy);
-            specs.Add(member,spec);
+            var selected=result[member].Select(x=>x??throw new InvalidOperationException("Equivalent slot not filled.")).ToArray();
+            var validation=selected.Select((candidate,index)=>new StructuredHomeworkSelectionPin(candidate.Id,candidate.Revision,
+                tasks[index].Exam,tasks[index].Subject,candidate.Provider,tasks[index].Number,candidate.StimulusId,candidate.Position)).ToArray();
+            try{StructuredHomeworkSelection.Validate(validation);}catch(ArgumentException){return(null,"insufficient_equivalent_tasks");}
+            var pins=selected.Select((candidate,index)=>new StructuredHomeworkPin(candidate.Id,candidate.Revision,baseline.Items[index].MaxPoints)).ToArray();
+            specs.Add(member,new StructuredHomeworkSpec(pins,baseline.Policy));
         }
         return(specs,null);
     }

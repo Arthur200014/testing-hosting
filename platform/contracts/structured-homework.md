@@ -22,7 +22,7 @@ boundary, so do not strip or copy another item's question to invent one.
   compatible family if supplied and overlapping bank membership when available.
   Distinct task identities across the batch; linked groups stay intact. If
   metadata or compatible supply is insufficient, the entire assignment fails
-  atomically; no fallback to invented classification or non-equivalent tasks.
+  atomically; no fallback to invented classification or non-equivalent tasks. Bounded deterministic augmenting-path matching finds a distinct allocation across overlapping candidate pools; explicit limit errors fail closed.
 * GET /api/v1/teacher/homework/native/assignments/{id}/work shows submitted
   item answers and teacher-only audit/history.
 * POST same prefix /review-item:

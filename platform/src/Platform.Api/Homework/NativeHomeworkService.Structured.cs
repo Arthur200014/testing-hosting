@@ -20,21 +20,35 @@ public sealed partial class NativeHomeworkService
         {
             var task=await PracticeEndpoints.ReadTask(db,Actor(workspace),pin.TaskId,pin.Revision,ct);
             if(task is null||await PracticeEndpoints.ReadAnswer(db,Actor(workspace),pin.TaskId,pin.Revision,ct) is null)return false;
-            var provider=await db.Database.SqlQuery<string>($"""
-                SELECT provider AS "Value" FROM platform."PracticeTasks" WHERE workspace_id={workspace} AND id={pin.TaskId}
-                """).SingleOrDefaultAsync(ct);
-            if(provider is null)return false;
-            rows.Add(new(pin.TaskId,pin.Revision,task.Exam,task.Subject,provider,task.Number,task.StimulusId,task.StimulusPosition));
+            rows.Add(new(pin.TaskId,pin.Revision,task.Exam,task.Subject,task.Provider,task.Number,task.StimulusId,task.StimulusPosition));
         }
         try{StructuredHomeworkSelection.Validate(rows);}catch(ArgumentException){return false;}
         return true;
     }
 
+    internal sealed record StoredHomeworkPin(Guid TaskId,int Revision,int Position);
     private async Task<(NativeHomeworkTask Task,StructuredHomeworkSpec Spec)?> StructuredTask(NativeHomeworkAssignment assignment,CancellationToken ct)
     {
         var task=await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(t=>t.WorkspaceId==assignment.WorkspaceId&&
             t.Id==assignment.TaskId&&t.ProgramId==assignment.ProgramId,ct);
-        return task is not null&&StructuredHomeworkSpec.Read(assignment.StructuredVariant??task.StructuredSpec) is {} spec ? (task,spec) : null;
+        if(task is null||StructuredHomeworkSpec.Read(assignment.StructuredVariant??task.StructuredSpec) is not {} spec||
+            !StructuredHomeworkSpec.ValidPolicy(spec.Policy)||spec.Items.Length is <1 or >50)return null;
+        var pins=assignment.StructuredVariant is null
+            ? await db.Database.SqlQuery<StoredHomeworkPin>($"""
+                SELECT practice_task_id AS "TaskId",revision AS "Revision",position AS "Position"
+                FROM platform."NativeHomeworkTaskPracticePins" WHERE workspace_id={assignment.WorkspaceId}
+                    AND native_task_id={assignment.TaskId} AND program_id={assignment.ProgramId}
+                ORDER BY position
+                """).ToListAsync(ct)
+            : await db.Database.SqlQuery<StoredHomeworkPin>($"""
+                SELECT practice_task_id AS "TaskId",revision AS "Revision",position AS "Position"
+                FROM platform."NativeHomeworkAssignmentPracticePins" WHERE workspace_id={assignment.WorkspaceId}
+                    AND assignment_id={assignment.Id}
+                ORDER BY position
+                """).ToListAsync(ct);
+        if(pins.Count!=spec.Items.Length||pins.Where((pin,i)=>pin.Position!=i+1||
+            pin.TaskId!=spec.Items[i].TaskId||pin.Revision!=spec.Items[i].Revision).Any())return null;
+        return(task,spec);
     }
 
     private async Task<object> StructuredView(NativeHomeworkAssignment assignment,NativeHomeworkTask template,
@@ -58,7 +72,7 @@ public sealed partial class NativeHomeworkService
             // Keep each reviewed statement intact, rather than copying another question.
             JsonElement? sharedStatement=null;
             items.Add(new { sharedStatement,itemId=pin.TaskId, taskId=pin.TaskId,pin.Revision,pin.MaxPoints,task.Number,task.Topic,task.Subtopic,
-                task.Exam,task.Subject,sourceId=reveal?task.SourceId:null,sourceUrl=reveal?task.SourceUrl:null,task.FamilyId,task.Difficulty,task.StimulusId,task.StimulusPosition,
+                task.Exam,task.Subject,sourceId=reveal?task.SourceId:null,sourceUrl=reveal?task.SourceUrl:null,task.FamilyId,task.Difficulty,task.Provider,task.StimulusId,task.StimulusPosition,
                 banks=reveal?PracticeEndpoints.Json(task.BanksJson):JsonSerializer.SerializeToElement(Array.Empty<object>()),classifications=PracticeEndpoints.Json(task.ClassificationsJson),
                 statement,task.AnswerKind,
                 choices=task.ChoicesJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.ChoicesJson),
@@ -80,7 +94,7 @@ public sealed partial class NativeHomeworkService
         NativeHomeworkAssignment? a;
         if(teacher)
         {
-            a=await (await db.IsRestrictedTeacherAsync(p,ct)?StructuredTeacherScope(p):Query(TeacherOperationalMutations.Workspace(p))).AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct);
+            a=await StructuredTeacherScope(p).AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct);
         }
         else
         {
@@ -220,10 +234,9 @@ public sealed partial class NativeHomeworkService
 
     private static void FinalizeIfComplete(NativeHomeworkAssignment a,StructuredHomeworkState state,Guid operation,DateTimeOffset now,bool force=false)
     {
-        if(state.Results.Count==0||state.Results.Values.Any(x=>x.Points is null))return;
-        var max=state.Results.Values.Sum(x=>x.MaxPoints);
-        var score=(int)Math.Round(100m*state.Results.Values.Sum(x=>x.Points!.Value)/max,MidpointRounding.AwayFromZero);
-        if(!force&&a.GradedAt.HasValue&&a.ScorePercent==score)return;
+        if(state.Results.Count==0)return;
+        var score=StructuredHomeworkGradeTotals.Calculate(state.Results.Values.Select(x=>(x.Points,x.MaxPoints)).ToArray());
+        if(score is null||!force&&a.GradedAt.HasValue&&a.ScorePercent==score)return;
         a.ScorePercent=score;a.GradeRequestId=operation;a.GradedAt=now;
     }
 
@@ -237,7 +250,7 @@ public sealed partial class NativeHomeworkService
         if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock))return(403,null);
         var w=TeacherOperationalMutations.Workspace(p);
         await LockAsync(w,id,ct);
-        if(await db.IsRestrictedTeacherAsync(p,ct)&&await NativeHomeworkRubricStore.LockScoped(db,p,id,clock,ct) is null)return(404,null);
+        if(await NativeHomeworkRubricStore.LockScoped(db,p,id,clock,ct) is null)return(404,null);
         var a=await Query(w).SingleOrDefaultAsync(x=>x.Id==id,ct);
         if(a is null||await StructuredTask(a,ct) is not {} pair)return(404,null);
         var state=StructuredHomeworkState.Read(a);var digest=StructuredHomeworkSpec.Digest(request);
@@ -269,7 +282,7 @@ public sealed partial class NativeHomeworkService
         if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock))return(403,null);
         var w=TeacherOperationalMutations.Workspace(p);
         await LockAsync(w,id,ct);
-        if(await db.IsRestrictedTeacherAsync(p,ct)&&await NativeHomeworkRubricStore.LockScoped(db,p,id,clock,ct) is null)return(404,null);
+        if(await NativeHomeworkRubricStore.LockScoped(db,p,id,clock,ct) is null)return(404,null);
         var a=await Query(w).SingleOrDefaultAsync(x=>x.Id==id,ct);
         if(a is null||await StructuredTask(a,ct) is not {} pair)return(404,null);
         var state=StructuredHomeworkState.Read(a);

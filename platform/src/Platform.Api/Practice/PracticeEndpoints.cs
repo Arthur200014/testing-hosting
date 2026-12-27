@@ -29,10 +29,10 @@ internal sealed record PracticeSkillIdentity(string Provider,string SourceId);
 internal sealed record PracticeSkillCategory(string Exam,string Subject,string Category,int Count);
 internal sealed record PracticeTaskRow(Guid Id, int Revision, string SourceId, string? SourceUrl,
     string Exam, string Subject, int Number, string Topic, string Subtopic, string? FamilyId, string? Difficulty,
-    string BanksJson, string StatementJson, string AnswerKind, string? ChoicesJson, string? AnswerSpecJson, string? StimulusId, int? StimulusPosition, string ClassificationsJson, int Total)
+    string Provider, string BanksJson, string StatementJson, string AnswerKind, string? ChoicesJson, string? AnswerSpecJson, string? StimulusId, int? StimulusPosition, string ClassificationsJson, int Total)
 {
     internal object View() => new { Id, Revision, SourceId, SourceUrl, Exam, Subject, Number, Topic, Subtopic,
-        FamilyId, Difficulty, banks = PracticeEndpoints.Json(BanksJson), statement = PracticeEndpoints.Json(StatementJson),
+        FamilyId, Difficulty, Provider, banks = PracticeEndpoints.Json(BanksJson), statement = PracticeEndpoints.Json(StatementJson),
         AnswerKind, StimulusId, StimulusPosition, classifications=PracticeEndpoints.Json(ClassificationsJson),
         choices = ChoicesJson == null ? (JsonElement?)null : PracticeEndpoints.Json(ChoicesJson),
         answerSpec = AnswerSpecJson == null ? (JsonElement?)null : PracticeEndpoints.Json(AnswerSpecJson) };
@@ -188,7 +188,7 @@ internal static class PracticeEndpoints
         var rows=await db.Database.SqlQuery<PracticeTaskRow>($"""
             SELECT t.id AS "Id", r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
               r.exam AS "Exam", r.subject AS "Subject", r.number AS "Number",r.topic AS "Topic",r.subtopic AS "Subtopic",
-              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",
+              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",t.provider AS "Provider",
               COALESCE((SELECT jsonb_agg(jsonb_build_object('bankId',m.bank_id,'title',bk.title,'sourceRef',m.source_ref,'year',m.year)
                          ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
                        ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)
@@ -237,7 +237,7 @@ internal static class PracticeEndpoints
         return await db.Database.SqlQuery<PracticeTaskRow>($"""
             SELECT t.id AS "Id",r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
               r.exam AS "Exam",r.subject AS "Subject",r.number AS "Number",r.topic AS "Topic",r.subtopic AS "Subtopic",
-              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",
+              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",t.provider AS "Provider",
               COALESCE((SELECT jsonb_agg(jsonb_build_object('bankId',m.bank_id,'title',bk.title,'sourceRef',m.source_ref,'year',m.year)
                          ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
                        ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)

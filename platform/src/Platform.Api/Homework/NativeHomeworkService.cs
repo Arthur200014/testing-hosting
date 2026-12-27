@@ -56,7 +56,7 @@ public sealed partial class NativeHomeworkService
                 ? (200, new NativeTaskView(existing.Id, existing.ProgramId, existing.Title, existing.Prompt, existing.CreatedAt, existing.StructuredSpec))
                 : (409, "Request ID already used for another task.");
         }
-        if(restrictedScope&&principal is not null&&!await new TeacherEducationalScope(principal,db).Pupils()
+        if(restrictedScope&&principal is not null&&(spec is null||principal.FindFirstValue("workspace_role")!="owner")&&!await new TeacherEducationalScope(principal,db).Pupils()
             .AnyAsync(p=>p.ProgramId==request.ProgramId,ct))return (404,null);
         if (!await db.Programs.AnyAsync(x => x.WorkspaceId == workspace && x.Id == request.ProgramId && x.IsActive, ct))
             return (404, null);
@@ -149,7 +149,7 @@ public sealed partial class NativeHomeworkService
             .Select(x => new { x.Id, x.StudentId }).ToListAsync(ct);
         if (members.Count != ids.Length) return (404, null);
         var now = clock.GetUtcNow();
-        var deadline=request.DeadlineAt??now.AddHours(request.DeadlineHours);
+        var deadline=request.DeadlineAt?.ToUniversalTime()??now.AddHours(request.DeadlineHours);
         if(deadline<=now||deadline>now.AddDays(365))return (400,new {code="deadline_invalid"});
         Dictionary<Guid,StructuredHomeworkSpec>? individualSpecs=null;
         if(request.VariantMode=="equivalent")

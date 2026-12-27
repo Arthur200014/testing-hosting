@@ -62,6 +62,19 @@ public sealed class ReactCabinetReleaseIdentityTests
         Assert.Null(ReactCabinetAssets.TryLoad(fixture.Root));
     }
 
+    [Theory]
+    [InlineData("homework","teacher-homework-A1b2CdEf.mjs")]
+    [InlineData("homeworkStylesheet","teacher-homework-A1b2CdEf.css")]
+    public void LegacySchemaCannotSmuggleNewHomeworkRoleFields(string member,string value)
+    {
+        using var fixture = new Fixture();
+        var path = Path.Combine(fixture.Child, Manifest);
+        var manifest = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        manifest["roles"]!["teacher"]![member] = value;
+        File.WriteAllText(path, manifest.ToJsonString());
+        Assert.Null(ReactCabinetAssets.TryLoad(fixture.Root));
+    }
+
     [Fact]
     public void SchemaTwoRejectsForgedPdfAssetsEvenWhenLengthsAndManifestDigestsMatch()
     {
