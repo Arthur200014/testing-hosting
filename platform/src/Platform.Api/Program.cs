@@ -21,6 +21,18 @@ using TestingHosting.Platform.Subscriptions;
 using TestingHosting.Platform.TestAttempts;
 using TestingHosting.Platform.VideoConferencing;
 
+// Explicit practice data package validation/import; never performed at application startup.
+if (args.Length > 0 && args[0] is TestingHosting.Platform.Practice.PracticeImport.PlanCommand or
+    TestingHosting.Platform.Practice.PracticeImport.ApplyCommand)
+{
+    try { await TestingHosting.Platform.Practice.PracticeImport.RunOperatorAsync(args); }
+    catch (TestingHosting.Platform.Practice.PracticeImportRejected error)
+    { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }
+    catch (Exception)
+    { Console.Error.WriteLine("PRACTICE_IMPORT_FAILED"); Environment.ExitCode = 1; }
+    return;
+}
+
 // Exact stand operator only. The existing generic read-only command stays unchanged.
 if (args.Contains(OwnTeacherIds.StageCommand, StringComparer.Ordinal))
 {
@@ -337,6 +349,7 @@ RepresentativeEndpoints.Register(builder.Services);
 IndividualClassEndpoints.Register(builder.Services);
 MaterialEndpoints.Register(builder.Services);
 Sa09MaterialRead.Register(builder);
+TestingHosting.Platform.Practice.PracticeEndpoints.Register(builder);
 Sa09PrimaryMaterialStore.Register(builder);
 CurriculumEndpoints.Register(builder.Services);
 RecordingEndpoints.Register(builder.Services);
@@ -631,6 +644,7 @@ TestingHosting.Platform.Boards.BoardPrototypeEndpoints.Map(app);
 TestingHosting.Platform.Boards.SignalRBoardPilot.Map(app);
 TestingHosting.Platform.InteractiveLessons.InteractiveEndpoints.Map(app);
 TestingHosting.Platform.Studio.StudioEndpoints.Map(app);
+TestingHosting.Platform.Practice.PracticeEndpoints.Map(app);
 TestingHosting.Platform.Studio.StudioPersonalEndpoints.Map(app);
 app.Services.GetService<TestingHosting.Platform.Boards.HostedBoardPilot>()?.Map(app);
 

@@ -24,7 +24,7 @@ export async function runAgendaReal({api,accounts,call,password,output}){
   const prepareResults=process.env.TAS_SA06_RESULTS==='1'?(await import('./results-real-browser.mjs')).prepareResults:null;
   const resultsChecks=prepareResults?await prepareResults({accounts,call,output}):null;
   const prepareFinance=process.env.TAS_SA06_FINANCE==='1'?(await import('./finance-real-browser.mjs')).prepareFinance:null;
-  const financeChecks=prepareFinance?await prepareFinance({accounts,call,output}):null;
+  const financeChecks=prepareFinance?await prepareFinance({accounts,call,output,today}):null;
   const browser=await chromium.launch({headless:true});
   try {
     const context=await browser.newContext({viewport:{width:1348,height:926},locale:'ru-RU',timezoneId:'America/Los_Angeles'});

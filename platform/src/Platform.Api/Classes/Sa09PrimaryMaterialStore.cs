@@ -5,6 +5,7 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using TestingHosting.Platform.Homework;
+using TestingHosting.Platform.Practice;
 
 namespace TestingHosting.Platform.Classes;
 
@@ -61,6 +62,8 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
         // Both views share the same owner, configured clients and concurrency permits.
         // The homework view is not disposable and may not acquire separate credentials.
         builder.Services.AddSingleton<IHomeworkAttachmentStore>(sp => new HomeworkAttachmentAdapter(
+            sp.GetRequiredService<IPrimaryTeacherMaterialStore>() as Sa09PrimaryMaterialStore));
+        builder.Services.AddSingleton<IPracticeAssetStore>(sp => new PracticeAssetAdapter(
             sp.GetRequiredService<IPrimaryTeacherMaterialStore>() as Sa09PrimaryMaterialStore));
     }
 
@@ -322,6 +325,76 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
         catch (Exception e) when (ProviderFailure(e) && !ct.IsCancellationRequested) { return null; }
         finally { reads.Release(); }
+    }
+
+    // Catalog assets share the configured private bucket and bounded permits,
+    // but their content-addressed keys and authorization are separate from class library files.
+    private sealed class PracticeAssetAdapter(Sa09PrimaryMaterialStore? owner):IPracticeAssetStore
+    {
+        public bool WritesTo(Guid workspace)=>owner?.WritesTo(workspace)==true;
+        public Task<PracticeAssetWrite> PutVerifiedAsync(PracticeAssetRef reference,byte[] bytes,CancellationToken ct)=>
+            owner?.PutPracticeAsync(reference,bytes,ct)??Task.FromResult(PracticeAssetWrite.Unavailable);
+        public Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct)=>
+            owner?.ReadPracticeAsync(reference,ct)??Task.FromResult<byte[]?>(null);
+    }
+
+    private bool IsBound(PracticeAssetRef reference)=>reference.WorkspaceId==workspaceId&&reference.IsValid;
+    private static string Intent(PracticeAssetRef reference)=>Convert.ToHexString(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(new object[]{"practice-asset-v1",reference.WorkspaceId,reference.Id,
+            reference.MediaType,reference.SizeBytes,reference.Sha256})));
+
+    private async Task<PracticeAssetWrite> PutPracticeAsync(PracticeAssetRef reference,byte[] bytes,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if(!WritesTo(reference.WorkspaceId)||!IsBound(reference)||!reference.Matches(bytes)||!writes.Wait(0))
+            return PracticeAssetWrite.Unavailable;
+        using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            var intent=Intent(reference);
+            using var content=new MemoryStream(bytes,writable:false);
+            var request=new PutObjectRequest {BucketName=bucket,Key=reference.ObjectKey,InputStream=content,
+                AutoCloseStream=false,ContentType="application/octet-stream",IfNoneMatch="*"};
+            request.Metadata[IntentHeader]=intent;
+            if(fixedLengthSignedPut) {request.UseChunkEncoding=false;request.DisablePayloadSigning=false;}
+            var created=true;
+            try
+            {
+                var response=await writer!.PutObjectAsync(request,attempt.Token);
+                if(response.HttpStatusCode!=HttpStatusCode.OK)return PracticeAssetWrite.Unavailable;
+            }
+            catch(AmazonS3Exception e) when(e.StatusCode==HttpStatusCode.PreconditionFailed&&e.ErrorCode=="PreconditionFailed")
+            {created=false;}
+            using var check=await reader.GetObjectAsync(new GetObjectRequest{BucketName=bucket,Key=reference.ObjectKey},attempt.Token);
+            if(check.HttpStatusCode!=HttpStatusCode.OK||check.ResponseStream is null)return PracticeAssetWrite.Unavailable;
+            if(!MatchesIntent(check,intent))return created?PracticeAssetWrite.Unavailable:PracticeAssetWrite.Conflict;
+            return await TeacherFileCopyVerifier.VerifyBytesAsync(reference.SizeBytes,reference.Sha256,check.ResponseStream,
+                capture:null,attempt.Token)==TeacherFileCopyVerification.Verified?PracticeAssetWrite.Verified:PracticeAssetWrite.Unavailable;
+        }
+        catch(OperationCanceledException)when(!ct.IsCancellationRequested){return PracticeAssetWrite.Unavailable;}
+        catch(Exception e)when(ProviderFailure(e)&&!ct.IsCancellationRequested){return PracticeAssetWrite.Unavailable;}
+        finally{writes.Release();}
+    }
+    private async Task<byte[]?> ReadPracticeAsync(PracticeAssetRef reference,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if(!IsBound(reference)||!reads.Wait(0))return null;
+        using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            using var response=await reader.GetObjectAsync(new GetObjectRequest{BucketName=bucket,Key=reference.ObjectKey},attempt.Token);
+            if(response.HttpStatusCode!=HttpStatusCode.OK||response.ResponseStream is null||!MatchesIntent(response,Intent(reference)))return null;
+            var bytes=new byte[reference.SizeBytes];
+            using var capture=new MemoryStream(bytes,writable:true);
+            var verified=await TeacherFileCopyVerifier.VerifyBytesAsync(reference.SizeBytes,reference.Sha256,response.ResponseStream,
+                capture,attempt.Token);
+            return verified==TeacherFileCopyVerification.Verified&&reference.Matches(bytes)?bytes:null;
+        }
+        catch(OperationCanceledException)when(!ct.IsCancellationRequested){return null;}
+        catch(Exception e)when(ProviderFailure(e)&&!ct.IsCancellationRequested){return null;}
+        finally{reads.Release();}
     }
 
     public void Dispose()

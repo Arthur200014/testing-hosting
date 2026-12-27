@@ -1,3 +1,4 @@
+import {practiceAssetPath,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
 import {personalBoardPath,validBoardId} from './boards/boards-model';
 import {readReportExportResponse} from './report/report-export';
 import {createReminderApi} from './reminders/reminders-api';
@@ -40,8 +41,8 @@ import {uploadProtectedFile,fetchProtectedFile} from '../../../../material-file.
 // @ts-expect-error Existing board API routing.
 import {boardApiPath} from '../../../../lesson-board-ui.mjs';
 
-export type TeacherRoute='home'|'overview'|'students'|'lessons'|'homework'|'library'|'results'|'report'|'invoices'|'subscriptions'|'profile'|'workspaceAccess'|'boards'|'formula17'|'studio';
-type Icon='home'|'students'|'classes'|'calendar'|'boards'|'homework'|'library'|'results'|'report'|'invoices';
+export type TeacherRoute='home'|'overview'|'students'|'lessons'|'homework'|'library'|'results'|'report'|'invoices'|'subscriptions'|'profile'|'workspaceAccess'|'boards'|'formula17'|'studio'|'practice';
+type Icon='home'|'students'|'classes'|'calendar'|'boards'|'homework'|'library'|'results'|'report'|'invoices'|'learningPath';
 export type TeacherNavItem={id:string;label:string;icon:Icon;disabled?:boolean;unavailable?:string;href?:string;reenter?:boolean};
 type Session={teacherId:string;workspaceId:string;workspaceRole:string;workspace:string;accessToken:string;expiresAt:string;restrictedPilot?:boolean;[key:string]:unknown};
 type Access={teacherId?:string;workspaceId?:string;workspaceRole?:string;restrictedPilot?:boolean;financeRead?:boolean;financeWrite?:boolean};
@@ -65,11 +66,11 @@ export type TeacherSnapshot={
  feature:FeatureSelection|null;
 };
 export type FeatureSelection={kind:'class';target:ClassTarget;membershipId?:string}|{kind:'class-choice';classKeys:string[]}|{kind:'lesson';lessonId:string;target:ClassTarget|null;homeworkTemplate?:{id:string;key:string}}|{kind:'homework';action:'queue'|'create'|'detail'|'create-template';key?:string;memberId?:string;recipientKind?:'student'|'individual'|'group';recipientId?:string;templateId?:string}|{kind:'create-class-for-student';membershipId:string;pricing:{amount:string;currency:string;duration:string}}|{kind:'create-class'}|{kind:'library-assign';taskId:string;target:ClassTarget}|{kind:'board';classId:string;classKind:'individual'|'group'};
-export type TeacherFeatureRoute='libraryInteractives'|'overview'|'homework'|'results'|'profile'|'workspaceAccess'|'boards'|'formula17'|'lesson'|'studio';
+export type TeacherFeatureRoute='libraryInteractives'|'overview'|'homework'|'results'|'profile'|'workspaceAccess'|'boards'|'formula17'|'lesson'|'studio'|'practice';
 export type TeacherWrite={kind:string;path:string;body:Record<string,unknown>;keys:string[];mode?:'direct'|'mutation';method?:'POST'|'PATCH'};
 export type TeacherControllerOptions={apiOrigin:string;features:readonly TeacherFeatureRoute[];requestFetch?:typeof fetch;now?:()=>Date;sessionFactory?:(origin:string,role:'teacher')=>BrowserSession;confirmDiscard?:()=>boolean;positionStore?:Pick<Storage,'getItem'|'setItem'>;formula17?:boolean;boardEnabled?:boolean|(()=>boolean);interactiveEnabled?:boolean|(()=>boolean);onSessionRenewed?:()=>void};
 const routeNav:readonly {id:TeacherRoute;label:string;icon:Icon}[]=[
- {id:'home',label:'Главная',icon:'home'},{id:'overview',label:'Мои классы',icon:'classes'},{id:'students',label:'Ученики',icon:'students'},{id:'lessons',label:'Расписание',icon:'calendar'},{id:'boards',label:'Доски',icon:'boards'},{id:'homework',label:'ДЗ',icon:'homework'},{id:'library',label:'Библиотека',icon:'library'},{id:'studio',label:'Студия',icon:'classes'},{id:'results',label:'Результаты',icon:'results'},{id:'report',label:'Аналитика и финансы',icon:'report'},{id:'invoices',label:'Счета',icon:'invoices'},{id:'subscriptions',label:'Абонементы',icon:'invoices'},{id:'profile',label:'Профиль',icon:'students'},{id:'workspaceAccess',label:'Доступ команды',icon:'students'}
+ {id:'home',label:'Главная',icon:'home'},{id:'overview',label:'Мои классы',icon:'classes'},{id:'students',label:'Ученики',icon:'students'},{id:'lessons',label:'Расписание',icon:'calendar'},{id:'boards',label:'Доски',icon:'boards'},{id:'homework',label:'ДЗ',icon:'homework'},{id:'library',label:'Библиотека',icon:'library'},{id:'studio',label:'Студия',icon:'classes'},{id:'practice',label:'Практика',icon:'learningPath'},{id:'results',label:'Результаты',icon:'results'},{id:'report',label:'Аналитика и финансы',icon:'report'},{id:'invoices',label:'Счета',icon:'invoices'},{id:'subscriptions',label:'Абонементы',icon:'invoices'},{id:'profile',label:'Профиль',icon:'students'},{id:'workspaceAccess',label:'Доступ команды',icon:'students'}
 ];
 const ownRoutes=new Set<TeacherRoute>(['home','students','lessons','library','report','invoices','subscriptions']);
 const financeRoutes=new Set<TeacherRoute>(['report','invoices','subscriptions']);
@@ -142,7 +143,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  const permitted=(r:TeacherRoute)=>!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(r))&&!(r==='workspaceAccess'&&scope?.role!=='owner')&&(r!=='boards'||(typeof options.boardEnabled==='function'?options.boardEnabled():options.boardEnabled===true))&&(r==='formula17'?options.formula17===true&&features.has('formula17'):ownRoutes.has(r)||features.has(r as TeacherFeatureRoute));
  const interactiveAvailable=()=>features.has('libraryInteractives')&&(typeof options.interactiveEnabled==='function'?options.interactiveEnabled():options.interactiveEnabled===true);
  const required=():string[]=>{
-  if(route==='home'||route==='formula17'||route==='homework'||route==='studio')return []; // Homework owns its bounded lesson-scoped feed.
+  if(route==='home'||route==='formula17'||route==='homework'||route==='studio'||route==='practice')return []; // Homework owns its bounded lesson-scoped feed.
   let keys=[...((teacherNeeds as Record<string,string[]>)[route]??[])];
   if(route==='lessons')keys=[...keys.filter(k=>k!=='lessons'),...calendarReadKeys(calendarDate,miniDate,calendarDay(now()))];
   if(route==='library'){const key=libraryCatalogKey(library);if(key)keys=[...keys.filter(k=>k!=='materials'&&!(k==='nativeTasks'&&key.startsWith('libraryCatalog::mixed:'))),key];}
@@ -173,7 +174,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   const d=cache.data,profile=d.profile as ProfileRow|undefined;
   const account=scope&&phase==='ready'?{accountId:scope.workspaceId+':'+scope.teacherId,role:'teacher' as const,displayName:profile?.displayName??session?.workspace,roleLabel:roleTitle(scope.role)}:null;
   const card=studentCard;
-  const navigation=routeNav.filter(n=>(n.id!=='studio'||features.has('studio'))&&!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:n.id==='boards'?'Доски не включены для этого кабинета.':'Раздел недоступен в этом кабинете.'}:{}),...((route===n.id&&((n.id==='overview'&&feature!==null)||(n.id==='students'&&card!==null)||(n.id==='library'&&library.section!=='materials')||(n.id==='report'&&reportMode==='pupil')))?{reenter:true}:{})}));
+  const navigation=routeNav.filter(n=>(n.id!=='studio'||features.has('studio'))&&(n.id!=='practice'||features.has('practice'))&&!(scope?.restricted&&!scope.financeRead&&financeRoutes.has(n.id))&&!(n.id==='workspaceAccess'&&scope?.role!=='owner')).map(n=>({...n,...(!permitted(n.id)?{disabled:true,unavailable:n.id==='boards'?'Доски не включены для этого кабинета.':'Раздел недоступен в этом кабинете.'}:{}),...((route===n.id&&((n.id==='overview'&&feature!==null)||(n.id==='students'&&card!==null)||(n.id==='library'&&library.section!=='materials')||(n.id==='report'&&reportMode==='pupil')))?{reenter:true}:{})}));
   const routeStatus=phase==='ready'?statusOf(cache,required().filter(k=>k!=='practiceResults')):'loading';
   return {phase,account,routeId:route,title:routeNav.find(n=>n.id===route)?.label??'Кабинет',navigation,scope,today:calendarDay(now()),status:routeStatus,notice,data:{...d},homeReader,
    calendar:{day:calendarDate,mode:calendarMode,miniDay:miniDate,miniStatus:statusOf(cache,[calendarMonthReadKey(miniDate)]),seed,model:calendarModel(),homePlan:homePlanSeed?{seed:homePlanSeed,model:calendarModel(homePlanSeed)}:null,homePlanSaved},
@@ -637,6 +638,42 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    return new Blob([bytes.subarray(0,size)],{type:'image/jpeg'});
   }finally{void reader.cancel().catch(()=>{});reader.releaseLock();}
  }
+ async function practiceImportPackage(file:File,plan:string|null,signal:AbortSignal):Promise<unknown>{
+  const primary='https://arthur200014-testing-hosting-8c4e.twc1.net';
+  if(route!=='practice'||!permitted('practice')||scope?.role!=='owner'||apiOrigin!==primary||location.origin!==primary||
+     !(file instanceof File)||!file.size||file.size>8*1024*1024||plan!==null&&!/^\d{9,14}:[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(plan))
+    throw Error('Импорт недоступен.');
+  const expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(plan===null?50000:250000)]);
+  ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
+  if(scope?.role!=='owner'||route!=='practice')throw Error('Раздел закрыт.');
+  const form=new FormData();form.append('file',file,'practice.zip');
+  const headers:Record<string,string>={Authorization:'Bearer '+token,Accept:'application/json'};
+  if(plan!==null)headers['X-Practice-Plan']=plan;
+  const response=await requestFetch(apiOrigin+boardApiPath('teacher/practice/import/'+(plan===null?'plan':'apply')),{method:'POST',
+    cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers,body:form});
+  ensureScope(expected);requestSignal.throwIfAborted();
+  if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
+  if(!response.headers.get('Content-Type')?.toLowerCase().startsWith('application/json')||
+     Number(response.headers.get('Content-Length'))>16384){void response.body?.cancel().catch(()=>{});throw Error('Сервер не подтвердил операцию.');}
+  const reader=response.body?.getReader();if(!reader)throw Error('Сервер не подтвердил операцию.');
+  const bytes=new Uint8Array(16384);let size=0;
+  try{while(true){const part=await reader.read();if(part.done)break;if(size+part.value.byteLength>bytes.length)throw Error('Сервер не подтвердил операцию.');bytes.set(part.value,size);size+=part.value.byteLength;}}
+  finally{void reader.cancel().catch(()=>{});reader.releaseLock();}
+  ensureScope(expected);requestSignal.throwIfAborted();if(route!=='practice'||scope?.role!=='owner')throw Error('Раздел закрыт.');
+  const value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,size)));
+  if(!response.ok){const code=typeof value?.code==='string'&&/^PRACTICE_[A-Z_]{1,100}$/.test(value.code)?' ('+value.code+')':'';
+    throw Error('Импорт не подтверждён'+code+'.');}
+  return value;
+ }
+ async function readPracticeAsset(asset:AssetRef,signal:AbortSignal){
+  if(route!=='practice'||!permitted('practice'))throw Error('Рисунок недоступен.');
+  const path='teacher/'+practiceAssetPath(asset),expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(20000)]);
+  ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
+  const response=await requestFetch(apiOrigin+boardApiPath(path),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers:{Authorization:'Bearer '+token,Accept:'image/png,image/jpeg'}});
+  ensureScope(expected);
+  if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
+  const blob=await readPracticeMediaResponse(response,requestSignal,asset.assetId);ensureScope(expected);requestSignal.throwIfAborted();if(route!=='practice')throw Error('Раздел закрыт.');return blob;
+ }
  async function readStudioMedia(target:{kind:'file';fileId:string;sha256:string}|{kind:'session';sessionId:string;blockId:string},type:StudioMediaType,signal:AbortSignal){
   const path=target.kind==='file'&&validStudioMediaId(target.fileId)&&/^[a-f0-9]{64}$/.test(target.sha256)?'teacher/files/'+target.fileId+'/content':
    target.kind==='session'&&validStudioMediaId(target.sessionId)&&validStudioMediaBlock(target.blockId)?'teacher/studio/sessions/'+target.sessionId+'/blocks/'+target.blockId+'/content':null;
@@ -670,6 +707,6 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
   if(intent.kind==='open'&&!intent.key)throw Error('Работа недоступна.');
   return showFeature({kind:'homework',action:intent.kind==='open'?'detail':'create',key:intent.key,memberId:intent.memberId,recipientKind:intent.recipientKind,recipientId:intent.recipientId,templateId:intent.templateId},'homework');
  }
- return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,loadHomePlan,finishHomePlan,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,reportBackLabel,returnFromReport,write,savePlan,refresh,upload,download,readProtectedBlob,readBoardPreview,readStudioMedia,readHomeworkAttachment,homeworkAttachments,reminderApi,readReportExport,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,returnFromClass,classBackLabel,openClassPage,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeLibraryUploadRequest(){if(libraryUploadRequested){libraryUploadRequested=false;emit();}},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
+ return {getSnapshot:()=>snapshot,subscribe,enginePort,openHomework,start:restore,retry(){return phase==='ready'?refresh(true):restore();},navigate,logout,dispose(){if(!disposed){if(routeHistory)window.removeEventListener('popstate',onPop);browser.stop();reset();disposed=true;listeners.clear();}},startTeacherSession,enterTeacherSession:(s:Session)=>enter(s),publicWrite,scopeKey:()=>scope?scope.workspaceId+':'+scope.teacherId:'signed-out:'+epoch,canCommit:()=>!disposed&&phase!=='ready',setGuard(fn:(()=>boolean)|null){departureGuards.clear();if(fn)departureGuards.add(fn);},registerLeaveGuard,homeAction,loadHomePlan,finishHomePlan,calendarAction,libraryAction,finishLibraryTemplate,studentAction,financeAction,reportBackLabel,returnFromReport,write,savePlan,refresh,upload,download,readProtectedBlob,readBoardPreview,readPracticeAsset,practiceImportPackage,readStudioMedia,readHomeworkAttachment,homeworkAttachments,reminderApi,readReportExport,recordingSource:async(id:string)=>{const value=await request('recordings/'+encodeURIComponent(id)+'/source') as {url?:string};if(typeof value?.url!=='string')throw Error('Источник недоступен.');return value.url;},openRecordings,openLesson,readLesson,rememberLesson,returnFromLesson,returnFromClass,classBackLabel,openClassPage,scheduleClass,scheduleLegacyPupil,openStudentFromClass,showFeature,invalidate,authorizedRequest,authorizedMutation,typedReads,typedWrites,consumeCalendarSeed(){seed=null;emit();},consumeLibraryUploadRequest(){if(libraryUploadRequested){libraryUploadRequested=false;emit();}},consumeInvoiceSeed(){createInvoice=false;emit();},selectReportStudent(id:string){if((cache.data.students as TeacherStudentView[]|undefined)?.some(s=>s.membershipId===id)){selectedReportStudent=id;emit();}},featureRead:readKey,featureRequest:request,endSession:end};
 }
 export type TeacherCabinetController=ReturnType<typeof createTeacherCabinetController>;

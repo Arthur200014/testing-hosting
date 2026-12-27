@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {calendarDay,localSlotInstant} from '../teacher-calendar.mjs';
 export function sectionChecks({page,accounts,call,output,today,lessons}){
  const grid=page.locator('[data-sa06-month="1"]'),cards=page.locator('[data-sa06-classes="1"]');
  async function classes(side){
@@ -35,6 +36,10 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   const rule=accounts.north.rule.id;
   await rules.locator('[data-edit-schedule-rule="'+rule+'"]').press('Enter');
   const ruleForm=page.locator('#classScheduleRuleForm');await ruleForm.waitFor();
+  const ruleSourceDay=calendarDay(new Date(),accounts.north.rule.timeZoneId);
+  const localStart=localSlotInstant(ruleSourceDay,accounts.north.rule.startMinute,accounts.north.rule.timeZoneId);
+  assert.equal(await ruleForm.locator('[name="startsOn"]').inputValue(),calendarDay(localStart,'America/Los_Angeles'));
+
   await ruleForm.locator('[name="durationMinutes"]').fill('65');
   const beforeDiscard=(await call('teacher/schedule-rules',accounts.north.token)).find(row=>row.id===rule);
   await tabs.locator('[data-class-detail-tab="summary"]').click();
@@ -171,11 +176,13 @@ export function sectionChecks({page,accounts,call,output,today,lessons}){
   const restored=page.waitForResponse(r=>r.url().endsWith('/groups/'+group.id+'/restore')&&r.request().method()==='POST');await archive.locator('[data-restore-class="'+group.id+'"]').click();await page.locator('#tasWriteDialog[open] [data-tas-write-apply]').click();assert.equal((await restored).status(),200);await cards.locator('[data-open-class="'+group.id+'"]').waitFor();assert.equal((await call('teacher/groups',accounts.north.token)).find(g=>g.id===group.id).isArchived,false);
   assert.equal((await call('teacher/lessons',accounts.north.token)).some(l=>l.id===paired.id),true);console.log('PASS SA06 real class stats filters/mobile and archive restoration with lesson history');
   await month('north');
-  // The November fixture has multiple events on one date with distinct times.
+  // 06:00Z and 07:00Z on Nov 16 are distinct events on Nov 15 in
+  // the intentionally configured Los Angeles browser timezone.
+  const localFixtureDay=calendarDay(new Date('2026-11-16T06:00:00Z'),'America/Los_Angeles');
   const dateField=page.locator('#calendarDate');
-  await dateField.fill('2026-11-16');
+  await dateField.fill(localFixtureDay);
   await dateField.dispatchEvent('change');
-  const sameDate=grid.locator('[data-calendar-month-day="2026-11-16"] .calendar-month-event');
+  const sameDate=grid.locator('[data-calendar-month-day="'+localFixtureDay+'"] .calendar-month-event');
   await sameDate.nth(1).waitFor();
   await page.waitForFunction(()=>!document.getElementById('refresh').disabled);
   const second=sameDate.filter({hasText:'Сохранённое занятие 2'});

@@ -1188,7 +1188,7 @@
         const draft = state.scheduleEdit?.classId===item.id ? state.scheduleEdit : null;
         const edit = draft?.ruleId ? rows.find(x=>x.id===draft.ruleId) : null;
         const localEdit=edit?localRuleDisplay(edit):null;
-        const from=edit?.startsOn?localRuleDate(edit,edit.startsOn):calendarDay();
+        const from=edit?localRuleDate(edit,edit.startsOn||calendarDay(Date.now(),edit.timeZoneId)):calendarDay();
         const until=edit?.endsOn?localRuleDate(edit,edit.endsOn):shiftCalendarDay(from,27);
         const ruleModel={writable,rows:rows.filter(visibleRule).map(x=>({id:x.id,active:true,title:localRuleDisplay(x).title,detail:x.durationMinutes+' мин'+(x.endsOn?' · до '+localRuleDate(x,x.endsOn):'')}))};
         if(sa06DetailModel&&state.classDetailTab==='schedule')sa06DetailModel.rules=ruleModel;

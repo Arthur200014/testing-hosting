@@ -37,6 +37,12 @@ student_pair_constraint = r"""table.HasCheckConstraint("CK_TeacherClasses_Studen
 if old.count(teacher_class_anchor) != 1:
     raise RuntimeError("The historic SA-04 individual class kind mapping changed")
 old = old.replace(teacher_class_anchor, teacher_class_anchor + "\n                " + student_pair_constraint, 1)
+# Class scheduling migration 20261226000000 explicitly adds the date-bounds constraint.
+schedule_days = r'''table.HasCheckConstraint("CK_ScheduleRules_Days", "\"DaysMask\" BETWEEN 1 AND 127");'''
+schedule_date = r'''table.HasCheckConstraint("CK_ScheduleRules_DateBounds", "(\"StartsOn\" IS NULL AND \"EndsOn\" IS NULL) OR (\"StartsOn\" IS NOT NULL AND \"EndsOn\" IS NOT NULL AND \"StartsOn\" <= \"EndsOn\")");'''
+if old.count(schedule_days) != 1:
+    raise RuntimeError("The historic SA-04 schedule day mapping changed")
+old = old.replace(schedule_days, schedule_days + "\n                " + schedule_date, 1)
 test_dir = pathlib.Path("platform/tests/Platform.Api.IntegrationTests")
 (test_dir / "Sa04BaselineContext.generated.cs").write_text(old)
 (test_dir / "Sa04ModelParity.generated.cs").write_text("""using Microsoft.EntityFrameworkCore;

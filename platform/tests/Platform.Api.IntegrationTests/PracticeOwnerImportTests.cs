@@ -1,0 +1,191 @@
+using System.IO.Compression;
+using System.Net;
+using System.Security.Claims;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using TestingHosting.Platform.Persistence;
+using System.Security.Cryptography;
+using System.Text;
+using TestingHosting.Platform.Practice;
+using Xunit;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed class PracticeOwnerImportTests
+{
+    private static readonly byte[] EmptyManifest=Encoding.UTF8.GetBytes("""
+        {"schemaVersion":1,"source":{"provider":"qa","snapshotId":"owner-import-plan"},"tasks":[],"assets":[],"variants":[],"skills":[],"quarantine":[]}
+        """);
+    private static byte[] Zip(params (string Name,byte[] Bytes,int Attr)[] entries)
+    {
+        using var buffer=new MemoryStream();
+        using(var archive=new ZipArchive(buffer,ZipArchiveMode.Create,true))
+        {
+            foreach(var (name,bytes,attr) in entries)
+            {
+                var e=archive.CreateEntry(name,CompressionLevel.Optimal);e.ExternalAttributes=attr;
+                using var output=e.Open();output.Write(bytes);
+            }
+        }
+        return buffer.ToArray();
+    }
+
+    [Fact]
+    public async Task OwnerImportZipPlanReadsOnlyManifestAndExactDigest()
+    {
+        var temp=Directory.CreateTempSubdirectory("practice-owner-test-");
+        try
+        {
+            var bytes=Zip(("manifest.json",EmptyManifest,0));
+            var plan=await PracticeOwnerImportEndpoints.LoadZipAsync(bytes,temp.FullName,CancellationToken.None);
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(bytes)),plan.ArchiveDigest);
+            Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(EmptyManifest)),plan.Content.Digest);
+            Assert.Equal(0,plan.Content.Summary.Tasks);
+            Assert.Equal(0,plan.Content.Summary.AssetBytes);
+            Assert.Single(Directory.GetFiles(temp.FullName));
+            Assert.Equal(EmptyManifest,File.ReadAllBytes(Path.Combine(temp.FullName,"manifest.json")));
+            // LoadZipAsync has no database, S3, or writer dependency.
+        }
+        finally{temp.Delete(true);}
+    }
+
+    [Theory]
+    [InlineData("../manifest.json",0)]
+    [InlineData("/manifest.json",0)]
+    [InlineData("assets/../../escape.png",0)]
+    [InlineData("assets\\evil.png",0)]
+    [InlineData("ASSETS/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",0)]
+    [InlineData("assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.svg",0)]
+    [InlineData("assets/",0)]
+    [InlineData("not-in-manifest.txt",0)]
+    [InlineData("manifest.json",0)]
+    [InlineData("assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",unchecked((int)0xa0000000))]
+    [InlineData("assets/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png",0x400)]
+    public async Task OwnerImportRejectsUnexpectedTraversalDuplicatesAndLinks(string name,int attrs)
+    {
+        var temp=Directory.CreateTempSubdirectory("practice-owner-test-");
+        try
+        {
+            var zip=Zip(("manifest.json",EmptyManifest,0),(name,new byte[]{1,2,3},attrs));
+            var rejected=await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeOwnerImportEndpoints.LoadZipAsync(zip,temp.FullName,CancellationToken.None));
+            Assert.Equal("PRACTICE_ARCHIVE_ENTRY_REJECTED",rejected.Message);
+        }
+        finally{temp.Delete(true);}
+    }
+
+    [Fact]
+    public async Task OwnerImportRejectsUnusedAssetsAndExpansion()
+    {
+        var path="assets/"+new string('a',64)+".png";
+        var temp=Directory.CreateTempSubdirectory("practice-owner-test-");
+        try{
+            var zip=Zip(("manifest.json",EmptyManifest,0),(path,new byte[]{1,2,3},0));
+            Assert.Equal("PRACTICE_ARCHIVE_MANIFEST_MISMATCH",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeOwnerImportEndpoints.LoadZipAsync(zip,temp.FullName,CancellationToken.None))).Message);
+        }finally{temp.Delete(true);}
+        temp=Directory.CreateTempSubdirectory("practice-owner-test-");
+        try{
+            var zip=Zip(("manifest.json",EmptyManifest,0),(path,new byte[PracticeOwnerImportEndpoints.MaxAssetBytes+1],0));
+            Assert.Equal("PRACTICE_ARCHIVE_SIZE",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeOwnerImportEndpoints.LoadZipAsync(zip,temp.FullName,CancellationToken.None))).Message);
+        }finally{temp.Delete(true);}
+    }
+
+    [Fact]
+    public async Task OwnerImportValidatedImagePackagePlansWithoutStorage()
+    {
+        var image=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDb8AAAAASUVORK5CYII=");
+        var digest=Convert.ToHexStringLower(SHA256.HashData(image));
+        var name="assets/"+digest+".png";
+        var manifest=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new{
+            schemaVersion=1,source=new{provider="qa",snapshotId="asset-plan"},
+            assets=new[]{new{id=digest,sha256=digest,mediaType="image/png",file=name,bytes=image.Length}},
+            quarantine=Array.Empty<object>(),variants=Array.Empty<object>(),skills=Array.Empty<object>(),
+            tasks=new[]{new{sourceId="qa-task",exam="ЕГЭ",subject="Физика",number=1,topic="QA",subtopic="QA",
+                memberships=new[]{new{bankId="qa",title="QA"}},statement=new[]{new{type="image",assetId=digest,alt="QA figure"}},
+                answer=new{kind="exact",accepted=new[]{"1"}},solutions=new[]{new{title="QA",blocks=new[]{new{type="text",text="QA solution"}}}}}}
+        });
+        var temp=Directory.CreateTempSubdirectory("practice-owner-test-");
+        try{
+            var plan=await PracticeOwnerImportEndpoints.LoadZipAsync(Zip(("manifest.json",manifest,0),(name,image,unchecked((int)0x81a40000))),temp.FullName,CancellationToken.None);
+            Assert.Equal(1,plan.Content.Summary.Tasks);
+            Assert.Equal(1,plan.Content.Summary.Assets);
+            Assert.Equal((long)image.Length,plan.Content.Summary.AssetBytes);
+            Assert.Equal(image,File.ReadAllBytes(Path.Combine(temp.FullName,name)));
+        }finally{temp.Delete(true);}
+    }
+
+    [Fact]
+    public void OwnerImportPlanTokenBindsBothHashesActorAndExpiry()
+    {
+        var signer=new PracticeImportPlanSigner();
+        var w=Guid.NewGuid();var m=Guid.NewGuid();var archive=new string('a',64);var manifest=new string('b',64);
+        var now=DateTimeOffset.FromUnixTimeSeconds(1800000000);var token=signer.Create(w,m,archive,manifest,now);
+        Assert.True(signer.Verify(token,w,m,archive,now,out var match));Assert.Equal(manifest,match);
+        Assert.False(signer.Verify(token,Guid.NewGuid(),m,archive,now,out _));
+        Assert.False(signer.Verify(token,w,Guid.NewGuid(),archive,now,out _));
+        Assert.False(signer.Verify(token,w,m,new string('d',64),now,out _));
+        Assert.False(signer.Verify(token.Replace(manifest,new string('c',64),StringComparison.Ordinal),w,m,archive,now,out _));
+        Assert.False(signer.Verify(token,w,m,archive,now.AddSeconds(601),out _));
+        Assert.False(new PracticeImportPlanSigner().Verify(token,w,m,archive,now,out _));
+    }
+
+    [Fact]
+    public async Task OwnerImportHttpRejectsAnonymousOtherRolesAndNonPrimaryOwner()
+    {
+        // TestHost only, no database provider and no real network/browser.
+        // Route's existing named owner policy is required; the lightweight
+        // synthetic policy/identity handler proves HTTP authorization runs
+        // before ZIP parsing, and non-production owner fails the primary gate.
+        var b=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="IntegrationTests"});
+        b.WebHost.UseTestServer();
+        b.Services.AddAuthentication("qa").AddScheme<AuthenticationSchemeOptions,QaAuth>("qa",_=>{});
+        b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser()
+            .RequireClaim("role","teacher").RequireClaim("workspace_role","owner")));
+        b.Services.AddRateLimiter(o=>o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=2;r.QueueLimit=0;}));
+        b.Services.AddDbContext<PlatformDbContext>();
+        b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
+        b.Services.AddSingleton<PracticeImportPlanSigner>();
+        b.Services.AddSingleton(TimeProvider.System);
+        await using var app=b.Build();
+        app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();
+        PracticeOwnerImportEndpoints.Map(app);
+        await app.StartAsync();
+        using var client=app.GetTestClient();
+        foreach(var endpoint in new[]{"plan","apply"})
+        foreach(var (role,status) in new (string?,HttpStatusCode)[]{
+            (null,HttpStatusCode.Unauthorized),("student",HttpStatusCode.Forbidden),
+            ("teacher",HttpStatusCode.Forbidden),("owner",HttpStatusCode.Forbidden)})
+        {
+            using var request=new HttpRequestMessage(HttpMethod.Post,"/api/v1/teacher/practice/import/"+endpoint);
+            if(role is not null)request.Headers.Add("X-QA-Role",role);
+            request.Headers.Add("Origin",PracticeOwnerImportEndpoints.PrimarySite);
+            // Intentionally invalid ZIP; none of these requests may parse it.
+            request.Content=new ByteArrayContent(new byte[]{1,2,3});
+            using var response=await client.SendAsync(request);
+            Assert.Equal(status,response.StatusCode);
+        }
+    }
+
+    private sealed class QaAuth(IOptionsMonitor<AuthenticationSchemeOptions> options,ILoggerFactory logger,UrlEncoder encoder)
+        :AuthenticationHandler<AuthenticationSchemeOptions>(options,logger,encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            if(!Request.Headers.TryGetValue("X-QA-Role",out var values))return Task.FromResult(AuthenticateResult.NoResult());
+            var role=values.ToString();
+            var principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{
+                new Claim("role",role=="student"?"student":"teacher"),new Claim("workspace_role",role),
+                new Claim("workspace_id",Guid.NewGuid().ToString("D")),new Claim("membership_id",Guid.NewGuid().ToString("D"))
+            },Scheme.Name));
+            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal,Scheme.Name)));
+        }
+    }
+
+}

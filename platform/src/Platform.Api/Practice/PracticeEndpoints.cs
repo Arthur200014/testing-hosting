@@ -1,0 +1,495 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.Practice;
+
+internal readonly record struct PracticeActor(Guid Workspace, Guid Membership, string Role)
+{
+    internal static PracticeActor? From(ClaimsPrincipal p) =>
+        Guid.TryParse(p.FindFirstValue("workspace_id"), out var workspace) && workspace != Guid.Empty &&
+        Guid.TryParse(p.FindFirstValue("membership_id"), out var membership) && membership != Guid.Empty &&
+        p.FindFirstValue("role") is "teacher" or "student"
+            ? new(workspace, membership, p.FindFirstValue("role")!) : null;
+}
+
+internal sealed record PracticeTrack(string Exam, string Subject);
+internal sealed record PracticeBank(string Id, string Title);
+internal sealed record PracticeTopic(string Exam, string Subject, int Number, string Topic, string Subtopic, int Count);
+internal sealed record PracticeVariantCollection(string Exam,string Subject,string? BankId,string Title,int Count,string? CollectionId);
+internal sealed record PracticeSkillCategory(string Exam,string Subject,string Category,int Count);
+internal sealed record PracticeTaskRow(Guid Id, int Revision, string SourceId, string? SourceUrl,
+    string Exam, string Subject, int Number, string Topic, string Subtopic, string? FamilyId, string? Difficulty,
+    string BanksJson, string StatementJson, string AnswerKind, string? ChoicesJson, string? StimulusId, int? StimulusPosition, string ClassificationsJson, int Total)
+{
+    internal object View() => new { Id, Revision, SourceId, SourceUrl, Exam, Subject, Number, Topic, Subtopic,
+        FamilyId, Difficulty, banks = PracticeEndpoints.Json(BanksJson), statement = PracticeEndpoints.Json(StatementJson),
+        AnswerKind, StimulusId, StimulusPosition, classifications=PracticeEndpoints.Json(ClassificationsJson),
+        choices = ChoicesJson == null ? (JsonElement?)null : PracticeEndpoints.Json(ChoicesJson) };
+}
+internal sealed record PracticePrivateAnswer(string AnswerJson, string SolutionsJson);
+internal sealed record PracticeVariantRow(Guid Id,string Title,string Exam,string Subject,string? BankId,int? Year,
+    string? Difficulty,int? Minutes,int TaskCount,bool Personal,string RequestDigest,int Total,string? CollectionId=null,string? CollectionTitle=null,string? SourceUrl=null)
+{
+    internal object View() => new { Id, Title, Exam, Subject, BankId, Year, Difficulty, Minutes, TaskCount, Personal, CollectionId, CollectionTitle, SourceUrl };
+    internal object Detail(IReadOnlyList<PracticeTaskPin> tasks) => new { Id, Title, Exam, Subject, BankId,Year,
+        Difficulty,Minutes,TaskCount,Personal,tasks,CollectionId,CollectionTitle,SourceUrl };
+}
+internal sealed record PracticeTaskPin(Guid Id,int Revision);
+internal sealed record PracticeSkillRow(Guid Id,string Title,string Exam,string Subject,string Category,int TaskCount,string TheoryJson,int Total,string? SourceUrl=null,string? TrainerRef=null)
+{
+    internal object View() => new {Id,Title,Exam,Subject,Category,TaskCount};
+    internal object Detail(IReadOnlyList<PracticeTaskPin> tasks) => new {Id,Title,Exam,Subject,Category,TaskCount,theory=PracticeEndpoints.Json(TheoryJson),tasks,SourceUrl,TrainerRef};
+}
+internal sealed record PracticeVariantSelection(int Number,string? Topic,string? Subtopic,int Count);
+internal sealed record PracticeVariantInput(Guid Id,string? Title,string? Exam,string? Subject,PracticeVariantSelection?[]? Selections,
+    string? BankId,string? Difficulty,int? Minutes);
+internal sealed record PracticeCheckInput(int Revision,string? Answer);
+
+internal static class PracticeEndpoints
+{
+    internal static JsonSerializerOptions JsonOptions { get; } = new(JsonSerializerDefaults.Web);
+    internal static JsonElement Json(string value) => JsonSerializer.Deserialize<JsonElement>(value);
+    internal static string Digest(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private const int PageLimit=100;
+    private const int MaxOffset=100000;
+    private const int MaxVariantTasks=50;
+    private const int BodyLimit=16*1024;
+    private const string Cors="practice-browser";
+    private const string Writes="practice-writes";
+    private const string Reads="practice-reads";
+    private const string Assets="practice-assets";
+    internal static void Register(WebApplicationBuilder builder)
+    {
+        builder.Services.AddCors(options => options.AddPolicy(Cors,p => p.WithOrigins(StartupConfiguration.GetAllowedOrigins(builder.Configuration))
+            .WithMethods("GET","POST").WithHeaders("Content-Type","Authorization")));
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.AddConcurrencyLimiter(Reads,o=> {o.PermitLimit=16;o.QueueLimit=0;});
+            options.AddConcurrencyLimiter(Writes,o=> {o.PermitLimit=8;o.QueueLimit=0;});
+            options.AddConcurrencyLimiter(Assets,o=> {o.PermitLimit=4;o.QueueLimit=0;});
+        });
+        builder.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
+        builder.Services.AddSingleton<PracticeImportPlanSigner>();
+    }
+    internal static void Map(WebApplication app)
+    {
+        foreach (var role in new[]{"teacher","student"})
+        {
+            var group=app.MapGroup("/api/v1/"+role+"/practice").RequireAuthorization(role).RequireCors(Cors)
+                .WithMetadata(RestrictedAccessPilot.Covered).AddEndpointFilter(async (c,next)=>
+                {
+                    c.HttpContext.Response.Headers.CacheControl="no-store";
+                    c.HttpContext.Response.Headers["X-Content-Type-Options"]="nosniff";
+                    return await next(c);
+                });
+            group.MapGet("/catalog",Catalog).RequireRateLimiting(Reads);
+            group.MapGet("/tasks",Tasks).RequireRateLimiting(Reads);
+            group.MapGet("/tasks/{id:guid}",TaskDetail).RequireRateLimiting(Reads);
+            group.MapGet("/tasks/{id:guid}/solution",Solution).RequireRateLimiting(Reads);
+            group.MapPost("/tasks/{id:guid}/check",Check).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting(Writes);
+            group.MapGet("/tasks/{id:guid}/assets/{assetId}",TaskAsset).RequireRateLimiting(Assets);
+            group.MapGet("/variants",Variants).RequireRateLimiting(Reads);
+            group.MapGet("/variants/{id:guid}",VariantDetail).RequireRateLimiting(Reads);
+            group.MapPost("/variants",CreateVariant).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting(Writes);
+            group.MapGet("/skills",Skills).RequireRateLimiting(Reads);
+            group.MapGet("/skills/{id:guid}",SkillDetail).RequireRateLimiting(Reads);
+            group.MapGet("/skills/{id:guid}/assets/{assetId}",SkillAsset).RequireRateLimiting(Assets);
+        }
+        PracticeOwnerImportEndpoints.Map(app);
+    }
+
+    private static bool ValidPage(int? offset,int? limit) => (offset??0) is >=0 and <=MaxOffset && (limit??30) is >=1 and <=PageLimit;
+    private static bool ValidFilter(string? s,int size=300) => s is null || s.Length<=size && !s.Any(char.IsControl);
+    private static bool Required(string? s,int size=300) => ValidFilter(s,size) && !string.IsNullOrWhiteSpace(s);
+    private static bool ValidRevision(int? r) => r is null or >0;
+    private static string Filter(string? s) => s??"";
+    private static IResult Invalid() => Results.BadRequest(new {code="invalid_request"});
+    private static IResult Page<T>(IEnumerable<T> rows,int total,int offset,int limit) => Results.Ok(new {items=rows,total,offset,limit});
+
+    private static async Task<IResult> Catalog(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        var tracks=await db.Database.SqlQuery<PracticeTrack>($"""
+            SELECT DISTINCT exam AS "Exam", subject AS "Subject"
+              FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+             WHERE t.workspace_id={a.Workspace}
+            UNION SELECT c.exam,c.subject FROM platform."PracticeTaskClassifications" c JOIN platform."PracticeTasks" t ON
+               (c.workspace_id,c.task_id,c.revision)=(t.workspace_id,t.id,t.latest_revision) WHERE c.workspace_id={a.Workspace}
+            UNION SELECT exam,subject FROM platform."PracticeVariants" WHERE workspace_id={a.Workspace} AND owner_role IS NULL
+            UNION SELECT exam,subject FROM platform."PracticeSkills" WHERE workspace_id={a.Workspace}
+            ORDER BY "Exam","Subject"
+            """).ToListAsync(ct);
+        var banks=await db.Database.SqlQuery<PracticeBank>($"""
+            SELECT bank_id AS "Id",title AS "Title" FROM platform."PracticeBanks" WHERE workspace_id={a.Workspace} ORDER BY title,bank_id
+            """).ToListAsync(ct);
+        var topics=await db.Database.SqlQuery<PracticeTopic>($"""
+            SELECT exam AS "Exam",subject AS "Subject",number AS "Number",topic AS "Topic",subtopic AS "Subtopic",count(*)::int AS "Count"
+            FROM (
+              SELECT r.task_id,r.exam,r.subject,r.number,r.topic,r.subtopic
+              FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+              WHERE t.workspace_id={a.Workspace}
+              UNION SELECT c.task_id,c.exam,c.subject,c.number,c.topic,c.subtopic
+              FROM platform."PracticeTasks" t JOIN platform."PracticeTaskClassifications" c
+                ON (c.workspace_id,c.task_id,c.revision)=(t.workspace_id,t.id,t.latest_revision)
+              WHERE t.workspace_id={a.Workspace}
+            ) taxonomy
+            GROUP BY exam,subject,number,topic,subtopic ORDER BY exam,subject,number,topic,subtopic
+            """).ToListAsync(ct);
+        var difficulties=await db.Database.SqlQuery<string>($"""
+            SELECT DISTINCT r.difficulty AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+            WHERE t.workspace_id={a.Workspace} AND r.difficulty IS NOT NULL AND r.difficulty<>'' ORDER BY "Value"
+            """).ToListAsync(ct);
+        var variantCollections=await db.Database.SqlQuery<PracticeVariantCollection>($"""
+            SELECT v.exam AS "Exam",v.subject AS "Subject",v.bank_id AS "BankId",COALESCE(v.collection_title,b.title,'Без банка') AS "Title",count(*)::int AS "Count",v.collection_id AS "CollectionId"
+            FROM platform."PracticeVariants" v LEFT JOIN platform."PracticeBanks" b ON (b.workspace_id,b.bank_id)=(v.workspace_id,v.bank_id)
+            WHERE v.workspace_id={a.Workspace} AND v.owner_role IS NULL GROUP BY v.exam,v.subject,v.bank_id,b.title,v.collection_id,v.collection_title ORDER BY v.exam,v.subject,b.title,v.collection_title
+            """).ToListAsync(ct);
+        var skillCategories=await db.Database.SqlQuery<PracticeSkillCategory>($"""
+            SELECT exam AS "Exam",subject AS "Subject",category AS "Category",count(*)::int AS "Count"
+            FROM platform."PracticeSkills" WHERE workspace_id={a.Workspace} GROUP BY exam,subject,category ORDER BY exam,subject,category
+            """).ToListAsync(ct);
+        return Results.Ok(new {tracks,banks,topics,difficulties,variantCollections,skillCategories});
+    }
+
+    private static async Task<IResult> Tasks(string? exam,string? subject,int? number,string? topic,string? subtopic,string? bankId,
+        string? difficulty,string? search,int? offset,int? limit,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        if(!ValidPage(offset,limit)||!ValidFilter(exam,128)||!ValidFilter(subject,200)||number is <1 or >1000||
+            !ValidFilter(topic)||!ValidFilter(subtopic)||!ValidFilter(bankId,120)||!ValidFilter(difficulty,100)||!ValidFilter(search,100))return Invalid();
+        var o=offset??0;var l=limit??30;var e=Filter(exam);var s=Filter(subject);var n=number??0;var t=Filter(topic);var st=Filter(subtopic);
+        var b=Filter(bankId);var d=Filter(difficulty);var q=Filter(search);
+        var rows=await db.Database.SqlQuery<PracticeTaskRow>($"""
+            SELECT t.id AS "Id", r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
+              r.exam AS "Exam", r.subject AS "Subject", r.number AS "Number",r.topic AS "Topic",r.subtopic AS "Subtopic",
+              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('bankId',m.bank_id,'title',bk.title,'sourceRef',m.source_ref,'year',m.year)
+                         ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
+                       ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)
+                       WHERE (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision)), '[]'::jsonb)::text AS "BanksJson",
+              r.statement::text AS "StatementJson",r.answer_kind AS "AnswerKind",r.choices::text AS "ChoicesJson",
+              r.stimulus_id AS "StimulusId",r.stimulus_position AS "StimulusPosition",
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('exam',c.exam,'subject',c.subject,'number',c.number,'topic',c.topic,'subtopic',c.subtopic)
+                     ORDER BY c.exam,c.subject,c.number,c.topic,c.subtopic)
+                   FROM platform."PracticeTaskClassifications" c
+                   WHERE (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)),'[]'::jsonb)::text AS "ClassificationsJson",
+              (count(*) OVER())::int AS "Total"
+            FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+              ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+            WHERE t.workspace_id={a.Workspace} AND ((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
+              AND ({n}=0 OR r.number={n}) AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
+                SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
+                (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                AND ({e}='' OR c.exam={e}) AND ({s}='' OR c.subject={s}) AND ({n}=0 OR c.number={n})
+                AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st})))
+              AND ({d}='' OR r.difficulty={d}) AND ({q}='' OR strpos(lower(t.source_id),lower({q}))>0 OR
+                strpos(lower(r.statement::text),lower({q}))>0)
+              AND ({b}='' OR EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
+                   (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b}))
+            ORDER BY r.exam,r.subject,r.number,r.topic,r.subtopic,t.id LIMIT {l} OFFSET {o}
+            """).ToListAsync(ct);
+        var total=rows.FirstOrDefault()?.Total??(o==0?0:await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+              ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+            WHERE t.workspace_id={a.Workspace} AND ((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
+              AND ({n}=0 OR r.number={n}) AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
+                SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
+                (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                AND ({e}='' OR c.exam={e}) AND ({s}='' OR c.subject={s}) AND ({n}=0 OR c.number={n})
+                AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st})))
+              AND ({d}='' OR r.difficulty={d}) AND ({q}='' OR strpos(lower(t.source_id),lower({q}))>0 OR
+                strpos(lower(r.statement::text),lower({q}))>0)
+              AND ({b}='' OR EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
+                    (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b}))
+            """).SingleAsync(ct));
+        return Page(rows.Select(x=>x.View()),total,o,l);
+    }
+
+    internal static async Task<PracticeTaskRow?> ReadTask(PlatformDbContext db,PracticeActor a,Guid id,int? revision,CancellationToken ct)
+    {
+        var v=revision??0;
+        return await db.Database.SqlQuery<PracticeTaskRow>($"""
+            SELECT t.id AS "Id",r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
+              r.exam AS "Exam",r.subject AS "Subject",r.number AS "Number",r.topic AS "Topic",r.subtopic AS "Subtopic",
+              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('bankId',m.bank_id,'title',bk.title,'sourceRef',m.source_ref,'year',m.year)
+                         ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
+                       ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)
+                       WHERE (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision)),'[]'::jsonb)::text AS "BanksJson",
+              r.statement::text AS "StatementJson",r.answer_kind AS "AnswerKind",r.choices::text AS "ChoicesJson",
+              r.stimulus_id AS "StimulusId",r.stimulus_position AS "StimulusPosition",
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('exam',c.exam,'subject',c.subject,'number',c.number,'topic',c.topic,'subtopic',c.subtopic)
+                     ORDER BY c.exam,c.subject,c.number,c.topic,c.subtopic)
+                   FROM platform."PracticeTaskClassifications" c
+                   WHERE (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)),'[]'::jsonb)::text AS "ClassificationsJson",1 AS "Total"
+            FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+              ON r.workspace_id=t.workspace_id AND r.task_id=t.id AND r.revision=CASE WHEN {v}=0 THEN t.latest_revision ELSE {v} END
+            WHERE t.workspace_id={a.Workspace} AND t.id={id}
+            """).SingleOrDefaultAsync(ct);
+    }
+    private static async Task<IResult> TaskDetail(Guid id,int? revision,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        if(id==Guid.Empty||!ValidRevision(revision))return Invalid();
+        var row=await ReadTask(db,a,id,revision,ct);
+        return row is null?Results.NotFound():Results.Ok(row.View());
+    }
+    private static Task<PracticePrivateAnswer?> ReadAnswer(PlatformDbContext db,PracticeActor a,Guid id,int? revision,CancellationToken ct)
+    {
+        var v=revision??0;
+        return db.Database.SqlQuery<PracticePrivateAnswer>($"""
+            SELECT a.answer::text AS "AnswerJson",a.solutions::text AS "SolutionsJson"
+            FROM platform."PracticeTasks" t JOIN platform."PracticeTaskAnswers" a ON
+               a.workspace_id=t.workspace_id AND a.task_id=t.id AND a.revision=CASE WHEN {v}=0 THEN t.latest_revision ELSE {v} END
+            WHERE t.workspace_id={a.Workspace} AND t.id={id}
+            """).SingleOrDefaultAsync(ct);
+    }
+    private static async Task<IResult> Solution(Guid id,int? revision,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        if(id==Guid.Empty||!ValidRevision(revision))return Invalid();
+        var row=await ReadAnswer(db,a,id,revision,ct);
+        return row is null?Results.NotFound():Results.Ok(new{answer=Json(row.AnswerJson),solutions=Json(row.SolutionsJson)});
+    }
+    private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        if(id==Guid.Empty||input.Revision<=0||!Required(input.Answer,1000))return Invalid();
+        var row=await ReadAnswer(db,a,id,input.Revision,ct);
+        if(row is null)return Results.NotFound();
+        var answer=Json(row.AnswerJson);
+        var kind=answer.GetProperty("kind").GetString();
+        if(kind=="manual")return Results.Ok(new {correct=(bool?)null,kind});
+        if(kind is not ("exact" or "choice")||!answer.TryGetProperty("accepted",out var accepted)||accepted.ValueKind!=JsonValueKind.Array)
+            return Results.Json(new{code="answer_unavailable"},statusCode:503);
+        // Deliberately conservative; do not score arbitrary algebra by guessing equivalence.
+        static string Normal(string text)=>text.Trim().Replace('−','-').Normalize(NormalizationForm.FormC);
+        return Results.Ok(new {correct=accepted.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&
+            string.Equals(Normal(v.GetString()!),Normal(input.Answer!),StringComparison.Ordinal)),kind});
+    }
+
+    private static async Task<IResult> TaskAsset(Guid id,string assetId,int? revision,ClaimsPrincipal p,PlatformDbContext db,
+        IPracticeAssetStore store,IAuthorizationService authorization,CancellationToken ct)
+    {
+        if(PracticeActor.From(p)is not {} a)return Results.Forbid();
+        if(id==Guid.Empty||!ValidRevision(revision)||!PracticeAssetRef.ValidDigest(assetId))return Invalid();
+        var v=revision??0;
+        var asset=await db.Database.SqlQuery<PracticeAssetRef>($"""
+            SELECT a.workspace_id AS "WorkspaceId",a.id AS "Id",a.sha256 AS "Sha256",a.media_type AS "MediaType",a.size_bytes AS "SizeBytes"
+             FROM platform."PracticeTasks" t JOIN platform."PracticeTaskAssets" l ON
+                l.workspace_id=t.workspace_id AND l.task_id=t.id AND l.revision=CASE WHEN {v}=0 THEN t.latest_revision ELSE {v} END
+             JOIN platform."PracticeAssets" a ON (l.workspace_id,l.asset_id)=(a.workspace_id,a.id)
+             WHERE t.workspace_id={a.Workspace} AND t.id={id} AND a.id={assetId}
+            """).SingleOrDefaultAsync(ct);
+        return await ReturnAsset(asset,store,p,a,authorization,ct);
+    }
+    private static async Task<IResult> SkillAsset(Guid id,string assetId,ClaimsPrincipal p,PlatformDbContext db,
+        IPracticeAssetStore store,IAuthorizationService authorization,CancellationToken ct)
+    {
+        if(PracticeActor.From(p)is not {} a)return Results.Forbid();
+        if(id==Guid.Empty||!PracticeAssetRef.ValidDigest(assetId))return Invalid();
+        var asset=await db.Database.SqlQuery<PracticeAssetRef>($"""
+            SELECT a.workspace_id AS "WorkspaceId",a.id AS "Id",a.sha256 AS "Sha256",a.media_type AS "MediaType",a.size_bytes AS "SizeBytes"
+             FROM platform."PracticeSkillAssets" l JOIN platform."PracticeAssets" a ON (l.workspace_id,l.asset_id)=(a.workspace_id,a.id)
+             WHERE l.workspace_id={a.Workspace} AND l.skill_id={id} AND a.id={assetId}
+            """).SingleOrDefaultAsync(ct);
+        return await ReturnAsset(asset,store,p,a,authorization,ct);
+    }
+    private static async Task<IResult> ReturnAsset(PracticeAssetRef? asset,IPracticeAssetStore store,ClaimsPrincipal p,
+        PracticeActor a,IAuthorizationService authorization,CancellationToken ct)
+    {
+        if(asset is null)return Results.NotFound();
+        var data=await store.ReadVerifiedAsync(asset,ct);
+        if(!(await authorization.AuthorizeAsync(p,null,a.Role)).Succeeded)return Results.Forbid();
+        return data is null||!asset.Matches(data)?Results.Json(new{code="asset_unavailable"},statusCode:503):Results.File(data,asset.MediaType);
+    }
+
+    private static async Task<IResult> Variants(string? exam,string? subject,string? bankId,string? difficulty,string? search,string? collectionId,
+        int? offset,int? limit,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p)is not {} a)return Results.Forbid();
+        if(!ValidPage(offset,limit)||!ValidFilter(exam,128)||!ValidFilter(subject,200)||!ValidFilter(bankId,120)||
+            !ValidFilter(difficulty,100)||!ValidFilter(search,100)||!ValidFilter(collectionId,300))return Invalid();
+        var e=Filter(exam);var s=Filter(subject);var b=Filter(bankId);var d=Filter(difficulty);var q=Filter(search);var c=Filter(collectionId);
+        var o=offset??0;var l=limit??30;
+        var rows=await db.Database.SqlQuery<PracticeVariantRow>($"""
+            SELECT v.id AS "Id",v.title AS "Title",v.exam AS "Exam",v.subject AS "Subject",v.bank_id AS "BankId",
+                v.year AS "Year",v.difficulty AS "Difficulty",v.minutes AS "Minutes",
+                (SELECT count(*)::int FROM platform."PracticeVariantTasks" t WHERE (t.workspace_id,t.variant_id)=(v.workspace_id,v.id)) AS "TaskCount",
+                (v.owner_role IS NOT NULL) AS "Personal",v.request_digest AS "RequestDigest",(count(*) OVER())::int AS "Total",v.collection_id AS "CollectionId",v.collection_title AS "CollectionTitle",v.source_url AS "SourceUrl"
+            FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND
+                (v.owner_role IS NULL OR (v.owner_role={a.Role} AND v.owner_membership_id={a.Membership})) AND
+                ({e}='' OR v.exam={e}) AND ({s}='' OR v.subject={s}) AND ({b}='' OR v.bank_id={b}) AND
+                ({d}='' OR v.difficulty={d}) AND ({c}='' OR v.collection_id={c}) AND ({q}='' OR strpos(lower(v.title),lower({q}))>0)
+            ORDER BY v.created_at DESC,v.id LIMIT {l} OFFSET {o}
+            """).ToListAsync(ct);
+        var total=rows.FirstOrDefault()?.Total??(o==0?0:await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND
+              (v.owner_role IS NULL OR (v.owner_role={a.Role} AND v.owner_membership_id={a.Membership})) AND
+              ({e}='' OR v.exam={e}) AND ({s}='' OR v.subject={s}) AND ({b}='' OR v.bank_id={b}) AND
+              ({d}='' OR v.difficulty={d}) AND ({c}='' OR v.collection_id={c}) AND ({q}='' OR strpos(lower(v.title),lower({q}))>0)
+            """).SingleAsync(ct));
+        return Page(rows.Select(x=>x.View()),total,o,l);
+    }
+    private static Task<PracticeVariantRow?> ReadVariant(PlatformDbContext db,PracticeActor a,Guid id,CancellationToken ct) =>
+        db.Database.SqlQuery<PracticeVariantRow>($"""
+            SELECT v.id AS "Id",v.title AS "Title",v.exam AS "Exam",v.subject AS "Subject",v.bank_id AS "BankId",v.year AS "Year",
+                v.difficulty AS "Difficulty",v.minutes AS "Minutes",
+                (SELECT count(*)::int FROM platform."PracticeVariantTasks" t WHERE (t.workspace_id,t.variant_id)=(v.workspace_id,v.id)) AS "TaskCount",
+                (v.owner_role IS NOT NULL) AS "Personal",v.request_digest AS "RequestDigest",1 AS "Total",v.collection_id AS "CollectionId",v.collection_title AS "CollectionTitle",v.source_url AS "SourceUrl"
+            FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND v.id={id} AND
+                (v.owner_role IS NULL OR (v.owner_role={a.Role} AND v.owner_membership_id={a.Membership}))
+            """).SingleOrDefaultAsync(ct);
+    private static Task<List<PracticeTaskPin>> VariantPins(PlatformDbContext db,PracticeActor a,Guid id,CancellationToken ct)=>
+        db.Database.SqlQuery<PracticeTaskPin>($"""
+            SELECT task_id AS "Id",revision AS "Revision" FROM platform."PracticeVariantTasks"
+             WHERE workspace_id={a.Workspace} AND variant_id={id} ORDER BY position
+            """).ToListAsync(ct);
+    private static async Task<IResult> VariantDetail(Guid id,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p)is not {} a)return Results.Forbid();
+        if(id==Guid.Empty)return Invalid();
+        var row=await ReadVariant(db,a,id,ct);
+        return row is null?Results.NotFound():Results.Ok(row.Detail(await VariantPins(db,a,id,ct)));
+    }
+    private static async Task<IResult> CreateVariant(PracticeVariantInput input,ClaimsPrincipal p,PlatformDbContext db,
+        IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)
+    {
+        if(PracticeActor.From(p)is not {} a)return Results.Forbid();
+        if(input.Id==Guid.Empty||!Required(input.Title,200)||!Required(input.Exam,128)||!Required(input.Subject,200)||
+            !ValidFilter(input.BankId,120)||!ValidFilter(input.Difficulty,100)||input.Minutes is <1 or >1440||
+            input.Selections is not{Length:>=1 and <=MaxVariantTasks} selections||
+            selections.Any(x=>x is null||x.Number is <1 or >1000||x.Count is <1 or >MaxVariantTasks||
+                !ValidFilter(x.Topic)||!ValidFilter(x.Subtopic))||selections.Sum(x=>x!.Count)>MaxVariantTasks)return Invalid();
+        var title=input.Title!.Trim();var e=input.Exam!.Trim();var s=input.Subject!.Trim();var b=Filter(input.BankId);var d=Filter(input.Difficulty);
+        var digest=Digest(JsonSerializer.Serialize(input,JsonOptions));
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        var authorized=a.Role=="teacher"?await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock):
+            await HttpWriteAuthorization.LockStudentAsync(p,db,a.Workspace,clock,ct);
+        if(!authorized)return Results.Forbid();
+        // Actor-scoped creation cap and idempotent retry, including concurrent requests.
+        var key=$"tas-practice:variant:{a.Workspace:D}:{a.Role}:{a.Membership:D}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
+        var previous=await ReadVariant(db,a,input.Id,ct);
+        if(previous is not null)
+            return previous.Personal&&previous.RequestDigest==digest?Results.Ok(previous.Detail(await VariantPins(db,a,input.Id,ct))):
+                Results.Conflict(new {code="variant_conflict"});
+        var existing=await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM platform."PracticeVariants" WHERE workspace_id={a.Workspace} AND
+                owner_role={a.Role} AND owner_membership_id={a.Membership}
+            """).SingleAsync(ct);
+        if(existing>=500)return Results.Conflict(new {code="variant_limit"});
+        var catalogKey=$"tas-practice:catalog:{a.Workspace:D}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({catalogKey},0))",ct);
+        var slots=new List<PracticeTaskPin[]>();
+        for(var selectionIndex=0;selectionIndex<selections.Length;selectionIndex++)
+        {
+            var rule=selections[selectionIndex]!;var t=Filter(rule.Topic);var st=Filter(rule.Subtopic);
+            var seed=input.Id.ToString("D")+"/"+selectionIndex;
+            // Each rule needs at most 50 distinct candidates because the entire
+            // variant contains at most 50 slots. Matching over these bounded pools
+            // finds a solution even for overlapping broad and specific selectors.
+            var rows=await db.Database.SqlQuery<PracticeTaskPin>($"""
+                SELECT t.id AS "Id",r.revision AS "Revision" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                    ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                WHERE t.workspace_id={a.Workspace} AND ((r.exam={e} AND r.subject={s} AND r.number={rule.Number}
+                  AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
+                    SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
+                    (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                    AND c.exam={e} AND c.subject={s} AND c.number={rule.Number}
+                    AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st})))
+                  AND ({d}='' OR r.difficulty={d})
+                  AND ({b}='' OR EXISTS(SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
+                    (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id={b}))
+                ORDER BY md5(t.id::text || {seed}),t.id LIMIT {MaxVariantTasks}
+                """).ToListAsync(ct);
+            if(rows.Count<rule.Count)return Results.Conflict(new {code="insufficient_tasks",number=rule.Number,requested=rule.Count,available=rows.Count});
+            var candidates=rows.ToArray();
+            for(var i=0;i<rule.Count;i++)slots.Add(candidates);
+        }
+        var assigned=new PracticeTaskPin?[slots.Count];
+        var ownerByTask=new Dictionary<Guid,int>();
+        bool Match(int slot,HashSet<Guid> seen)
+        {
+            foreach(var candidate in slots[slot])
+            {
+                if(!seen.Add(candidate.Id))continue;
+                if(ownerByTask.TryGetValue(candidate.Id,out var prior)&&!Match(prior,seen))continue;
+                ownerByTask[candidate.Id]=slot;
+                assigned[slot]=candidate;
+                return true;
+            }
+            return false;
+        }
+        for(var slot=0;slot<slots.Count;slot++)
+            if(!Match(slot,new HashSet<Guid>()))return Results.Conflict(new{code="insufficient_distinct_tasks",requested=slots.Count});
+        var pins=assigned.Select(x=>x!).ToList();
+        // All selections resolved; only now create the private variant and pins.
+        if(await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO platform."PracticeVariants"(workspace_id,id,owner_role,owner_membership_id,title,exam,subject,bank_id,difficulty,minutes,request_digest,created_at)
+            VALUES({a.Workspace},{input.Id},{a.Role},{a.Membership},{title},{e},{s},NULLIF({b},''),NULLIF({d},''),{input.Minutes},{digest},{clock.GetUtcNow()})
+            ON CONFLICT(workspace_id,id) DO NOTHING
+            """,ct)!=1)return Results.Conflict(new {code="variant_conflict"});
+        for(var i=0;i<pins.Count;i++)
+        {
+            var pin=pins[i];
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeVariantTasks"(workspace_id,variant_id,position,task_id,revision)
+                VALUES({a.Workspace},{input.Id},{i+1},{pin.Id},{pin.Revision})
+                """,ct);
+        }
+        await tx.CommitAsync(ct);
+        return Results.Created("/api/v1/"+a.Role+"/practice/variants/"+input.Id.ToString("D"),
+            new PracticeVariantRow(input.Id,title,e,s,input.BankId,null,input.Difficulty,input.Minutes,pins.Count,true,digest,1).Detail(pins));
+    }
+
+    private static async Task<IResult> Skills(string? exam,string? subject,string? category,string? search,int? offset,int? limit,
+        ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p)is not {} a)return Results.Forbid();
+        if(!ValidPage(offset,limit)||!ValidFilter(exam,128)||!ValidFilter(subject,200)||!ValidFilter(category,200)||!ValidFilter(search,100))return Invalid();
+        var e=Filter(exam);var s=Filter(subject);var c=Filter(category);var q=Filter(search);var o=offset??0;var l=limit??30;
+        var rows=await db.Database.SqlQuery<PracticeSkillRow>($"""
+            SELECT k.id AS "Id",k.title AS "Title",k.exam AS "Exam",k.subject AS "Subject",k.category AS "Category",
+                (SELECT count(*)::int FROM platform."PracticeSkillTasks" t WHERE (t.workspace_id,t.skill_id)=(k.workspace_id,k.id)) AS "TaskCount",
+                '[]' AS "TheoryJson",(count(*) OVER())::int AS "Total",NULL::text AS "SourceUrl",NULL::text AS "TrainerRef" FROM platform."PracticeSkills" k
+            WHERE k.workspace_id={a.Workspace} AND ({e}='' OR k.exam={e}) AND ({s}='' OR k.subject={s})
+                 AND ({c}='' OR k.category={c}) AND ({q}='' OR strpos(lower(k.title),lower({q}))>0)
+            ORDER BY k.category,k.title,k.id LIMIT {l} OFFSET {o}
+            """).ToListAsync(ct);
+        var total=rows.FirstOrDefault()?.Total??(o==0?0:await db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM platform."PracticeSkills" k WHERE k.workspace_id={a.Workspace} AND
+                ({e}='' OR k.exam={e}) AND ({s}='' OR k.subject={s}) AND ({c}='' OR k.category={c})
+                AND ({q}='' OR strpos(lower(k.title),lower({q}))>0)
+            """).SingleAsync(ct));
+        return Page(rows.Select(x=>x.View()),total,o,l);
+    }
+    private static async Task<IResult> SkillDetail(Guid id,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p)is not {} a)return Results.Forbid();
+        if(id==Guid.Empty)return Invalid();
+        var row=await db.Database.SqlQuery<PracticeSkillRow>($"""
+            SELECT k.id AS "Id",k.title AS "Title",k.exam AS "Exam",k.subject AS "Subject",k.category AS "Category",
+                (SELECT count(*)::int FROM platform."PracticeSkillTasks" t WHERE (t.workspace_id,t.skill_id)=(k.workspace_id,k.id)) AS "TaskCount",
+                k.theory::text AS "TheoryJson",1 AS "Total",k.source_url AS "SourceUrl",k.trainer_ref AS "TrainerRef" FROM platform."PracticeSkills" k
+            WHERE k.workspace_id={a.Workspace} AND k.id={id}
+            """).SingleOrDefaultAsync(ct);
+        if(row is null)return Results.NotFound();
+        var pins=await db.Database.SqlQuery<PracticeTaskPin>($"""
+            SELECT task_id AS "Id",revision AS "Revision" FROM platform."PracticeSkillTasks" WHERE workspace_id={a.Workspace} AND skill_id={id} ORDER BY position
+            """).ToListAsync(ct);
+        return Results.Ok(row.Detail(pins));
+    }
+}

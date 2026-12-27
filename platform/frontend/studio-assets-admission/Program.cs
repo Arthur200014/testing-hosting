@@ -16,6 +16,9 @@ var root = Path.Combine(Path.GetTempPath(), "tas-studio-assets-" + Guid.NewGuid(
 var child = Path.Combine(root, "react");
 var teacher = Manifest()["roles"]!["teacher"]!["studio"]!.GetValue<string>();
 var student = Manifest()["roles"]!["student"]!["studio"]!.GetValue<string>();
+var practiceTeacher = Manifest()["roles"]!["teacher"]!["practice"]!.GetValue<string>();
+var practiceStudent = Manifest()["roles"]!["student"]!["practice"]!.GetValue<string>();
+
 Directory.CreateDirectory(child);
 try
 {
@@ -47,8 +50,8 @@ try
         File.Copy(Path.Combine(platform, name), Path.Combine(root, name));
     }
     Restore();
-    var real = ReactCabinetAssets.TryLoad(root) ?? throw new InvalidOperationException("Schema3 package rejected.");
-    foreach (var name in new[] {teacher, student})
+    var real = ReactCabinetAssets.TryLoad(root) ?? throw new InvalidOperationException("Schema4 package rejected.");
+    foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent})
     {
         var context = new DefaultHttpContext();
         var result = real.Serve(context, name);
@@ -85,17 +88,29 @@ try
             File.Delete(path);
             File.CreateSymbolicLink(path, Path.Combine(dist, teacher));
         }, "Symbolic deferred module admitted");
-    // Legacy manifest shape remains recognized; this is a byte-admission
-    // check, not a claim that stripped schema3 JS can mount as schema2.
-    foreach (var name in new[]{teacher,student}) File.Delete(Path.Combine(child,name));
+    // Legacy manifest shapes remain recognized; byte-admission only,
+    // not a claim that stripped schema4 JS can mount as an older build.
+    foreach (var name in new[]{practiceTeacher,practiceStudent}) File.Delete(Path.Combine(child,name));
+    ChangeManifest(m => {
+        m["schema"]=3;
+        m["roles"]!["teacher"]!.AsObject().Remove("practice");
+        m["roles"]!["student"]!.AsObject().Remove("practice");
+        var files=m["files"]!.AsArray();
+        foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="practice-script").ToArray()) files.Remove(row);
+    });
+    Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema3 admission lost");
+    Restore();
+    foreach (var name in new[]{teacher,student,practiceTeacher,practiceStudent}) File.Delete(Path.Combine(child,name));
     ChangeManifest(m => {
         m["schema"]=2;
         m["roles"]!["teacher"]!.AsObject().Remove("studio");
         m["roles"]!["student"]!.AsObject().Remove("studio");
+        m["roles"]!["teacher"]!.AsObject().Remove("practice");
+        m["roles"]!["student"]!.AsObject().Remove("practice");
         var files=m["files"]!.AsArray();
-        foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="studio-script").ToArray()) files.Remove(row);
+        foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>() is "studio-script" or "practice-script").ToArray()) files.Remove(row);
     });
     Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema2 admission lost");
-    Console.WriteLine("STUDIO_ASSET_ADMISSION_PASS: exact role modules, corruption, missing, extra, cross-role, traversal, type, caps, symlink, schema2.");
+    Console.WriteLine("STUDIO_ASSET_ADMISSION_PASS: exact role modules, corruption, missing, extra, cross-role, traversal, type, caps, symlink, schema2, schema3, schema4.");
 }
 finally { Directory.Delete(root, true); }

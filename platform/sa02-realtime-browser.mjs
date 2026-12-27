@@ -179,6 +179,14 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     await t.p.locator('[data-open-class-board="'+assigned+'"]').waitFor({state:'detached'});
     assert.deepEqual((await boardCall(boardPath+'boards',teacher)).map(x=>x.id),[personal]);
     await t.p.locator('.nav [data-view="boards"]').click();
+    await t.p.locator('[data-board-cards]').waitFor();
+    // Metadata was seeded externally after the first view read. Explicitly
+    // refresh the boards view instead of relying on its 30s scoped cache.
+    const freshBoards=t.p.waitForResponse(r=>r.request().method()==='GET'&&new URL(r.url()).pathname.endsWith('/board-prototype/boards')&&new URL(r.url()).searchParams.get('personal')==='true');
+    await t.p.locator('#refresh').click();
+    const boardResponse=await freshBoards;
+    assert.equal(boardResponse.status(),200);
+    assert.deepEqual((await boardResponse.json()).map(x=>x.id),[personal]);
     await t.p.locator('[data-board-cards] [data-open-independent-board="'+personal+'"]').waitFor();
     assert.equal(await t.p.locator('[data-board-cards] button[data-open-class-board],[data-board-cards] [data-open-independent-board="'+linked+'"]').count(),0);
     await boardCall(pupilBoardPath+'boards/'+linked+'/permit',pupilToken,{},404);
@@ -187,8 +195,12 @@ export async function runRestrictedRealtime({api,accounts,group,beforeLessons,ca
     console.log('PASS: active restricted board loses access after revoke, pupil class board persists, linked independent board/share removed; personal board retained (metadata API)');
     const classGrant2=await grant('individual',assigned,identity.membershipId);
     const groupGrant=await grant('group',group.id,identity.membershipId);
+    // Refresh the class view after the external regrant, not the boards cache.
+    await t.p.locator('.nav [data-view="overview"]').click();
+    const backAfterGrant=t.p.locator('[data-back-classes]');
+    if(await backAfterGrant.isVisible())await backAfterGrant.click();
     await t.p.locator('#refresh').click();
-    await openTeacherClass(t.p,assigned);
+    await t.p.locator('[data-open-class="'+assigned+'"]').click();
     await t.p.locator('.class-detail-tabs [data-class-detail-tab="information"]').click();
     assert.equal(await t.p.locator('[data-class-representatives],[data-edit-class],[data-archive-class]').count(),0);
     await call('teacher/class-representatives/individual/'+assigned,teacher,undefined,403);
