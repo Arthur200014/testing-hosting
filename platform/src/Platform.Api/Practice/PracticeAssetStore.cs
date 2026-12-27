@@ -6,7 +6,8 @@ namespace TestingHosting.Platform.Practice;
 internal sealed record PracticeAssetRef(Guid WorkspaceId,string Id,string Sha256,string MediaType,int SizeBytes)
 {
     internal const int MaxBytes=5*1024*1024;
-    internal string ObjectKey => $"practice/v1/{WorkspaceId:N}/{Id}";
+    // Reuse the configured primary workspace prefix, with a disjoint content-addressed namespace.
+    internal string ObjectKey => $"primary/v1/{WorkspaceId:N}/practice/{Id}";
     internal static bool ValidDigest(string? hash)=>hash is {Length:64} && hash.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
     internal bool IsValid=>WorkspaceId!=Guid.Empty&&ValidDigest(Id)&&Id==Sha256&&SizeBytes is >0 and <=MaxBytes&&
         MediaType is "image/png" or "image/jpeg";
@@ -19,7 +20,12 @@ internal sealed record PracticeAssetRef(Guid WorkspaceId,string Id,string Sha256
         return magic&&Convert.ToHexStringLower(SHA256.HashData(bytes))==Sha256;
     }
 }
-internal enum PracticeAssetWrite {Verified,Conflict,Unavailable}
+// Only bounded, allowlisted outcomes cross the practice import boundary.
+internal enum PracticeAssetWrite
+{
+    Verified, Conflict, Unavailable, WriteAccessDenied, SignatureRejected,
+    ReadAccessDenied, Timeout, Integrity, Other
+}
 internal interface IPracticeAssetStore
 {
     bool WritesTo(Guid workspace);

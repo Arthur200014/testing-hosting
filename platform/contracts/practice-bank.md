@@ -49,10 +49,20 @@ not mathematical correctness; unresolved records remain quarantined.
   get immutable new revisions. Imported variants and skills preserve the
   original pinned task revisions; conflicts with already-imported variants or
   skills are rejected rather than silently overwrite historical content.
-* S3 private asset keys are derived exclusively from workspace and SHA-256, not
-  supplied paths. Assets are validated/verified before DB commit. Failure can
+* S3 private asset keys are derived exclusively from workspace and SHA-256 as
+  `primary/v1/{workspace:N}/practice/{sha256}`, a disjoint branch of the configured
+  private primary workspace prefix, not supplied paths. Assets are validated/verified before DB commit. Failure can
   leave unreachable immutable S3 content, which exact retry can verify and
   claim; no blind deletion/overwrite is performed.
+  A deployment changing the original, unaccepted `practice/v1/{workspace}/{sha256}`
+  namespace must first confirm that the target workspace has zero PracticeAssets
+  rows. If any prior asset metadata exists, stop and perform an explicit verified
+  migration; do not silently change historical storage bindings. A failed earlier
+  import may have left unreferenced immutable objects; do not delete them blindly.
+  The owner importer can classify a provider creation or verification failure as
+  WRITE_ACCESS_DENIED, SIGNATURE_REJECTED, READ_ACCESS_DENIED, TIMEOUT,
+  INTEGRITY or OTHER (prefix `PRACTICE_IMPORT_PRIVATE_STORE_`, HTTP 503).
+  No provider message, key, credential, bucket or request ID is returned.
 
 All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
 

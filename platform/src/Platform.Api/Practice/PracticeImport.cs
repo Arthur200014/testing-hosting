@@ -253,6 +253,19 @@ internal static class PracticeImport
         }
     }
 
+    // Keep the original generic fallback for disabled/unknown adapters; the
+    // dedicated primary S3 adapter exposes only the fixed diagnostic allowlist.
+    internal static string PrivateStoreWriteFailure(PracticeAssetWrite outcome)=>outcome switch
+    {
+        PracticeAssetWrite.WriteAccessDenied=>"PRACTICE_IMPORT_PRIVATE_STORE_WRITE_ACCESS_DENIED",
+        PracticeAssetWrite.SignatureRejected=>"PRACTICE_IMPORT_PRIVATE_STORE_SIGNATURE_REJECTED",
+        PracticeAssetWrite.ReadAccessDenied=>"PRACTICE_IMPORT_PRIVATE_STORE_READ_ACCESS_DENIED",
+        PracticeAssetWrite.Timeout=>"PRACTICE_IMPORT_PRIVATE_STORE_TIMEOUT",
+        PracticeAssetWrite.Integrity or PracticeAssetWrite.Conflict=>"PRACTICE_IMPORT_PRIVATE_STORE_INTEGRITY",
+        PracticeAssetWrite.Other=>"PRACTICE_IMPORT_PRIVATE_STORE_OTHER",
+        _=>"PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED"
+    };
+
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
         PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
         Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
@@ -317,7 +330,8 @@ internal static class PracticeImport
             Need(new FileInfo(file).Length==asset.Bytes,"PRACTICE_IMPORT_ASSET_SIZE");
             var bytes=await File.ReadAllBytesAsync(file,ct);
             Need(reference.Matches(bytes),"PRACTICE_IMPORT_ASSET_DIGEST");
-            Need(await store.PutVerifiedAsync(reference,bytes,ct)==PracticeAssetWrite.Verified,"PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED");
+            var written=await store.PutVerifiedAsync(reference,bytes,ct);
+            Need(written==PracticeAssetWrite.Verified,PrivateStoreWriteFailure(written));
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO platform."PracticeAssets"(workspace_id,id,sha256,media_type,size_bytes)
                 VALUES({workspace},{asset.Id},{asset.Sha256},{asset.MediaType},{asset.Bytes})

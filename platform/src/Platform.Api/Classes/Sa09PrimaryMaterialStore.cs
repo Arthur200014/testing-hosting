@@ -329,6 +329,8 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
 
     // Catalog assets share the configured private bucket and bounded permits,
     // but their content-addressed keys and authorization are separate from class library files.
+    internal IPracticeAssetStore PracticeAssets() => new PracticeAssetAdapter(this);
+
     private sealed class PracticeAssetAdapter(Sa09PrimaryMaterialStore? owner):IPracticeAssetStore
     {
         public bool WritesTo(Guid workspace)=>owner?.WritesTo(workspace)==true;
@@ -350,6 +352,7 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
             return PracticeAssetWrite.Unavailable;
         using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);
         attempt.CancelAfter(TimeSpan.FromSeconds(10));
+        var verifyingRead=false;
         try
         {
             var intent=Intent(reference);
@@ -362,19 +365,38 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
             try
             {
                 var response=await writer!.PutObjectAsync(request,attempt.Token);
-                if(response.HttpStatusCode!=HttpStatusCode.OK)return PracticeAssetWrite.Unavailable;
+                if(response.HttpStatusCode!=HttpStatusCode.OK)
+                    return PracticeProviderOutcome(response.HttpStatusCode,null,verifyingRead);
             }
             catch(AmazonS3Exception e) when(e.StatusCode==HttpStatusCode.PreconditionFailed&&e.ErrorCode=="PreconditionFailed")
             {created=false;}
+            verifyingRead=true;
             using var check=await reader.GetObjectAsync(new GetObjectRequest{BucketName=bucket,Key=reference.ObjectKey},attempt.Token);
-            if(check.HttpStatusCode!=HttpStatusCode.OK||check.ResponseStream is null)return PracticeAssetWrite.Unavailable;
-            if(!MatchesIntent(check,intent))return created?PracticeAssetWrite.Unavailable:PracticeAssetWrite.Conflict;
+            if(check.HttpStatusCode!=HttpStatusCode.OK)return PracticeProviderOutcome(check.HttpStatusCode,null,verifyingRead);
+            if(check.ResponseStream is null)return PracticeAssetWrite.Integrity;
+            if(!MatchesIntent(check,intent))return created?PracticeAssetWrite.Integrity:PracticeAssetWrite.Conflict;
             return await TeacherFileCopyVerifier.VerifyBytesAsync(reference.SizeBytes,reference.Sha256,check.ResponseStream,
-                capture:null,attempt.Token)==TeacherFileCopyVerification.Verified?PracticeAssetWrite.Verified:PracticeAssetWrite.Unavailable;
+                capture:null,attempt.Token)==TeacherFileCopyVerification.Verified?PracticeAssetWrite.Verified:PracticeAssetWrite.Integrity;
         }
-        catch(OperationCanceledException)when(!ct.IsCancellationRequested){return PracticeAssetWrite.Unavailable;}
-        catch(Exception e)when(ProviderFailure(e)&&!ct.IsCancellationRequested){return PracticeAssetWrite.Unavailable;}
+        catch(OperationCanceledException)when(!ct.IsCancellationRequested){return PracticeAssetWrite.Timeout;}
+        catch(AmazonServiceException e)when(!ct.IsCancellationRequested)
+        {return PracticeProviderOutcome(e.StatusCode,e.ErrorCode,verifyingRead);}
+        catch(Exception e)when(ProviderFailure(e)&&!ct.IsCancellationRequested){return PracticeAssetWrite.Other;}
         finally{writes.Release();}
+    }
+    // Provider messages, paths, request IDs, credential names and raw error codes
+    // are never emitted. Classify just known codes and HTTP status, separating a
+    // denied creation request from denial by the independent read-only verifier.
+    private static PracticeAssetWrite PracticeProviderOutcome(HttpStatusCode status,string? code,bool verifyingRead)
+    {
+        if(code is "SignatureDoesNotMatch" or "InvalidSignatureException" or "AuthorizationHeaderMalformed")
+            return PracticeAssetWrite.SignatureRejected;
+        if(status is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout||
+            code is "RequestTimeout" or "RequestTimeoutException")
+            return PracticeAssetWrite.Timeout;
+        if(status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized||code is "AccessDenied" or "InvalidAccessKeyId")
+            return verifyingRead?PracticeAssetWrite.ReadAccessDenied:PracticeAssetWrite.WriteAccessDenied;
+        return PracticeAssetWrite.Other;
     }
     private async Task<byte[]?> ReadPracticeAsync(PracticeAssetRef reference,CancellationToken ct)
     {
