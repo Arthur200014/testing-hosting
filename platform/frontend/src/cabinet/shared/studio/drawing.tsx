@@ -12,7 +12,7 @@ function Ink({stroke}:{stroke:StudioInkStroke}){
 }
 export type StudioDrawingControl={own:StudioInkSnapshot;commit:(strokes:StudioInkSnapshot)=>void}&(
  {kind:'local'}|{kind:'live';peers:ReadonlyArray<StudioInkSnapshot>});
-export function StudioDrawingPractice({config,disabled=false,control}:{config:StudioDrawingConfig;disabled?:boolean;control?:StudioDrawingControl}){
+export function StudioDrawingPractice({config,disabled=false,control,statusLabel}:{config:StudioDrawingConfig;disabled?:boolean;control?:StudioDrawingControl;statusLabel?:string}){
  const [saved,setSaved]=useState<StudioInkStroke[]>([]),[draft,setDraft]=useState<StudioInkStroke>([]),[cursor,setCursor]=useState(initial);
  const pending=useRef<StudioInkStroke>([]),pointer=useRef<number|null>(null),keyboard=useRef(false);
  const current=control?.own??saved;
@@ -66,6 +66,6 @@ export function StudioDrawingPractice({config,disabled=false,control}:{config:St
    <Button disabled={disabled||!current.length} onClick={()=>{cancel();commit(current.slice(0,-1));}}>Отменить линию</Button>
    <Button disabled={disabled||!current.length} onClick={()=>{cancel();commit([]);}}>Очистить</Button>
   </div>
-  <small role="status">{control?.kind==='live'?'Ваши линии и линии участников этого экрана. Без оценки.':'Локальный черновик. Не отправляется и не оценивается.'}{current.length>=strokeLimit||pointsUsed>=totalPoints?' Достигнут предел линий.':''}</small>
+  <small role="status">{statusLabel??(control?.kind==='live'?'Ваши линии и линии участников этого экрана. Без оценки.':'Локальный черновик. Не отправляется и не оценивается.')}{current.length>=strokeLimit||pointsUsed>=totalPoints?' Достигнут предел линий.':''}</small>
  </section>;
 }
