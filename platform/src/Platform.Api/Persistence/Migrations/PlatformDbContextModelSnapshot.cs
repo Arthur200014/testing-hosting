@@ -324,6 +324,9 @@ namespace TestingHosting.Platform.Persistence.Migrations
                     b.Property<Guid>("RequestId").HasColumnType("uuid");
                     b.Property<string>("Title").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
                     b.Property<Guid>("WorkspaceId").HasColumnType("uuid");
+                    b.Property<string>("StructuredSpec")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
                     b.HasAlternateKey("WorkspaceId", "Id", "ProgramId");
                     b.HasIndex("WorkspaceId", "ProgramId");
@@ -360,6 +363,11 @@ namespace TestingHosting.Platform.Persistence.Migrations
                     b.Property<Guid>("TaskId").HasColumnType("uuid");
                     b.Property<string>("TeacherFeedback").HasMaxLength(2000).HasColumnType("character varying(2000)");
                     b.Property<Guid>("WorkspaceId").HasColumnType("uuid");
+                    b.Property<string>("StructuredState")
+                        .HasColumnType("text");
+                    b.Property<string>("StructuredVariant")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
                     b.HasIndex("WorkspaceId", "IndividualClassId");
                     b.HasIndex("WorkspaceId", "LessonId");

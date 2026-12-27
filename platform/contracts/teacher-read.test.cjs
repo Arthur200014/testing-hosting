@@ -617,3 +617,25 @@ test('bounded schedule apply projects only the declared fields and rejects malfo
  status=200;response={rules:[{...rule,endsOn:'bad'}],createdLessonIds:[],skippedCount:1};await assert.rejects(writer.applySchedule(input),TasContractError);
  assert.equal(calls.length,3,'no request for malformed date and no automatic retry');
 });
+
+test('additive structured native homework contract preserves pins, policy and explicit deadline', async()=>{
+  const createdAt='2026-01-01T10:00:00Z';
+  const pin={taskId:id,revision:1,maxPoints:2};
+  const policy={timerMinutes:45,allowLate:false,allowResubmission:true,reveal:'afterDeadline'};
+  const task={id,programId:id,title:'Structured synthetic',prompt:'Practice',createdAt,structured:true,items:[pin],policy};
+  const observed=[];let response=task;
+  const client=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,request)=>{
+    observed.push(JSON.parse(request.body));return Response.json(response,{status:201});
+  }});
+  const input={requestId:id,programId:id,title:task.title,prompt:task.prompt,items:[{...pin,answer:'private-not-sent'}],policy};
+  assert.deepEqual(await client.createHomeworkTask(input),task);
+  assert.deepEqual(observed[0],{...input,items:[pin]});
+  response=[id];
+  const assign={requestId:id,taskId:id,membershipIds:[id],deadlineHours:24,
+    deadlineAt:'2026-01-03T10:00:00Z',variantMode:'equivalent'};
+  assert.deepEqual(await client.assignHomework(assign),[id]);
+  assert.deepEqual(observed[1],assign);
+  await assert.rejects(client.createHomeworkTask({...input,policy:{...policy,reveal:'invalid'}}),TypeError);
+  await assert.rejects(client.createHomeworkTask({...input,items:[{...pin,maxPoints:11}]}),TypeError);
+  assert.equal(observed.length,2);
+});

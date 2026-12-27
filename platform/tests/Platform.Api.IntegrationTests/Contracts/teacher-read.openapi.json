@@ -5262,6 +5262,34 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "structured": {
+            "type": "boolean"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StructuredHomeworkPin"
+                },
+                "minItems": 1,
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StructuredHomeworkPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5401,6 +5429,9 @@
                 "type": "null"
               }
             ]
+          },
+          "structured": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -8451,6 +8482,31 @@
           "prompt": {
             "type": "string",
             "description": "1–10000 characters after trimming."
+          },
+          "items": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StructuredHomeworkPin"
+                },
+                "minItems": 1,
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StructuredHomeworkPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8534,6 +8590,24 @@
               }
             ],
             "description": "Optional immutable numeric rubric version. Omit for manual homework."
+          },
+          "deadlineAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "variantMode": {
+            "type": "string",
+            "enum": [
+              "same",
+              "equivalent"
+            ]
           }
         },
         "required": [
@@ -9849,6 +9923,69 @@
           "title",
           "body",
           "publishedAt"
+        ]
+      },
+      "StructuredHomeworkPin": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1
+          },
+          "maxPoints": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 10,
+            "description": "Optional teacher-selected practice weight; default 1, not official exam points."
+          }
+        },
+        "required": [
+          "taskId",
+          "revision"
+        ]
+      },
+      "StructuredHomeworkPolicy": {
+        "type": "object",
+        "properties": {
+          "timerMinutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 1,
+                "maximum": 1440
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "allowLate": {
+            "type": "boolean"
+          },
+          "allowResubmission": {
+            "type": "boolean"
+          },
+          "reveal": {
+            "type": "string",
+            "enum": [
+              "afterSubmission",
+              "afterDeadline",
+              "afterGrading",
+              "never"
+            ]
+          }
+        },
+        "required": [
+          "allowLate",
+          "allowResubmission",
+          "reveal"
         ]
       }
     }
