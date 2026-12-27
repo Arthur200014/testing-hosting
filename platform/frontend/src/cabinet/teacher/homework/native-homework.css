@@ -4,3 +4,5 @@ dialog.tas-dz-drawer.tas-dz-drawer--wide{inline-size:min(1160px,calc(100vw - 24p
 .tdz-native-modes button[aria-pressed=true],.tdz-native-review nav button[aria-pressed=true],.tdz-native-actions button[aria-pressed=true]{color:var(--tas-selected-ink,var(--tas-ink))}.tdz-native-paper .tdz-teacher-layer :is(polyline,circle){stroke:#B91C1C}
 
 .tdz-native-paper:focus-visible{outline:2px solid var(--tas-accent);outline-offset:3px}.tdz-native-table{overflow:auto}.tdz-native-table table{border-collapse:collapse;min-width:100%}.tdz-native-table :is(td,th){border:1px solid var(--tas-line);padding:8px 12px;text-align:left;white-space:pre-wrap}
+
+.tdz-native-kit{display:grid;gap:12px;padding:12px;border:1px solid var(--tas-accent);border-radius:var(--tas-radius-panel,24px);min-width:0}.tdz-native-kit article{box-shadow:none}

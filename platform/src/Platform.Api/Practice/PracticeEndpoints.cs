@@ -178,9 +178,18 @@ internal static class PracticeEndpoints
     }
 
     private static async Task<IResult> Tasks(string? exam,string? subject,int? number,string? topic,string? subtopic,string? bankId,
-        string? difficulty,string? search,int? offset,int? limit,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+        string? difficulty,string? search,int? offset,int? limit,string? provider,string? stimulusId,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        // Exact coherent OGE family is teacher-only and bounded to one public five-task shell.
+        // Ordinary Practice pagination and student allowlists remain unchanged.
+        if(provider is not null||stimulusId is not null)
+        {
+            if(a.Role!="teacher")return Results.Forbid();
+            if(!PracticeLinkedFamily.ValidRequest(provider,stimulusId,exam,subject,number,topic,subtopic,bankId,difficulty,search,offset,limit))
+                return Invalid();
+            return await PracticeLinkedFamily.ReadAsync(db,a,provider!,stimulusId!,bankId,ct);
+        }
         if(!ValidPage(offset,limit)||!ValidFilter(exam,128)||!ValidFilter(subject,200)||number is <1 or >1000||
             !ValidFilter(topic)||!ValidFilter(subtopic)||!ValidFilter(bankId,120)||!ValidFilter(difficulty,100)||!ValidFilter(search,100))return Invalid();
         var o=offset??0;var l=limit??30;var e=Filter(exam);var s=Filter(subject);var n=number??0;var t=Filter(topic);var st=Filter(subtopic);
