@@ -100,8 +100,12 @@ internal static class HomeworkEndpoints
     {
         NativeHomeworkReviewEndpoints.Map(app);
         NativeHomeworkAttachmentEndpoints.Map(app);
-        app.MapGet("/api/v1/homework/native/assignments/{id:guid}/work",async(Guid id,ClaimsPrincipal p,NativeHomeworkService service,CancellationToken ct)=>
-            StructuredWrite(await service.StructuredRead(p,id,false,ct))).RequireAuthorization("student");
+        app.MapGet("/api/v1/homework/native/assignments/{id:guid}/work",async(Guid id,ClaimsPrincipal p,NativeHomeworkService service,IAuthorizationService auth,CancellationToken ct)=>
+        {
+            var result=await service.StructuredRead(p,id,false,ct);
+            if(result.Status==200&&!(await auth.AuthorizeAsync(p,"student")).Succeeded)return Results.Unauthorized();
+            return StructuredWrite(result);
+        }).RequireAuthorization("student");
         app.MapPost("/api/v1/homework/native/assignments/{id:guid}/start",async(Guid id,StructuredHomeworkStart request,ClaimsPrincipal p,NativeHomeworkService service,CancellationToken ct)=>
             StructuredWrite(await service.StructuredStart(p,id,request,ct))).RequireAuthorization("student")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024));
@@ -111,8 +115,12 @@ internal static class HomeworkEndpoints
         app.MapPost("/api/v1/homework/native/assignments/{id:guid}/submit",async(Guid id,StructuredHomeworkSubmit request,ClaimsPrincipal p,NativeHomeworkService service,CancellationToken ct)=>
             StructuredWrite(await service.StructuredFinish(p,id,request,ct))).RequireAuthorization("student")
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(2048));
-        app.MapGet("/api/v1/teacher/homework/native/assignments/{id:guid}/work",async(Guid id,ClaimsPrincipal p,NativeHomeworkService service,CancellationToken ct)=>
-            StructuredWrite(await service.StructuredRead(p,id,true,ct))).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
+        app.MapGet("/api/v1/teacher/homework/native/assignments/{id:guid}/work",async(Guid id,ClaimsPrincipal p,NativeHomeworkService service,IAuthorizationService auth,CancellationToken ct)=>
+        {
+            var result=await service.StructuredRead(p,id,true,ct);
+            if(result.Status==200&&!(await auth.AuthorizeAsync(p,"teacher")).Succeeded)return Results.Forbid();
+            return StructuredWrite(result);
+        }).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
         app.MapPost("/api/v1/teacher/homework/native/assignments/{id:guid}/review-item",async(Guid id,StructuredHomeworkReview request,ClaimsPrincipal p,NativeHomeworkService service,IAuthorizationService auth,CancellationToken ct)=>
             StructuredWrite(await service.StructuredTeacherReview(p,id,request,auth,ct))).RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(262144));

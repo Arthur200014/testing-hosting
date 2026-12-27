@@ -1,3 +1,4 @@
+using TestingHosting.Platform.Students;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.IdentityAccess;
@@ -30,6 +31,24 @@ internal static class StructuredHomeworkVisibility
         return db.NativeHomeworkAssignments.AsNoTracking().AnyAsync(a=>a.WorkspaceId==workspace&&a.MembershipId==member&&
             db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==workspace&&t.Id==a.TaskId&&t.StructuredSpec!=null)&&
             !scoped.Any(x=>x.Id==a.Id&&x.WorkspaceId==a.WorkspaceId),ct);
+    }
+
+    internal static IQueryable<NativeHomeworkAssignment> StudentAssignments(PlatformDbContext db,
+        IQueryable<NativeHomeworkAssignment> query,StudentCabinetReadIdentity? identity)
+    {
+        if(identity is not {} pupil)
+            return query.Where(a=>!db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.StructuredSpec!=null));
+        var active=pupil.ActiveMemberships(db);
+        return query.Where(a=>!db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==a.WorkspaceId&&t.Id==a.TaskId&&t.StructuredSpec!=null)||
+            (active.Any(m=>m.ProgramId==a.ProgramId)&&
+             ((a.IndividualClassId==null&&a.GroupClassId==null&&a.LessonId==null)||
+              (a.IndividualClassId!=null&&a.GroupClassId==null&&db.TeacherClasses.Any(c=>c.WorkspaceId==a.WorkspaceId&&c.Id==a.IndividualClassId&&
+                  !c.IsArchived&&c.StudentMembershipId==a.MembershipId&&c.StudentId==a.StudentId))||
+              (a.GroupClassId!=null&&a.IndividualClassId==null&&db.TeacherGroupClasses.Any(g=>g.WorkspaceId==a.WorkspaceId&&g.Id==a.GroupClassId&&
+                  !g.IsArchived&&g.Members.Any(e=>e.MembershipId==a.MembershipId&&e.StudentId==a.StudentId&&e.IsApproved))))&&
+             (a.LessonId==null||db.Lessons.Any(l=>l.WorkspaceId==a.WorkspaceId&&l.Id==a.LessonId&&
+                  l.IndividualClassId==a.IndividualClassId&&l.GroupClassId==a.GroupClassId&&
+                  l.Participants.Any(m=>m.MembershipId==a.MembershipId&&m.StudentId==a.StudentId&&m.ProgramId==a.ProgramId)))));
     }
     internal static IQueryable<Guid> HiddenStudentAssignments(PlatformDbContext db,Guid workspace,Guid member,DateTimeOffset now)
         =>db.Database.SqlQuery<Guid>($"""

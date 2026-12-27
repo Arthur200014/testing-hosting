@@ -1,3 +1,4 @@
+using TestingHosting.Platform.Students;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -91,19 +92,23 @@ public sealed partial class NativeHomeworkService
 
     internal async Task<(int Status,object? Value)> StructuredRead(ClaimsPrincipal p,Guid id,bool teacher,CancellationToken ct)
     {
-        NativeHomeworkAssignment? a;
+        IQueryable<NativeHomeworkAssignment> scoped;
         if(teacher)
-        {
-            a=await StructuredTeacherScope(p).AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct);
-        }
+            scoped=StructuredTeacherScope(p);
         else
         {
-            if(await StudentAsync(p,ct) is not {} identity)return (401,null);
-            a=await StudentOwnedAssignments(identity.Workspace,identity.Membership,identity.Student).AsNoTracking()
-                .SingleOrDefaultAsync(x=>x.Id==id,ct);
+            if(!StudentCabinetReadIdentity.TryCreate(p,out var identity))return (401,null);
+            scoped=StructuredHomeworkVisibility.StudentAssignments(db,
+                StudentOwnedAssignments(identity.WorkspaceId,identity.MembershipId,identity.StudentId),identity);
         }
+        var a=await scoped.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==id,ct);
         if(a is null||await StructuredTask(a,ct) is not {} pair)return (404,null);
-        return (200,await StructuredView(a,pair.Task,pair.Spec,StructuredHomeworkState.Read(a),teacher,ct));
+        var view=await StructuredView(a,pair.Task,pair.Spec,StructuredHomeworkState.Read(a),teacher,ct);
+        // Current class/program access may have changed during the multi-query
+        // read. Do not return a result if the previously scoped row is gone.
+        if(!await scoped.AnyAsync(x=>x.Id==id,ct))return(404,null);
+        return (200,view);
+
     }
 
     private IQueryable<NativeHomeworkAssignment> StructuredTeacherScope(ClaimsPrincipal p)
@@ -117,11 +122,15 @@ public sealed partial class NativeHomeworkService
         Func<NativeHomeworkAssignment,NativeHomeworkTask,StructuredHomeworkSpec,StructuredHomeworkState,Task<(int,object?)>> run,CancellationToken ct)
     {
         if(id==Guid.Empty)return (400,new{code="invalid_request"});
-        if(await StudentAsync(p,ct) is not {} identity)return (401,null);
+        if(!StudentCabinetReadIdentity.TryCreate(p,out var identity))return (401,null);
         await using var tx=await db.Database.BeginTransactionAsync(ct);
-        await LockAsync(identity.Workspace,id,ct);
-        if(!await HttpWriteAuthorization.StudentAsync(p,db,identity.Workspace,clock,ct))return (401,null);
-        var a=await StudentOwnedAssignments(identity.Workspace,identity.Membership,identity.Student).SingleOrDefaultAsync(x=>x.Id==id,ct);
+        await LockAsync(identity.WorkspaceId,id,ct);
+        // Reuse the proven bound student session, active program and exact
+        // assignment/class/lesson participant locks even in a legacy workspace.
+        var locked=await NativeHomeworkAttachmentStore.LockStudent(db,p,id,clock,ct);
+        if(locked.Assignment is null)return (locked.Status,null);
+        var a=await StudentOwnedAssignments(identity.WorkspaceId,identity.MembershipId,identity.StudentId)
+            .SingleOrDefaultAsync(x=>x.Id==id&&x.ProgramId==locked.Assignment.ProgramId,ct);
         if(a is null||await StructuredTask(a,ct) is not {} pair)return (404,null);
         var (status,value)=await run(a,pair.Task,pair.Spec,StructuredHomeworkState.Read(a));
         if(status is >=200 and <300){await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);}

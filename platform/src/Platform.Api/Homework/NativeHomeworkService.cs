@@ -1,3 +1,4 @@
+using TestingHosting.Platform.Students;
 using System.Security.Claims;
 using TestingHosting.Platform.IdentityAccess;
 using Microsoft.AspNetCore.Authorization;
@@ -255,7 +256,8 @@ public sealed partial class NativeHomeworkService
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
-        var items=await StudentOwnedAssignments(workspace, membership, student)
+        StudentCabinetReadIdentity? bound=StudentCabinetReadIdentity.TryCreate(principal,out var pupil)?pupil:null;
+        var items=await StructuredHomeworkVisibility.StudentAssignments(db,StudentOwnedAssignments(workspace, membership, student),bound)
             .OrderByDescending(x => x.AssignedAt).Take(100)
             .Select(x => new NativeAssignmentView(x.Id, x.TaskId, x.MembershipId, x.ProgramId,
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == x.WorkspaceId).Select(t => t.Title).First(),
@@ -279,7 +281,8 @@ public sealed partial class NativeHomeworkService
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
         var hidden=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,membership,clock.GetUtcNow());
-        return await StudentOwnedAssignments(workspace, membership, student)
+        StudentCabinetReadIdentity? bound=StudentCabinetReadIdentity.TryCreate(principal,out var pupil)?pupil:null;
+        return await StructuredHomeworkVisibility.StudentAssignments(db,StudentOwnedAssignments(workspace, membership, student),bound)
             .Where(x => x.LessonId == lessonId)
             .OrderByDescending(x => x.AssignedAt).ThenByDescending(x => x.Id).Take(100)
             .Select(x => new StudentLessonAssignmentView(x.Id,

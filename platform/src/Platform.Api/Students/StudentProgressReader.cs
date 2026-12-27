@@ -92,7 +92,7 @@ internal sealed class StudentProgressReader(PlatformDbContext db, TimeProvider c
                 r.MockId == x.MockId && r.MockDate == x.MockDate));
 
         var hiddenHomework=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,member,now);
-        var homework = db.NativeHomeworkAssignments.AsNoTracking().Where(x => !hiddenHomework.Any(id=>id==x.Id) &&
+        var homework = StructuredHomeworkVisibility.StudentAssignments(db,db.NativeHomeworkAssignments.AsNoTracking(),identity).Where(x => !hiddenHomework.Any(id=>id==x.Id) &&
             x.WorkspaceId == workspace && x.MembershipId == member && x.StudentId == student &&
             x.ProgramId == program && active.Any(m => m.ProgramId == program) &&
             x.GradedAt != null && x.ScorePercent != null && x.SubmittedAt != null &&
