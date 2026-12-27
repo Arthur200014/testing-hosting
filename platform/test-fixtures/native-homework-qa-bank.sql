@@ -1,7 +1,7 @@
 -- Synthetic bank. Only called by the isolated native-homework QA runner.
 BEGIN;
 DO $$ BEGIN
- IF current_database() <> 'platform_tests' OR (SELECT count(*) FROM platform."Workspaces") <> 2
+ IF (current_database() <> 'platform_tests' AND current_database() !~ '^tas_homework_qa_[0-9a-f]{12}$') OR (SELECT count(*) FROM platform."Workspaces") <> 2
  OR (SELECT count(*) FROM platform."Workspaces" WHERE "Slug" IN ('tas-homework-qa-north','tas-homework-qa-south')) <> 2
  THEN RAISE EXCEPTION 'Isolated homework fixture refused'; END IF;
 END $$;
