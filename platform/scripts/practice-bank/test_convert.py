@@ -461,5 +461,96 @@ class DataOnlyOdsTests(unittest.TestCase):
         corrupt=bytearray(self.ods());corrupt[45]^=1
         with self.assertRaises(convert.Rejected):convert.validate_ods_asset(bytes(corrupt))
 
+class OrderedTableTests(unittest.TestCase):
+    setUp = ConverterTests.setUp
+    tearDown = ConverterTests.tearDown
+    cf = ConverterTests.cf
+
+    @staticmethod
+    def answer(tables=None, columns=2, max_rows=3, **spec):
+        return {"kind":"ordered-table","spec":{"columns":columns,"maxRows":max_rows,**spec},
+                "acceptedTables":tables if tables is not None else [[["row 2","−7"],["row 1"," 5 "]]]}
+
+    def test_ordered_table_preserves_source_rows_cells_alternatives_and_scalar_contract(self):
+        tables = [[["row 2","−7"],["row 1"," 5 "]],
+                  [["row 1"," 5 "],["row 2","−7"]],
+                  [["row 2"," 5 "],["row 1","−7"]]]
+        raw = self.answer(tables, requiredRows=2)
+        task = fixture_task(); task["answer"] = raw
+        before = copy.deepcopy(raw)
+        out = self.cf(fixture([task]))
+        self.assertEqual(out["quarantine"], [])
+        self.assertEqual(out["tasks"][0]["answer"], before)
+        self.assertEqual(task["answer"], before)
+        self.assertEqual(convert.normalize_answer(self.answer(requiredRows=None))["spec"], {"columns":2,"maxRows":3})
+        self.assertEqual(convert.normalize_answer({"kind":"exact","accepted":["z","a","a"]}),{"kind":"exact","accepted":["a","z"]})
+        self.assertEqual(convert.normalize_answer({"kind":"choice","accepted":["b"],"choices":["b","a"]}),{"kind":"choice","accepted":["b"],"choices":["b","a"]})
+        self.assertEqual(convert.normalize_answer({"kind":"manual"}),{"kind":"manual"})
+
+    def test_ordered_table_exact_normalized_duplicate_only(self):
+        for first,second in [(" −7 ","-7"),("е\u0308","ё"),(" A ","A"),("x\u00a0","x")]:
+            with self.subTest(first=first,second=second):
+                with self.assertRaises(convert.Rejected):
+                    convert.normalize_answer(self.answer([[[first]],[[second]]],columns=1))
+        # Case, punctuation, numeric spelling, spaces *inside* cells, row order
+        # and column pairing remain exact rather than inferred equivalents.
+        values = ["A","a","1,0","1.0","1 2","12"]
+        tables = [[[v]] for v in values]
+        self.assertEqual(convert.normalize_answer(self.answer(tables,columns=1))["acceptedTables"],tables)
+        # Repeated row/cell values within one table may be legitimate.
+        repeated=[[["A","A"],["A","A"]]]
+        self.assertEqual(convert.normalize_answer(self.answer(repeated))["acceptedTables"],repeated)
+
+    def test_ordered_table_rejects_malformed_and_mixed_fields(self):
+        invalid = [
+            self.answer([]),self.answer([[]]),self.answer([[["a"]]]),
+            self.answer([[["a","b"],["c"]]]),self.answer([[["a","b","c"]]]),
+            self.answer([[["a","b"]]],requiredRows=2),self.answer(requiredRows=4),
+            self.answer(requiredRows=True),self.answer(requiredRows=0),self.answer(columns=0),
+            self.answer(columns=True),self.answer(columns=9),self.answer(max_rows=0),self.answer(max_rows=51),
+            self.answer(max_rows=False),self.answer([[["x","y"]]]*17),
+            self.answer([[["x","y"]]*4]),self.answer([["not a row"]]),self.answer("encoded"),
+            self.answer([[["","b"]]]),self.answer([[[" \u00a0","b"]]]),self.answer([[["a\t","b"]]]),
+            self.answer([[["a\r","b"]]]),self.answer([[["a\n","b"]]]),self.answer([[["a\x85","b"]]]),
+            self.answer([[["a\x00","b"]]]),self.answer([[["a\ufffd","b"]]]),self.answer([[["a\ud800","b"]]]),
+            self.answer([[[1,"b"]]]),self.answer([[[None,"b"]]]),self.answer([[[True,"b"]]]),
+            self.answer(columns="2"),self.answer(titles=["A","B"]),
+            {**self.answer(),"accepted":[]},{**self.answer(),"choices":None},
+            {"kind":"ordered-table","acceptedTables":[[["x"]]]},
+            {"kind":"ordered-table","spec":[],"acceptedTables":[[["x"]]]},
+            {"kind":"exact","accepted":["x"],"spec":{"columns":1,"maxRows":1}},
+            {"kind":"manual","acceptedTables":[[["x"]]]},
+            {"kind":"choice","accepted":["x"],"choices":["x","y"],"acceptedTables":[[["x"]]]},
+        ]
+        for value in invalid:
+            with self.subTest(value=repr(value)[:150]):
+                with self.assertRaises(convert.Rejected):
+                    convert.normalize_answer(value)
+        # The converter quarantines an invalid structured task rather than
+        # accidentally accepting a flattened answer or aborting the import.
+        task=fixture_task(); task["answer"]=self.answer([[["x"]]])
+        out=self.cf(fixture([task]))
+        self.assertEqual(out["tasks"],[]); self.assertEqual(len(out["quarantine"]),1)
+
+    def test_ordered_table_utf16_and_total_raw_limits(self):
+        one=self.answer([[["😀"*64]]],columns=1)
+        self.assertEqual(convert.normalize_answer(one)["acceptedTables"],one["acceptedTables"])
+        for value in ["😀"*65,"x"*129]:
+            with self.assertRaises(convert.Rejected):
+                convert.normalize_answer(self.answer([[[value]]],columns=1))
+        # Exactly 8,000 UTF-16 code units across cells, including astral/code-unit cases.
+        table=[["😀"*40]*8 for _ in range(12)]+[["😀"*40]*4+["x"]*4]
+        table[-1]=["😀"*20]*8
+        self.assertEqual(sum(len(v.encode("utf-16-le"))//2 for row in table for v in row),8000)
+        valid=self.answer([table],columns=8,max_rows=50)
+        self.assertEqual(convert.normalize_answer(valid)["acceptedTables"],[table])
+        bad=copy.deepcopy(valid);bad["acceptedTables"][0][-1][-1]+="x"
+        with self.assertRaises(convert.Rejected): convert.normalize_answer(bad)
+        max_rows=self.answer([[["x"] for _ in range(50)]],columns=1,max_rows=50,requiredRows=50)
+        self.assertEqual(len(convert.normalize_answer(max_rows)["acceptedTables"][0]),50)
+        max_alternatives=self.answer([[[str(i)]] for i in range(16)],columns=1)
+        self.assertEqual(len(convert.normalize_answer(max_alternatives)["acceptedTables"]),16)
+
+
 if __name__ == "__main__":
     unittest.main()

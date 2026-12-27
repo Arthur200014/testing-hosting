@@ -590,10 +590,65 @@ def normalize_blocks(value: Any, assets: AssetStore) -> list[dict]:
     return blocks
 
 
+def normalize_ordered_table(a: dict) -> dict:
+    # Preserve the source's row/column and alternative order. Normalization is
+    # only a comparison key (identical to the checking contract), not a rewrite
+    # of a task's supplied data. Limits use UTF-16 code units, as in .NET.
+    allowed_keys(a, {"kind", "spec", "acceptedTables"}, "INVALID_ANSWER")
+    spec = req_dict(a.get("spec"), "INVALID_ANSWER")
+    allowed_keys(spec, {"columns", "maxRows", "requiredRows"}, "INVALID_ANSWER")
+    columns = req_int(spec.get("columns"), "INVALID_ANSWER", 1, 8)
+    max_rows = req_int(spec.get("maxRows"), "INVALID_ANSWER", 1, 50)
+    required_rows = None
+    if "requiredRows" in spec and spec["requiredRows"] is not None:
+        required_rows = req_int(spec["requiredRows"], "INVALID_ANSWER", 1, max_rows)
+    out_spec = {"columns": columns, "maxRows": max_rows}
+    if required_rows is not None:
+        out_spec["requiredRows"] = required_rows
+
+    def cell(value: Any) -> tuple[str, str, int]:
+        check(isinstance(value, str) and 0 < len(value) <= 128 and
+              not any(unicodedata.category(c) in {"Cc", "Cs"} or c == "\ufffd" for c in value),
+              "INVALID_ANSWER")
+        size = len(value.encode("utf-16-le")) // 2
+        normalized = unicodedata.normalize("NFC", value.strip().replace("−", "-"))
+        check(1 <= size <= 128 and normalized, "INVALID_ANSWER")
+        return value, normalized, size
+
+    alternatives = req_list(a.get("acceptedTables"), "ANSWER_MISSING_OR_AMBIGUOUS", 16)
+    check(bool(alternatives), "ANSWER_MISSING_OR_AMBIGUOUS")
+    accepted_tables = []
+    seen = set()
+    for table in alternatives:
+        rows = req_list(table, "INVALID_ANSWER", max_rows)
+        check(bool(rows) and (required_rows is None or len(rows) == required_rows), "INVALID_ANSWER")
+        total = 0
+        source_rows, normalized_rows = [], []
+        for row in rows:
+            values = req_list(row, "INVALID_ANSWER", columns)
+            check(len(values) == columns, "INVALID_ANSWER")
+            source_cells, normalized_cells = [], []
+            for value in values:
+                original, normalized, size = cell(value)
+                source_cells.append(original)
+                normalized_cells.append(normalized)
+                total += size
+                check(total <= 8000, "INVALID_ANSWER")
+            source_rows.append(source_cells)
+            normalized_rows.append(tuple(normalized_cells))
+        key = tuple(normalized_rows)
+        check(key not in seen, "INVALID_ANSWER")
+        seen.add(key)
+        accepted_tables.append(source_rows)
+    return {"kind": "ordered-table", "spec": out_spec, "acceptedTables": accepted_tables}
+
+
 def normalize_answer(value: Any) -> dict:
     a = req_dict(value, "ANSWER_MISSING_OR_AMBIGUOUS")
-    allowed_keys(a, {"kind", "accepted", "choices"}, "INVALID_ANSWER")
     k = a.get("kind")
+    if k == "ordered-table":
+        return normalize_ordered_table(a)
+    allowed_keys(a, {"kind", "accepted", "choices"}, "INVALID_ANSWER")
     if k == "manual":
         check(not a.get("accepted") and not a.get("choices"), "INVALID_ANSWER")
         return {"kind": "manual"}

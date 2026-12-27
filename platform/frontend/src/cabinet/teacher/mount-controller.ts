@@ -1,4 +1,4 @@
-import {practiceAssetPath,practiceAssetAccept,practiceStimulusConflict,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-api';
+import {practiceAssetPath,practiceAssetAccept,practiceStimulusConflict,readPracticeMediaResponse,type AssetRef} from '../shared/practice/practice-transport';
 import {personalBoardPath,validBoardId} from './boards/boards-model';
 import {readReportExportResponse} from './report/report-export';
 import {createReminderApi} from './reminders/reminders-api';

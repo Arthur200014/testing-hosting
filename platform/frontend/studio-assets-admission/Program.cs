@@ -74,8 +74,20 @@ try
             row["bytes"] = bytes.Length; row["sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes));
         });
     }, "Oversized deferred module admitted with manifest digest");
+    // A precise practice-only growth allowance. Root, Studio and all other caps remain unchanged.
+    foreach (var name in new[] {practiceTeacher, practiceStudent})
+    {
+        var boundary = new byte[170_000];
+        File.WriteAllBytes(Path.Combine(child, name), boundary);
+        ChangeManifest(m => {
+            var row = m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==name)!;
+            row["bytes"] = boundary.Length; row["sha256"] = Convert.ToHexStringLower(SHA256.HashData(boundary));
+        });
+        Require(ReactCabinetAssets.TryLoad(root) is not null, "Exact practice cap rejected");
+        Restore();
+    }
     Reject(() => {
-        var bytes = new byte[150001];
+        var bytes = new byte[170001];
         File.WriteAllBytes(Path.Combine(child, practiceTeacher), bytes);
         ChangeManifest(m => {
             var row = m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==practiceTeacher)!;
