@@ -43,6 +43,7 @@ jobs:
         run: |
           npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
           npm --prefix platform/frontend run typecheck
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/native-homework-prior-dist"
           node platform/frontend/react-cabinets-build.mjs
       - name: Install Chromium and validate test syntax
         run: |
@@ -53,7 +54,11 @@ jobs:
       - name: Real isolated native homework browser and PostgreSQL
         env:
           TAS_SCREENSHOT_DIR: ${{ runner.temp }}/native-homework-real
-        run: bash platform/scripts/native-homework-qa-runner.sh
+        run: |
+          if [[ -f platform/frontend/native-homework-design-audit.mjs ]]; then
+            export TAS_NATIVE_HOMEWORK_DESIGN_AUDIT=1
+          fi
+          bash platform/scripts/native-homework-qa-runner.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
