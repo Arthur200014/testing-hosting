@@ -12,7 +12,7 @@ await p.addInitScript(()=>{
  window.samples=[];const original=Element.prototype.animate;
  Element.prototype.animate=function(frames,options){
   const animation=original.call(this,frames,options);
-  if(Array.isArray(frames)&&frames[0]?.opacity===.42){
+  if(Array.isArray(frames)&&frames[0]?.opacity===.42&&!this.hasAttribute("data-tas-selection-indicator")){
    const el=this,record={class:el.className,route:el.closest('[data-tas-react-shell]')?.getAttribute('data-cabinet-route'),start:performance.now(),points:[],unsafe:el.matches('main,dialog,canvas,iframe,video,audio')||!!el.querySelector('dialog,canvas,iframe,video,audio,.tas-student-video-host')};
    window.samples.push(record);
    const sample=()=>{record.points.push({t:performance.now()-record.start,opacity:Number(getComputedStyle(el).opacity)});if(performance.now()-record.start<300&&el.isConnected&&animation.playState!=='idle')requestAnimationFrame(sample);};
@@ -54,6 +54,6 @@ try{
  });
  assert(Math.min(...opacity.map(x=>x.v))<.6,'modal opening imperceptible');assert(opacity.some(x=>x.v>.55&&x.v<.98),'modal missing mid-frame');assert.equal(opacity.at(-1).v,1);
  console.log('PASS modal',opacity[0],opacity.find(x=>x.t>=100),opacity.at(-1));
- await chooseSelect(dialog.getByRole('combobox',{name:'Фон'}),'paused');await dialog.getByRole('button',{name:'Готово'}).click();await clear();await nav('home').click();await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
+ await chooseSelect(dialog.getByRole('combobox',{name:'Движение'}),'paused');await dialog.getByRole('button',{name:'Готово'}).click();await clear();await nav('home').click();await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
  console.log('PASS reduced / paused / keyboard static, no engine transform');
 }finally{await ctx.close();await b.close();await f.close()}

@@ -14,7 +14,7 @@ async function role(role,reduce='no-preference'){
  await p.addInitScript(()=>{window.motion=[];const old=Element.prototype.animate;Element.prototype.animate=function(...args){window.motion.push({class:this.className,tag:this.tagName,frames:args[0]});return old.apply(this,args)};});
  await p.goto(f.url+role+'.html',{waitUntil:'domcontentloaded'});await p.locator('#sessionStartup').waitFor();
  const native=await p.locator('#sessionStartup .tas-load-orbit').evaluate(el=>({bg:getComputedStyle(el).backgroundImage,name:getComputedStyle(el).animationName,body:getComputedStyle(document.body).backgroundColor,visible:el.getClientRects().length}));
- assert.ok(native.bg.includes('linear-gradient'));assert.equal(native.name,'none');assert.equal(native.body,'rgb(21, 34, 51)');console.log(role,'canonical bootstrap PASS',native.body);
+ assert.ok(native.bg.includes('linear-gradient'));assert.equal(native.name,'none');assert.equal(native.body,'rgb(16, 26, 40)');console.log(role,'canonical bootstrap PASS',native.body);
  releaseAsset();await p.locator('#tas-react-cabinet-root').waitFor();
  const offered=p.getByText('Повторить',{exact:true});if(await offered.isVisible())await offered.click();
  return {p,c,releaseRead};

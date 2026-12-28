@@ -4,6 +4,8 @@ import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
 import {Button,IconButton} from '../../shared/Button';
 import {useNativeDialog} from '../../shared/useNativeDialog';
+import {useSectionMotion} from '../../shared/motion';
+import {useReadReveal} from '../../shared/ReadState';
 import {RouteSearch} from '../route-search';
 import {boardPage,cleanBoardTitle,getBoardEntries,maxBoardTitle,type BoardEntry} from './boards-model';
 import './boards.css';
@@ -84,6 +86,8 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
  const activeDirection=useRef<-1|0|1>(0),opening=useRef(false),alive=useRef(true),retryTimer=useRef<number>();
  const entries=useMemo(()=>getBoardEntries(host.data,created),[host.data,created]);
  const paging=useMemo(()=>boardPage(entries,query,page),[entries,query,page]);
+ const cardsRef=useRef<HTMLUListElement>(null);useSectionMotion(paging.page,cardsRef);
+ useReadReveal(host.status,cardsRef);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;window.clearTimeout(retryTimer.current);};},[]);
  useEffect(()=>{if(page!==paging.page)setPage(paging.page);},[page,paging.page]);
  useEffect(()=>{
@@ -126,7 +130,7 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
   {openingError&&<p className="tbc-message" role="alert">{openingError}</p>}
   {host.status==='ready'&&!entries.length&&<p className="tbc-message">Здесь будут доски, которые вы создадите для себя.</p>}
   {!!entries.length&&!paging.total&&<p className="tbc-message" role="status">Таких досок нет.</p>}
-  {!!paging.total&&<ul className="tbc-grid" aria-busy={host.status==='loading'}>{paging.items.map(row=>
+  {!!paging.total&&<ul ref={cardsRef} className="tbc-grid" aria-busy={host.status==='loading'}>{paging.items.map(row=>
    <li className="tbc-card" key={row.id} data-tas-surface>
     <button className="tbc-open" type="button" data-tas-board-catalog-open={row.id} onClick={()=>open(row)} aria-label={'Открыть доску: '+row.title}>
      <BoardPreview key={row.updatedAt+'/'+row.hasPreview} row={row} read={host.readPreview}/>

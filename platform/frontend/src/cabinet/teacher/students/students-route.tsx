@@ -29,6 +29,8 @@ export function TeacherStudentsRoute(p:Props){
  const [query,setQuery]=useState(''),[studentPage,setStudentPage]=useState(1),[groupPage,setGroupPage]=useState(1);
  const [notice,setNotice]=useState('');
  const tabRef=useRef<HTMLElement>(null);useSectionMotion(card?.membershipId??'roster',tabRef,{kind:'panel'});
+ const rosterRef=useRef<HTMLDivElement>(null),groupsRef=useRef<HTMLDivElement>(null);
+ useSectionMotion(studentPage,rosterRef);useSectionMotion(groupPage,groupsRef);
  const fire=async(a:StudentAction)=>{setNotice('');try{await p.onAction(a);}catch{setNotice('Не удалось открыть выбранное действие.');}};
  const find=(text:string)=>{setQuery(text);setStudentPage(1);setGroupPage(1);};
  if(status!=='ready')return <section ref={tabRef} data-tas-react-students className="tas-stu-route"><ChapterTitle icon="students" tone="lesson">Ученики</ChapterTitle>{status==='loading'?<p role="status" data-tas-read-state="loading">Загружаем учеников…</p>:<div role="alert">Список учеников недоступен. <button type="button" onClick={()=>void fire({kind:'retry'})}>Повторить</button></div>}</section>;
@@ -40,7 +42,7 @@ export function TeacherStudentsRoute(p:Props){
   <header><ChapterTitle icon="students" tone="lesson">Ученики</ChapterTitle></header>
   {notice&&<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
   <label className="ts-roster-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.3 15.3 4.7 4.7"/></svg><input aria-label="Поиск учеников и групп" type="search" placeholder="Поиск учеников и групп" value={query} onChange={e=>find(e.target.value)}/></label>
-  <div className="ts-grid">{model.studentCards.map(s=><article data-tas-surface className="ts-panel" key={s.id}>
+  <div ref={rosterRef} className="ts-grid">{model.studentCards.map(s=><article data-tas-surface className="ts-panel" key={s.id}>
    <div className="tas-stu-person"><h3>{s.name}</h3>{s.program&&<span className="ts-program" data-tone={s.programTone}>{s.program}</span>}</div>
    <div className="ts-controls">
     <button type="button" className="tas-stu-primary" onClick={()=>void fire({kind:'card',membershipId:s.id})}>Открыть карточку</button>
@@ -51,7 +53,7 @@ export function TeacherStudentsRoute(p:Props){
   </article>)}</div>
   {!model.studentCount&&<div className="ts-roster-empty"><p>{query?'Ученики не найдены.':'Ученики появятся здесь после регистрации по ссылке из класса.'}</p>{query?<button type="button" onClick={()=>find('')}>Очистить поиск</button>:!restricted&&<button type="button" onClick={()=>void fire({kind:'create-class'})}>Создать класс</button>}</div>}
   <Pager page={model.studentPage.page} pages={model.studentPage.pages} move={setStudentPage}/>
-  {model.groupCount>0&&<><h2>Группы · {model.groupCount}</h2><div className="ts-grid">{model.groupPage.items.map(g=><article data-tas-surface className="ts-panel" key={g.id}><h3>{g.title}</h3><p>{g.members.length} участников</p><div className="ts-controls"><button type="button" onClick={()=>void fire({kind:'class',target:{classId:g.id,classKind:'group',isArchived:false}})}>Открыть группу</button><button className="tas-action-icon" aria-label={'ДЗ группы: '+g.title} title={'ДЗ группы: '+g.title} type="button" onClick={()=>void fire({kind:'class',target:{classId:g.id,classKind:'group',isArchived:false,tab:'homework'}})}><ActionIcon name="homework"/></button></div></article>)}</div><Pager page={model.groupPage.page} pages={model.groupPage.pages} move={setGroupPage}/></>}
+  {model.groupCount>0&&<><h2>Группы · {model.groupCount}</h2><div ref={groupsRef} className="ts-grid">{model.groupPage.items.map(g=><article data-tas-surface className="ts-panel" key={g.id}><h3>{g.title}</h3><p>{g.members.length} участников</p><div className="ts-controls"><button type="button" onClick={()=>void fire({kind:'class',target:{classId:g.id,classKind:'group',isArchived:false}})}>Открыть группу</button><button className="tas-action-icon" aria-label={'ДЗ группы: '+g.title} title={'ДЗ группы: '+g.title} type="button" onClick={()=>void fire({kind:'class',target:{classId:g.id,classKind:'group',isArchived:false,tab:'homework'}})}><ActionIcon name="homework"/></button></div></article>)}</div><Pager page={model.groupPage.page} pages={model.groupPage.pages} move={setGroupPage}/></>}
  </section>;
 }
 function Pager({page,pages,move}:{page:number;pages:number;move:(n:number)=>void}){return pages>1?<nav className="ts-controls" aria-label="Страницы"><button className="tas-action-icon" aria-label="Предыдущая страница" title="Предыдущая страница" type="button" disabled={page<=1} onClick={()=>move(page-1)}><ActionIcon name="left"/></button><span>{page} / {pages}</span><button className="tas-action-icon" aria-label="Следующая страница" title="Следующая страница" type="button" disabled={page>=pages} onClick={()=>move(page+1)}><ActionIcon name="right"/></button></nav>:null;}

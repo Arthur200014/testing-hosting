@@ -7,7 +7,8 @@ import {StudioGenerationDialog} from './StudioGenerationDialog';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
-import {ErrorState,LoadingState} from '../../shared/ReadState';
+import {ErrorState,LoadingState,useReadReveal} from '../../shared/ReadState';
+import {useSectionMotion} from '../../shared/motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {createParameterLesson,createStudioBlock,createStudioDocument,validateStudioDocument,studioMediaLimits,type StudioBlock,type StudioBlockType,type StudioDocument} from '../../shared/studio/document';
@@ -54,6 +55,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  },[api,attempt]);
  const matching=state.status==='ready'?state.value.filter(lesson=>lesson.title.toLocaleLowerCase('ru-RU').includes(query.trim().toLocaleLowerCase('ru-RU'))):[];
  const pages=Math.max(1,Math.ceil(matching.length/cataloguePageSize)),current=Math.min(page,pages-1),start=current*cataloguePageSize,visible=matching.slice(start,start+cataloguePageSize);
+ const catalogRef=useRef<HTMLUListElement>(null);useSectionMotion(current,catalogRef);useReadReveal(state.status,catalogRef);
  return <>
   <header className="tas-studio-actions tas-studio-panel" data-tas-surface="">
    <div><ChapterTitle icon="edit" tone="library">TAS Studio</ChapterTitle></div>
@@ -74,7 +76,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
     <RouteSearch aria-label="Поиск уроков" maxLength={140} value={query} onChange={event=>onQuery(event.target.value)} placeholder="Название урока"/>
     {matching.length>0&&<small role="status">Показано {start+1}–{start+visible.length} из {matching.length}</small>}
    </div>}
-   {visible.length?<ul className="tas-studio-rows">{visible.map(lesson=><li key={lesson.id} className="tas-studio-actions">
+   {visible.length?<ul ref={catalogRef} className="tas-studio-rows">{visible.map(lesson=><li key={lesson.id} className="tas-studio-actions">
     <div><strong>{lesson.title}</strong><p>{lesson.latestVersion?'Опубликована версия '+lesson.latestVersion:'Черновик'} · {moscowDate.format(new Date(lesson.updatedAt))}</p></div>
     <Button aria-label={'Открыть: '+lesson.title} onClick={()=>onOpen({kind:'saved',id:lesson.id})}>Открыть</Button>
    </li>)}</ul>:state.value.length?<p>Уроки не найдены. <Button onClick={()=>onQuery('')}>Очистить поиск</Button></p>:<p>Уроков пока нет.</p>}

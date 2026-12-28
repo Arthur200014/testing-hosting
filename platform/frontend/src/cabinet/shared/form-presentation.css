@@ -11,3 +11,23 @@
 .tas-form-choices .tas-form-choice input:focus-visible+span{outline:2px solid var(--tas-accent,#9bb4ed);outline-offset:2px}
 .tas-form-choices .tas-form-choice input:disabled+span{opacity:.6;cursor:not-allowed}
 @media(max-width:480px){.tas-form-heading{gap:9px}.tas-form-heading>span{width:44px;height:44px;border-radius:13px}.tas-form-heading>span svg{width:24px;height:24px}}
+/* Native choice is visually a selection tile with a persistent status dot;
+   reserves exactly the same geometry for both states. */
+.tas-form-choices .tas-form-choice span{grid-template-columns:12px minmax(0,1fr);justify-content:start;justify-items:start;gap:8px;text-align:start;border-color:var(--tas-control-rest-edge,var(--tas-line));background:var(--tas-field,var(--tas-surface));font-weight:550}
+.tas-form-choices .tas-form-choice span::before{content:"";display:block;width:12px;height:12px;box-sizing:border-box;border:1.5px solid var(--tas-control-border,var(--tas-line));border-radius:50%;background:transparent}
+.tas-form-choices .tas-form-choice input:checked+span{background:var(--tas-control-selection,var(--tas-selected));border-color:var(--tas-focus);font-weight:650}
+.tas-form-choices .tas-form-choice input:checked+span::before{background:var(--tas-primary);border-color:var(--tas-primary);box-shadow:inset 0 0 0 3px var(--tas-field)}
+.tas-form-choices .tas-form-choice input:focus-visible+span{outline-color:var(--tas-focus,var(--tas-accent))}
+@media(hover:hover) and (pointer:fine){.tas-form-choices .tas-form-choice:hover input:not(:disabled):not(:checked)+span{background:var(--tas-field-hover,var(--tas-surface-soft));border-color:var(--tas-control-hover-edge,var(--tas-accent))}}
+@media(prefers-reduced-motion:no-preference){
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] .tas-form-choice span{transition:background-color var(--tas-motion-fast,120ms) ease-out,border-color var(--tas-motion-fast,120ms) ease-out}
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] .tas-form-choice span::before{transition:background-color var(--tas-motion-fast,120ms) ease-out,box-shadow var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1)),transform var(--tas-motion-fast,120ms) ease-out}
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] .tas-form-choice:active input:not(:disabled)+span::before{transform:scale(.84)}
+}
+@media(forced-colors:active){.tas-form-choices .tas-form-choice input:checked+span::before{background:Highlight;border-color:Highlight;box-shadow:none}}
+/* Native modals must never transform: their fixed popovers and input focus
+   stay at real viewport coordinates. Animate only the decorative form badge. */
+@media(prefers-reduced-motion:no-preference){
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] dialog[open] .tas-form-heading>span{animation:tas-form-emblem-in var(--tas-motion-dialog,240ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1)) backwards}
+}
+@keyframes tas-form-emblem-in{from{opacity:.42;transform:translateY(6px) scale(.92)}to{opacity:1;transform:none}}

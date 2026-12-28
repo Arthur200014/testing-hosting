@@ -102,6 +102,7 @@ try {
   await chooseSelect(settings.getByRole('combobox',{name:'Цветовая тема'}), 'rose');
   await chooseSelect(settings.getByRole('combobox',{name:'Шрифты'}), 'tall');
   await chooseSelect(settings.getByRole('combobox',{name:'Отделка'}), 'marble');
+  await chooseSelect(settings.getByRole('combobox',{name:'Фон',exact:true}), 'liquid');
   await settings.getByRole('button',{name:'Готово'}).click();
   await page.locator('[data-cabinet-nav="overview"]').click();
   await page.getByRole('button',{name:'Открыть: '+teacherRows.north.className,exact:true}).click();

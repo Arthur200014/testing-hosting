@@ -11,3 +11,13 @@
 .tas-class-sheet .tas-class-invite-hint{display:flex;gap:9px;align-items:flex-start;color:var(--tas-muted);font-size:.875rem}
 .tas-class-invite-hint svg{margin-top:2px;color:var(--tas-accent)}
 @media(max-width:360px){.tas-class-kind button{flex-wrap:wrap;gap:4px;padding-inline:5px;font-size:.81rem}.tas-class-lesson-settings{padding:9px}}
+
+/* A full Russian class-kind label remains one readable unit at phone widths. */
+@media(max-width:480px){
+ .tas-class-kind button{flex-direction:column;gap:4px;padding-block:6px;min-height:60px}
+ .tas-class-kind button strong{overflow-wrap:normal;white-space:nowrap}
+}
+@media(max-width:360px){
+ .tas-class-kind{grid-template-columns:1fr}
+ .tas-class-kind button{flex-direction:row;min-height:44px;gap:7px}
+}

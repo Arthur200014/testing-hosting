@@ -61,9 +61,9 @@ async function dialogMotion(p){
  await p.emulateMedia({reducedMotion:'reduce'});await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='off');
  await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','reduced motion must not animate modal');assert((await animation()).transition.split(',').every(v=>parseFloat(v)===0));await close(p,d);
  await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='on');
- await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await close(p,d);
+ await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Движение'}), 'paused');await close(p,d);
  await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='off');await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','paused motion must not animate modal');assert((await animation()).transition.split(',').every(v=>parseFloat(v)===0));await close(p,d);
- await p.emulateMedia({reducedMotion:'reduce'});await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'system');await close(p,d);
+ await p.emulateMedia({reducedMotion:'reduce'});await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Движение'}), 'system');await close(p,d);
  checks.push('native dialog keyboard open/reopen (shared duration, immediate focus), Escape restore, reduced and paused motion no animation');
 }
 try{

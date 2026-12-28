@@ -53,9 +53,7 @@
 .tas-lib-pdf canvas{width:100%;height:auto;max-height:65vh;object-fit:contain;background:#fff;border:1px solid var(--tas-line);border-radius:8px}
 .tlib-bind{padding:12px 0;border-bottom:1px solid var(--tas-line);overflow-wrap:anywhere}.tlib-empty{padding:20px;text-align:center;border-top:1px solid var(--tas-line)}
 .tlib-storage{border-top:1px solid var(--tas-line);padding-top:12px;display:grid;gap:8px;color:var(--tas-muted)}
-.tlib-storage progress{appearance:none;display:block;width:min(100%,260px);height:10px;padding:0;overflow:hidden;border:1px solid var(--tas-control-border,var(--tas-line));border-radius:999px;background:var(--tas-surface-strong,var(--tas-field));color:var(--tas-accent);accent-color:var(--tas-accent)}
-.tlib-storage progress::-webkit-progress-bar{background:transparent}.tlib-storage progress::-webkit-progress-value{background:currentColor;border-radius:999px}.tlib-storage progress::-moz-progress-bar{background:currentColor;border-radius:999px}
-@media(forced-colors:active){.tlib-storage progress{forced-color-adjust:none;background:Canvas;border-color:ButtonText;color:Highlight}}
+.tlib-storage .tas-data-progress{width:min(100%,260px);--tas-progress-height:10px}
 .tas-lib-dialog{width:min(580px,calc(100% - 24px));max-height:90vh;padding:20px;border:1px solid var(--tas-surface-edge);border-radius:24px;background:var(--tas-dialog,var(--tas-surface));color:var(--tas-ink);font-family:var(--tas-font);box-shadow:var(--tas-matte-shadow,none)}
 .tas-lib-dialog[open]{display:flex;flex-direction:column;overflow:hidden}.tas-lib-dialog>header{flex-shrink:0}.tas-lib-dialog::backdrop{background:var(--tas-overlay,rgba(0,0,0,.45))}
 .tas-lib-dialog form,.tas-lib-dialog fieldset{display:grid;gap:16px;border:0;margin:0;padding:0;min-width:0}.tas-lib-dialog>form{margin-top:20px;min-height:0;overflow:auto;overscroll-behavior:contain}

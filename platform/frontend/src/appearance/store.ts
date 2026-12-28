@@ -79,7 +79,7 @@ export function createAppearanceStore(storage?: StoragePort) {
       // Ignore a late read after account change, unmount or a local visual edit.
       Promise.resolve().then(() => !controller.signal.aborted && adapter.load(id, controller.signal)).then(response => {
         if (controller.signal.aborted || currentEpoch !== epoch || id !== accountId || changed || !isCompleteSynced(response)) return;
-        const appearance = normalizeAppearance({...response, motion: snapshot.appearance.motion});
+        const appearance = normalizeAppearance({...response, motion: snapshot.appearance.motion, background: snapshot.appearance.background});
         publish({accountBound: true, appearance});
         syncToDisk(id, appearance);
       }).catch(() => { /* An appearance read cannot block or change usability. */ });

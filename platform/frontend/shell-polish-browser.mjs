@@ -47,6 +47,10 @@ try{
  await chooseSelect(p.getByRole('combobox',{name:'Выберите кабинет'}), 'north');
  await p.getByRole('button',{name:'Войти',exact:true}).click();
  await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();
+ await p.getByRole('button',{name:'Оформление',exact:true}).click();
+ const backgroundDialog=p.getByRole('dialog',{name:'Оформление'});
+ await chooseSelect(backgroundDialog.getByRole('combobox',{name:'Фон',exact:true}),'liquid');
+ await backgroundDialog.getByRole('button',{name:'Готово'}).click();
  await p.waitForFunction(()=>['webgl','fallback'].includes(document.querySelector('[data-tas-liquid]')?.dataset.engine));
  assert.equal(await canvas.getAttribute('data-running'),'false');
  assert.equal(await aside.getAttribute('data-tas-structural'),'rail');
@@ -147,7 +151,7 @@ try{
  await nav.locator('[data-cabinet-nav=home]').click();await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();
  assert.equal((await entries()).length,total,'reduced-motion route animated');
  await p.emulateMedia({reducedMotion:'no-preference'});
- await control.click();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();
+ await control.click();await chooseSelect(d.getByRole('combobox',{name:'Движение'}), 'paused');await d.getByRole('button',{name:'Готово'}).click();
  await nav.locator('[data-cabinet-nav=overview]').click();
  await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();assert.equal((await entries()).length,total,'paused theme route animated');
  await p.emulateMedia({reducedMotion:'reduce'});

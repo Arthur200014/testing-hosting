@@ -26,7 +26,7 @@ try{
  await p.getByRole('button',{name:'Открыть: Fixture Class',exact:true}).click();
  const back=p.getByRole('button',{name:'К списку классов',exact:true});await back.waitFor();await checkTargets();await back.focus();await p.keyboard.press('Enter');await p.getByRole('heading',{name:'Мои классы',exact:true}).waitFor();
  await p.locator('[data-cabinet-nav="library"]').click();await p.getByRole('heading',{name:'Библиотека'}).waitFor();
- const list=p.getByRole('button',{name:'Список',exact:true});await list.focus();await p.keyboard.press('Space');assert.equal(await list.getAttribute('aria-pressed'),'true');await p.getByRole('button',{name:'Плитки',exact:true}).click();await checkTargets();await p.screenshot({path:screenshotDir+'/1440-library-icons.png'});
+ const filters=p.getByRole('button',{name:/^Дополнительные фильтры/});await filters.click();const list=p.getByRole('button',{name:'Список',exact:true});await list.focus();await p.keyboard.press('Space');assert.equal(await list.getAttribute('aria-pressed'),'true');await p.getByRole('button',{name:'Плитки',exact:true}).click();await checkTargets();await p.screenshot({path:screenshotDir+'/1440-library-icons.png'});await filters.click();
  await p.getByRole('button',{name:'Создать папку',exact:true}).click();await p.getByRole('dialog',{name:'Создать папку'}).waitFor();await p.keyboard.press('Escape');
  await p.setViewportSize({width:390,height:844});await checkTargets();await p.screenshot({path:screenshotDir+'/390-library-icons.png'});
  assert.deepEqual(errors,[]);console.log('PASS integrated icon targets >=44 and aria/title, keyboard day/refresh/close/list/grid, create folder dialog Escape, mobile/desktop no overflow');

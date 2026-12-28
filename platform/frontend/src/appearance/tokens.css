@@ -14,6 +14,13 @@
   --tas-radius-control:12px;--tas-radius-panel:24px;--tas-radius-action:999px;--tas-target:44px;
   --tas-font:'TAS IBM Plex Sans',system-ui,sans-serif;
   --tas-font-heading:'TAS Manrope',system-ui,sans-serif;
+  /* Shared semantic type roles; component-specific editorial sizes may still
+     override these defaults without introducing a second font system. */
+  --tas-type-body:1rem;--tas-type-label:.875rem;--tas-type-meta:.8125rem;
+  --tas-type-title:clamp(1.75rem,2.4vw,2.5rem);--tas-type-section:clamp(1.25rem,1.8vw,1.6rem);--tas-type-subtitle:1.0625rem;
+  --tas-leading-body:1.5;--tas-leading-heading:1.18;--tas-heading-tracking:-.018em;
+  --tas-contour-minor:color-mix(in srgb,var(--tas-accent) 21%,var(--tas-canvas));
+  --tas-contour-major:color-mix(in srgb,var(--tas-accent) 35%,var(--tas-canvas));
   --tas-surface-texture:none;
   --tas-feature-texture:none;
   --tas-role-matte:var(--tas-matte-surface);
@@ -27,7 +34,7 @@
   color-scheme:dark;
   position:relative;isolation:isolate;min-width:0;min-height:100dvh;
   background:var(--tas-canvas);color:var(--tas-ink);
-  font-family:var(--tas-font);font-variant-numeric:lining-nums tabular-nums;
+  font-family:var(--tas-font);font-size:var(--tas-type-body);line-height:var(--tas-leading-body);font-variant-numeric:lining-nums tabular-nums;
   --tas-chart-submitted:#B0DFFF;
   --tas-chart-review:var(--tas-review);
   --tas-surface-strong:var(--tas-dialog);
@@ -61,6 +68,8 @@
   --tas-matte-highlight:color-mix(in srgb,white 13%,transparent);
   --tas-matte-rim:color-mix(in srgb,white 46%,transparent);
   --tas-matte-bottom-rim:color-mix(in srgb,var(--tas-ink) 13%,transparent);
+  --tas-contour-minor:color-mix(in srgb,var(--tas-accent) 18%,var(--tas-canvas));
+  --tas-contour-major:color-mix(in srgb,var(--tas-accent) 26%,var(--tas-canvas));
   color-scheme:light;
 }
 /* Non-mirror palettes use one body text tone. */
@@ -400,7 +409,15 @@
 [data-tas-appearance][data-type-body="nunito"]{--tas-font:"TAS Nunito",system-ui,sans-serif}
 [data-tas-appearance][data-type-heading="nunito"]{--tas-font-heading:"TAS Nunito",system-ui,sans-serif}
 
-[data-tas-appearance] :where(h1,h2,h3) {font-family:var(--tas-font-heading)}
+[data-tas-appearance]:is([data-type-heading=cormorant],[data-type-heading=caveat],[data-type-heading=lora],[data-type-heading=playfair]){--tas-heading-tracking:0em}
+[data-tas-appearance] :where(h1,h2,h3,h4) {font-family:var(--tas-font-heading);line-height:var(--tas-leading-heading);letter-spacing:var(--tas-heading-tracking);text-wrap:balance}
+[data-tas-appearance] :where(h1){font-size:var(--tas-type-title)}
+[data-tas-appearance] :where(h2){font-size:var(--tas-type-section)}
+[data-tas-appearance] :where(h3,h4){font-size:var(--tas-type-subtitle)}
+[data-tas-appearance] :where(p:not([class]),blockquote){text-wrap:pretty}
+[data-tas-appearance] :where(input,textarea,[contenteditable=true]){caret-color:var(--tas-accent)}
+[data-tas-appearance] ::selection{background:var(--tas-primary);color:var(--tas-primary-ink)}
+[data-tas-appearance] :where(a){text-underline-offset:.18em}
 [data-tas-appearance] :is(h1,h2,h3)>:is(small,time,[data-tas-numeric]){font-family:var(--tas-font);font-variant-numeric:lining-nums tabular-nums}
 [data-tas-appearance] :where(button,select,input,textarea) {font-family:inherit;font-variant-numeric:lining-nums tabular-nums}
 [data-tas-appearance] :where(button,a,select,input,textarea):focus-visible {
@@ -413,6 +430,23 @@
   background:linear-gradient(145deg,var(--tas-glint),transparent 58%),var(--tas-canvas);
 }
 [data-tas-appearance][data-background-active="false"] .tas-liquid{display:none}
+/* Topographic geometry sits under the existing opaque working surfaces.
+   No continuous canvas draws, filters or DOM layout work are needed to move it. */
+.tas-topography{
+  position:fixed;inset:0;z-index:-1;display:block;overflow:hidden;pointer-events:none;contain:strict;
+  background:radial-gradient(ellipse at 82% 18%,color-mix(in srgb,var(--tas-accent) 10%,var(--tas-canvas)),transparent 68%),var(--tas-canvas);
+}
+.tas-topography[hidden],body:has(dialog.tas-react-lesson-dialog[open]) .tas-topography{display:none}
+.tas-topography-tilt{position:absolute;inset:-5%;display:block;transform:translate(var(--topo-x,0px),var(--topo-y,0px))}
+.tas-topography-map{display:block;width:100%;height:100%;fill:none;stroke:var(--tas-contour-minor);stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.tas-topography-map [data-index-contour=true]{stroke:var(--tas-contour-major);stroke-width:1.4}
+@keyframes tas-topography-drift{from{transform:translate(-1%,-.6%)}to{transform:translate(1%,.6%)}}
+@media(prefers-reduced-motion:no-preference){
+ .tas-topography[data-running=true] .tas-topography-map{animation:tas-topography-drift 32s cubic-bezier(.45,.05,.55,.95) infinite alternate}
+ .tas-topography[data-running=true] .tas-topography-tilt{transition:transform 420ms cubic-bezier(.22,1,.36,1)}
+}
+@media(forced-colors:active){.tas-topography{display:none}}
+
 /* A finish is an accent, not an overlay behind every line of working content. */
 [data-tas-appearance][data-finish="marble"] {
   --tas-feature-texture:
@@ -447,7 +481,7 @@
 }
 .tas-appearance-control:disabled{opacity:.55;cursor:not-allowed}
 .tas-appearance-dialog {
-  box-sizing:border-box;width:min(450px,calc(100% - 24px));max-height:calc(100dvh - 24px);
+  box-sizing:border-box;width:min(520px,calc(100% - 24px));max-height:calc(100dvh - 24px);
   overflow:auto;margin:auto;padding:16px;border:1px solid var(--tas-surface-edge);
   border-radius:var(--tas-radius-panel);background:var(--tas-dialog);color:var(--tas-ink);
   box-shadow:0 12px 40px var(--tas-shadow);font-family:var(--tas-font);
@@ -456,10 +490,14 @@
 .tas-appearance-header,.tas-appearance-footer{
   display:flex;align-items:center;justify-content:space-between;gap:8px;
 }
-.tas-appearance-header h2{margin:0;color:var(--tas-ink);font:700 23px/1.17 var(--tas-font)}
+.tas-appearance-header h2{margin:0;color:var(--tas-ink);font:700 var(--tas-type-section)/1.17 var(--tas-font-heading)}
 .tas-appearance-close{min-width:var(--tas-target);padding:0;font:400 25px/1 var(--tas-font)}
-.tas-appearance-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 16px}
-.tas-appearance-fields label {display:grid;gap:4px;color:var(--tas-muted);font:700 13px/1.3 var(--tas-font)}
+.tas-appearance-preview{display:grid;grid-template-columns:50px minmax(0,1fr);align-items:center;gap:12px;padding:12px;margin:16px 0 12px;border:1px solid var(--tas-line);border-radius:16px;background:var(--tas-surface);overflow-wrap:anywhere}
+.tas-appearance-sample{display:block;width:50px;height:50px;border-radius:12px;border:1px solid var(--tas-surface-edge)}
+.tas-appearance-preview p{font:700 var(--tas-type-section)/1.15 var(--tas-font-heading);letter-spacing:var(--tas-heading-tracking);margin:0 0 5px}
+.tas-appearance-preview div>span{display:block;color:var(--tas-muted);font:400 var(--tas-type-meta)/1.4 var(--tas-font)}
+.tas-appearance-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0 16px}
+.tas-appearance-fields label {display:grid;gap:4px;color:var(--tas-muted);font:700 var(--tas-type-label)/1.3 var(--tas-font)}
 .tas-appearance-fields select {
   min-height:var(--tas-target);min-width:0;width:100%;box-sizing:border-box;
   background:var(--tas-dialog);color:var(--tas-ink);border:1px solid var(--tas-control-border);
@@ -467,5 +505,5 @@
 }
 .tas-appearance-done {color:var(--tas-primary-ink);background:var(--tas-primary)}
 .tas-appearance-done:hover{background:var(--tas-primary-active)}
-@media(max-width:390px){.tas-appearance-fields{grid-template-columns:minmax(0,1fr)}}
-@media print{[data-tas-appearance] .tas-liquid,[data-tas-appearance] .tas-appearance-control{display:none}}
+@media(max-width:480px){.tas-appearance-fields{grid-template-columns:minmax(0,1fr)}}
+@media print{[data-tas-appearance] .tas-liquid,[data-tas-appearance] .tas-topography,[data-tas-appearance] .tas-appearance-control{display:none}}
