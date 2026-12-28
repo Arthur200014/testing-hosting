@@ -637,6 +637,83 @@ try{
  assert.ok((await work(allowedLateId,bob.token)).attempt.submittedAt);
  console.log('PASS deadline, server-clock timer, afterDeadline and late allowed; all writes isolated real PostgreSQL');
  });
+ await phase('reusable native template versions and assignment immutability',async()=>{
+ const originalPins=[1,2,3,4,5].map(n=>({...pin(1,n),maxPoints:n}));
+ const replacementPins=[1,2,3,4,5].map(n=>({...pin(2,n),maxPoints:6-n}));
+ const originalPolicy={...policy,reveal:'afterGrading',timerMinutes:90};
+ const originalRequest={requestId:randomUUID(),programId:north.program.id,title:'QA reusable set original',prompt:'QA original prompt',items:originalPins,policy:originalPolicy};
+ const assignmentCount=(await call(teacher,north.token)).length;
+ const original=await call(tasks,north.token,originalRequest,201);
+ assert.equal(original.structured,true);assert.equal(original.isCurrent,true);assert.equal(original.canEdit,true);assert.equal(original.supersedesTaskId,null);
+ assert.deepEqual(original.items,originalPins);assert.deepEqual(original.policy,originalPolicy);
+ assert.equal((await call(teacher,north.token)).length,assignmentCount,'saving a set alone does not assign it');
+ assert.equal((await call(tasks,north.token,originalRequest,200)).id,original.id);
+ const oldA=await assign(original,alice),oldB=await assign(original,bob);
+ await start(oldA,alice.token);
+ let workBefore=await work(oldA,alice.token);
+ await draft(oldA,alice.token,attemptVersion(workBefore),workBefore.items[0].itemId,{answer:'QA old draft'});
+ workBefore=await work(oldA,alice.token);
+ const revisedRequest={requestId:randomUUID(),programId:north.program.id,title:'QA reusable set revised',prompt:'QA revised prompt',items:replacementPins,policy:{...policy,reveal:'never'},supersedesTaskId:original.id};
+ const revision=await call(tasks,north.token,revisedRequest,201);
+ assert.notEqual(revision.id,original.id);assert.equal(revision.supersedesTaskId,original.id);
+ assert.equal(revision.isCurrent,true);assert.equal(revision.canEdit,true);
+ assert.deepEqual(revision.items,replacementPins);
+ const replay=await call(tasks,north.token,revisedRequest,200);assert.equal(replay.id,revision.id);
+ await call(tasks,north.token,{...revisedRequest,supersedesTaskId:null},409);
+ let visible=await call(tasks,north.token),oldRow=visible.find(t=>t.id===original.id);
+ assert.equal(oldRow.isCurrent,false);assert.equal(oldRow.canEdit,false);assert.deepEqual(oldRow.items,originalPins);
+ assert.deepEqual(oldRow.policy,originalPolicy);assert.equal(oldRow.title,original.title);
+ assert.deepEqual(await work(oldA,alice.token),workBefore,'already started same variant retains original title, prompt, pins, policy, and draft');
+ assert.equal((await tWork(oldB)).title,original.title);
+ const nextAssignment=await assign(revision,alice);
+ const nextWork=await tWork(nextAssignment);assert.equal(nextWork.title,revision.title);
+ assert.deepEqual(nextWork.items.map(x=>({taskId:x.taskId,revision:x.revision,maxPoints:x.maxPoints})),replacementPins);
+ const copy=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),supersedesTaskId:null},201);
+ assert.notEqual(copy.id,revision.id);assert.equal(copy.supersedesTaskId,null);assert.equal(copy.isCurrent,true);assert.deepEqual(copy.items,replacementPins);
+ // Owner can reuse the same saved set for several independent pupils in
+ // one all-or-nothing transaction (without fabricating a group/class ID).
+ const direct={requestId:randomUUID(),taskId:copy.id,membershipIds:[alice.membershipId,bob.membershipId],deadlineHours:24,variantMode:'same'};
+ const directIds=await call(teacher,north.token,direct,201);
+ assert.equal(directIds.length,2);
+ assert.deepEqual((await call(teacher,north.token,direct,200)).slice().sort(),directIds.slice().sort());
+ const directRows=(await call(teacher,north.token)).filter(a=>directIds.includes(a.id));
+ assert.equal(directRows.length,2);assert.ok(directRows.every(a=>a.taskId===copy.id&&a.lessonId==null&&a.groupClassId==null&&a.individualClassId==null));
+ const beforeForeign=(await call(teacher,north.token)).length;
+ await call(teacher,north.token,{...direct,requestId:randomUUID(),membershipIds:[alice.membershipId,outsider.membershipId]},404);
+ assert.equal((await call(teacher,north.token)).length,beforeForeign,'foreign direct batch rolls back all recipients');
+
+ const stale=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID()},409);assert.equal(stale.code,'template_superseded');
+ const raceRequests=['QA race left','QA race right'].map(title=>({...revisedRequest,requestId:randomUUID(),title,supersedesTaskId:revision.id}));
+ const race=await Promise.all(raceRequests.map(body=>call(tasks,north.token,body,[201,409])));
+ assert.equal(race.filter(row=>row.code==='template_superseded').length,1);const winner=race.find(row=>row.id);assert.ok(winner);
+ assert.equal(winner.supersedesTaskId,revision.id);
+ assert.equal((await call(tasks,north.token,raceRequests.find(req=>req.title===winner.title),200)).id,winner.id);
+ visible=await call(tasks,north.token);
+ assert.equal(visible.filter(t=>t.supersedesTaskId===revision.id).length,1);
+ assert.equal(visible.find(t=>t.id===revision.id).isCurrent,false);assert.equal(visible.find(t=>t.id===copy.id).isCurrent,true);
+ assert.equal((await call(tasks,north.token,originalRequest,200)).isCurrent,false,'initial create replay returns current metadata even after edit');
+ // A second valid program in the same workspace is still the wrong predecessor scope.
+ const otherProgramId=randomUUID();
+ runSql(`INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt")
+ SELECT '${otherProgramId}',"Id",'QA-OTHER-PROGRAM','QA другое направление',true,now()
+ FROM platform."Workspaces" WHERE "Slug"='tas-homework-qa-north';`);
+ const invalidProgram=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),programId:otherProgramId,supersedesTaskId:copy.id},404);
+ assert.ok(!invalidProgram?.id);
+
+ const crossBank=await call('teacher/practice/tasks?'+new URLSearchParams({exam:'ОГЭ',subject:'Математика',number:'6'}),south.token);
+ const crossPin=crossBank.items[0];assert.ok(crossPin);
+ await call(tasks,south.token,{...revisedRequest,requestId:randomUUID(),programId:south.program.id,items:[{taskId:crossPin.id,revision:crossPin.revision}],supersedesTaskId:copy.id},404);
+ await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'Invalid manual edit',prompt:'Manual',supersedesTaskId:copy.id},400);
+ const manual=await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'QA manual legacy template',prompt:'Manual'},201);
+ assert.equal(manual.structured,false);assert.equal(manual.canEdit,false);assert.equal(manual.isCurrent,true);
+ await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),supersedesTaskId:manual.id},404);
+ const linkedRequest={requestId:randomUUID(),taskId:copy.id,membershipIds:[alice.membershipId,bob.membershipId],groupClassId:north.group.id,deadlineHours:24,variantMode:'equivalent'};
+ const variants=await call('teacher/homework/native/group-assignments',north.token,linkedRequest,201);
+ const copies=await Promise.all(variants.map(id=>tWork(id)));
+ for(const row of copies)assert.deepEqual(row.items.map(x=>x.number),[1,2,3,4,5]);
+ assert.equal(new Set(copies.flatMap(row=>row.items.map(i=>i.taskId))).size,10);
+ console.log('PASS saved sets, immutable old attempts and exact linked family, repeat assign/edit/duplication/thread race/tenant');
+ });
  await phase('restricted same-workspace teacher grants and revocation',async()=>{
  const spec=await makeTask('QA restricted teacher',[pin(2,7)],{...policy,reveal:'afterSubmission'});
  const id=await assign(spec,alice);await start(id,alice.token);
@@ -686,6 +763,23 @@ try{
  const grant=randomUUID(),grants='teacher/workspace-access/class-assignments';
  await call(grants,owner,{requestId:grant,teacherMembershipId:identity.membershipId,classKind:'individual',classId:alice.individual.id},201);
  assert.equal((await tWork(id,scoped)).id,id);
+ const sharedRow=(await call(tasks,scoped)).find(t=>t.id===spec.id);
+ assert.ok(sharedRow);assert.equal(sharedRow.canEdit,false);
+ await call(tasks,scoped,{requestId:randomUUID(),programId:north.program.id,title:'Unauthorized revision',prompt:'QA',items:spec.items,policy:spec.policy,supersedesTaskId:spec.id},404);
+ const staffTemplateBody={requestId:randomUUID(),programId:north.program.id,title:'QA restricted owner set',prompt:'QA',items:spec.items,policy:spec.policy};
+ const own=await call(tasks,scoped,staffTemplateBody,201);assert.equal(own.canEdit,true);
+ const ownNext=await call(tasks,scoped,{...staffTemplateBody,requestId:randomUUID(),title:'QA restricted owner set revised',supersedesTaskId:own.id},201);
+ assert.equal(ownNext.supersedesTaskId,own.id);assert.equal(ownNext.canEdit,true);
+ const ownerRows=await call(tasks,north.token);assert.equal(ownerRows.find(t=>t.id===own.id).isCurrent,false);
+ // Owner can supersede an actual staff-owned version, without leaking a
+ // private successor ID to staff who can still see their old task.
+ const privateNext=await call(tasks,north.token,{...staffTemplateBody,requestId:randomUUID(),title:'QA private owner revision',supersedesTaskId:ownNext.id},201);
+ const staffRows=await call(tasks,scoped);const staffOld=staffRows.find(t=>t.id===ownNext.id);
+ assert.ok(staffOld);assert.equal(staffOld.canEdit,false);assert.equal(staffOld.isCurrent,true);
+ assert.ok(!staffRows.some(t=>t.id===privateNext.id));assert.doesNotMatch(JSON.stringify(staffRows),new RegExp(privateNext.id,'i'));
+ assert.equal((await call(tasks,north.token)).find(t=>t.id===ownNext.id).isCurrent,false);
+ await call(tasks,scoped,{...staffTemplateBody,requestId:randomUUID(),supersedesTaskId:ownNext.id},409);
+
  await call(teacher+'/'+id+'/review-item',scoped,body,200);
  const durable=await tWork(id,owner);assert.equal(durable.items[0].result.feedback,'QA granted teacher');
  await call(grants+'/'+grant+'/revoke',owner,{},204);

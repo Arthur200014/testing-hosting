@@ -14,7 +14,7 @@ on:
       - 'platform/src/Platform.Api/Persistence/**'
       - '.github/workflows/native-homework-isolated-e2e.yml'
   push:
-    branches: ['tas/homework-native-20261228', 'tas/homework-native-qa-20261228']
+    branches: ['tas/homework-native-20261228', 'tas/homework-native-qa-20261228', 'tas/saved-set-contract-20261228']
     paths:
       - 'platform/frontend/native-homework-real-e2e.mjs'
       - 'platform/frontend/native-homework-design-audit.mjs'
