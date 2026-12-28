@@ -365,6 +365,45 @@ internal static class PracticeImport
             (loaded.Manifest.Tasks.Length==0||migrations.Contains("20261227030000_PracticeOrderedTableAnswers",StringComparer.Ordinal));
     }
 
+    private sealed record RepairedBank(Guid TaskId,string BankId,string SourceRef,int? Year);
+    private sealed record RepairedAlias(string TaskId,string SourceId);
+    // A later ordinary content import may have archived, unknown-only provenance.
+    // Once the metadata operator has independently restored a bank, do not allow
+    // a new snapshot to silently remove the current confirmed memberships.
+    internal static async Task RequireRepairedBankPreservationAsync(PlatformDbContext db,Guid workspace,string provider,
+        PracticeImportTask[] tasks,CancellationToken ct)
+    {
+        if(tasks.Length==0)return;
+        var ids=tasks.Select(t=>StableId(workspace,provider,"task",t.SourceId)).ToArray();
+        Need(ids.Distinct().Count()==ids.Length,"PRACTICE_IMPORT_ID_CONFLICT");
+        var byId=ids.Zip(tasks).ToDictionary(x=>x.First,x=>x.Second);
+        var evidenceProvider=PracticeBankMetadataBackfill.EvidenceReceiptProvider;
+        var sourceIds=tasks.Select(x=>x.SourceId).ToArray();
+        var aliases=await db.Database.SqlQuery<RepairedAlias>($"""
+            SELECT DISTINCT split_part(snapshot_id,':',1) AS "TaskId",split_part(snapshot_id,':',4) AS "SourceId"
+            FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND provider={evidenceProvider}
+                AND split_part(snapshot_id,':',4)=ANY({sourceIds})
+            """).ToArrayAsync(ct);
+        foreach(var alias in aliases)
+            Need(alias.TaskId==StableId(workspace,provider,"task",alias.SourceId).ToString("D"),
+                "PRACTICE_IMPORT_REPAIRED_ALIAS_CONFLICT");
+        var existing=await db.Database.SqlQuery<RepairedBank>($"""
+            WITH repaired AS (
+                SELECT DISTINCT split_part(snapshot_id,':',1) AS task_id
+                FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND provider={evidenceProvider}
+            )
+            SELECT t.id AS "TaskId",b.bank_id AS "BankId",b.source_ref AS "SourceRef",b.year AS "Year"
+            FROM platform."PracticeTasks" t JOIN repaired r ON r.task_id=t.id::text
+            JOIN platform."PracticeTaskBanks" b ON (b.workspace_id,b.task_id,b.revision)=(t.workspace_id,t.id,t.latest_revision)
+            WHERE t.workspace_id={workspace} AND t.provider={provider} AND t.id=ANY({ids}) AND b.bank_id<>'bank-not-verified'
+            """).ToArrayAsync(ct);
+        foreach(var bank in existing)
+        {
+            Need(byId[bank.TaskId].Memberships.Any(m=>m.BankId==bank.BankId&&(m.SourceRef??"")==bank.SourceRef&&m.Year==bank.Year),
+                "PRACTICE_IMPORT_REPAIRED_BANK_REGRESSION");
+        }
+    }
+
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
         PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
         Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
@@ -384,6 +423,7 @@ internal static class PracticeImport
             return loaded.Summary with {AlreadyCommitted=true};
         }
         Need(await AssetSchemaReadyAsync(db,loaded,ct),"PRACTICE_IMPORT_MIGRATION_REQUIRED");
+        await RequireRepairedBankPreservationAsync(db,workspace,provider,m.Tasks,ct);
         Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
         // The owner HTTP path has a separate bounded cumulative budget. CLI
         // callers retain their expressly supplied per-operation budget.

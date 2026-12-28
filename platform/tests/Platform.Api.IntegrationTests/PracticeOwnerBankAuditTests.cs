@@ -1,0 +1,102 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+using NpgsqlTypes;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Practice;
+using TestingHosting.Platform.StudentSessions;
+using TestingHosting.Platform.Students;
+using Xunit;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed partial class TeacherSessionTests
+{
+    [PracticeQaLoopbackFact]
+    public async Task PracticeQaOwnerBankAuditHttpLiveOwnerOnlyAndNoForeignInfo()
+    {
+        if(!PracticeQaLoopbackFactAttribute.IsAllowed())throw new InvalidOperationException("Explicit disposable practice database required.");
+        var cs=new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
+        using var lifetime=new CancellationTokenSource(TimeSpan.FromSeconds(150));var ct=lifetime.Token;
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"qa-audit-http-north","qa-audit-http-north@example.invalid","owner");
+        var south=await SeedAsync(factory,"qa-audit-http-south","qa-audit-http-south@example.invalid","owner");
+        _=await SeedAsync(factory,"qa-audit-http-teacher","qa-audit-http-teacher@example.invalid","teacher");
+        var learnerId=await SeedStudentAsync(factory,north.WorkspaceId,"Fixture learner",true);
+        const string slug="qa-audit-http-north",code="PRACTICE-AUDIT-LEARNER";
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var context=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();var hasher=scope.ServiceProvider.GetRequiredService<IStudentCodeHasher>();
+            Assert.True(hasher.TryNormalizeWorkspace(slug,out var normalWorkspace));Assert.True(hasher.TryNormalizeCode(code,out var normalCode));
+            (await context.WorkspaceStudentMemberships.SingleAsync(x=>x.Id==learnerId,ct)).CodeHash=hasher.Hash(normalWorkspace,normalCode);await context.SaveChangesAsync(ct);
+        }
+        await using var db=new NpgsqlConnection(cs.ConnectionString);await db.OpenAsync(ct);
+        await using(var tx=await db.BeginTransactionAsync(ct))
+        {
+            await using var seed=new NpgsqlCommand("""
+                CREATE TEMP TABLE qa_audit_http(w uuid,id uuid,source text) ON COMMIT DROP;
+                INSERT INTO qa_audit_http VALUES(@north,gen_random_uuid(),'north-unknown'),(@south,gen_random_uuid(),'foreign-unknown');
+                INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) SELECT w,'bank-not-verified','Банк не установлен (PDF)' FROM qa_audit_http;
+                INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision) SELECT w,id,'synthetic',source,1 FROM qa_audit_http;
+                INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,statement,answer_kind,content_digest)
+                  SELECT w,id,1,'https://example.invalid/tasks/fixture','ОГЭ','Математика',6,'topic','subtopic','[{"type":"text","text":"PRIVATE_STATEMENT"}]'::jsonb,'exact',repeat('a',64) FROM qa_audit_http;
+                INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions)
+                  SELECT w,id,1,'{"kind":"exact","accepted":["PRIVATE_ANSWER"]}'::jsonb,'[]'::jsonb FROM qa_audit_http;
+                INSERT INTO platform."PracticeTaskBanks"(workspace_id,task_id,revision,bank_id,source_ref,year)
+                  SELECT w,id,1,'bank-not-verified','https://example.invalid/tasks/fixture',NULL FROM qa_audit_http;
+                """,db,tx);
+            seed.Parameters.AddWithValue("north",NpgsqlDbType.Uuid,north.WorkspaceId);seed.Parameters.AddWithValue("south",NpgsqlDbType.Uuid,south.WorkspaceId);
+            await seed.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+        }
+        using var login=factory.CreateClient();
+        async Task<string> TeacherToken(string workspace,string email)
+        {
+            using var reply=await LoginAsync(login,workspace,email,Password);reply.EnsureSuccessStatusCode();return Assert.IsType<TeacherLoginResponse>(await reply.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct)).AccessToken;
+        }
+        var owner=await TeacherToken(slug,"qa-audit-http-north@example.invalid");var foreign=await TeacherToken("qa-audit-http-south","qa-audit-http-south@example.invalid");var teacher=await TeacherToken("qa-audit-http-teacher","qa-audit-http-teacher@example.invalid");
+        using var studentReply=await login.PostAsJsonAsync("/api/v1/student-sessions",new{workspace=slug,code},ct);studentReply.EnsureSuccessStatusCode();var student=Assert.IsType<StudentSessionResponse>(await studentReply.Content.ReadFromJsonAsync<StudentSessionResponse>(ct)).AccessToken;
+        // TestHost tests the real primary-binding and actual active-owner guard,
+        // with only a synthetic loopback PostgreSQL and locally issued JWTs.
+        var b=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Production"});b.WebHost.UseTestServer();
+        b.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{["BoardPrototype:HostedOrigin"]=PracticeOwnerImportEndpoints.PrimarySite,["Sa09MaterialProducer:WorkspaceId"]=north.WorkspaceId.ToString("D")});
+        b.Services.AddDbContext<PlatformDbContext>(o=>o.UseNpgsql(cs.ConnectionString));b.Services.AddSingleton(TimeProvider.System);
+        b.Services.AddScoped<IAuthorizationHandler,ActiveTeacherSessionHandler>();
+        b.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{o.MapInboundClaims=false;o.TokenValidationParameters=new()
+        {ValidateIssuer=true,ValidIssuer=ApiFactory.Issuer,ValidateAudience=true,ValidAudience=ApiFactory.Audience,ValidateLifetime=true,ValidateIssuerSigningKey=true,IssuerSigningKey=new SymmetricSecurityKey(Convert.FromBase64String(ApiFactory.SigningKey))};});
+        b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser().RequireClaim("role","teacher").RequireClaim("workspace_role","owner").AddRequirements(new ActiveTeacherSessionRequirement())));
+        b.Services.AddRateLimiter(o=>{o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=1;r.QueueLimit=0;});o.AddConcurrencyLimiter("practice-bank-audit",r=>{r.PermitLimit=1;r.QueueLimit=0;});});
+        b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();b.Services.AddSingleton<PracticeImportPlanSigner>();
+        await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerImportEndpoints.Map(app);await app.StartAsync(ct);
+        using var client=app.GetTestClient();const string path="/api/v1/teacher/practice/import/audit";
+        async Task<HttpResponseMessage> Get(string? token,string suffix="",string? origin=null)
+        {
+            using var req=new HttpRequestMessage(HttpMethod.Get,path+suffix);if(token is not null)req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);if(origin is not null)req.Headers.Add("Origin",origin);return await client.SendAsync(req,ct);
+        }
+        foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
+        {using var denied=await Get(token);Assert.Equal(status,denied.StatusCode);}
+        using(var response=await Get(owner))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Equal("application/x-ndjson",response.Content.Headers.ContentType?.MediaType);Assert.True(response.Headers.CacheControl?.NoStore);Assert.Contains("tas-bank-provenance-audit.jsonl",response.Content.Headers.ContentDisposition!.ToString());
+            var text=await response.Content.ReadAsStringAsync(ct);Assert.Contains("north-unknown",text);Assert.DoesNotContain("foreign-unknown",text);Assert.DoesNotContain("PRIVATE_",text);var final=text.Split('\n',StringSplitOptions.RemoveEmptyEntries)[^1];using var json=JsonDocument.Parse(final);Assert.Equal(north.WorkspaceId,json.RootElement.GetProperty("workspaceId").GetGuid());Assert.Equal("complete",json.RootElement.GetProperty("kind").GetString());
+        }
+        using(var cross=await Get(owner,origin:"https://example.invalid"))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
+        using(var injection=await Get(owner,"?workspace="+south.WorkspaceId))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
+        await using(var revoke=new NpgsqlCommand("UPDATE platform.\"TeacherSessions\" SET \"RevokedAt\"=now() WHERE \"MembershipId\"=@id",db))
+        {revoke.Parameters.AddWithValue("id",NpgsqlDbType.Uuid,north.MembershipId);await revoke.ExecuteNonQueryAsync(ct);}
+        using(var revoked=await Get(owner))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
+        await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(2L,await count.ExecuteScalarAsync(ct));
+    }
+}

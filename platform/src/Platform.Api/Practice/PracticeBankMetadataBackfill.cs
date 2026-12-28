@@ -1,0 +1,299 @@
+using System.Data;
+using System.Diagnostics.CodeAnalysis;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.Practice;
+
+// Separate operator: no content, asset, answer, family, variant or skill input is accepted.
+internal static class PracticeBankMetadataBackfill
+{
+    internal const string PlanCommand = "--practice-bank-metadata-plan";
+    internal const string ApplyCommand = "--practice-bank-metadata-apply";
+    private const string ReceiptProvider = "tas-bank-metadata-backfill-v1";
+    private const string Unknown = "bank-not-verified";
+    internal const string EvidenceReceiptProvider = "tas-bank-metadata-evidence-v1";
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive = false,
+        AllowDuplicateProperties = false,
+        NumberHandling = JsonNumberHandling.Strict,
+        MaxDepth = 12
+    };
+    internal sealed record Manifest(int SchemaVersion,Guid WorkspaceId,string SnapshotId,Entry[] Entries);
+    internal sealed record Entry(Guid TaskId,string Provider,string SourceId,int ExpectedRevision,string ExpectedDigest,Membership[] Memberships);
+    internal sealed record Membership(string BankId,string RawLabel,string EvidenceFile,string EvidenceSha256);
+    // A reviewer attestation, not automatic evidence authentication. The raw original capture
+    // must be retained alongside it; both are hashed and bound to the exact target identity.
+    internal sealed record Evidence(string Type,Guid WorkspaceId,Guid TaskId,string Provider,string SourceId,
+        int ExpectedRevision,string ExpectedDigest,string ObservedSourceId,string MatchKind,string RawLabel,
+        string BankId,string SourceRef,int? Year,string Reviewer,string IndependentReviewer,
+        string CaptureFile,string CaptureSha256,string ReviewStatus,string? SourceDate=null,Dictionary<string,bool>? Checks=null,string? EvidencePageUrl=null);
+    internal sealed record Loaded(Manifest Manifest,string Digest,Dictionary<Guid,Evidence[]> Evidence);
+    internal sealed record Current(Guid Id,int Revision,string Digest,string Exam);
+    internal sealed record Bank(string BankId,string Title,string SourceRef,int? Year);
+    internal sealed record EvidenceReceipt(string BankId,string RawLabel,string SourceRef,int? Year,string Type,string ObservedSourceId,
+        string ReviewSha256,string CaptureSha256,string? SourceDate,string? EvidencePageUrl);
+    internal sealed record Planned(Guid TaskId,int OldRevision,int NewRevision,string OldDigest,string NewDigest,
+        Bank[] Preserved,Bank[] Added, bool RemovedUnknown,EvidenceReceipt[] Evidence);
+    internal sealed record Result(string ManifestDigest,bool AlreadyCommitted,Planned[] Changes);
+    private static void Need([DoesNotReturnIf(false)] bool condition,string code)
+    {
+        if(!condition)throw new PracticeImportRejected("PRACTICE_BANK_METADATA_"+code);
+    }
+    private static bool ValidText(string? s,int max)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=max&&
+        s==s.Trim()&&!s.Any(char.IsControl);
+    private static bool ValidReviewChecks(Dictionary<string,bool>? checks)=>checks is {Count:6}&&
+        new[]{"identity","statement","answer","solution","figures","bankBadge"}.All(k=>checks.TryGetValue(k,out bool ok)&&ok);
+    private static bool ValidDate(string? date,int? year)=>date is null||DateOnly.TryParseExact(date,"yyyy-MM-dd",
+        System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var value)&&year==value.Year;
+    private static bool ValidHash(string? s)=>s is {Length:64}&&s.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
+    private static string Hash(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
+    private static bool ValidSource(string? s)=>ValidText(s,2000)&&System.Text.RegularExpressions.Regex.IsMatch(s!,
+        @"\Ahttps://bank-zadach\.ru/task/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\?bank=[A-Za-z0-9._-]{1,120})?\z");
+    private static bool ValidEvidencePage(string? url)=>url is null||ValidText(url,2000)&&System.Text.RegularExpressions.Regex.IsMatch(url,
+        @"\Ahttps://bank-zadach\.ru/tasks/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\?bank=[A-Za-z0-9._-]{1,120})?\z");
+    private static string SafeFile(string root,string relative)
+    {
+        Need(ValidText(relative,200)&&!Path.IsPathRooted(relative)&&!relative.Contains('\\')&&
+            relative.Split('/').All(p=>p is not ("" or "." or "..")),"EVIDENCE_PATH");
+        var path=root;
+        foreach(var part in relative.Split('/'))
+        {
+            path=Path.Combine(path,part);
+            FileSystemInfo info=File.Exists(path)?new FileInfo(path):new DirectoryInfo(path);
+            Need(info.LinkTarget is null,"EVIDENCE_PATH");
+        }
+        Need(File.Exists(path),"EVIDENCE_MISSING");
+        return path;
+    }
+    private static async Task<byte[]> Bytes(string path,int max,CancellationToken ct)
+    {
+        await using var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        Need(fs.Length is >0&&fs.Length<=max,"EVIDENCE_SIZE");
+        var bytes=new byte[checked((int)fs.Length)];
+        await fs.ReadExactlyAsync(bytes,ct);
+        Need(fs.ReadByte()==-1,"EVIDENCE_SIZE");
+        return bytes;
+    }
+    internal static async Task<Loaded> LoadAsync(string path,CancellationToken ct)
+    {
+        var root=Path.GetDirectoryName(Path.GetFullPath(path))!;
+        Need(new FileInfo(path).LinkTarget is null,"EVIDENCE_PATH");
+        var bytes=await Bytes(path,4*1024*1024,ct);
+        var m=JsonSerializer.Deserialize<Manifest>(bytes,Json);
+        Need(m is {SchemaVersion:1}&&m.WorkspaceId!=Guid.Empty&&ValidText(m.SnapshotId,120)&&
+            m.Entries is {Length:>=1 and <=500},"MANIFEST");
+        var manifest=m!;
+        var evidence=new Dictionary<Guid,Evidence[]>();
+        foreach(var row in manifest.Entries)
+        {
+            Need(row is not null&&row.TaskId!=Guid.Empty&&ValidText(row.Provider,100)&&
+                ValidText(row.SourceId,300)&&row.ExpectedRevision>0&&row.ExpectedRevision<int.MaxValue&&
+                ValidHash(row.ExpectedDigest)&&row.TaskId==PracticeImport.StableId(manifest.WorkspaceId,row.Provider,"task",row.SourceId)&&
+                row.Memberships is {Length:>=1 and <=16}&&!evidence.ContainsKey(row.TaskId),"IDENTITY");
+            var list=new List<Evidence>();
+            foreach(var bank in row.Memberships)
+            {
+                Need(bank is not null&&ValidText(bank.BankId,120)&&bank.BankId!=Unknown&&
+                    ValidText(bank.RawLabel,256)&&ValidHash(bank.EvidenceSha256),"UNVERIFIED");
+                var reviewBytes=await Bytes(SafeFile(root,bank.EvidenceFile),64*1024,ct);
+                Need(Hash(reviewBytes)==bank.EvidenceSha256,"EVIDENCE_DIGEST");
+                var review=JsonSerializer.Deserialize<Evidence>(reviewBytes,Json);
+                Need(review is not null&&review.Type is "source-card-badge" or "exact-filtered-source-card"&&
+                    review.WorkspaceId==manifest.WorkspaceId&&review.TaskId==row.TaskId&&review.Provider==row.Provider&&
+                    review.SourceId==row.SourceId&&review.ExpectedRevision==row.ExpectedRevision&&
+                    review.ExpectedDigest==row.ExpectedDigest&&review.BankId==bank.BankId&&review.RawLabel==bank.RawLabel&&
+                    review.ReviewStatus=="independently-verified"&&ValidSource(review.SourceRef)&&
+                    ValidText(review.ObservedSourceId,300)&&
+                    Guid.TryParseExact(review.ObservedSourceId,"D",out var observed)&&observed!=Guid.Empty&&
+                    Uri.TryCreate(review.SourceRef,UriKind.Absolute,out var source)&&
+                    source.AbsolutePath=="/task/"+review.ObservedSourceId&&ValidEvidencePage(review.EvidencePageUrl)&&
+                    ValidText(review.Reviewer,120)&&ValidText(review.IndependentReviewer,120)&&
+                    !string.Equals(review.Reviewer,review.IndependentReviewer,StringComparison.OrdinalIgnoreCase)&&
+                    ValidHash(review.CaptureSha256)&&(review.Year is null or >=1900 and <=2200)&&ValidDate(review.SourceDate,review.Year)&&
+                    ValidReviewChecks(review.Checks)&&
+                    (review.MatchKind=="exact-source-id"&&review.ObservedSourceId==row.SourceId||
+                     review.MatchKind=="reviewed-pdf-alias"&&row.Provider=="bank-zadach-pdf"&&System.Text.RegularExpressions.Regex.IsMatch(row.SourceId,@"^pdf:[0-9a-f]{64}:[1-9][0-9]{0,8}$")&&
+                     review.ObservedSourceId!=row.SourceId),"EVIDENCE_IDENTITY");
+                var capture=await Bytes(SafeFile(root,review!.CaptureFile),8*1024*1024,ct);
+                Need(Hash(capture)==review.CaptureSha256&&review.CaptureSha256!=bank.EvidenceSha256,"CAPTURE_DIGEST");
+                Need(list.All(x=>x.BankId!=review.BankId||x.SourceRef!=review.SourceRef||x.Year!=review.Year),"DUPLICATE_BANK");
+                list.Add(review);
+            }
+            // Never mix different alleged original source identities in a single task repair.
+            Need(list.Select(x=>x.ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==1,"AMBIGUOUS_ALIAS");
+            evidence.Add(row.TaskId,list.ToArray());
+        }
+        Need(manifest.Entries.Select(x=>(x.Provider,x.SourceId)).Distinct().Count()==manifest.Entries.Length,"DUPLICATE_TASK");
+        Need(evidence.Values.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==evidence.Count,"AMBIGUOUS_ALIAS");
+        return new(manifest,Hash(bytes),evidence);
+    }
+    internal static async Task<Result> ExecuteAsync(PlatformDbContext db,Loaded input,bool apply,CancellationToken ct,Func<CancellationToken,Task<bool>>? authorize=null)
+    {
+        var m=input.Manifest;var w=m.WorkspaceId;
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted,ct);
+        if(!apply)await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY",ct);
+        await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout='10s'; SET LOCAL statement_timeout='30s'",ct);
+        var key=$"tas-practice:catalog:{w:D}"; // same lock as PracticeImport.ApplyAsync
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
+        if(authorize is not null)Need(apply&&await authorize(ct),"OWNER_REVOKED");
+        Need(await db.Workspaces.AsNoTracking().AnyAsync(x=>x.Id==w&&x.IsActive,ct),"WORKSPACE");
+        var receipt=await db.Database.SqlQuery<string>($"""
+            SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts"
+            WHERE workspace_id={w} AND provider={ReceiptProvider} AND snapshot_id={m.SnapshotId}
+            """).SingleOrDefaultAsync(ct);
+        if(receipt is not null)
+        {
+            Need(receipt==input.Digest,"SNAPSHOT_CONFLICT");
+            return new(input.Digest,true,[]);
+        }
+        var changes=new List<Planned>();
+        foreach(var row in m.Entries.OrderBy(x=>x.TaskId))
+        {
+            var id=row.TaskId;var rev=row.ExpectedRevision;
+            var prior=await db.Database.SqlQuery<Current>($"""
+                SELECT t.id AS "Id",r.revision AS "Revision",r.content_digest AS "Digest",r.exam AS "Exam"
+                FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision)
+                WHERE t.workspace_id={w} AND t.id={id} AND t.provider={row.Provider} AND t.source_id={row.SourceId}
+                """).SingleOrDefaultAsync(ct);
+            Need(prior is not null&&prior.Revision==rev&&prior.Digest==row.ExpectedDigest,"STALE");
+            Need(prior.Exam is "ЕГЭ" or "ОГЭ"||prior.Exam.StartsWith("ЕГЭ (",StringComparison.Ordinal)||
+                prior.Exam.StartsWith("ОГЭ (",StringComparison.Ordinal),"EXAM_SCOPE");
+            var observedId=input.Evidence[id][0].ObservedSourceId;
+            // Another exact original source ID, or a separately repaired occurrence of
+            // that original card, is an ambiguous existing alias. Never create duplicates
+            // or merge/delete the older task automatically. Same target can add verified tags.
+            var aliasExists=await db.Database.SqlQuery<bool>($"""
+                SELECT (EXISTS(SELECT 1 FROM platform."PracticeTasks" t
+                  WHERE t.workspace_id={w} AND t.id<>{id} AND t.source_id={observedId})
+                  OR EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r
+                    WHERE r.workspace_id={w} AND r.provider={EvidenceReceiptProvider}
+                    AND split_part(r.snapshot_id,':',1)<>{id.ToString("D")}
+                    AND split_part(r.snapshot_id,':',4)={observedId})) AS "Value"
+                """).SingleAsync(ct);
+            Need(!aliasExists,"AMBIGUOUS_ALIAS");
+            var current=await db.Database.SqlQuery<Bank>($"""
+                SELECT b.bank_id AS "BankId",b.title AS "Title",m.source_ref AS "SourceRef",m.year AS "Year"
+                FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" b USING(workspace_id,bank_id)
+                WHERE m.workspace_id={w} AND m.task_id={id} AND m.revision={rev}
+                """).ToArrayAsync(ct);
+            Need(current.Length>0,"BANKS_MISSING");
+            var unknown=current.Any(x=>x.BankId==Unknown);
+            Need(!unknown||current.Length==1,"MIXED_UNKNOWN_BANK");
+            var preserved=current.Where(x=>x.BankId!=Unknown).OrderBy(x=>x.BankId,StringComparer.Ordinal)
+                .ThenBy(x=>x.SourceRef,StringComparer.Ordinal).ThenBy(x=>x.Year).ToArray();
+            var added=new List<Bank>();
+            foreach(var evidence in input.Evidence[id])
+            {
+                // Existing canonical bank only. Unknown labels, title conflicts, inferred variant
+                // source and aliases without an independently reviewed capture are quarantined.
+                var title=await db.Database.SqlQuery<string>($"""
+                    SELECT title AS "Value" FROM platform."PracticeBanks" WHERE workspace_id={w} AND bank_id={evidence.BankId}
+                    """).SingleOrDefaultAsync(ct);
+                Need(title is not null&&title==evidence.RawLabel&&!title.Contains("(из варианта)",StringComparison.Ordinal)&&
+                    !title.Contains("не установлен",StringComparison.OrdinalIgnoreCase)&&
+                    title is not ("Другие источники" or "Все банки" or "Неизвестно" or "Неизвестный банк"),"BANK_LABEL_CONFLICT");
+                var bank=new Bank(evidence.BankId,title,evidence.SourceRef,evidence.Year);
+                if(!preserved.Contains(bank))added.Add(bank);
+            }
+            // Domain-separated digest chains the full original revision digest and evidence,
+            // without reserializing private content or claiming to reconstruct original PDFs.
+            var digest=PracticeEndpoints.Digest(JsonSerializer.Serialize(new{kind=ReceiptProvider,
+                originalDigest=row.ExpectedDigest,taskId=id,oldRevision=rev,manifestDigest=input.Digest,
+                preserved,added},Json));
+            Need(unknown||added.Count>0,"NO_CHANGE");
+            var evidenceReceipts=input.Evidence[id].Zip(row.Memberships,(e,bank)=>new EvidenceReceipt(
+                e.BankId,e.RawLabel,e.SourceRef,e.Year,e.Type,e.ObservedSourceId,bank.EvidenceSha256,e.CaptureSha256,e.SourceDate,e.EvidencePageUrl)).ToArray();
+            changes.Add(new(id,rev,checked(rev+1),row.ExpectedDigest,digest,preserved,added.ToArray(),unknown,evidenceReceipts));
+        }
+        if(!apply)return new(input.Digest,false,changes.ToArray());
+        // All preconditions above checked before the first write. Copy exact persisted columns,
+        // never reconstruct content, never update variant/skill/homework pins or S3 objects.
+        foreach(var c in changes)
+        {
+            var id=c.TaskId;var old=c.OldRevision;var next=c.NewRevision;
+            Need(await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,
+                    family_id,difficulty,stimulus_id,stimulus_position,statement,answer_kind,choices,answer_spec,content_digest)
+                SELECT workspace_id,task_id,{next},source_url,exam,subject,number,topic,subtopic,
+                    family_id,difficulty,stimulus_id,stimulus_position,statement,answer_kind,choices,answer_spec,{c.NewDigest}
+                FROM platform."PracticeTaskRevisions" WHERE workspace_id={w} AND task_id={id} AND revision={old}
+                AND content_digest={c.OldDigest}
+                """,ct)==1,"STALE");
+            Need(await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions)
+                SELECT workspace_id,task_id,{next},answer,solutions FROM platform."PracticeTaskAnswers"
+                WHERE workspace_id={w} AND task_id={id} AND revision={old}
+                """,ct)==1,"ANSWER_MISSING");
+            Need(await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeTaskClassifications"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic)
+                SELECT workspace_id,task_id,{next},exam,subject,number,topic,subtopic
+                FROM platform."PracticeTaskClassifications" WHERE workspace_id={w} AND task_id={id} AND revision={old}
+                """,ct)>0,"CLASSIFICATIONS_MISSING");
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO platform."PracticeTaskAssets"(workspace_id,task_id,revision,asset_id)
+                SELECT workspace_id,task_id,{next},asset_id FROM platform."PracticeTaskAssets"
+                WHERE workspace_id={w} AND task_id={id} AND revision={old}
+                """,ct);
+            foreach(var bank in c.Preserved.Concat(c.Added))
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeTaskBanks"(workspace_id,task_id,revision,bank_id,source_ref,year)
+                    VALUES({w},{id},{next},{bank.BankId},{bank.SourceRef},{bank.Year})
+                    """,ct);
+            // Anchor each original review and raw capture digest durably to the clone.
+            // Raw bank label/source URL/year are already immutable in the copied membership.
+            for(var i=0;i<c.Evidence.Length;i++)
+            {
+                var e=c.Evidence[i];
+                var prefix=$"{id:D}:{next}:{i+1}:{e.ObservedSourceId}";
+                foreach(var (suffix,sha) in new[]{("review",e.ReviewSha256),("capture",e.CaptureSha256)})
+                {
+                    var proofId=prefix+":"+suffix;
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at)
+                        VALUES({w},{EvidenceReceiptProvider},{proofId},{sha},{DateTimeOffset.UtcNow})
+                        """,ct);
+                }
+            }
+            Need(await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE platform."PracticeTasks" SET latest_revision={next}
+                WHERE workspace_id={w} AND id={id} AND latest_revision={old}
+                """,ct)==1,"STALE");
+        }
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at)
+            VALUES({w},{ReceiptProvider},{m.SnapshotId},{input.Digest},{DateTimeOffset.UtcNow})
+            """,ct);
+        await tx.CommitAsync(ct);
+        return new(input.Digest,false,changes.ToArray());
+    }
+    internal static async Task RunOperatorAsync(string[] args)
+    {
+        var apply=args[0]==ApplyCommand;
+        Need(apply?args.Length==4:args[0]==PlanCommand&&args.Length==3,"COMMAND");
+        using var timeout=new CancellationTokenSource(TimeSpan.FromMinutes(15));var ct=timeout.Token;
+        var loaded=await LoadAsync(args[1],ct);
+        Need(Guid.TryParseExact(args[2],"D",out var workspace)&&workspace==loaded.Manifest.WorkspaceId,"WORKSPACE");
+        if(apply)Need(args[3]==loaded.Digest,"PLAN_DIGEST");
+        var builder=WebApplication.CreateBuilder([]);
+        Need(builder.Environment.IsProduction()&&builder.Configuration["BoardPrototype:HostedOrigin"]=="https://arthur200014-testing-hosting-8c4e.twc1.net"&&
+            string.IsNullOrEmpty(builder.Configuration["StagingPilotGate:Origin"])&&
+            Guid.TryParseExact(builder.Configuration["Sa09MaterialProducer:WorkspaceId"],"D",out var configured)&&configured==workspace,
+            "PRIMARY_BINDING");
+        var connection=StartupConfiguration.GetConnectionString(builder.Configuration);
+        builder.Services.AddDbContext<PlatformDbContext>((_,options)=>options.UseNpgsql(connection,
+            postgres=>postgres.MigrationsHistoryTable("__EFMigrationsHistory","public")));
+        await using var app=builder.Build();await using var scope=app.Services.CreateAsyncScope();
+        var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        Need((await db.Database.GetAppliedMigrationsAsync(ct)).Contains("20261227030000_PracticeOrderedTableAnswers"),"MIGRATION");
+        var result=await ExecuteAsync(db,loaded,apply,ct);
+        Console.WriteLine(JsonSerializer.Serialize(result,Json));
+    }
+}

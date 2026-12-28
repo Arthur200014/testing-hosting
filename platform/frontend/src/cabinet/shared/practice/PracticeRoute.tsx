@@ -5,6 +5,7 @@ import {TasSelect} from '../TasSelect';
 import {RouteTabs,RouteTabPanel} from '../RouteTabs';
 import {LoadingState,ErrorState,useReadReveal} from '../ReadState';
 import {PracticeMath} from './math';
+import {PracticeBankMetadataPanel} from './PracticeBankMetadataPanel';
 import {BankChoices,useBankTopics} from './BankChoices';
 import {practiceTextBoundary} from './practice-text';
 import {PracticeTrainers} from './PracticeTrainers';
@@ -167,7 +168,8 @@ function Ready({api,catalog,track,role,accountScope,context,onDirty,memoryKey}:{
  return <div className="practice-content" style={layout} data-practice-tab={tab}><PracticeTabs prefix={prefix} tab={tab} goto={goto}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id} className="practice-tab-panel">{<div hidden={!!attempt} style={attempt?{display:'none'}:undefined}>{t.id==='constructor'?<Constructor api={api} catalog={catalog} track={track} topics={facets.topics.filter(t=>sameTrack(t,track))} bankIds={bankIds} setBankIds={setBankIds} facetPending={facets.pending} facetError={facets.error} selections={selections} setSelections={setSelections} created={v=>{setVariant(v.id);goto('variants')}}/>:t.id==='bank'?<Bank context={context} memoryKey={memoryKey} bankIds={bankIds} setBankIds={setBankIds} api={api} catalog={catalog} track={track} topics={topics} solve={task=>begin('Решение задачи',[task])} add={add}/>:t.id==='variants'?<Variants api={api} catalog={catalog} track={track} bankIds={bankIds} setBankIds={setBankIds} active={variant} setActive={setVariant} begin={begin} construct={()=>goto('constructor')}/>:<Skills accountScope={accountScope} api={api} catalog={catalog} track={track} active={skill} setActive={setSkill} begin={begin}/>}</div>}{attempt&&<Solver api={api} attempt={attempt} setAttempt={setAttempt} close={()=>setAttempt(null)}/>}</RouteTabPanel>)}</div>
 }
 function EmptyPractice({role,accountScope}:{role:PracticeRole;accountScope?:string}){const [tab,setTab]=useState<Tab>('constructor');const prefix='practice-'+role;return <div className="practice-content" style={layout} data-practice-tab={tab}><PracticeTabs prefix={prefix} tab={tab} goto={setTab}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id} className="practice-tab-panel">{t.id==='skills'&&<PracticeTrainers accountScope={accountScope}/>}<Empty>Материалы для этого раздела пока не загружены.</Empty></RouteTabPanel>)}</div>}
-type PackageImport=(file:File,plan:string|null,signal:AbortSignal)=>Promise<unknown>;
+type PackageImport=(file:File,plan:string|null,signal:AbortSignal,kind?:'import'|'metadata')=>Promise<unknown>;
+type AuditExport=(signal:AbortSignal)=>Promise<Blob>;
 type ImportSummary={tasks:number;variants:number;skills:number;assets:number;assetBytes:number;quarantined:number;manual:number;withoutSolutions:number;alreadyCommitted:boolean};
 type ImportAssetBudget={existingBytes:number;newUniqueBytes:number;projectedBytes:number;remainingBytes:number;fits:boolean};
 type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number};
@@ -200,8 +202,8 @@ function readPlan(x:unknown):ImportPlan{
  return {...digests,plan:v.plan,expiresAt:v.expiresAt,assetsWritable:v.assetsWritable,assetBudget:budget,
    budgetAllowsApply:v.budgetAllowsApply,exactRetry:v.exactRetry,maxTotalPracticeAssetBytes:cap};
 }
-function PracticeImportPanel({send,onImported}:{send:PackageImport;onImported:()=>void}){
- const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|null>(null);
+function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImported:()=>void;audit?:AuditExport}){
+ const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|'audit'|null>(null);
  const active=useRef<AbortController|null>(null);
  useEffect(()=>()=>{active.current?.abort();},[]);
  async function run(apply:boolean){
@@ -217,8 +219,15 @@ function PracticeImportPanel({send,onImported}:{send:PackageImport;onImported:()
   }catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Операция не подтверждена.');}
   finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
  }
+ async function runAudit(){
+  if(!audit||active.current)return;const abort=new AbortController();active.current=abort;setBusy('audit');setMessage('');
+  try{const blob=await audit(abort.signal);if(abort.signal.aborted)return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='tas-bank-provenance-audit.jsonl';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);setMessage('Аудит источников скачан. Банк не изменён.');}
+  catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Аудит не подтверждён.');}
+  finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
+ }
  return <Panel style={{gap:10}}><details><summary style={{cursor:'pointer',fontWeight:600}}>Импорт материалов</summary>
   <div style={{...layout,marginTop:12}}><p style={quiet}>Подготовленный ZIP, до 8 МБ. Сначала проверка, затем сохранение в банк задач. Доступно только владельцу.</p>
+   {audit&&<Btn type="button" disabled={busy!==null} onClick={()=>void runAudit()}>{busy==='audit'?'Готовим аудит…':'Скачать аудит источников'}</Btn>}
    <label style={{...layout,gap:6}}>ZIP с подготовленным пакетом<input type="file" accept=".zip,application/zip" disabled={busy!==null}
     onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setPlan(null);if(!selected||!selected.size||selected.size>8*1024*1024){setFile(null);setMessage(selected?'Файл должен быть не больше 8 МБ.':'');return;}setFile(selected);setMessage('');}} style={field}/></label>
    <div style={row}><Btn type="button" disabled={!file||busy!==null} onClick={()=>void run(false)}>{busy==='plan'?'Проверяем…':'Проверить пакет'}</Btn>
@@ -266,8 +275,8 @@ function PracticeEntry({api,catalog,role,accountScope,context,contextScope}:{api
  {pending!==null&&<Panel aria-label="Смена экзамена"><p>Текущий подбор или тренировка будут закрыты при смене экзамена.</p><div style={row}><Btn onClick={()=>setPending(null)}>Остаться</Btn><Btn primary onClick={()=>commit(pending)}>Сменить экзамен</Btn></div></Panel>}
  {track?<Ready memoryKey={choiceKey?choiceKey+'|'+trackKey(track):''} accountScope={accountScope} key={trackKey(track)} api={api} catalog={catalog} track={track} role={role} context={inherited&&sameTrack(track,inherited)?context:undefined} onDirty={setDirty}/>:catalog.tracks.length?<Panel aria-label="Выбор экзамена" data-practice-entry style={{maxWidth:720}}><p style={quiet}>Выберите экзамен, чтобы открыть его задания.</p><div style={row}>{catalog.tracks.map(t=><Btn key={trackKey(t)} onClick={()=>choose(trackKey(t))}>{title(t)}</Btn>)}</div></Panel>:<EmptyPractice role={role} accountScope={accountScope}/>}</>
 }
-export function PracticeRoute({role,transport,importPackage,accountScope,context,contextScope}:{accountScope?:string;contextScope?:string;context?:PracticeContext|null;role:PracticeRole;transport:PracticeTransport;importPackage?:PackageImport}){
+export function PracticeRoute({role,transport,importPackage,auditExport,accountScope,context,contextScope}:{auditExport?:AuditExport;accountScope?:string;contextScope?:string;context?:PracticeContext|null;role:PracticeRole;transport:PracticeTransport;importPackage?:PackageImport}){
  const latest=useRef(transport);latest.current=transport;const api=useMemo(()=>createPracticeApi({request:(p,o)=>latest.current.request(p,o),readAsset:(a,s)=>latest.current.readAsset(a,s)}),[]);
  const [catalogVersion,setCatalogVersion]=useState(0),state=useRead('catalog:'+catalogVersion,s=>api.catalog(s));
- return <section aria-label="Практика" data-practice-role={role} className="practice-route" style={{...layout,color:'var(--tas-ink)',fontFamily:'var(--tas-font)'}}>{role==='teacher'&&importPackage&&<PracticeImportPanel send={importPackage} onImported={()=>setCatalogVersion(v=>v+1)}/>}<ReadView state={state} variant="list">{catalog=><PracticeEntry key={JSON.stringify([role,contextScope??accountScope??'',practiceContextScope(context)])} api={api} catalog={catalog} role={role} accountScope={accountScope} contextScope={contextScope} context={context}/>}</ReadView></section>
+ return <section aria-label="Практика" data-practice-role={role} className="practice-route" style={{...layout,color:'var(--tas-ink)',fontFamily:'var(--tas-font)'}}>{role==='teacher'&&importPackage&&<><PracticeImportPanel send={importPackage} audit={auditExport} onImported={()=>setCatalogVersion(v=>v+1)}/><PracticeBankMetadataPanel send={importPackage} onImported={()=>setCatalogVersion(v=>v+1)}/></>}<ReadView state={state} variant="list">{catalog=><PracticeEntry key={JSON.stringify([role,contextScope??accountScope??'',practiceContextScope(context)])} api={api} catalog={catalog} role={role} accountScope={accountScope} contextScope={contextScope} context={context}/>}</ReadView></section>
 }

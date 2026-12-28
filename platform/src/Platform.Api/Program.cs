@@ -33,6 +33,30 @@ if (args.Length > 0 && args[0] is TestingHosting.Platform.Practice.PracticeImpor
     return;
 }
 
+// Explicit metadata-only bank recovery; no HTTP route or startup mutation.
+if (args.Length > 0 && args[0] is TestingHosting.Platform.Practice.PracticeBankMetadataBackfill.PlanCommand or
+    TestingHosting.Platform.Practice.PracticeBankMetadataBackfill.ApplyCommand)
+{
+    try { await TestingHosting.Platform.Practice.PracticeBankMetadataBackfill.RunOperatorAsync(args); }
+    catch (TestingHosting.Platform.Practice.PracticeImportRejected error)
+    { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }
+    catch (Exception)
+    { Console.Error.WriteLine("PRACTICE_BANK_METADATA_FAILED"); Environment.ExitCode = 1; }
+    return;
+}
+
+
+// Explicit primary read-only bank audit. Never starts the HTTP application.
+if (args.Contains(TestingHosting.Platform.Practice.PracticeBankAudit.Command, StringComparer.Ordinal))
+{
+    try { await TestingHosting.Platform.Practice.PracticeBankAudit.RunOperatorAsync(args); }
+    catch (TestingHosting.Platform.Practice.PracticeBankAuditRejected error)
+    { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }
+    catch (Exception)
+    { Console.Error.WriteLine("PRACTICE_AUDIT_FAILED"); Environment.ExitCode = 1; }
+    return;
+}
+
 // Exact stand operator only. The existing generic read-only command stays unchanged.
 if (args.Contains(OwnTeacherIds.StageCommand, StringComparer.Ordinal))
 {

@@ -94,6 +94,7 @@ internal static class PracticeEndpoints
             options.AddConcurrencyLimiter(Reads,o=> {o.PermitLimit=16;o.QueueLimit=0;});
             options.AddConcurrencyLimiter(Writes,o=> {o.PermitLimit=8;o.QueueLimit=0;});
             options.AddConcurrencyLimiter(Assets,o=> {o.PermitLimit=4;o.QueueLimit=0;});
+            options.AddConcurrencyLimiter("practice-bank-audit",o=>{o.PermitLimit=1;o.QueueLimit=0;});
         });
         builder.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
         builder.Services.AddSingleton<PracticeImportPlanSigner>();
@@ -124,6 +125,7 @@ internal static class PracticeEndpoints
             group.MapGet("/skills/{id:guid}/assets/{assetId}",SkillAsset).RequireRateLimiting(Assets);
         }
         PracticeOwnerImportEndpoints.Map(app);
+        PracticeOwnerBankMetadataEndpoints.Map(app);
     }
 
     private static bool ValidPage(int? offset,int? limit) => (offset??0) is >=0 and <=MaxOffset && (limit??30) is >=1 and <=PageLimit;
@@ -430,6 +432,21 @@ internal static class PracticeEndpoints
         var row=await ReadAnswer(db,a,id,revision,ct);
         return row is null?Results.NotFound():Results.Ok(new{answer=Json(row.AnswerJson),solutions=Json(row.SolutionsJson)});
     }
+    // Retain the exact scalar contract. Only a complete signed ASCII decimal
+    // with one comma has an equivalent decimal-point spelling; no arithmetic,
+    // thousands grouping, rounding, trailing-zero or sign normalization.
+    internal static string NormalizeScalarAnswer(string text,bool foldDecimalSeparator)
+    {
+        var canonical=text.Trim().Replace('−','-').Normalize(NormalizationForm.FormC);
+        if(!foldDecimalSeparator)return canonical;
+        var separator=canonical.IndexOf(',');
+        var first=canonical.Length>0&&canonical[0] is ('+' or '-')?1:0;
+        if(separator<=first||separator==canonical.Length-1)return canonical;
+        for(var i=first;i<canonical.Length;i++)
+            if(i!=separator&&canonical[i] is (< '0' or > '9'))return canonical;
+        return canonical.Replace(',','.');
+    }
+
     private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
@@ -476,12 +493,11 @@ internal static class PracticeEndpoints
         if(kind is not ("exact" or "choice")||!answer.TryGetProperty("accepted",out var accepted)||accepted.ValueKind!=JsonValueKind.Array)
             return Results.Json(new{code="answer_unavailable"},statusCode:503);
         // Deliberately conservative; do not score arbitrary algebra by guessing equivalence.
-        static string Normal(string text)=>text.Trim().Replace('−','-').Normalize(NormalizationForm.FormC);
         // Russian EGE forms do not score letter case. Retain the existing exact
         // spelling, internal spacing, punctuation and Unicode canonical form.
         var comparison=kind=="exact"&&row.Exam=="ЕГЭ"&&row.Subject=="Русский язык"?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal;
         return Results.Ok(new {correct=accepted.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&
-            string.Equals(Normal(v.GetString()!),Normal(submitted),comparison)),kind});
+            string.Equals(NormalizeScalarAnswer(v.GetString()!,kind=="exact"),NormalizeScalarAnswer(submitted,kind=="exact"),comparison)),kind});
     }
 
     private static async Task<IResult> TaskAsset(Guid id,string assetId,int? revision,ClaimsPrincipal p,PlatformDbContext db,
