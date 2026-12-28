@@ -416,10 +416,10 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
     </fieldset>}
     {step>=2&&<fieldset className="tdz-compose-content" hidden={step!==2} disabled={disabled||step!==2}>
       <legend className="tdz-sr-only">Содержание</legend>
-      <div className="tdz-compose-content-head"><label><span>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:'',rubricVersion:null})}>
+      <div className="tdz-compose-content-head"><label><span className={draft.mode==='bank'?'tdz-sr-only':undefined}>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:'',rubricVersion:null})}>
         {controller.bankTransport&&<option value="bank">Из банка задач</option>}<option value="new">Новое задание</option><option value="template">Из шаблона</option>{!scoped&&!controller.restricted&&<option value="external">Из внешнего каталога</option>}
       </TasSelect></label>
-      {draft.mode==='bank'&&controller.bankTransport&&<label><span>Название задания</span><input required maxLength={200} placeholder="Например, повторение № 6–8" value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>}</div>
+      {draft.mode==='bank'&&controller.bankTransport&&<label><span className="tdz-sr-only">Название задания</span><input required maxLength={200} placeholder="Название задания" value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>}</div>
       {draft.mode==='bank'&&controller.bankTransport?<>
         <NativeBankBuilder onPendingChange={setBankPending} transport={controller.bankTransport} items={draft.bankItems??[]} onChange={(bankItems,bankPoints)=>change({bankItems,...(bankPoints?{bankPoints}:{})})} points={draft.bankPoints??{}} onPoints={bankPoints=>change({bankPoints})} programName={data.programs.find(p=>p.id===recipient?.programId)?.displayName}/>
       </>:draft.mode==='new'?<>
