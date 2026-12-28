@@ -95,39 +95,47 @@ export async function auditPracticeUx(page,role,output){
 
 
 export async function assertHomeworkDensity(page,compose,builder,output){
- const original=page.viewportSize(),body=compose.locator('.tas-dz-drawer-body'),condition=builder.locator('[data-tas-bank-task] .tdz-native-statement').first(),footer=compose.locator('.tdz-wizard-actions'),measurements=[];
- await condition.waitFor();
- for(const width of [1440,2048,390,320]){
-  await page.setViewportSize({width,height:width>=1440?1000:844});
-  await body.evaluate(el=>{el.scrollTop=0;});
-  await settle(page);
-  const a=await body.boundingBox(),b=await condition.boundingBox(),f=await footer.boundingBox();
-  assert.ok(a&&b&&f);
-  const filter=builder.locator('.tdz-native-filter-disclosure summary');
-  const box=await filter.boundingBox();assert.ok(box);
+ const original=page.viewportSize(),body=compose.locator('.tas-dz-drawer-body'),row=builder.locator('[data-tas-bank-task]').first(),footer=compose.locator('.tdz-wizard-actions'),measurements=[];
+ await row.waitFor();
+ for(const viewport of [{width:1440,height:900},{width:1280,height:720},{width:2048,height:1152},{width:768,height:844},{width:390,height:844},{width:320,height:700}]){
+  const {width,height}=viewport;await page.setViewportSize(viewport);await builder.locator('.tdz-native-result-list').evaluate(el=>{el.scrollTop=0;});await settle(page);
+  const a=await compose.boundingBox(),b=await row.boundingBox(),f=await footer.boundingBox(),list=await builder.locator('.tdz-native-result-list').boundingBox(),nav=await builder.locator('.tdz-native-results nav').boundingBox();
+  assert.ok(a&&b&&f&&list&&nav);
+  assert.ok(Math.abs((a.x+a.width/2)-width/2)<=2,'compose centered at '+width+' '+JSON.stringify(a));
+  const filter=builder.locator('.tdz-native-filter-disclosure summary');const box=await filter.boundingBox();assert.ok(box);
   const controls=await builder.locator('.tdz-native-filters').evaluate(el=>[...el.querySelectorAll('button.tas-select-trigger,input:not([type=hidden]),summary')].filter(n=>n.getClientRects().length&&n.getBoundingClientRect().width>0).map(n=>({label:n.getAttribute('aria-label')||n.textContent,height:n.getBoundingClientRect().height})));
-  assert.ok(controls.length>=4);
-  assert.ok(controls.every(c=>c.height>=43.5),'native builder toolbar touch targets '+JSON.stringify(controls));
+  assert.ok(controls.length>=4);assert.ok(controls.every(c=>c.height>=43.5),'native builder toolbar touch targets '+JSON.stringify(controls));
+  const shown=await compose.locator('.tdz-compose-content-head .tas-select-trigger,.tdz-compose-content-head input,.tdz-native-filters .tas-select-trigger,.tdz-native-filters input,.tdz-native-filter-disclosure summary').evaluateAll(nodes=>nodes.filter(n=>!n.closest('details:not([open])')||n.matches('summary')).map(n=>{const b=n.getBoundingClientRect(),hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return {name:n.getAttribute('aria-label')||n.textContent||n.getAttribute('placeholder'),width:b.width,height:b.height,visible:b.width>=44&&b.height>=43.5&&(n===hit||n.contains(hit)||Boolean(hit&&n.closest('.tas-select')===hit.closest('.tas-select')&&n.closest('.tas-select')))};}));
+  assert.ok(shown.length>=6&&shown.every(c=>c.visible),'source and toolbar controls must be physically visible at '+width+' '+JSON.stringify(shown));
   assert.ok(box.height<=50,'filter trigger wrapped into a tall row at '+width);
-  if(width>=1440)assert.ok(b.y-a.y<=350,'first task condition is '+(b.y-a.y)+'px after drawer body, budget 350');
-  if(width===390)assert.ok(b.y<=570,'mobile first condition begins at '+b.y+'px, budget 570');
-  assert.ok(f.y+f.height<=page.viewportSize().height+1,'sticky footer remains inside viewport');
+  if(output)await page.screenshot({path:join(output,'teacher-builder-'+width+'-density.png'),animations:'disabled'});
+  assert.ok(b.height<=(width<=640?175:135),'compact summary row at '+width+': '+b.height);
+  assert.ok(b.y+b.height<=list.y+list.height+1,'first full bank row fits above pagination at '+width+' '+JSON.stringify({row:b,list,nav,footer:f}));
+  assert.ok(nav.y+nav.height<=f.y+1,'pagination permanently above footer');
+  assert.ok(f.y+f.height<=height+1,'footer inside viewport');
+  assert.ok(await body.evaluate(el=>el.scrollHeight<=el.clientHeight+1),'whole compose body must not endlessly scroll at '+width);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'homework outer document overflow');
+  assert.equal(await builder.locator('[data-tas-bank-task] .tdz-native-statement,[data-tas-bank-task] img').count(),0,'heavy conditions lazy-mounted only in preview');
   if(width===390){
    await page.screenshot({path:join(output,'teacher-builder-390-density.png'),animations:'disabled'});
-   await compose.getByRole('button',{name:/^Выбрано:/}).click();
-   await settle(page);
+   await compose.getByRole('button',{name:/^Выбрано:/}).click();await settle(page);
    const pin=await builder.locator('[data-tas-selected-pins] h3').boundingBox(),after=await footer.boundingBox();
-   assert.ok(pin&&after&&pin.y>=a.y-2&&pin.y+pin.height<=after.y+2,'basket jump exposes heading above sticky footer');
+   assert.ok(pin&&after&&pin.y>=a.y-2&&pin.y+pin.height<=after.y+2,'basket pane active above fixed footer');
+   assert.equal(await row.isVisible(),false,'mobile bank hidden, not appended below list');
    await page.screenshot({path:join(output,'teacher-builder-390-basket-jump.png'),animations:'disabled'});
-   await body.evaluate(el=>{el.scrollTop=0;});
+   await compose.getByRole('button',{name:'К заданиям',exact:true}).click();await row.waitFor();
   }
-  measurements.push({width,firstAbsolute:b.y,firstAfterBody:b.y-a.y,footer:f,filterHeight:box.height,controls});
+  measurements.push({width,height,dialog:a,row:b,footer:f,pagination:nav,list,filterHeight:box.height,controls});
   await page.screenshot({path:join(output,'teacher-builder-'+width+'-density.png'),animations:'disabled'});
  }
- if(original)await page.setViewportSize(original);
- await body.evaluate(el=>{el.scrollTop=0;});
+ if(original)await page.setViewportSize(original);await settle(page);
+ const view=row.getByRole('button',{name:/^Условие задачи №/});await view.click();
+ const preview=builder.locator('[data-tas-bank-task-preview]');await preview.waitFor();
+ assert.ok(await preview.locator('.tdz-native-statement').isVisible(),'full condition remains accessible on demand');
+ assert.ok(await preview.evaluate(el=>el.contains(document.activeElement)),'preview receives focus');
+ await page.screenshot({path:join(output,'teacher-builder-full-condition.png'),animations:'disabled'});
+ await preview.getByRole('button',{name:'Закрыть просмотр'}).click();await row.waitFor();
+ assert.ok(await view.evaluate(el=>el===document.activeElement),'closing preview returns focus to original row');
  await writeFile(join(output,'teacher-builder-density.json'),JSON.stringify(measurements,null,2));
- console.log('PASS homework native builder density, compact filter, sticky footer & mobile basket jump',JSON.stringify(measurements.map(x=>({width:x.width,firstAfterBody:x.firstAfterBody,firstAbsolute:x.firstAbsolute,filterHeight:x.filterHeight}))));
+ console.log('PASS homework native builder centered, bounded rows/list/pagination/footer, mobile basket pane, full condition/focus',JSON.stringify(measurements.map(x=>({width:x.width,height:x.height,dialog:x.dialog,row:x.row,filterHeight:x.filterHeight}))));
 }
-

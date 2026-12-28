@@ -201,7 +201,7 @@ async function assertSelectionSurface(page){
    surface=surface.parentElement;
   }
   const probe=document.createElement('span');probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';el.append(probe);
-  try{probe.style.backgroundColor='var(--tas-surface)';return {tag:el.tagName,kind,color,actual,images,withinPanel:!!surface&&!!boundary&&(surface===el||surface===boundary||boundary.contains(surface)),expected:getComputedStyle(probe).backgroundColor};}
+  try{probe.style.backgroundColor=boundary?.classList.contains('tdz-native-selection')?'var(--tas-surface-soft)':'var(--tas-surface)';return {tag:el.tagName,kind,color,actual,images,withinPanel:!!surface&&!!boundary&&(surface===el||surface===boundary||boundary.contains(surface)),expected:getComputedStyle(probe).backgroundColor};}
   finally{probe.remove();}
  }));
  assert.ok(samples.length>=2,'selection and results surfaces must be present');
@@ -263,6 +263,18 @@ try{
  await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
  await assertSelectionSurface(t.page);
  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+ // Actual paginated OGE bank with linked common conditions: the first screen
+ // never mounts eight massive repeated maps/statements, and the pager is reachable.
+ if(audits){
+  const first=builder.locator('[data-tas-bank-task]').first();await first.waitFor();
+  await t.page.setViewportSize({width:1280,height:720});
+  await t.page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const viewport=await compose.boundingBox(),action=await first.locator('.tdz-native-add').boundingBox(),pager=await builder.locator('.tdz-native-results nav').boundingBox();
+  assert.ok(viewport&&action&&pager&&action.y+action.height<=pager.y,'first OGE add/preview and pager visible at 1280×720');
+  assert.equal(await builder.locator('[data-tas-bank-task] img,[data-tas-bank-task] .tdz-native-statement').count(),0);
+  await t.page.screenshot({path:output+'/teacher-builder-oge-page-1280.png',animations:'disabled'});
+  await t.page.setViewportSize({width:1440,height:900});
+ }
  await chooseSelect(builder.getByLabel('Номер',{exact:true}),'6');
  await builder.locator('[data-tas-bank-task="'+p6.taskId+'"]').waitFor();
  const filters=builder.locator('.tdz-native-filter-disclosure');

@@ -1,7 +1,7 @@
 name: TAS Practice and Homework UX acceptance
 on:
   push:
-    branches: ['tas/practice-homework-ux-integrated-20261228']
+    branches: ['tas/practice-homework-ux-integrated-20261228', 'tas/compact-homework-constructor-20261228']
   workflow_dispatch:
 permissions:
   contents: read
