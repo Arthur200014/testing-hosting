@@ -43,6 +43,27 @@ schedule_date = r'''table.HasCheckConstraint("CK_ScheduleRules_DateBounds", "(\"
 if old.count(schedule_days) != 1:
     raise RuntimeError("The historic SA-04 schedule day mapping changed")
 old = old.replace(schedule_days, schedule_days + "\n                " + schedule_date, 1)
+# Native homework template version migration 20261228010000 deliberately
+# adds one nullable, immutable predecessor FK and forbids forks. The historic
+# model discovers the property, but must explicitly mirror only this reviewed
+# additive relation, index, and constraint.
+template_anchor = """modelBuilder.Entity<NativeHomeworkTask>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.WorkspaceId, x.Id, x.ProgramId });
+            entity.HasIndex(x => new { x.WorkspaceId, x.RequestId }).IsUnique();"""
+template_versions = r"""
+            entity.HasIndex(x => new { x.WorkspaceId, x.SupersedesTaskId, x.ProgramId }).IsUnique()
+                .HasFilter("\"SupersedesTaskId\" IS NOT NULL").HasDatabaseName("IX_NativeHomeworkTasks_Supersession");
+            entity.HasOne<NativeHomeworkTask>().WithMany()
+                .HasForeignKey(x => new { x.WorkspaceId, x.SupersedesTaskId, x.ProgramId })
+                .HasPrincipalKey(x => new { x.WorkspaceId, x.Id, x.ProgramId }).OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("FK_NativeHomeworkTasks_Supersedes");
+            entity.ToTable(t => t.HasCheckConstraint("CK_NativeHomeworkTasks_Supersedes",
+                "\"SupersedesTaskId\" IS NULL OR (\"SupersedesTaskId\" <> \"Id\" AND \"StructuredSpec\" IS NOT NULL)"));"""
+if old.count(template_anchor) != 1:
+    raise RuntimeError("The historic SA-04 homework template mapping changed")
+old = old.replace(template_anchor, template_anchor + template_versions, 1)
 test_dir = pathlib.Path("platform/tests/Platform.Api.IntegrationTests")
 (test_dir / "Sa04BaselineContext.generated.cs").write_text(old)
 (test_dir / "Sa04ModelParity.generated.cs").write_text("""using Microsoft.EntityFrameworkCore;
