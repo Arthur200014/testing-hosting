@@ -48,13 +48,17 @@ async function scenario(spec,width,delay,fail=false,reduce='no-preference'){
    // Sample actual frame visibility, not animation invocation. Keep tracking until
    // the ready content is painted, or the real error region has appeared.
    await page.evaluate(({target,ready,variant})=>{window.readFrames=[];window.readTracking=true;const opacity=n=>{let o=1;for(let p=n;p instanceof HTMLElement;p=p.parentElement){const s=getComputedStyle(p);if(s.visibility==='hidden'||s.display==='none')return 0;o*=Number(s.opacity);}return o;};const pick=(base,selector)=>{const n=base?.querySelector(selector);return n&&n.getBoundingClientRect().height>0?opacity(n):0;};function tick(){if(!window.readTracking)return;const base=document.querySelector(target),pending=pick(base,`.tas-read-placeholder[data-tas-read-variant=${variant}] .tas-read-shape`),done=pick(base,ready),error=pick(base,'[role=alert]');window.readFrames.push({pending,done,error});requestAnimationFrame(tick);}requestAnimationFrame(tick);},{target:spec.target,ready:spec.ready,variant:spec.variant});
-   await page.waitForTimeout(delay);unblock();
-   if(fail){const alert=target.getByRole('alert').first();await alert.waitFor();await alert.getByRole('button',{name:'Повторить'}).click();}
+   // Gate on actual browser frames as well as the chosen network-delay scenario.
+   // A slow CI compositor may produce fewer rAF callbacks per elapsed ms.
+   await page.waitForTimeout(delay);
+   await page.waitForFunction(()=>window.readFrames.filter(x=>x.pending>0).length>=4);unblock();
+   if(fail){const alert=target.getByRole('alert').first();await alert.waitFor();await page.waitForFunction(()=>window.readFrames.some(x=>x.error>0));await alert.getByRole('button',{name:'Повторить'}).click();}
   }
-  await ready.waitFor();await page.waitForTimeout(300);
+  await ready.waitFor();
+  if(delay)await page.waitForFunction(()=>window.readFrames.filter(x=>x.pending===0&&x.done>0).length>=2);
   const result=await page.evaluate(()=>{window.readTracking=false;return {same:window.readMain===document.querySelector('.tas-cab-main')&&window.readMenu===document.querySelector('.tas-cab-sidebar'),frames:window.readFrames||[],overflow:document.documentElement.scrollWidth>innerWidth+1};});
   assert(result.same,'shell was remounted');assert(!result.overflow);assert.equal(await placeholder.count(),0,'stale loading indicator after ready');
-  if(delay){assert(result.frames.length>3);const min=Math.min(...result.frames.map(x=>Math.max(x.pending,x.done,x.error)));assert(min>=.48,`blank/dim frame ${spec.route}/${width}: ${min}`);console.log('PASS',spec.role,spec.route,width,delay+'ms',reduce,fail?'retry':'ready','samples',result.frames.length,'min opacity',min.toFixed(2));}
+  if(delay){assert(result.frames.filter(x=>x.pending>0).length>=4,'held response must paint four pending frames');assert(result.frames.filter(x=>x.pending===0&&x.done>0).length>=2,'ready content must paint twice after placeholder');const min=Math.min(...result.frames.map(x=>Math.max(x.pending,x.done,x.error)));assert(min>=.48,`blank/dim frame ${spec.route}/${width}: ${min}`);console.log('PASS',spec.role,spec.route,width,delay+'ms',reduce,fail?'retry':'ready','samples',result.frames.length,'min opacity',min.toFixed(2));}
   else console.log('PASS',spec.role,spec.route,width,'immediate');
   if(out&&delay===1500)await page.screenshot({path:join(out,`${spec.role}-${spec.route}-${width}-ready.png`)});
  }finally{unblock();await ctx.close();}
