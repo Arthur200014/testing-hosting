@@ -116,7 +116,7 @@ function AppearanceFrame({children, className='', backgroundActive, mirrorPortal
     data-background-active={active?'true':'false'}
   >
     {a.background==='liquid'&&<LiquidBackdrop ready={accountBound} config={{themeId:a.themeId,enabled,active}}/>}
-    {accountBound&&a.background==='topography'&&<TopographyBackdrop enabled={enabled} active={active}/>}
+    {accountBound&&a.background==='topography'&&<TopographyBackdrop enabled={enabled} active={active} theme={a.themeId}/>}
     {children}
   </div>;
 }

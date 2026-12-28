@@ -45,12 +45,18 @@ try {
       const draw=WebGLRenderingContext.prototype.drawArrays;
       const rAF=window.requestAnimationFrame.bind(window), cancel=window.cancelAnimationFrame.bind(window);
       const watched=new Set();
-      window.coreTest={frames:0,maxPending:0,contexts:0,waveFrames:0,drawTimes:[]};
+      window.coreTest={frames:0,maxPending:0,contexts:0,waveFrames:0,drawTimes:[],terrainDraws:0,terrainTimes:[],terrainContexts:0};
+      const stroke=CanvasRenderingContext2D.prototype.stroke;
+      CanvasRenderingContext2D.prototype.stroke=function(...args){
+        if(this.canvas.hasAttribute('data-tas-topography-canvas')&&this.lineWidth===1.5){window.coreTest.terrainDraws++;window.coreTest.terrainTimes.push(performance.now());}
+        return stroke.apply(this,args);
+      };
       WebGLRenderingContext.prototype.drawArrays=function(...args){
         if(this.canvas.hasAttribute('data-tas-liquid')){window.coreTest.frames++;window.coreTest.drawTimes.push(performance.now());}
         return draw.apply(this,args);
       };
       HTMLCanvasElement.prototype.getContext=function(...args){
+        if(args[0]==='2d'&&this.hasAttribute('data-tas-topography-canvas'))window.coreTest.terrainContexts++;
         if(args[0]==='webgl'&&this.hasAttribute('data-tas-liquid')){
           window.coreTest.contexts++;
           if(fallback)return null;
@@ -221,59 +227,83 @@ try {
     await touch.waitForFunction(n=>window.coreTest.waveFrames>n,noWave);
     console.log('PASS synthetic (not GPU) scheduler: touch confirmed-tap-only, coarse cadence, single static lesson canvas.');
   }
-  // New/unconfigured accounts never allocate a WebGL context. Actual SVG
-  // isolines are theme-aware; motion is a bounded transform and is reversible.
+  // New/unconfigured accounts render the changing relief, not a translated
+  // static picture. Inspect actual Canvas2D pixels and bounded draw cadence.
   const shots=process.env.TAS_APPEARANCE_SCREENSHOTS;
   if(shots)await mkdir(shots,{recursive:true});
+  const terrainStats=async(canvas)=>canvas.evaluate(c=>{
+    const ctx=c.getContext('2d'),{width,height}=c,rgba=ctx.getImageData(0,0,width,height).data;
+    let hash=2166136261,ink=0,sample=null;for(let i=0;i<rgba.length;i+=4){
+      const a=rgba[i+3];if(a>10)ink++;if(a>80&&!sample)sample=[rgba[i],rgba[i+1],rgba[i+2]];
+      if(i%32===0)hash=Math.imul(hash^(rgba[i]+(rgba[i+1]<<8)+(rgba[i+2]<<16)+(a<<24)),16777619);
+    }return {hash,ink,sample,width,height};
+  });
+  const region=async(canvas,x,y,size)=>canvas.evaluate((c,{x,y,size})=>{
+    const dx=c.width/innerWidth,dy=c.height/innerHeight,w=Math.round(size*dx),h=Math.round(size*dy),rgba=c.getContext('2d').getImageData(Math.round(x*dx),Math.round(y*dy),w,h).data;
+    return Uint8Array.from({length:rgba.length/4},(_,i)=>rgba[i*4+3]);
+  },{x,y,size});
+  const diff=(a,b)=>{let n=0;for(let i=0;i<a.length;i++)if(Math.abs(a[i]-b[i])>30)n++;return n/a.length;};
   for(const [width,height] of [[320,600],[390,844],[768,820],[1440,900]]){
     const t=await pageAt(width,'no-preference',false,width<768,'topography');
     await t.setViewportSize({width,height});
-    const frame=t.locator('[data-tas-appearance]'),topo=t.locator('[data-tas-topography]');
+    const frame=t.locator('[data-tas-appearance]'),topo=t.locator('[data-tas-topography]'),canvas=topo.locator('canvas');
     const dialog=t.getByRole('dialog',{name:'Оформление'}),control=t.getByRole('button',{name:'Оформление'});
     assert.equal(await frame.getAttribute('data-background'),'topography');
-    assert.equal(await topo.getAttribute('data-running'),'true');
+    await t.waitForSelector('[data-tas-topography][data-engine=canvas2d][data-running=true]');
     assert.equal(await t.locator('[data-tas-liquid]').count(),0);
     assert.equal(await t.evaluate(()=>window.coreTest.contexts),0);
-    assert.equal(await topo.locator('path').count(),18);
-    assert(await topo.locator('path').evaluateAll(nodes=>nodes.every(n=>n.getAttribute('d')?.length>30)));
-    assert.equal(await topo.locator('[data-index-contour=true]').count(),3);
-    const tone=await topo.locator('path').first().evaluate(n=>getComputedStyle(n).stroke);
-    assert.equal(await topo.locator('svg').evaluate(n=>getComputedStyle(n).animationName),'tas-topography-drift');
+    const initial=await terrainStats(canvas);assert(initial.ink>1000,'expected genuinely visible topographic contours');
+    assert(initial.width*initial.height<=1502000,'raster pixel budget exceeded');
+    const drawStart=await t.evaluate(()=>window.coreTest.terrainDraws);
+    await t.waitForTimeout(700);
+    const later=await terrainStats(canvas),draws=await t.evaluate(()=>window.coreTest.terrainDraws)-drawStart;
+    assert.notEqual(later.hash,initial.hash,'terrain must deform while the pointer remains still');
+    assert(draws>=6&&draws<=28,'bounded live draw count '+draws);
     if(width===1440){
-      await t.mouse.move(900,600);
-      await t.waitForFunction(()=>parseFloat(document.querySelector('[data-tas-topography]').style.getPropertyValue('--topo-x'))>0);
+      // A real local peak changes contours near the pointer, not a whole-layer translation.
+      const nearBefore=await region(canvas,820,520,160),farBefore=await region(canvas,90,90,160);
+      await frame.evaluate(n=>{window.pointerEvidence=[];n.addEventListener('pointermove',e=>window.pointerEvidence.push([e.pointerType,matchMedia('(hover:hover) and (pointer:fine)').matches,e.clientX,e.clientY]));});
+      await t.mouse.move(900,600);await t.waitForTimeout(450);
+      const nearAfter=await region(canvas,820,520,160),farAfter=await region(canvas,90,90,160);
+      const nearChange=diff(nearBefore,nearAfter),farChange=diff(farBefore,farAfter);
+      console.log(`pointer change: near ${nearChange.toFixed(3)}, far ${farChange.toFixed(3)}`,await t.evaluate(()=>window.pointerEvidence));assert(nearChange>farChange+.01,`local terrain response ${nearChange} vs ambient ${farChange}`);
       await frame.evaluate(n=>n.dispatchEvent(new PointerEvent('pointerleave')));
-      await t.waitForFunction(()=>parseFloat(document.querySelector('[data-tas-topography]').style.getPropertyValue('--topo-x'))===0);
     }
     if(shots)await t.screenshot({path:join(shots,`topography-${width}-mirror.png`)});
     await control.click();
     const themes=dialog.getByRole('combobox',{name:'Цветовая тема'});
+    const motion=dialog.getByRole('combobox',{name:'Движение',exact:true});
+    await chooseSelect(motion,'paused');
+    await t.waitForSelector('[data-tas-topography][data-running=false]');
+    const stopped=await terrainStats(canvas),stoppedDraws=await t.evaluate(()=>window.coreTest.terrainDraws);
+    await t.waitForTimeout(220);
+    assert.equal((await terrainStats(canvas)).hash,stopped.hash,'paused terrain must keep the same pixels');
+    assert.equal(await t.evaluate(()=>window.coreTest.terrainDraws),stoppedDraws,'pause kept painting');
     if(width===1440){
       for(const id of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
-        await chooseSelect(themes,id);
-        assert.equal(await frame.getAttribute('data-theme-id'),id);
-        assert(await topo.locator('path').first().evaluate(n=>getComputedStyle(n).stroke!=='none'));
+        await chooseSelect(themes,id);assert.equal(await frame.getAttribute('data-theme-id'),id);
+        assert((await terrainStats(canvas)).ink>1000,'theme removed contours');
       }
     }
     await chooseSelect(themes,'pearl');
-    assert.notEqual(await topo.locator('path').first().evaluate(n=>getComputedStyle(n).stroke),tone);
+    assert.notDeepEqual((await terrainStats(canvas)).sample,stopped.sample,'paused theme should repaint the contour color');
     if(shots){await t.locator('.tas-select-popup').waitFor({state:'detached'});await t.screenshot({path:join(shots,`topography-${width}-settings.png`)});}
     const background=dialog.getByRole('combobox',{name:'Фон',exact:true});
     assert.deepEqual(await selectOptions(background),['topography','liquid','plain']);
     await chooseSelect(background,'plain');assert.equal(await topo.count(),0);assert.equal(await t.locator('[data-tas-liquid]').count(),0);
     await chooseSelect(background,'topography');
-    await chooseSelect(dialog.getByRole('combobox',{name:'Движение',exact:true}),'paused');
     assert.equal(await topo.getAttribute('data-running'),'false');
-    await chooseSelect(dialog.getByRole('combobox',{name:'Движение',exact:true}),'on');
+    await chooseSelect(motion,'on');
     assert.equal(await frame.getAttribute('data-background'),'topography');
     assert.equal(await topo.getAttribute('data-running'),'true');
     await dialog.getByRole('button',{name:'Готово'}).click();
     if(shots)await t.screenshot({path:join(shots,`topography-${width}-pearl.png`)});
     await t.emulateMedia({reducedMotion:'reduce'});await t.waitForSelector('[data-tas-topography][data-running=false]');
-    assert.equal(await topo.locator('svg').evaluate(n=>getComputedStyle(n).animationName),'none');
+    const reduced=await t.evaluate(()=>window.coreTest.terrainDraws);await t.waitForTimeout(180);assert.equal(await t.evaluate(()=>window.coreTest.terrainDraws),reduced);
     await t.emulateMedia({reducedMotion:'no-preference'});await t.waitForSelector('[data-tas-topography][data-running=true]');
     await t.evaluate(()=>{Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
     await t.waitForSelector('[data-tas-topography][data-running=false]');
+    const hidden=await t.evaluate(()=>window.coreTest.terrainDraws);await t.waitForTimeout(180);assert.equal(await t.evaluate(()=>window.coreTest.terrainDraws),hidden);
     await t.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
     await t.waitForSelector('[data-tas-topography][data-running=true]');
     await t.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));await topo.waitFor({state:'hidden'});
@@ -285,13 +315,16 @@ try {
     await topo.waitFor({state:'visible'});
     await t.getByRole('button',{name:'Доска / кабинет'}).click();await topo.waitFor({state:'hidden'});
     await t.getByRole('button',{name:'Доска / кабинет'}).click();await topo.waitFor({state:'visible'});
-    await t.reload();await t.waitForSelector('[data-tas-topography][data-running=true]');
-    assert.equal(await frame.getAttribute('data-theme-id'),'pearl');
+    // Persist independent style + pause preference across reload; resume explicitly.
+    await control.click();await chooseSelect(motion,'paused');await dialog.getByRole('button',{name:'Готово'}).click();
+    await t.reload();await t.waitForSelector('[data-tas-topography][data-running=false][data-engine=canvas2d]');
+    assert.equal(await frame.getAttribute('data-theme-id'),'pearl');assert.equal(await frame.getAttribute('data-motion'),'paused');
     assert.equal(await t.evaluate(()=>document.documentElement.scrollWidth===innerWidth),true);
     assert.equal(await t.evaluate(()=>window.coreTest.contexts),0);
+    console.log(`PASS terrain ${width}×${height}, ${draws} actual 2D paints/700ms, ${initial.width}×${initial.height} raster, theme and pause persistence, visible contour pixel change.`);
     await t.close();
   }
-  console.log('PASS topography 320/390/768/1440: 18 SVG isolines, 12 palettes, real type controls, local persistence, no WebGL, pause/reduced/hidden/lesson, plain and back.');
+  console.log('PASS live topography 320/390/768/1440: real ambient/deformed contours and local pointer peak, 12 palettes, real controls, persistence, no WebGL, pause/reduced/hidden/lesson, plain and back.');
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
   console.log(syntheticGl?'PASS synthetic (not GPU) React appearance: 12 palettes, 12 font pairs; one persistent canvas / max one RAF; scope, stale/failed storage, draft, focus, reduced motion, paused/hidden/board/print and static fallback.':'PASS React appearance: 12 palettes, 12 font pairs; one persistent canvas / max one RAF; scope, stale/failed storage, draft, focus, reduced motion, paused/hidden/board/print and static fallback.');
