@@ -24,14 +24,18 @@ export const practiceAttachmentKind=(name:string):true|'ods'=>safeAttachmentName
 export const practiceAssetAccept=(attachment?:true|'ods')=>attachment==='ods'?practiceOdsMime:attachment===true?'text/plain':'image/png,image/jpeg';
 /** Exact revision only; never consume a URL provided by external task content. */
 export function practiceAssetPath(asset:AssetRef){return asset.kind==='task'?'practice/tasks/'+id(asset.id)+'/assets/'+assetId(asset.assetId)+'?revision='+integer(asset.revision,1,Number.MAX_SAFE_INTEGER):'practice/skills/'+id(asset.id)+'/assets/'+assetId(asset.assetId);}
-// A narrow allow-list for the existing student session owner. Reject malformed or duplicate query keys.
-export function isPracticeRead(path:string){if(path.length>2500||path.includes('#')||path.includes('\\'))return false;const [p,q,...rest]=path.split('?');if(rest.length)return false;
- const params=new URLSearchParams(q);if(new Set(params.keys()).size!==[...params.keys()].length)return false;
+// A narrow allow-list for the existing student session owner. Repeated bankIds
+// are admitted only for these three filters; all other duplicate keys remain forbidden.
+export const bankIdLimit=50;
+export const validPracticeBankId=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=120&&!/[\u0000-\u001f\u007f-\u009f]/.test(v);
+export function isPracticeRead(path:string){if(path.length>8000||path.includes('#')||path.includes('\\'))return false;const [p,q,...rest]=path.split('?');if(rest.length)return false;
+ const params=new URLSearchParams(q),bankRoute=['practice/catalog','practice/tasks','practice/variants'].includes(p),banks=params.getAll('bankIds'),other=[...params.keys()].filter(k=>k!=='bankIds');
+ if(new Set(other).size!==other.length||banks.length&&(!bankRoute||banks.length+(params.get('bankId')?1:0)>bankIdLimit||banks.some(v=>!validPracticeBankId(v)))||bankRoute&&!!params.get('bankId')&&!validPracticeBankId(params.get('bankId'))||path.length>2500&&!banks.length)return false;
  const validKeys=(keys:string[])=>[...params].every(([k,v])=>keys.includes(k)&&v.length<=500);
  const revision=()=>params.size<=1&&validKeys(['revision'])&&(params.size===0||/^[1-9]\d{0,14}$/.test(params.get('revision')??''));
- if(p==='practice/catalog')return !q;
- if(p==='practice/tasks')return validKeys(['exam','subject','number','topic','subtopic','bankId','difficulty','search','offset','limit']);
- if(p==='practice/variants')return validKeys(['exam','subject','bankId','difficulty','search','offset','limit','collectionId']);
+ if(p==='practice/catalog')return validKeys(['bankId','bankIds']);
+ if(p==='practice/tasks')return validKeys(['exam','subject','number','topic','subtopic','bankId','bankIds','difficulty','search','offset','limit']);
+ if(p==='practice/variants')return validKeys(['exam','subject','bankId','bankIds','difficulty','search','offset','limit','collectionId']);
  if(p==='practice/skills')return validKeys(['exam','subject','category','search','offset','limit']);
  const m=p.match(/^practice\/(tasks|variants|skills)\/([a-f0-9-]{36})(\/solution)?$/i);
  return !!m&&validStudioMediaId(m[2])&&(m[1]==='tasks'?revision():!m[3]&&!q);

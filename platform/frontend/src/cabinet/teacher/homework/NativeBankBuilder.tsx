@@ -1,6 +1,7 @@
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {createPracticeApi,practiceVariantErrorMessage,type Task,type Catalog,type PracticeTransport,type PracticeApi,type Block,type Page,type Selection} from '../../shared/practice/practice-api';
 import {PracticeMath} from '../../shared/practice/math';
+import {BankChoices,useBankTopics} from '../../shared/practice/BankChoices';
 import {practiceTextBoundary} from '../../shared/practice/practice-text';
 import {TasSelect} from '../../shared/TasSelect';
 import {validateBankItems,bankUnits,editBankUnit,isLinkedBankTask} from './homework-data';
@@ -33,18 +34,18 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
  const summaryPrefix=useId();
  const [mode,setMode]=useState<'fast'|'advanced'>('fast'),[catalog,setCatalog]=useState<Catalog|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[reload,setReload]=useState(0);
  const [quick,setQuick]=useState<Selection[]>([]),[kit,setKit]=useState<Task[]|null>(null),[kitLoading,setKitLoading]=useState(false);
- const [exam,setExam]=useState(items[0]?.exam||''),[number,setNumber]=useState(0),[topic,setTopic]=useState(''),[subtopic,setSubtopic]=useState(''),[difficulty,setDifficulty]=useState(''),[bankId,setBankId]=useState(''),[query,setQuery]=useState(''),[count,setCount]=useState(1),[offset,setOffset]=useState(0),[page,setPage]=useState<Page<Task>|null>(null),[replace,setReplace]=useState<string|null>(null),[preview,setPreview]=useState<Task|null>(null);
+ const [exam,setExam]=useState(items[0]?.exam||''),[number,setNumber]=useState(0),[topic,setTopic]=useState(''),[subtopic,setSubtopic]=useState(''),[difficulty,setDifficulty]=useState(''),[bankIds,setBankIds]=useState<string[]>([]),[query,setQuery]=useState(''),[count,setCount]=useState(1),[offset,setOffset]=useState(0),[page,setPage]=useState<Page<Task>|null>(null),[replace,setReplace]=useState<string|null>(null),[preview,setPreview]=useState<Task|null>(null);
  const request=useRef<AbortController|null>(null),kitRequest=useRef<AbortController|null>(null),kitPanel=useRef<HTMLElement|null>(null),kitReturn=useRef<HTMLButtonElement|null>(null),variantPin=useRef<{fingerprint:string;id:string}|null>(null);
  useEffect(()=>()=>{request.current?.abort();kitRequest.current?.abort();},[]);
  useEffect(()=>{onPendingChange?.(loading||kitLoading);return()=>onPendingChange?.(false);},[loading,kitLoading,onPendingChange]);
  useEffect(()=>{const ac=new AbortController();setError('');void api.catalog(ac.signal).then(value=>{if(ac.signal.aborted)return;setCatalog(value);setExam(prev=>prev||value.tracks.find(t=>t.subject==='Математика'&&exams.includes(t.exam)&&t.exam===(programName?.toLocaleLowerCase('ru').includes('огэ')?'ОГЭ':programName?.toLocaleLowerCase('ru').includes('баз')?'ЕГЭ (базовый уровень)':programName?.toLocaleLowerCase('ru').includes('ященко')?'ЕГЭ (профильный уровень, сборник Ященко 2027)':'ЕГЭ (профильный уровень)'))?.exam||value.tracks.find(t=>t.subject==='Математика'&&exams.includes(t.exam))?.exam||'');}).catch(()=>{if(!ac.signal.aborted)setError('Не удалось загрузить банк задач.');});return()=>ac.abort()},[api,reload,programName]);
- const trackTopics=catalog?.topics.filter(t=>t.exam===exam&&t.subject==='Математика')??[];
+ const facets=useBankTopics(api,catalog,bankIds),trackTopics=catalog?.topics.filter(t=>t.exam===exam&&t.subject==='Математика')??[];
  const numbers=[...new Set(trackTopics.map(t=>t.number))].sort((a,b)=>a-b);
  const topics=[...new Set(trackTopics.filter(t=>t.number===number).map(t=>t.topic))];
  const subs=[...new Set(trackTopics.filter(t=>t.number===number&&t.topic===topic&&t.subtopic).map(t=>t.subtopic!))];
- const filters={exam,subject:'Математика',...(number?{number}:{}),...(topic?{topic}:{}),...(subtopic?{subtopic}:{}),...(difficulty?{difficulty}:{}),...(bankId?{bankId}:{}),...(query.trim()?{search:query.trim()}:{}),offset,limit:8};
- useEffect(()=>{if(mode!=='advanced'||!exam)return;const ac=new AbortController();setPage(null);setError('');const timer=setTimeout(()=>void api.tasks(filters,ac.signal).then(p=>{if(!ac.signal.aborted)setPage(p);}).catch(()=>{if(!ac.signal.aborted)setError('Не удалось загрузить задания.');}),200);return()=>{clearTimeout(timer);ac.abort();}},[api,mode,exam,number,topic,subtopic,difficulty,bankId,query,offset,reload]);
- useEffect(()=>{kitRequest.current?.abort();kitRequest.current=null;setKit(null);setPreview(null);setKitLoading(false);},[exam,number,topic,subtopic,difficulty,bankId,query,mode,reload]);
+ const filters={exam,subject:'Математика',...(number?{number}:{}),...(topic?{topic}:{}),...(subtopic?{subtopic}:{}),...(difficulty?{difficulty}:{}),...(bankIds.length?{bankIds}:{}),...(query.trim()?{search:query.trim()}:{}),offset,limit:8};
+ useEffect(()=>{if(mode!=='advanced'||!exam)return;const ac=new AbortController();setPage(null);setError('');const timer=setTimeout(()=>void api.tasks(filters,ac.signal).then(p=>{if(!ac.signal.aborted)setPage(p);}).catch(()=>{if(!ac.signal.aborted)setError('Не удалось загрузить задания.');}),200);return()=>{clearTimeout(timer);ac.abort();}},[api,mode,exam,number,topic,subtopic,difficulty,bankIds,query,offset,reload]);
+ useEffect(()=>{kitRequest.current?.abort();kitRequest.current=null;setKit(null);setPreview(null);setKitLoading(false);},[exam,number,topic,subtopic,difficulty,bankIds,query,mode,reload]);
  useEffect(()=>{if(kit||preview)kitPanel.current?.focus({preventScroll:true});},[kit,preview]);
  function closeKit(){setKit(null);setPreview(null);requestAnimationFrame(()=>{if(kitReturn.current&&!kitReturn.current.disabled)kitReturn.current.focus();else kitReturn.current?.closest<HTMLElement>('.tdz-native-result-list')?.focus();});}
  function previewTask(task:Task,button:HTMLButtonElement){kitReturn.current=button;setPreview(task);}
@@ -52,8 +53,8 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
  function askReplacement(unit:Task[]){onMobilePane('bank');selectReplacement(unit);}
  async function previewExact(anchor:Task,button:HTMLButtonElement){
   if(kitLoading)return;kitReturn.current=button;const ac=new AbortController();kitRequest.current?.abort();kitRequest.current=ac;setKitLoading(true);setKit(null);setPreview(null);setError('');
-  try{const family=await api.linkedFamily(anchor,bankId||undefined,ac.signal);if(!ac.signal.aborted)setKit(family);}
-  catch{if(!ac.signal.aborted)setError('Не удалось подтвердить именно этот комплект 1–5 в выбранном банке. Обновите список или выберите другой комплект.');}
+  try{const family=await api.linkedFamily(anchor,bankIds,ac.signal);if(!ac.signal.aborted)setKit(family);}
+  catch{if(!ac.signal.aborted)setError('Не удалось подтвердить именно этот комплект 1–5 в выбранных банках. Обновите список или выберите другой комплект.');}
   finally{if(!ac.signal.aborted)setKitLoading(false);}
  }
  function resetNumber(n:number){setNumber(n);setTopic('');setSubtopic('');setOffset(0);}
@@ -61,18 +62,18 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
  function currentSelections(n:number,whole=false):Selection[]{const theme={...(topic?{topic}:{}),...(subtopic?{subtopic}:{})};return whole||exam==='ОГЭ'&&n<=5?[1,2,3,4,5].map(number=>({number,count:1,...(number===1?theme:{})})): [{number:n,count,...theme}];}
  function queueNumber(){if(!number)return;const next=currentSelections(number);const combined=[...quick.filter(s=>!next.some(t=>t.number===s.number&&(exam==='ОГЭ'&&t.number<=5||t.topic===s.topic&&t.subtopic===s.subtopic))),...next];if(combined.reduce((n,s)=>n+s.count,0)>50){setError('Не более 50 задач.');return;}setQuick(combined);setError('');}
  async function generate(n:number,whole=false,queued=false){
-  if(loading||(!n&&!quick.length)||!exam)return;const ac=new AbortController();request.current?.abort();request.current=ac;setLoading(true);setError('');
+  if(loading||(!n&&!quick.length)||!exam||facets.pending)return;const ac=new AbortController();request.current?.abort();request.current=ac;setLoading(true);setError('');
   const selections=queued&&quick.length?quick:currentSelections(n,whole);
-  const input={title:'Подбор домашнего задания',exam,subject:'Математика',selections,...(difficulty?{difficulty}:{}),...(bankId?{bankId}:{})};
+  const input={title:'Подбор домашнего задания',exam,subject:'Математика',selections,...(difficulty?{difficulty}:{}),...(bankIds.length?{bankIds}:{})};
   const fingerprint=JSON.stringify(input);const id=variantPin.current?.fingerprint===fingerprint?variantPin.current.id:crypto.randomUUID();variantPin.current={fingerprint,id};
   try{const variant=await api.createVariant({id,...input},ac.signal);const next:Task[]=[];for(const ref of variant.tasks)next.push(await api.task(ref,ac.signal));if(!ac.signal.aborted){if(add(next)&&queued)setQuick([]);variantPin.current=null;}}
   catch(e){if(!ac.signal.aborted)setError(practiceVariantErrorMessage(e));}finally{if(!ac.signal.aborted)setLoading(false);}
  }
  function remove(id:string){try{const edit=editBankUnit(items,points,id);onChange(edit.items,edit.points);setReplace(null);setError('');}catch(e){setError((e as Error).message);}}
  const units=bankUnits(items);
- const activeFilters=[topic,subtopic,difficulty,bankId].filter(Boolean).length;
+ const activeFilters=[topic,subtopic,difficulty,bankIds.length].filter(Boolean).length;
  const totalPoints=items.reduce((sum,t)=>sum+(points[t.id]??1),0);
- const resetFilters=()=>{setTopic('');setSubtopic('');setDifficulty('');setBankId('');setOffset(0);};
+ const resetFilters=()=>{setTopic('');setSubtopic('');setDifficulty('');setBankIds([]);setOffset(0);};
  function move(i:number,d:number){const next=[...units];if(i+d<0||i+d>=next.length)return;[next[i],next[i+d]]=[next[i+d],next[i]];onChange(next.flat());}
  function selectReplacement(unit:Task[]){setKit(null);setQuick([]);setReplace(unit[0].id);setExam(unit[0].exam);resetNumber(unit[0].number);setDifficulty(unit[0].difficulty||'');setTopic(unit[0].topic);setSubtopic(unit[0].subtopic||'');setMode('advanced');}
  return <section data-tas-native-bank-builder data-mode={mode} data-mobile-pane={mobilePane} className="tdz-native-builder" aria-label="Конструктор из банка задач">
@@ -83,7 +84,7 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
  {error&&<p role="alert" className="tdz-msg">{error} <button type="button" onClick={()=>setReload(x=>x+1)}>Обновить банк</button></p>}
  {!catalog?<p role="status">Загружаем банк задач…</p>:<div className="tdz-native-grid"><div className="tdz-native-bank" tabIndex={-1}>
  <div className="tdz-native-bank-controls"><div className="tdz-native-filters" data-mode={mode}>
- <label className={items.length?'tdz-native-exam tdz-native-exam--locked':'tdz-native-exam'}><span>Экзамен</span><TasSelect aria-label="Экзамен" value={exam} title={items.length?'Экзамен закреплён выбранными задачами':exam} aria-describedby={items.length?summaryPrefix+'-locked':undefined} disabled={loading||items.length>0} onChange={e=>{setExam(e.currentTarget.value);resetNumber(0);setQuick([]);}}>{catalog.tracks.filter(t=>t.subject==='Математика'&&exams.includes(t.exam)).map(t=><option key={t.exam} value={t.exam}>{examShort(t.exam)}</option>)}</TasSelect>{items.length>0&&<span className="tdz-sr-only" id={summaryPrefix+'-locked'}>Чтобы сменить экзамен, уберите выбранные задания.</span>}</label>
+ <label className={items.length?'tdz-native-exam tdz-native-exam--locked':'tdz-native-exam'}><span>Экзамен</span><TasSelect aria-label="Экзамен" value={exam} title={items.length?'Экзамен закреплён выбранными задачами':exam} aria-describedby={items.length?summaryPrefix+'-locked':undefined} disabled={loading||items.length>0} onChange={e=>{setExam(e.currentTarget.value);setBankIds([]);resetNumber(0);setQuick([]);}}>{catalog.tracks.filter(t=>t.subject==='Математика'&&exams.includes(t.exam)).map(t=><option key={t.exam} value={t.exam}>{examShort(t.exam)}</option>)}</TasSelect>{items.length>0&&<span className="tdz-sr-only" id={summaryPrefix+'-locked'}>Чтобы сменить экзамен, уберите выбранные задания.</span>}</label>
  <label className="tdz-native-number"><span>Номер</span><TasSelect value={number} onChange={e=>resetNumber(Number(e.currentTarget.value))}><option value={0}>Все номера</option>{numbers.filter(n=>exam!=='ОГЭ'||n===1||n>5).map(n=><option key={n} value={n}>{exam==='ОГЭ'&&n===1?'1–5 · общий блок':'№ '+n}</option>)}</TasSelect></label>
  {mode==='fast'&&!(exam==='ОГЭ'&&number<=5)&&<label className="tdz-native-count"><span>Количество</span><input type="number" min={1} max={20} value={count} onChange={e=>setCount(Math.max(1,Math.min(20,Number(e.currentTarget.value)||1)))}/></label>}
  {mode==='advanced'&&<label className="tdz-native-search"><span>Поиск</span><input type="search" placeholder="Поиск задачи" value={query} onChange={e=>{setQuery(e.currentTarget.value);setOffset(0)}}/></label>}
@@ -92,14 +93,16 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
   <div className="tdz-native-filter-body">
    {number>0&&<><label><span>{exam==='ОГЭ'&&number===1?'Тема комплекта 1–5':'Тема'}</span><TasSelect value={topic} onChange={e=>{setTopic(e.currentTarget.value);setSubtopic('');setOffset(0)}}><option value="">Все темы</option>{topics.map(t=><option key={t}>{t}</option>)}</TasSelect></label><label><span>Прототип</span><TasSelect value={subtopic} onChange={e=>{setSubtopic(e.currentTarget.value);setOffset(0)}}><option value="">Все прототипы</option>{subs.map(t=><option key={t}>{t}</option>)}</TasSelect></label></>}
    <label><span>Сложность</span><TasSelect value={difficulty} onChange={e=>{setDifficulty(e.currentTarget.value);setOffset(0)}}><option value="">Любая</option>{catalog.difficulties.map(d=><option key={d}>{d}</option>)}</TasSelect></label>
-   <label><span>Банк</span><TasSelect value={bankId} onChange={e=>{setBankId(e.currentTarget.value);setOffset(0)}}><option value="">Все банки</option>{catalog.banks.map(b=><option key={b.id} value={b.id}>{b.title}</option>)}</TasSelect></label>
+   <BankChoices banks={catalog.banks} bankIds={bankIds} onChange={ids=>{setBankIds(ids);setOffset(0)}} disabled={loading||kitLoading}/>
    {activeFilters>0&&<button type="button" className="tdz-native-reset" onClick={resetFilters}>Сбросить фильтры</button>}
   </div>
  </details>
  </div>
+ {mode==='fast'&&facets.pending&&<p role="status" className="tdz-dim">Уточняем количество задач…</p>}
+ {mode==='fast'&&bankIds.length>0&&number>0&&!facets.pending&&!facets.error&&<p className="tdz-dim">Доступно по выбранным банкам: {facets.topics.filter(t=>t.exam===exam&&t.subject==='Математика'&&t.number===number&&(!topic||t.topic===topic)&&(!subtopic||t.subtopic===subtopic)).reduce((n,t)=>n+t.count,0)}</p>}
  {exam==='ОГЭ'&&number===1&&<p className="tdz-dim">Комплект 1–5 добавляется целиком. Для другого комплекта измените тему.</p>}
  {mode==='fast'&&<div className="tdz-native-quick"><div className="tdz-native-actions"><button type="button" disabled={!number||loading} onClick={queueNumber} aria-label="Добавить номер в подбор">+ Номер в подбор</button>{quick.length>0&&<button type="button" className="tdz-native-link" disabled={loading} onClick={()=>setQuick([])}>Очистить подбор</button>}</div>{quick.length>0&&<div className="tdz-native-quick-list" aria-label="Подбор по номерам">{quick.map((s,i)=><span key={i}>№ {s.number} × {s.count}</span>)}</div>}</div>}</div>
- {mode==='fast'?<button type="button" className={items.length?'tdz-native-generate':'tdz-native-generate tdz-primary'} disabled={(!number&&!quick.length)||loading} onClick={()=>void generate(number,exam==='ОГЭ'&&number===1,mode==='fast'&&quick.length>0)}>{loading?'Подбираем…':exam==='ОГЭ'&&number===1&&!quick.length?'Подобрать комплект 1–5 по фильтрам':'Подобрать задачи'}</button>:
+ {mode==='fast'?<button type="button" className={items.length?'tdz-native-generate':'tdz-native-generate tdz-primary'} disabled={(!number&&!quick.length)||loading||facets.pending} onClick={()=>void generate(number,exam==='ОГЭ'&&number===1,mode==='fast'&&quick.length>0)}>{loading?'Подбираем…':exam==='ОГЭ'&&number===1&&!quick.length?'Подобрать комплект 1–5 по фильтрам':'Подобрать задачи'}</button>:
  <div className="tdz-native-results" data-preview={kit||preview?'true':'false'}>
  {kit||preview?<section ref={kitPanel} {...(kit?{'data-tas-linked-kit-preview':true}:{'data-tas-bank-task-preview':preview!.id})} className="tdz-native-preview" aria-label={kit?'Точный комплект 1–5':'Полное условие задачи'} tabIndex={-1}>
   <header className="tdz-native-preview-head"><h3>{kit?'Комплект 1–5 · '+kit[0].topic:'№ '+preview!.number+' · '+preview!.topic}</h3><button type="button" className="tdz-native-link" onClick={closeKit}>К списку</button></header>

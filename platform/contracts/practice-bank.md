@@ -103,8 +103,10 @@ not mathematical correctness; unresolved records remain quarantined.
 All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
 
 - `GET catalog`: tracks, banks, taxonomy, difficulties, variant collections,
-  skill categories. Counts refer to distinct current tasks.
-- `GET tasks`: exam, subject, number, topic, subtopic, bankId, difficulty,
+  skill categories. Counts refer to distinct current tasks. Optional repeated
+  `bankIds` query values (or legacy `bankId`) scope topic counts, difficulties
+  and imported variant collections; full track and bank choices stay visible.
+- `GET tasks`: exam, subject, number, topic, subtopic, bankId, bankIds, difficulty,
   search, offset, limit. `GET tasks/{id}?revision=` loads a pinned
   task revision. Ordinary task views expose no solutions or accepted answers.
 - `GET tasks/{id}/solution?revision=` explicitly reveals the solution/answer.
@@ -118,14 +120,24 @@ All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
 - `GET tasks/{id}/assets/{sha256}?revision=`, and
   `GET skills/{id}/assets/{sha256}`: private same-workspace image access by
   relational reference; authorization rechecked after storage read.
-- `GET variants`: exam, subject, bankId, collectionId, difficulty, search,
+- `GET variants`: exam, subject, bankId, bankIds, collectionId, difficulty, search,
   offset, limit; imported variants plus actor-owned variants only.
   `GET variants/{id}`: ordered revision pins.
   `POST variants`: client-supplied UUID id, title, exam, subject,
-  optional bankId/difficulty/minutes, selections [{number,topic?,subtopic?,count}].
+  optional bankId/bankIds (JSON string array)/difficulty/minutes, selections [{number,topic?,subtopic?,count}].
+  For all these endpoints repeated query values `bankIds=A&bankIds=B` or
+  the JSON list are OR'ed together with the legacy scalar; selected banks
+  remain AND'ed with existing taxonomy, track, difficulty, and search filters.
+  Omission means all; a legacy empty scalar also means all. No blank/control
+  values, at most 50 supplied IDs (120 characters each); trim, deduplicate and
+  sort ordinally. Unknown IDs never broaden the filter. Membership uses the
+  selected immutable revision. A generated multi-bank variant retains exact
+  ordered pins and a null scalar bankId; personal variants without scalar
+  provenance are searchable by their pinned tasks' bank memberships. Array
+  selection order and duplicate IDs do not change the normalized retry digest.
   An unqualified ОГЭ Mathematics selection of exactly one task per number 1–5
   is one practical block. All five pins come from one complete current stimulus
-  group scoped to one provider, after applying bank/difficulty filters in the workspace. A missing
+  group scoped to one provider, after applying bank/difficulty filters in the workspace. Each member must belong to at least one selected bank; other families cannot supply missing members. A missing
   eligible group returns `insufficient_stimulus_group` (409) before writing;
   other selections and custom partial practice retain their existing behaviour.
   Distinct tasks, exact quota or conflict, max 50 generated tasks, immutable
