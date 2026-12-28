@@ -38,9 +38,11 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromiu
 try{
  const page=await browser.newPage({viewport:{width:1366,height:850},reducedMotion:'reduce'});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
- await page.getByText('Таймер начнётся при открытии.',{exact:false}).waitFor();
+ await page.getByText('Таймер запустится после подтверждения.',{exact:false}).waitFor();
  await page.getByTestId('native-homework-open').click();
  await page.getByTestId('native-homework-workspace').waitFor();
+ await page.getByRole('button',{name:'Начать работу',exact:true}).waitFor();assert.equal(startRequests,0);
+ await page.getByRole('button',{name:'Начать работу',exact:true}).click();
  await page.getByTestId('native-homework-answer').fill('1,5');assert.equal(startRequests,1);
  await page.getByRole('heading',{name:'Задание 1 из 2 · №6'}).waitFor();
  const first=page.getByRole('button',{name:'Задание 1 из 2, номер 6, заполнено'}),second=page.getByRole('button',{name:'Задание 2 из 2, номер 6, не заполнено'});
@@ -87,9 +89,11 @@ try{
  await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();
  assert.equal(work.items[1].draft.answer,undefined);assert(work.items[1].draft.drawing.strokes.length);await page.getByText('Без ответа: 1. Можно отправить работу частично.').waitFor();
  await page.getByRole('button',{name:'‹ К заданиям'}).click();
- await page.getByText('Таймер запущен до',{exact:false}).waitFor();assert.equal(await page.getByText('Таймер начнётся при открытии.',{exact:false}).count(),0);
- work.attempt.expiresAt=new Date(Date.now()+6000).toISOString();
+ await page.getByText('Таймер запущен до',{exact:false}).waitFor();assert.equal(await page.getByText('Таймер запустится после подтверждения.',{exact:false}).count(),0);
+ work.attempt.expiresAt=new Date(Date.now()+12000).toISOString();
  await page.getByTestId('native-homework-open').click();
+ await page.locator('[data-item-id="second"][aria-current="step"]').waitFor();
+ await page.locator('[data-item-id="first"]').click();
  await page.getByTestId('native-homework-answer').waitFor();
  assert.equal(await page.getByTestId('native-homework-answer').inputValue(),'1,5');
  assert.equal(await page.locator('[data-studio-ink]').count(),2);assert.equal(JSON.stringify(work.items[0].draft.drawing.strokes),original);assert.equal(startRequests,1);

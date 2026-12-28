@@ -157,6 +157,11 @@ jobs:
       - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
+      - name: Materialize full verified cabinet assets for browser fixtures
+        run: |
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/context-prior-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          for file in "$RUNNER_TEMP/context-prior-dist"/*; do cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"; done
       - name: Context scope, finance safety and exact program selection
         working-directory: platform/frontend
         run: node --test context-teacher-tools.test.mjs src/cabinet/teacher/teacher-context.test.mjs src/cabinet/teacher/finance/finance-data.test.mjs

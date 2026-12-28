@@ -59,3 +59,11 @@ test('board core uses dedicated CI without unrelated backend suite', () => {
   assert.deepEqual([r.run_shared, r.run_backend, r.run_web, r.run_task], [false, false, false, false]);
   assert.equal(pick(['platform/src/Platform.Api/Program.cs', 'platform/board-prototype/access.mjs']).run_backend, true);
 });
+
+// The separately hosted SA04 relational parity script is a platform model
+// contract, not an EGA/OGA task. Preserve full backend coverage.
+test('SA04 model parity generator selects backend without task branch requirement', () => {
+  const r = pick(['tests/tas/sa04/generate-model-parity.py'], 'tas/context-approved-integrated-20261228');
+  assert.deepEqual([r.run_shared, r.run_backend, r.run_web, r.run_task], [false, true, false, false]);
+  assert.throws(() => pick(['tests/tas/sa04/generate-model-parity.py','OGA/20/probnic.html'], 'tas/context-approved-integrated-20261228'), /require branch/);
+});

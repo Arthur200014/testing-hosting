@@ -27,23 +27,40 @@ export async function auditHomeworkImpeccable(page,{label,artifactDir}) {
  assert.match(url.pathname,canonical,'Scan only authenticated cabinet screens');
  await page.bringToFront();
  await page.evaluate(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
+ // The real E2E keeps earlier teacher tabs alive, so a cabinet pathname
+ // can match several targets. Resolve the specific Playwright page via CDP;
+ // never fall back to a URL substring or another tab if this lookup fails.
+ const cdp=await page.context().newCDPSession(page);
+ let targetInfo;
+ try { ({targetInfo}=await cdp.send('Target.getTargetInfo')); }
+ finally { await cdp.detach(); }
+ assert.equal(targetInfo?.type,'page','Detector target must be a page');
+ assert.equal(targetInfo.url,url.href,'Detector target must be the current cabinet page');
+ assert.ok(typeof targetInfo.targetId==='string'&&targetInfo.targetId.length>0,'Missing detector page target ID');
  await mkdir(artifactDir,{recursive:true});
  const stem=join(artifactDir,safeLabel(label)+'-impeccable');
- let stdout='',exit=0;
+ let stdout='',stderr='',exit=0;
  try {
-  ({stdout}=await exec(cli,['detect','--cdp','9222','--target',url.pathname,'--json'],{
+  ({stdout,stderr}=await exec(cli,['detect','--cdp','9222','--target',targetInfo.targetId,'--json'],{
    timeout:90000,maxBuffer:16*1024*1024,encoding:'utf8'
   }));
  } catch(error) {
   // Exit 2 is the detector's findings result; distinguish from launcher or
   // CDP failures. Findings need contextual inspection, not automatic dismissal.
+  stdout=error.stdout??'';stderr=error.stderr??'';
   if(error.code!==2) {
-   await writeFile(stem+'-status.json',JSON.stringify({status:'execution-error',exit:error.code??null},null,2));
-   throw new Error('Impeccable detector did not complete: '+label+' (exit '+String(error.code??'unknown')+')');
+   // Preserve the actual detector error and partial output for CI diagnosis;
+   // these are from the disposable synthetic test browser only.
+   await writeFile(stem+'-stdout.txt',stdout);
+   await writeFile(stem+'-stderr.txt',stderr);
+   await writeFile(stem+'-status.json',JSON.stringify({status:'execution-error',exit:error.code??null,signal:error.signal??null,target:url.pathname,label},null,2));
+   const diagnostic=stderr.trim().split('\n')[0]?.slice(0,500);
+   throw new Error('Impeccable detector did not complete: '+label+' (exit '+String(error.code??'unknown')+')'+(diagnostic?': '+diagnostic:''));
   }
-  stdout=error.stdout??'';exit=2;
+  exit=2;
  }
  await writeFile(stem+'.json',stdout);
+ await writeFile(stem+'-stderr.txt',stderr);
  let parsed;
  try{parsed=JSON.parse(stdout);}catch{throw new Error('Impeccable returned no valid JSON: '+label);}
  assert.ok(parsed&&typeof parsed==='object','Detector expected JSON object or array');
