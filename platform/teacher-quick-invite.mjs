@@ -166,7 +166,7 @@ export function createQuickInvite({ api, state, motion, approveWrite, changed })
     replace.textContent = 'Создать новую ссылку';
     note('');
     dialog.showModal();
-    motion.enter(dialog);
+    motion.enter(dialog,'drawer');
     if (writing) {
       note('Предыдущая ссылка ещё создаётся. Откройте приглашение снова через несколько секунд.');
     } else if (member) {

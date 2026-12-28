@@ -561,3 +561,35 @@ body:is(.teacher-cabinet,.student-cabinet) :is(input,select,textarea):where(:not
 .tas-personal-board-dialog-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 .tas-write-dialog.tas-personal-board-dialog form p { margin:0; color:var(--tas-ink); }
 @media(prefers-reduced-motion:reduce){.tas-personal-board-card{transition:none!important}}
+
+/* Legacy cabinet forms: opt in, not a blanket dialog reset. Native alert
+   dialogs, inline exercises and full screen editors keep their geometry.
+   A fixed right property is also safe for viewport-positioned select popups. */
+body.teacher-cabinet :is(#quickInviteDialog,#classAnnouncementsDialog,#classRepresentativesDialog,#personalBoardDialog)[data-tas-form-drawer],
+body.teacher-cabinet #content [data-tas-form-drawer] {
+  --legacy-drawer-width: 560px;
+  --legacy-drawer-gutter: 12px;
+  box-sizing: border-box;
+  position: fixed;
+  inset: var(--legacy-drawer-gutter) var(--legacy-drawer-gutter) var(--legacy-drawer-gutter) auto;
+  margin: 0;
+  width: min(var(--legacy-drawer-width), calc(100% - 2 * var(--legacy-drawer-gutter)));
+  max-width: none;
+  min-width: 0;
+  height: calc(100dvh - 2 * var(--legacy-drawer-gutter));
+  max-height: calc(100dvh - 2 * var(--legacy-drawer-gutter));
+  border-radius: var(--tas-radius-panel);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body.teacher-cabinet #content .calendar-plan-dialog[data-tas-form-drawer] { --legacy-drawer-width: 496px; overflow: hidden; }
+body.teacher-cabinet #content .hw-drawer[data-tas-form-drawer] { --legacy-drawer-width: 720px; overflow: hidden; }
+body.teacher-cabinet #content .hw-audience-drawer[data-tas-form-drawer] { --legacy-drawer-width: 560px; }
+body.teacher-cabinet #content .fin-dialog[data-tas-form-drawer] { --legacy-drawer-width: 520px; overflow: hidden; }
+body.teacher-cabinet #content .lesson-result-modal[data-tas-form-drawer] { --legacy-drawer-width: 536px; }
+body.teacher-cabinet #content :is(.modal-backdrop,.calendar-plan-backdrop,.hw-backdrop,.fin-backdrop):has(>[data-tas-form-drawer]) { overflow: hidden; }
+body.teacher-cabinet #content :is(.learning-modal,.calendar-plan-dialog,.hw-drawer,.fin-dialog)[data-tas-form-drawer] { box-shadow: -8px 0 36px #0002; }
+@media (max-width:760px) {
+  body.teacher-cabinet :is(#quickInviteDialog,#classAnnouncementsDialog,#classRepresentativesDialog,#personalBoardDialog)[data-tas-form-drawer],
+  body.teacher-cabinet #content [data-tas-form-drawer] { --legacy-drawer-gutter: 8px; }
+}

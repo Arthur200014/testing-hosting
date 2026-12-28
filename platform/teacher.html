@@ -432,7 +432,7 @@
     </main>
   </div>
 
-  <dialog id="quickInviteDialog" aria-labelledby="quickInviteTitle" aria-describedby="quickInviteHint">
+  <dialog id="quickInviteDialog" data-tas-form-drawer aria-labelledby="quickInviteTitle" aria-describedby="quickInviteHint">
     <header>
       <h2 id="quickInviteTitle">Пригласить ученика</h2>
       <button type="button" id="quickInviteClose" aria-label="Закрыть приглашение" autofocus>
@@ -453,8 +453,8 @@
     <button id="quickInviteRevoke" type="button" class="secondary" hidden>Отозвать личную ссылку</button>
     <p id="quickInviteStatus" role="status"></p>
   </dialog>
-  <dialog id="classAnnouncementsDialog" aria-labelledby="classAnnouncementsTitle"
-    style="box-sizing:border-box;width:min(600px,calc(100% - 24px));max-height:calc(100dvh - 24px);border:1px solid #dedde8;border-radius:12px;background:white;color:#302939;padding:20px">
+  <dialog id="classAnnouncementsDialog" data-tas-form-drawer aria-labelledby="classAnnouncementsTitle"
+    style="box-sizing:border-box;border:1px solid #dedde8;background:white;color:#302939;padding:20px">
     <header class="section-head"><h2 id="classAnnouncementsTitle">Объявления класса</h2>
       <button type="button" class="secondary" id="closeClassAnnouncements" autofocus>Закрыть</button></header>
     <p id="classAnnouncementsStatus" role="status"></p>
@@ -467,8 +467,8 @@
     <div id="classAnnouncementRows" class="stack"></div>
   </dialog>
 
-  <dialog id="classRepresentativesDialog" aria-labelledby="classRepresentativesTitle"
-    style="box-sizing:border-box;width:min(600px,calc(100% - 24px));max-height:calc(100dvh - 24px);border:1px solid #dedde8;border-radius:12px;background:white;color:#302939;padding:20px">
+  <dialog id="classRepresentativesDialog" data-tas-form-drawer aria-labelledby="classRepresentativesTitle"
+    style="box-sizing:border-box;border:1px solid #dedde8;background:white;color:#302939;padding:20px">
     <header class="section-head"><h2 id="classRepresentativesTitle">Представители ученика</h2>
       <button type="button" class="secondary" id="closeClassRepresentatives" autofocus>Закрыть</button></header>
     <p id="classRepresentativesStatus" role="status"></p>
@@ -486,7 +486,7 @@
     <div id="classRepresentativeRows" class="stack"></div>
   </dialog>
 
-  <dialog id="personalBoardDialog" class="tas-write-dialog tas-personal-board-dialog" aria-labelledby="personalBoardHeading">
+  <dialog id="personalBoardDialog" data-tas-form-drawer class="tas-write-dialog tas-personal-board-dialog" aria-labelledby="personalBoardHeading">
     <h2 id="personalBoardHeading">Создать доску</h2>
     <form id="personalBoardForm">
       <label>Название доски<input name="title" maxlength="120" required autofocus></label>
@@ -1074,7 +1074,7 @@
       function learningModal() {
         if (!state.learningModal) return '';
         return `<div class="modal-backdrop" data-close-learning>
-          <section class="learning-modal" role="dialog" aria-modal="true" aria-labelledby="learningTitle">
+          <section data-tas-form-drawer class="learning-modal" role="dialog" aria-modal="true" aria-labelledby="learningTitle">
             <div class="modal-head"><h2 id="learningTitle">Создать класс</h2><button class="modal-close" type="button" data-close-learning aria-label="Закрыть">×</button></div>
             <div class="learning-types">
               <button class="learning-type" type="button" data-learning-type="individual"><span class="learning-type-icon"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="11" r="6"></circle><path d="M9 34v-6a11 11 0 0 1 22 0v6"></path></svg></span><span><strong>Индивидуальное</strong><span>Создайте персональное обучение, занимайтесь с учеником и назначайте ему задания</span></span></button>
@@ -1167,7 +1167,7 @@
         const rows=selected?.rows || [], error=selected?.error || '';
         const modal=selected?.modal, mode=selected?.mode || 'period';
         const opener=`<button type="button" class="secondary" data-open-count-plan="${safe(item.id)}" data-class-kind="${safe(item.kind)}">Запланировать несколько занятий</button>`;
-        return `${opener}${modal?'<div class="modal-backdrop"><section class="learning-modal count-plan-modal" role="dialog" aria-modal="true" aria-labelledby="countPlanTitle"><div class="modal-head"><h2 id="countPlanTitle">Запланировать занятия</h2><button type="button" class="modal-close" data-close-period-preview aria-label="Закрыть планирование">×</button></div><p>Запланируйте несколько занятий в рамках расписания</p>':`<details class="class-period-preview" ${selected?'open':''}><summary>Предпросмотр занятий на период</summary>`}
+        return `${opener}${modal?'<div class="modal-backdrop"><section data-tas-form-drawer class="learning-modal count-plan-modal" role="dialog" aria-modal="true" aria-labelledby="countPlanTitle"><div class="modal-head"><h2 id="countPlanTitle">Запланировать занятия</h2><button type="button" class="modal-close" data-close-period-preview aria-label="Закрыть планирование">×</button></div><p>Запланируйте несколько занятий в рамках расписания</p>':`<details class="class-period-preview" ${selected?'open':''}><summary>Предпросмотр занятий на период</summary>`}
           ${modal?`<div class="class-rule-summary">${scheduleSummary(item)}</div><div class="class-tabs"><button type="button" data-plan-mode="period" class="${mode==='period'?'active':''}">Период</button><button type="button" data-plan-mode="count" class="${mode==='count'?'active':''}">Количество</button></div>`:''}
           <p class="muted small">Проверьте слоты перед созданием занятий. Уже существующие занятия будут пропущены. ${mode==='count'?'До 31 слота по расписанию':'Период — до 31 дня'}, </p>
           <form id="classPeriodPreviewForm" class="stack" data-class-id="${safe(item.id)}" data-class-kind="${safe(item.kind)}" data-mode="${mode}" data-modal="${modal?'true':'false'}">
@@ -1337,7 +1337,7 @@
         announcementRows.replaceChildren();
         announcementDialog.showModal();
         announcementDialog.addEventListener('close', () => { if (!announcementDialog.open) uiMotion.cancel(announcementDialog); }, {once:true});
-        uiMotion.enter(announcementDialog);
+        uiMotion.enter(announcementDialog,'drawer');
         void loadClassAnnouncements(announcementContext);
       }
       function renderClassAnnouncements(context) {
@@ -1507,7 +1507,8 @@
         boardCreateForm.elements.title.value=boardCreateDraft.title;
         $('personalBoardError').hidden=true;
         boardCreateDialog.showModal();
-        boardCreateForm.elements.title.focus();
+        boardCreateForm.elements.title.focus({preventScroll:true});
+        uiMotion.enter(boardCreateDialog,'drawer');
       }
       async function openPersonalBoard(id) {
         if(boardOpening||state.view!=='boards'||!lessonBoard.enabled||!state.token)return;
@@ -1604,7 +1605,7 @@
         representativeRows.replaceChildren();
         representativeDialog.showModal();
         representativeDialog.addEventListener('close', () => { if (!representativeDialog.open) uiMotion.cancel(representativeDialog); }, {once:true});
-        uiMotion.enter(representativeDialog);
+        uiMotion.enter(representativeDialog,'drawer');
         void loadClassRepresentatives(representativeContext);
       }
       function renderClassRepresentatives(context) {
@@ -1730,7 +1731,7 @@
       function lessonResultDialog(lesson) {
         const draft=state.resultDraft;
         if (!draft || draft.lessonId!==lesson.id) return '';
-        return `<div class="modal-backdrop"><section class="learning-modal lesson-result-modal" role="dialog" aria-modal="true" aria-labelledby="lessonResultTitle">
+        return `<div class="modal-backdrop"><section data-tas-form-drawer class="learning-modal lesson-result-modal" role="dialog" aria-modal="true" aria-labelledby="lessonResultTitle">
           <div class="modal-head"><h2 id="lessonResultTitle">Результаты</h2><button type="button" class="modal-close" data-close-lesson-result ${draft.saving?'disabled':''} aria-label="Закрыть результаты">×</button></div>
           <form id="lessonResultForm" class="stack"><strong>${safe(studentName(draft.membershipId))}</strong>
             <label>Реакция<select name="reaction" ${draft.saving?'disabled':''}><option value="">Не выбрана</option>${[['positive','😊 Хорошо'],['neutral','😐 Обычно'],['negative','🙁 Требуется помощь']].map(([id,title])=>`<option value="${id}" ${draft.reaction===id?'selected':''}>${title}</option>`).join('')}</select></label>
@@ -2320,7 +2321,7 @@
         const endAt=startAt+(item?.durationMinutes || 60)*60000;
         const title=draft.title ?? (item?'Занятие':'');
         return `<div class="calendar-plan-backdrop" data-calendar-plan-backdrop>
-          <section class="calendar-plan-dialog" id="calendarLessonDialog" role="dialog" aria-modal="true" aria-labelledby="calendarPlanTitle">
+          <section data-tas-form-drawer class="calendar-plan-dialog" id="calendarLessonDialog" role="dialog" aria-modal="true" aria-labelledby="calendarPlanTitle">
             <header class="calendar-plan-head"><h2 id="calendarPlanTitle">Добавить занятие</h2>
               <button type="button" data-cancel-lesson-plan aria-label="Закрыть окно занятия">×</button></header>
             <form id="lessonPlannerForm" class="calendar-plan-form calendar-plan-body" data-class-id="${safe(item?.id || '')}" data-class-kind="${safe(item?.kind || '')}" data-dirty="${draft.dirty?'1':'0'}"><div class="calendar-plan-fields">
@@ -3051,7 +3052,7 @@
           preferred?.focus();
           if (lessonFeedbackSelection && preferred?.matches('#lessonResultForm textarea[name="feedback"]'))
             preferred.setSelectionRange(...lessonFeedbackSelection);
-          if(!oldDialog || oldDialog.id!==dialog.id) uiMotion.enter(dialog, planning ? 'drawer' : 'dialog');
+          if(!oldDialog || oldDialog.id!==dialog.id) uiMotion.enter(dialog, 'drawer');
         }
         const nextWeekScroll=document.querySelector('.calendar-week-scroll');if(nextWeekScroll&&calendarScroll){nextWeekScroll.scrollTop=calendarScroll.top;nextWeekScroll.scrollLeft=calendarScroll.left;}
         updateCalendarClock();
@@ -3914,7 +3915,7 @@
         const countOpener=event.target.closest('[data-open-count-plan]');
         if (countOpener) {
           state.periodPreview={classId:countOpener.dataset.openCountPlan,classKind:countOpener.dataset.classKind,modal:true,mode:'count',count:''};
-          render(); document.querySelector('.count-plan-modal input')?.focus(); return;
+          render(); document.querySelector('.count-plan-modal input')?.focus({preventScroll:true}); uiMotion.enter(document.querySelector('.count-plan-modal'),'drawer'); return;
         }
         const planMode=event.target.closest('[data-plan-mode]');
         if (planMode && state.periodPreview) {

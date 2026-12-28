@@ -64,7 +64,7 @@ function BoardCreate({host,onCancel,onCreated}:{host:TeacherBoardsHost;onCancel:
    setError(definite?'Не удалось создать доску. Проверьте название и доступ.':'Не удалось проверить сохранение. Можно повторить без создания дубликата.');
   }finally{inFlight.current=false;if(mounted.current)setBusy(false);}
  }
- return <dialog ref={dialog} className="tbc-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();cancel();}}>
+ return <dialog ref={dialog} data-tas-form-drawer="" className="tbc-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();cancel();}}>
   <header><FormHeading icon="boards" title="Создать доску" id={titleId}/><IconButton icon="close" label="Закрыть" onClick={cancel} disabled={busy}/></header>
   <form noValidate onSubmit={submit} aria-busy={busy}>
    <label htmlFor={fieldId}>Название доски</label>

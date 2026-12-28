@@ -54,7 +54,7 @@ try{
    assert.equal(await p.getByRole('dialog',{name:'Оформление'}).count(),0);
    console.log('PASS overlay',width,{support,visualClosingRows:closing.length});
  }
- // Native route dialog controls open instantly with opacity, no translating root.
+ // Native form drawers slide by inset without creating a transformed popup containing block.
  await p.getByRole('button',{name:'Оформление',exact:true}).click();await p.getByRole('dialog',{name:'Оформление'}).waitFor();
  await p.emulateMedia({reducedMotion:'reduce'});await p.waitForFunction(()=>{const e=document.querySelector('[data-tas-appearance]');return (e?.getAttribute('data-ui-motion-effective')??e?.getAttribute('data-motion-effective'))==='off'&&matchMedia('(prefers-reduced-motion: reduce)').matches;});
  const theme=p.getByRole('combobox',{name:'Цветовая тема',exact:true});await theme.click();
@@ -65,13 +65,14 @@ try{
  await p.locator('[data-cabinet-nav=homework]').click();
  await openOneOff(p);
  const form=p.getByRole('dialog',{name:'Назначить ДЗ',exact:true});await form.waitFor();
- assert.equal(await form.evaluate(e=>getComputedStyle(e).animationName),'tas-overlay-enter');
+ assert.equal(await form.evaluate(e=>getComputedStyle(e).animationName),'tas-form-drawer-enter');
+ assert.notEqual(await form.getAttribute('data-tas-form-drawer'),null);
  assert.equal(await form.evaluate(e=>getComputedStyle(e).transform),'none');
  await p.keyboard.press('Escape');await form.waitFor({state:'detached'});
  const backdrops=await p.locator('.tas-dialog-backdrop-exit').evaluateAll(nodes=>nodes.map(e=>({inert:e.inert,hidden:e.getAttribute('aria-hidden'),pointer:getComputedStyle(e).pointerEvents})));assert(backdrops.every(x=>x.inert&&x.hidden==='true'&&x.pointer==='none'));await p.locator('.tas-dialog-backdrop-exit').waitFor({state:'detached'});
  assert.equal(await p.getByRole('button',{name:'Назначить разовое задание',exact:true}).evaluate(e=>document.activeElement===e),true);
- // Every transient cabinet family shares native entry (no geometric
- // transforms) and immediate close. Other nested forms use the same primitives.
+ // Actual editable forms share sliding native entry (no CSS transform, preserving fixed popup geometry)
+ // and immediate semantic close. Read-only and destructive dialogs keep old positioning.
  const families=[['overview','+ Создать класс','tas-class-sheet'],
   ['lessons','Добавить занятие','tas-day-dialog'],['library','Загрузить файл','tas-lib-dialog'],
   ['invoices','Новый счёт','tas-fin-dialog'],['subscriptions','Настроить абонемент','tas-fin-dialog']];
@@ -80,7 +81,7 @@ try{
    const trigger=p.getByRole('button',{name:title,exact:true});await trigger.click();
    const dialog=p.locator('dialog[open].'+cls);await dialog.waitFor();
    const style=await dialog.evaluate(e=>({animation:getComputedStyle(e).animationName,transform:getComputedStyle(e).transform,focus:e.contains(document.activeElement)}));
-   assert.deepEqual(style,{animation:'tas-overlay-enter',transform:'none',focus:true});
+   assert.deepEqual(style,{animation:'tas-form-drawer-enter',transform:'none',focus:true});
    await p.keyboard.press('Escape');await dialog.waitFor({state:'detached'});
    assert(await trigger.evaluate(e=>document.activeElement===e),title+' focus');
  }
@@ -88,7 +89,7 @@ try{
  await p.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();
  const editPupil=p.getByRole('button',{name:'Редактировать профиль',exact:true});await editPupil.click();
  const pupilDialog=p.locator('dialog[open].tas-stu-dialog');await pupilDialog.waitFor();
- assert.deepEqual(await pupilDialog.evaluate(e=>({animation:getComputedStyle(e).animationName,transform:getComputedStyle(e).transform,focus:e.contains(document.activeElement)})),{animation:'tas-overlay-enter',transform:'none',focus:true});
+ assert.deepEqual(await pupilDialog.evaluate(e=>({animation:getComputedStyle(e).animationName,transform:getComputedStyle(e).transform,focus:e.contains(document.activeElement)})),{animation:'tas-form-drawer-enter',transform:'none',focus:true});
  await p.keyboard.press('Escape');await pupilDialog.waitFor({state:'detached'});
  assert(await editPupil.evaluate(e=>document.activeElement===e),'edit pupil focus');
  await p.locator('[data-cabinet-nav=results]').click();
@@ -98,7 +99,7 @@ try{
  await p.locator('[data-cabinet-nav=home]').click();await p.locator('[data-home-action=mark-lesson]').click();
  await p.getByRole('button',{name:/Посещаемость|Исправить занятие/}).first().click();
  detail=p.locator('dialog[open].tas-lj-dialog');await detail.waitFor();
- assert.equal(await detail.evaluate(e=>getComputedStyle(e).animationName),await motionFrame.evaluate(e=>(e.getAttribute('data-ui-motion-effective')??e.getAttribute('data-motion-effective'))==='on'?'tas-overlay-enter':'none'));await p.keyboard.press('Escape');await detail.waitFor({state:'detached'});
+ assert.equal(await detail.evaluate(e=>getComputedStyle(e).animationName),await motionFrame.evaluate(e=>(e.getAttribute('data-ui-motion-effective')??e.getAttribute('data-motion-effective'))==='on')?(await detail.getAttribute('data-tas-form-drawer')!==null?'tas-form-drawer-enter':'tas-overlay-enter'):'none');await p.keyboard.press('Escape');await detail.waitFor({state:'detached'});
  await p.locator('[data-cabinet-nav=profile]').click();
  await p.getByLabel('Имя в кабинете',{exact:true}).fill('Синтетический черновик');
  await p.getByRole('button',{name:'Уведомления',exact:true}).click();

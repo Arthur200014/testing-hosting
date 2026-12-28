@@ -8,9 +8,9 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "teacher-studio-CAttXudC.mjs",
+      "studio": "teacher-studio-CYRJLQq5.mjs",
       "practice": "teacher-practice-JYzC9os0.mjs",
-      "homework": "teacher-homework-DexWAGl0.mjs",
+      "homework": "teacher-homework-Bk6mKGUb.mjs",
       "homeworkStylesheet": "teacher-homework-C-SuJS93.css"
     },
     "student": {
@@ -20,9 +20,9 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "student-studio-9mdPLk5A.mjs",
+      "studio": "student-studio-DPEU4B7V.mjs",
       "practice": "student-practice-ClFTAj-H.mjs",
-      "homework": "student-homework-CDeEE02g.mjs",
+      "homework": "student-homework-tx5sUXEZ.mjs",
       "homeworkStylesheet": "student-homework-BKztKRDn.css"
     }
   },
@@ -148,9 +148,9 @@
       "kind": "homework-css"
     },
     {
-      "fileName": "student-homework-CDeEE02g.mjs",
+      "fileName": "student-homework-tx5sUXEZ.mjs",
       "bytes": 28448,
-      "sha256": "777c3814d78c97c9d81df779d516ff94a65fb331f8e44cd67fac527c61d28487",
+      "sha256": "ae486c94fa5257da95592d8e3edff694f108e2b7fdd8136cf8ff9aebd645be34",
       "kind": "homework-script"
     },
     {
@@ -167,27 +167,27 @@
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 414581,
-      "sha256": "d206ff6204d16729a3f0fd2b42b63fd52f64a58611ade28c49a2b4fe4dcf1328",
+      "bytes": 415210,
+      "sha256": "552a188ddad4b78431de8e6003fedf9e69dc508366b89393c1b460721d1d299e",
       "kind": "script"
     },
     {
-      "fileName": "student-studio-9mdPLk5A.mjs",
-      "bytes": 68923,
-      "sha256": "4967c2c0e8b1e4140d7b4bc15f0c7bdc48219227df3f35d45c592ab0f6088d8a",
+      "fileName": "student-studio-DPEU4B7V.mjs",
+      "bytes": 70178,
+      "sha256": "b48237a1e7ebe43745af062ae23ef3a11b6087d3da47ea06c4bc547fc34852da",
       "kind": "studio-script"
+    },
+    {
+      "fileName": "teacher-homework-Bk6mKGUb.mjs",
+      "bytes": 134590,
+      "sha256": "9800308c460879379b88b1d761c14d03d7a4c7ba241e962b04ab9eb8e1cd32ce",
+      "kind": "homework-script"
     },
     {
       "fileName": "teacher-homework-C-SuJS93.css",
       "bytes": 69495,
       "sha256": "ce66061cbcdfce0798d2db9a3a64fa414f2d38e50d48db12830af7ef31e2a290",
       "kind": "homework-css"
-    },
-    {
-      "fileName": "teacher-homework-DexWAGl0.mjs",
-      "bytes": 134564,
-      "sha256": "718c00f597cd3dd2f8dbef32e2d67c559b65557449f0679b3a0429a53a065ab6",
-      "kind": "homework-script"
     },
     {
       "fileName": "teacher-practice-JYzC9os0.mjs",
@@ -203,14 +203,14 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 997261,
-      "sha256": "aede001adc3e4888f1b947d2e986171e76cb80377247c3832de4ccfedf84531f",
+      "bytes": 999447,
+      "sha256": "2740462c5c66702b59088c8566a21936e05fa5a6e6a71e900bc7316eec35d37e",
       "kind": "script"
     },
     {
-      "fileName": "teacher-studio-CAttXudC.mjs",
-      "bytes": 156769,
-      "sha256": "9183163c51ef7c12d2fddb959645c44fbd9836dd8275e3db8f9b5ce0d1edfa91",
+      "fileName": "teacher-studio-CYRJLQq5.mjs",
+      "bytes": 156846,
+      "sha256": "cc3c05c64a9b085ebe46ed9979230760e438df80a5df7674881fd0991cb0db82",
       "kind": "studio-script"
     }
   ],

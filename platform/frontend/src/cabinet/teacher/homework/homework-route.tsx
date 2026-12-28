@@ -51,7 +51,7 @@ function Drawer({label,close,busy,children,wide=false,compose=false}:{label:stri
   const node=useRef<HTMLDialogElement>(null);
   const title=useId();
   useNativeDialog(node);
-  return <dialog ref={node} className={"tas-dz-drawer"+(wide?" tas-dz-drawer--wide":"")+(compose?" tas-dz-compose-dialog":"")} aria-labelledby={title} aria-busy={busy}
+  return <dialog ref={node} data-tas-form-drawer="" className={"tas-dz-drawer"+(wide?" tas-dz-drawer--wide":"")+(compose?" tas-dz-compose-dialog":"")} aria-labelledby={title} aria-busy={busy}
     onCancel={e=>{e.preventDefault();close();}}>
     <header className="tdz-drawer-head"><FormHeading icon="homework" title={label} id={title}/><IconButton className="tdz-close" icon="close" label="Закрыть" onClick={close} disabled={busy}/></header>
     <div className="tas-dz-drawer-body">{children}</div>

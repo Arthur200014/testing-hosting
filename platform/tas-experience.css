@@ -292,3 +292,36 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 .tas-studio-dialog>:is(header,footer){display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
 
 [data-studio-history] [data-studio-state=submitted]{color:var(--tas-ok)}[data-studio-history] [data-studio-state=draft]{color:var(--tas-review)}[data-studio-history] [data-studio-state=assigned]{color:var(--tas-muted)}
+
+/* Forms share a native right drawer. An animated fixed edge (not transform)
+   leaves viewport-anchored select/calendar portals and underlying layout intact. */
+[data-tas-appearance][data-theme-id] dialog[data-tas-form-drawer]{
+ --tas-form-drawer-gutter:12px;
+ position:fixed;inset:auto;top:var(--tas-form-drawer-gutter);right:var(--tas-form-drawer-gutter);bottom:var(--tas-form-drawer-gutter);left:auto;
+ margin:0;box-sizing:border-box;max-inline-size:calc(100vw - 2*var(--tas-form-drawer-gutter));
+ block-size:calc(100dvh - 2*var(--tas-form-drawer-gutter));max-block-size:calc(100dvh - 2*var(--tas-form-drawer-gutter));
+}
+@media(max-width:640px){[data-tas-appearance][data-theme-id] dialog[data-tas-form-drawer]{--tas-form-drawer-gutter:8px}}
+@media(prefers-reduced-motion:no-preference){
+ [data-tas-appearance]:is([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])){
+  --cabinet-drawer-in:tas-form-drawer-enter var(--tas-motion-drawer,240ms) var(--tas-motion-ease,ease-out) both;
+  --cabinet-drawer-out:tas-form-drawer-exit var(--tas-motion-drawer,240ms) var(--tas-motion-ease,ease-out) both;
+  --cabinet-drawer-duration:var(--tas-motion-drawer,240ms);
+  --cabinet-drawer-start:calc(-1*var(--tas-form-drawer-travel,min(560px,100vw)));
+ }
+}
+[data-tas-appearance][data-theme-id] dialog[data-tas-form-drawer][open]{animation:var(--cabinet-overlay-in,none)}
+[data-tas-appearance][data-theme-id] dialog[data-tas-form-drawer][data-tas-drawer-motion=slide][open]{animation:var(--cabinet-drawer-in,none)}
+@keyframes tas-form-drawer-enter{from{right:calc(-1*var(--tas-form-drawer-travel,min(560px,100vw)))}to{right:var(--tas-form-drawer-gutter,12px)}}
+.tas-form-drawer-exit{position:fixed;right:var(--tas-form-exit-right);z-index:10000;box-sizing:border-box;background:var(--tas-dialog);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);pointer-events:none;animation:var(--cabinet-drawer-out,none)}
+@keyframes tas-form-drawer-exit{from{right:var(--tas-form-exit-right);opacity:.85}to{right:var(--tas-form-exit-end);opacity:0}}
+@supports(transition-behavior:allow-discrete) and (overlay:auto){
+ [data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer]{
+  right:var(--tas-form-drawer-gutter);
+  transition:opacity var(--cabinet-drawer-duration,0ms) ease-out,display var(--cabinet-drawer-duration,0ms) allow-discrete,overlay var(--cabinet-drawer-duration,0ms) allow-discrete
+ }
+ [data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer][data-tas-drawer-motion=slide]{right:var(--cabinet-drawer-start,var(--tas-form-drawer-gutter));transition:right var(--cabinet-drawer-duration,0ms) var(--tas-motion-ease,ease-out),opacity var(--cabinet-drawer-duration,0ms) ease-out,display var(--cabinet-drawer-duration,0ms) allow-discrete,overlay var(--cabinet-drawer-duration,0ms) allow-discrete}
+ [data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer][open]{right:var(--tas-form-drawer-gutter);animation:none;transition-duration:var(--cabinet-drawer-duration,0ms)}
+ [data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer][data-tas-drawer-motion=slide][open]{right:var(--tas-form-drawer-gutter);animation:none}
+ @starting-style{[data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer][data-tas-drawer-motion=slide][open]{right:var(--cabinet-drawer-start,var(--tas-form-drawer-gutter))}}
+}

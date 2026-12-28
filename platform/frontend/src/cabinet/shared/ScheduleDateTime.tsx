@@ -2,6 +2,7 @@ import {useId,useLayoutEffect,useRef,useState,type CSSProperties,type KeyboardEv
 import {createPortal} from 'react-dom';
 import {ActionIcon} from '../action-icon';
 import {localDay} from './local-time';
+import {finishFormDrawerEntrance} from './visual-motion';
 import './tas-select.css';
 import './schedule-date-time.css';
 
@@ -26,7 +27,7 @@ export function ScheduleDateField({label,value,onChange,min,max,required,disable
  function close(focus=false){setOpen(false);if(focus)trigger.current?.focus({preventScroll:true});}
  function show(){
   if(disabled||trigger.current?.matches(':disabled'))return;
-  const day=clamp(valid(value)?value:today),node=trigger.current;if(!node)return;node.scrollIntoView({block:'nearest',inline:'nearest'});
+  const day=clamp(valid(value)?value:today),node=trigger.current;if(!node)return;finishFormDrawerEntrance(node);node.scrollIntoView({block:'nearest',inline:'nearest'});
   setPortal(node.closest<HTMLElement>('dialog[open]')??node.closest<HTMLElement>('[data-tas-appearance]')??node.ownerDocument.body);
   setActive(day);setMonth(day.slice(0,7)+'-01');setPlacement({visibility:'hidden'});setOpen(true);
  }

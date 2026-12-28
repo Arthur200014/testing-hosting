@@ -84,7 +84,7 @@ function financeDialog(d,s,pay,capture){
  const m={choices:open.map(x=>({id:String(x.id),label:String(x.studentName??'')+' · '+String(x.description??'')+' · '+rub(cents(x.amount)-cents(x.paid))}))};
  if(s.dialog==='income'&&capture)capture('income',m);
  const body=s.dialog==='graphs'?'<h3>Поступления по месяцам</h3>'+earningsChart(pay,s.chartYear,capture,'dialogChart'):'<p>Выберите счёт, по которому получена оплата. Запись сохранится в существующем журнале поступлений.</p>'+(m.choices.length?m.choices.map(x=>btn(safe(x.label),'data-finance-pay="'+safe(x.id)+'"','fin-invoice-choice')).join(''):'<p class="fin-empty">Нет неоплаченных счетов.</p>')+btn('Создать счёт','data-finance-new-invoice');
- return '<div class="fin-backdrop" id="financeBackdrop"><section id="financeDialog" class="fin-dialog" role="dialog" aria-modal="true" aria-labelledby="financeDialogTitle"><header><h2 id="financeDialogTitle">'+(s.dialog==='graphs'?'Графики':'Добавить доход')+'</h2>'+btn('×','data-finance-close aria-label="Закрыть"','fin-circle')+'</header><div class="fin-dialog-body">'+body+'</div></section></div>';
+ return '<div class="fin-backdrop" id="financeBackdrop"><section data-tas-form-drawer id="financeDialog" class="fin-dialog" role="dialog" aria-modal="true" aria-labelledby="financeDialogTitle"><header><h2 id="financeDialogTitle">'+(s.dialog==='graphs'?'Графики':'Добавить доход')+'</h2>'+btn('×','data-finance-close aria-label="Закрыть"','fin-circle')+'</header><div class="fin-dialog-body">'+body+'</div></section></div>';
 }
 
 export function billingFormModel(kind,{students=[],selected='',balance=0,today=''}={}){

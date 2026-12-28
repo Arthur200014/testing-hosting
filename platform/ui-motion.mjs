@@ -18,7 +18,9 @@ export function createUiMotion(doc = document) {
   // Keyboard activation and programmatic clicks have detail 0.
   doc.addEventListener('click', event => { setPointer(event.detail > 0); if (!pointer) cancelAll(); }, true);
   preference.addEventListener('change', () => { if (preference.matches) cancelAll(); });
-  const allowed = node => Boolean(node?.isConnected && pointer && !preference.matches && typeof node.animate === 'function');
+  const allowed = node => Boolean(node?.isConnected && pointer && !preference.matches &&
+    !node.closest('[data-ui-motion-effective=off], [data-motion-effective=off]:not([data-ui-motion-effective])') &&
+    typeof node.animate === 'function');
   function play(node, frames, options) {
     if (!allowed(node)) { cancel(node); return; }
     cancel(node);
@@ -29,6 +31,16 @@ export function createUiMotion(doc = document) {
     return animation;
   }
   function enter(node, kind = 'dialog') {
+    if (kind === 'drawer' && node?.hasAttribute('data-tas-form-drawer')) {
+      // Fixed native popups use viewport coordinates. Animate right, not transform,
+      // and leave no persistent WAAPI styles or extra form content.
+      if (!allowed(node)) { cancel(node); return; }
+      const right = view.getComputedStyle(node).right;
+      const width = node.getBoundingClientRect().width;
+      return play(node, [{right: `-${width + 16}px`}, {right}], {
+        duration: 220, easing: 'cubic-bezier(.32,.72,0,1)'
+      });
+    }
     const drawer = kind === 'drawer' && view.innerWidth > 760;
     const frames = drawer
       ? [{ transform: 'translateX(100%)' }, { transform: 'translateX(0)' }]

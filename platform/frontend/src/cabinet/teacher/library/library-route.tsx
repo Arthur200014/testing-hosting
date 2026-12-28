@@ -56,7 +56,7 @@ function FormModal({title,children,onCancel,canCancel,confirmDanger=false}:{titl
  const ref=useRef<HTMLDialogElement>(null);
  useNativeDialog(ref);
  useLayoutEffect(()=>{if(confirmDanger)ref.current?.querySelector<HTMLButtonElement>('[data-confirm-cancel]')?.focus();},[confirmDanger]);
- return <dialog ref={ref} aria-label={title} className="tas-lib-dialog" onCancel={e=>{e.preventDefault();if(canCancel)onCancel();}}><header><FormHeading icon={confirmDanger?"trash":"library"} title={title}/><IconButton icon="close" label="Закрыть" disabled={!canCancel} onClick={onCancel}/></header>{children}</dialog>;
+ return <dialog ref={ref} aria-label={title} data-tas-form-drawer={confirmDanger?undefined:""} className="tas-lib-dialog" onCancel={e=>{e.preventDefault();if(canCancel)onCancel();}}><header><FormHeading icon={confirmDanger?"trash":"library"} title={title}/><IconButton icon="close" label="Закрыть" disabled={!canCancel} onClick={onCancel}/></header>{children}</dialog>;
 }
 export function TeacherLibraryRoute(p:Props){
  const {data,filters,status,section,page}=p;
