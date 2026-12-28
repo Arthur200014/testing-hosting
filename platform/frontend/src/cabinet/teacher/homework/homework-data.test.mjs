@@ -126,6 +126,12 @@ assert.throws(()=>validateBankItems([set[1],set[0],...set.slice(2)]),/компл
 assert.throws(()=>validateBankItems([task('six',6),...set.slice(0,2),task('seven',7),...set.slice(2)]),/комплектом/);
 assert.throws(()=>validateBankItems([...set,task('other',6,{exam:'ЕГЭ (профильный уровень)'})]),/одного экзамена/);
 assert.throws(()=>validateBankItems([task('six',6),task('six',6)]),/разных задач/);
+const profileTask=task('profile-6',6,{exam:'ЕГЭ (профильный уровень)',revision:3}),relatedTask=task('related-13',13,{exam:'ЕГЭ (профильный уровень, сборник Ященко 2027)',revision:7});
+assert.doesNotThrow(()=>validateBankItems([profileTask,relatedTask]));
+assert.throws(()=>validateBankItems([profileTask,task('base',6,{exam:'ЕГЭ (базовый уровень)'})]),/одного экзамена/);
+assert.throws(()=>validateBankItems([profileTask,{...relatedTask,subject:'Информатика'}]),/одного экзамена/);
+assert.deepEqual(bankPayload({...newDraft(),mode:'bank',bankItems:[profileTask,relatedTask]}).items,[{taskId:'profile-6',revision:3},{taskId:'related-13',revision:7}]);
+
 const bankDraft={...newDraft(),mode:'bank',bankItems:[task('six',6)],policy:{timerMinutes:20,allowLate:false,allowResubmission:true,reveal:'afterDeadline'}};
 assert.deepEqual(bankPayload(bankDraft),{items:[{taskId:'six',revision:1}],policy:bankDraft.policy});
 assert.throws(()=>bankPayload({...bankDraft,policy:{...bankDraft.policy,timerMinutes:0}}),/Таймер/);
@@ -149,6 +155,9 @@ structured.dispose();
 console.log('Structured homework group assignment payload passed');
 
 const {bankUnits,editBankUnit}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
+assert.throws(()=>editBankUnit([profileTask,relatedTask],{},profileTask.id,[{...relatedTask,id:'not-profile',number:6}]),/тех же номеров/);
+assert.throws(()=>editBankUnit([profileTask,relatedTask],{},relatedTask.id,[{...relatedTask,id:'wrong-number',number:12}]),/тех же номеров/);
+
 const second=[1,2,3,4,5].map(n=>task('second-'+n,n,{familyId:'second'}));
 const third=[1,2,3,4,5].map(n=>task('third-'+n,n,{familyId:'third'}));
 const plain=task('number-six',6);
@@ -174,5 +183,6 @@ console.log('Provider-qualified stimulus identifiers and positions validated');
 
 const yashchenko=task('yashchenko20',20,{exam:'ЕГЭ (профильный уровень, сборник Ященко 2027)'});
 assert.doesNotThrow(()=>validateBankItems([yashchenko]));
-assert.throws(()=>validateBankItems([yashchenko,task('standard19',19,{exam:'ЕГЭ (профильный уровень)'})]),/одного экзамена/);
+assert.doesNotThrow(()=>validateBankItems([yashchenko,task('standard19',19,{exam:'ЕГЭ (профильный уровень)'})]));
+assert.deepEqual(bankPayload({...newDraft(),mode:'bank',bankItems:[yashchenko,task('standard19',19,{exam:'ЕГЭ (профильный уровень)'})]}).items.map(p=>p.taskId),['yashchenko20','standard19']);
 console.log('Yashchenko 2027 distinct verified profile classification passed');

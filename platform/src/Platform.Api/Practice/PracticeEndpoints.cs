@@ -24,6 +24,7 @@ internal readonly record struct PracticeActor(Guid Workspace, Guid Membership, s
 
 internal sealed record PracticeTrack(string Exam, string Subject);
 internal sealed record PracticeBank(string Id, string Title);
+internal sealed record PracticeBankAvailabilityRow(string Kind,string? GroupId,string? Id,string? Title,int Count,int SelectedCount);
 internal sealed record PracticeTopic(string Exam, string Subject, int Number, string Topic, string Subtopic, int Count);
 internal sealed record PracticeVariantCollection(string Exam,string Subject,string? BankId,string Title,int Count,string? CollectionId);
 internal sealed record PracticeSkillIdentity(string Provider,string SourceId);
@@ -109,6 +110,7 @@ internal static class PracticeEndpoints
                     return await next(c);
                 });
             group.MapGet("/catalog",Catalog).RequireRateLimiting(Reads);
+            group.MapGet("/bank-availability",BankAvailability).RequireRateLimiting(Reads);
             group.MapGet("/tasks",Tasks).RequireRateLimiting(Reads);
             group.MapGet("/tasks/{id:guid}",TaskDetail).RequireRateLimiting(Reads);
             group.MapGet("/tasks/{id:guid}/solution",Solution).RequireRateLimiting(Reads);
@@ -207,11 +209,88 @@ internal static class PracticeEndpoints
         return Results.Ok(new {tracks,banks,topics,difficulties,variantCollections,skillCategories});
     }
 
-    private static async Task<IResult> Tasks(string? exam,string? subject,int? number,string? topic,string? subtopic,string? bankId,[FromQuery] string[]? bankIds,
-        string? difficulty,string? search,int? offset,int? limit,string? provider,string? stimulusId,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    // The catalog's legacy banks list is a registry, not a list of selectable
+    // sources. A scoped facet is computed from matching CURRENT task revisions.
+    // Selected banks affect selectedTotal only, never the offered bank options.
+    private static async Task<IResult> BankAvailability(string? exam,string? subject,int? number,string? topic,string? subtopic,
+        string? bankId,[FromQuery] string[]? bankIds,string? difficulty,string? search,bool? includeRelatedProfile,
+        ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
-        if(!TryBanks(bankId,bankIds,out var b))return Invalid();
+        var related=includeRelatedProfile==true;
+        if(!Required(exam,128)||!Required(subject,200)||number is <1 or >1000||
+            !ValidFilter(topic)||!ValidFilter(subtopic)||!ValidFilter(difficulty,100)||!ValidFilter(search,100)||
+            !TryBanks(bankId,bankIds,out var selectedBanks)||!PracticeMathBlueprint.ValidRelatedProfile(related,exam,subject,number,topic,subtopic))return Invalid();
+        var e=Filter(exam);var s=Filter(subject);var n=number??0;var t=Filter(topic);var st=Filter(subtopic);
+        var d=Filter(difficulty);var q=Filter(search);
+        var rows=await db.Database.SqlQuery<PracticeBankAvailabilityRow>($"""
+            WITH source_scope AS (
+                SELECT r.workspace_id,r.task_id,r.revision,
+                    (((r.exam={e}) AND (r.subject={s})
+                    AND ({n}=0 OR r.number={n}) AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
+                    SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
+                      (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                      AND c.exam={e} AND c.subject={s} AND ({n}=0 OR c.number={n})
+                      AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st}))) AS primary_match,
+                    ({related} AND ((r.exam={PracticeMathBlueprint.ProfileCollectionExam} AND r.subject={s}) OR EXISTS (
+                      SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
+                        (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                        AND c.exam={PracticeMathBlueprint.ProfileCollectionExam} AND c.subject={s}))) AS related_match
+                FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                    ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                WHERE t.workspace_id={a.Workspace}
+                    AND ({d}='' OR r.difficulty={d}) AND ({q}='' OR strpos(lower(t.source_id),lower({q}))>0 OR
+                        strpos(lower(r.statement::text),lower({q}))>0)
+            ), applicable AS (
+                SELECT * FROM source_scope WHERE primary_match OR related_match
+            ), memberships AS (
+                SELECT a.task_id,m.bank_id,b.title,
+                    CASE
+                      WHEN b.bank_id='bank-not-verified' THEN 'unverified'
+                      WHEN b.title IN ('ЕГКР','ЕГКР (из варианта)') THEN 'egkr'
+                      WHEN b.title IN ('ЕГЭ прошлых лет','ЕГЭ прошлых лет (из варианта)','ЕГЭ 2025 (резерв досрока)') THEN 'ege-past'
+                      WHEN b.title IN ('СтатГрад','СтатГрад (из варианта)') THEN 'statgrad'
+                      WHEN b.title='Профиматика' THEN 'profimatika'
+                      WHEN b.title='ФИПИ' THEN 'fipi'
+                      ELSE 'other'
+                    END AS group_id
+                FROM applicable a JOIN platform."PracticeTaskBanks" m
+                  ON (m.workspace_id,m.task_id,m.revision)=(a.workspace_id,a.task_id,a.revision)
+                JOIN platform."PracticeBanks" b ON (b.workspace_id,b.bank_id)=(m.workspace_id,m.bank_id)
+                WHERE a.primary_match
+            ), matched_selected AS (
+                SELECT DISTINCT task_id FROM memberships WHERE bank_id=ANY({selectedBanks})
+            )
+            SELECT 'total' AS "Kind",NULL::text AS "GroupId",NULL::text AS "Id",NULL::text AS "Title",
+              count(*)::int AS "Count",count(*) FILTER(WHERE a.related_match OR {selectedBanks.Length}=0 OR picked.task_id IS NOT NULL)::int AS "SelectedCount"
+              FROM applicable a LEFT JOIN matched_selected picked ON picked.task_id=a.task_id
+            UNION ALL
+            SELECT 'related',NULL::text,NULL::text,NULL::text,count(*)::int,0 FROM applicable WHERE related_match
+            UNION ALL
+            SELECT 'bank',group_id,bank_id,title,count(DISTINCT task_id)::int,0 FROM memberships GROUP BY group_id,bank_id,title
+            UNION ALL
+            SELECT 'group',group_id,NULL::text,NULL::text,count(DISTINCT task_id)::int,0 FROM memberships GROUP BY group_id
+            """).ToListAsync(ct);
+        var total=rows.Single(x=>x.Kind=="total");
+        var banks=rows.Where(x=>x.Kind=="bank").OrderBy(x=>x.Title,StringComparer.Ordinal).ThenBy(x=>x.Id,StringComparer.Ordinal)
+            .Select(x=>new {id=x.Id,title=x.Title,groupId=x.GroupId,count=x.Count}).ToArray();
+        var labels=new Dictionary<string,string>(StringComparer.Ordinal)
+            {{"egkr","ЕГКР"},{"ege-past","ЕГЭ прошлых лет"},{"statgrad","СтатГрад"},{"profimatika","Профиматика"},{"fipi","ФИПИ"},{"unverified","PDF без подтверждённого банка"},{"other","Другие источники"}};
+        var groups=labels.Where(entry=>rows.Any(x=>x.Kind=="group"&&x.GroupId==entry.Key)).Select(entry=>new{
+            id=entry.Key,title=entry.Value,count=rows.Single(x=>x.Kind=="group"&&x.GroupId==entry.Key).Count,
+            bankIds=banks.Where(x=>x.groupId==entry.Key).Select(x=>x.id).ToArray()
+        }).ToArray();
+        return Results.Ok(new{exam=e,subject=s,total=total.Count,selectedTotal=total.SelectedCount,banks,groups,
+            relatedSource=related?new{exam=PracticeMathBlueprint.ProfileCollectionExam,title="Ященко 2027",count=rows.Single(x=>x.Kind=="related").Count}:null});
+    }
+
+    private static async Task<IResult> Tasks(string? exam,string? subject,int? number,string? topic,string? subtopic,string? bankId,[FromQuery] string[]? bankIds,
+        string? difficulty,string? search,int? offset,int? limit,string? provider,string? stimulusId,bool? includeRelatedProfile,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    {
+        if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        var related=includeRelatedProfile==true;
+        if(!TryBanks(bankId,bankIds,out var b)||!PracticeMathBlueprint.ValidRelatedProfile(related,exam,subject,number,topic,subtopic)||
+            related&&(provider is not null||stimulusId is not null))return Invalid();
         // Exact coherent OGE family is teacher-only and bounded to one public five-task shell.
         // Ordinary Practice pagination and student allowlists remain unchanged.
         if(provider is not null||stimulusId is not null)
@@ -242,31 +321,37 @@ internal static class PracticeEndpoints
               (count(*) OVER())::int AS "Total"
             FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
               ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
-            WHERE t.workspace_id={a.Workspace} AND ((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
+            WHERE t.workspace_id={a.Workspace} AND ((((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
               AND ({n}=0 OR r.number={n}) AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
                 SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
                 (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
                 AND ({e}='' OR c.exam={e}) AND ({s}='' OR c.subject={s}) AND ({n}=0 OR c.number={n})
                 AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st})))
+              AND ({b.Length}=0 OR EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
+                   (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id=ANY({b})))) OR ({related} AND ((r.exam={PracticeMathBlueprint.ProfileCollectionExam} AND r.subject={s}) OR EXISTS (
+                SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
+                (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                AND c.exam={PracticeMathBlueprint.ProfileCollectionExam} AND c.subject={s}))))
               AND ({d}='' OR r.difficulty={d}) AND ({q}='' OR strpos(lower(t.source_id),lower({q}))>0 OR
                 strpos(lower(r.statement::text),lower({q}))>0)
-              AND ({b.Length}=0 OR EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
-                   (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id=ANY({b})))
             ORDER BY r.exam,r.subject,r.number,r.topic,r.subtopic,t.id LIMIT {l} OFFSET {o}
             """).ToListAsync(ct);
         var total=rows.FirstOrDefault()?.Total??(o==0?0:await db.Database.SqlQuery<int>($"""
             SELECT count(*)::int AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
               ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
-            WHERE t.workspace_id={a.Workspace} AND ((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
+            WHERE t.workspace_id={a.Workspace} AND ((((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
               AND ({n}=0 OR r.number={n}) AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
                 SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
                 (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
                 AND ({e}='' OR c.exam={e}) AND ({s}='' OR c.subject={s}) AND ({n}=0 OR c.number={n})
                 AND ({t}='' OR c.topic={t}) AND ({st}='' OR c.subtopic={st})))
+              AND ({b.Length}=0 OR EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
+                    (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id=ANY({b})))) OR ({related} AND ((r.exam={PracticeMathBlueprint.ProfileCollectionExam} AND r.subject={s}) OR EXISTS (
+                SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
+                (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
+                AND c.exam={PracticeMathBlueprint.ProfileCollectionExam} AND c.subject={s}))))
               AND ({d}='' OR r.difficulty={d}) AND ({q}='' OR strpos(lower(t.source_id),lower({q}))>0 OR
                 strpos(lower(r.statement::text),lower({q}))>0)
-              AND ({b.Length}=0 OR EXISTS (SELECT 1 FROM platform."PracticeTaskBanks" m WHERE
-                    (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id=ANY({b})))
             """).SingleAsync(ct));
         return Page(rows.Select(x=>x.View()),total,o,l);
     }

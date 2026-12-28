@@ -8,12 +8,13 @@ import {odsMime,syntheticPracticeOds} from './practice-ods-fixture.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-api';
+ export * from './src/cabinet/teacher/homework/bank-availability';
  export * from './src/cabinet/shared/practice/practice-ordered-table';
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
  export * from './src/cabinet/shared/practice/practice-text';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceTextBoundary,practiceStimulusConflict,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseTask,parseSolution,parseOrderedTableSpec,validateOrderedTable,blankOrderedTable,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {practiceTextBoundary,practiceStimulusConflict,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseBankAvailability,createPracticeBankAvailability,parseTask,parseSolution,parseOrderedTableSpec,validateOrderedTable,blankOrderedTable,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -79,6 +80,25 @@ test('bank union preserves repeated bank IDs and rejects scope widening or dupli
  await api.createVariant({id,title:'Смешанный набор',...track,selections:[{number:1,count:1}],bankIds:['qa-a','qa-b']},signal);assert.deepEqual(calls.at(-1).body.bankIds,['qa-a','qa-b']);
  await api.tasks({...track,bankIds:[],limit:10},signal);assert.equal(new URL(calls.at(-1).path,'https://example.test/').searchParams.has('bankIds'),false);
  const before=calls.length;await assert.rejects(api.tasks({...track,bankIds:['']},signal));assert.equal(calls.length,before);
+});
+test('scoped bank availability preserves authoritative union counts and related source',async()=>{
+ const track={exam:'ЕГЭ (профильный уровень)',subject:'Математика'},relatedExam='ЕГЭ (профильный уровень, сборник Ященко 2027)';
+ const fixture={...track,total:4,selectedTotal:3,banks:[{id:'raw-a',title:'ЕГКР',groupId:'egkr',count:2},{id:'raw-b',title:'ЕГКР (из варианта)',groupId:'egkr',count:2}],groups:[{id:'egkr',title:'ЕГКР',count:3,bankIds:['raw-a','raw-b']}],relatedSource:{exam:relatedExam,title:'Ященко 2027',count:1}};
+ const parsed=parseBankAvailability(fixture);assert.equal(parsed.groups[0].count,3);assert.equal(parsed.selectedTotal,3);assert.equal(parsed.relatedSource.exam,relatedExam);
+ assert.throws(()=>parseBankAvailability({...fixture,selectedTotal:5}));
+ assert.throws(()=>parseBankAvailability({...fixture,banks:[...fixture.banks,fixture.banks[0]]}));
+ assert.throws(()=>parseBankAvailability({...fixture,groups:[{...fixture.groups[0],bankIds:['raw-a','unknown']}]}));
+ assert.throws(()=>parseBankAvailability({...fixture,groups:[{...fixture.groups[0],count:1}]}));
+ assert.ok(isPracticeRead('practice/bank-availability?exam=e&subject=m&bankIds=raw-a&bankIds=raw-b&includeRelatedProfile=true'));
+ assert.ok(isPracticeRead('practice/tasks?exam=e&subject=m&includeRelatedProfile=true'));
+ assert.equal(isPracticeRead('practice/variants?includeRelatedProfile=true'),false);
+ assert.equal(isPracticeRead('practice/bank-availability?includeRelatedProfile=other'),false);
+ assert.equal(isPracticeRead('practice/bank-availability?studentId=1'),false);
+ const calls=[];const transport={request:async(path,opts)=>{calls.push({path,body:opts.body});return path.startsWith('practice/bank-availability')?fixture:{items:[],total:4,offset:8,limit:10};},readAsset:async()=>new Blob()};const api=createPracticeApi(transport),availability=createPracticeBankAvailability(transport);
+ const signal=new AbortController().signal;
+ await availability({...track,bankIds:['raw-b','raw-a'],includeRelatedProfile:true},signal);
+ await api.tasks({...track,bankIds:['raw-a','raw-b'],includeRelatedProfile:true,offset:8,limit:10},signal);
+ for(const c of calls){const params=new URL(c.path,'https://example.test/').searchParams;assert.deepEqual(params.getAll('bankIds'),['raw-a','raw-b']);assert.equal(params.get('includeRelatedProfile'),'true');assert.equal(c.body,undefined);}
 });
 test('practice images require raster MIME, byte integrity and expected hash',async()=>{
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR5sAAAAASUVORK5CYII=','base64');

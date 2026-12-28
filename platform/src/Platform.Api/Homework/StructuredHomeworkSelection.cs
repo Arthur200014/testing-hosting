@@ -1,3 +1,5 @@
+using TestingHosting.Platform.Practice;
+
 namespace TestingHosting.Platform.Homework;
 
 // Resolve these fields using the authenticated workspace's PracticeTasks and
@@ -11,8 +13,8 @@ internal static class StructuredHomeworkSelection
     internal const int MaxTasks = 50;
 
     private static bool Supported(string exam, string subject) =>
-        subject == "Математика" && exam is ("ОГЭ" or "ЕГЭ (профильный уровень)" or
-            "ЕГЭ (базовый уровень)" or "ЕГЭ (профильный уровень, сборник Ященко 2027)");
+        subject == PracticeMathBlueprint.Subject && exam is ("ОГЭ" or PracticeMathBlueprint.ProfileExam or
+            "ЕГЭ (базовый уровень)" or PracticeMathBlueprint.ProfileCollectionExam);
 
     private static bool Text(string? value) =>
         !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
@@ -30,7 +32,8 @@ internal static class StructuredHomeworkSelection
         foreach (var pin in pins)
         {
             if (pin is null || pin.Id == Guid.Empty || pin.Revision <= 0 ||
-                !ids.Add(pin.Id) || pin.Exam != track.Exam || pin.Subject != track.Subject ||
+                !ids.Add(pin.Id) || pin.Subject != track.Subject ||
+                !Supported(pin.Exam,pin.Subject) || PracticeMathBlueprint.CanonicalExam(pin.Exam,pin.Subject)!=PracticeMathBlueprint.CanonicalExam(track.Exam,track.Subject) ||
                 pin.Number is < 1 or > 1000 || !Text(pin.Provider))
                 throw Invalid();
             if ((pin.StimulusId is null) != (pin.Position is null) ||

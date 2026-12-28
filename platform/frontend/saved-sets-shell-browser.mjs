@@ -20,6 +20,7 @@ try{
   let body;
   if(r.request().method()==='GET'&&path.endsWith('/teacher/homework/native/tasks'))body=sets;
   if(path.endsWith('/teacher/practice/catalog'))body={tracks:[{exam,subject}],banks:[{id:'qa',title:'Учебный банк'}],topics,difficulties:['2']};
+  if(path.endsWith('/teacher/practice/bank-availability')){const count=tasks.filter(t=>t.exam===u.searchParams.get('exam')&&(!u.searchParams.get('number')||t.number===Number(u.searchParams.get('number')))).length;body={exam:u.searchParams.get('exam'),subject,total:count,selectedTotal:count,banks:count?[{id:'qa',title:'Учебный банк',groupId:'qa',count}]:[],groups:count?[{id:'qa',title:'Учебный банк',count,bankIds:['qa']}]:[],relatedSource:null};}
   if(path.endsWith('/teacher/practice/tasks')){const n=Number(u.searchParams.get('number')),offset=Number(u.searchParams.get('offset'))||0,limit=Number(u.searchParams.get('limit'))||8,found=tasks.filter(t=>!n||t.number===n);body={items:found.slice(offset,offset+limit),offset,limit,total:found.length};}
   if(path.includes('/teacher/practice/tasks/'))body=tasks.find(t=>path.endsWith(t.id));
   return body===undefined?r.continue():r.fulfill({status:200,json:body});
@@ -44,7 +45,7 @@ try{
   const ratio=(a,b)=>{const x=[lum(a),lum(b)].sort((a,b)=>a-b);return (x[1]+.05)/(x[0]+.05)};
   assert.notEqual(colors.work,colors.basket,theme+' distinct surfaces');assert.ok(ratio(colors.ink,colors.work)>=4.5,theme+' work contrast');assert.ok(ratio(colors.button,colors.buttonBg)>=4.5,theme+' action contrast');
   if(theme==='pearl'){
-   const header=await editor.evaluate(el=>{const h=el.querySelector('.tse-meta'),main=el.closest('.tas-cab-main');return {foreground:getComputedStyle(h).color,background:getComputedStyle(main).backgroundColor}});
+   const header=await editor.evaluate(el=>{const h=el.querySelector('.tse-toolbar .tse-program>span'),main=el.closest('.tas-cab-main');return {foreground:getComputedStyle(h).color,background:getComputedStyle(main).backgroundColor}});
    assert.ok(ratio(header.foreground,header.background)>=4.5,'light editor header contrast');await shot('shell-manual-light');
   }
  }

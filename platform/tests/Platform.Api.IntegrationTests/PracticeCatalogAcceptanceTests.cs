@@ -70,6 +70,9 @@ public sealed partial class TeacherSessionTests
         var foreign=Guid.Parse("11111111-0000-4000-8000-000000000099");
         var curated=Guid.Parse("22222222-0000-4000-8000-000000000001");
         var skill=Guid.Parse("33333333-0000-4000-8000-000000000001");
+        var profilePin=Guid.NewGuid();var profileOther=Guid.NewGuid();var yashSix=Guid.NewGuid();var yashTwenty=Guid.NewGuid();
+        var basePin=Guid.NewGuid();
+        const string profileExam="ЕГЭ (профильный уровень)",yashExam="ЕГЭ (профильный уровень, сборник Ященко 2027)",baseExam="ЕГЭ (базовый уровень)",math="Математика";
         var v=Guid.Parse("22222222-0000-4000-8000-000000000002");
         const string secret="82419", sampleAnswer="7", subject="Профильная математика QA", exam="ЕГЭ";
         var image=Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDb8AAAAASUVORK5CYII=");
@@ -82,7 +85,7 @@ public sealed partial class TeacherSessionTests
             await conn.OpenAsync(ct);
             await using var tx=await conn.BeginTransactionAsync(ct);
             async Task Sql(string sql, params (string Name,object Value)[] args){await using var cmd=new NpgsqlCommand(sql,conn,tx);foreach(var arg in args)cmd.Parameters.AddWithValue(arg.Name,arg.Value);await cmd.ExecuteNonQueryAsync(ct);}
-            foreach(var workspace in new[]{north.WorkspaceId,south.WorkspaceId})foreach(var bank in new[]{("fixture-fipi","QA Банк ФИПИ"),("fixture-real","QA Экзамены")})
+            foreach(var workspace in new[]{north.WorkspaceId,south.WorkspaceId})foreach(var bank in new[]{("fixture-fipi","ФИПИ"),("fixture-real","ЕГЭ прошлых лет"),("fixture-variant-alias","ЕГЭ прошлых лет (из варианта)"),("fixture-empty","QA registry only"),("fixture-stale","QA previous revision")})
                 await Sql("""INSERT INTO platform."PracticeBanks" (workspace_id,bank_id,title) VALUES(@w,@b,@title)""",("w",workspace),("b",bank.Item1),("title",bank.Item2));
             async Task AddTask(Guid workspace,Guid id,string src,string ex,string subj,int number,string topic,string subtopic,string difficulty,string text,string answer,string[] bankIds,string kind="exact",int latest=1){
                 await Sql("""INSERT INTO platform."PracticeTasks" (workspace_id,id,provider,source_id,latest_revision) VALUES(@w,@id,'qa',@src,@latest)""",("w",workspace),("id",id),("src",src),("latest",latest));
@@ -98,8 +101,17 @@ public sealed partial class TeacherSessionTests
             }
             await AddTask(north.WorkspaceId,a,"QA-A",exam,subject,15,"Неравенства","Логарифмы","Базовый","QA Course A",secret,["fixture-fipi","fixture-real"],latest:2);
             await AddTask(north.WorkspaceId,b,"QA-B",exam,subject,15,"Неравенства","Логарифмы","Средний","QA Course B","8",["fixture-real"]);
+            await Sql("""INSERT INTO platform."PracticeTaskBanks" (workspace_id,task_id,revision,bank_id,source_ref,year) VALUES(@w,@id,2,'fixture-variant-alias','QA alias 1',2026),(@w,@id,2,'fixture-variant-alias','QA alias 2',2025),(@w,@id,1,'fixture-stale','QA stale revision',2025)""",("w",north.WorkspaceId),("id",a));
             await AddTask(north.WorkspaceId,c,"QA-C",exam,subject,15,"Неравенства","Показательные","Сложный","QA Course C","3",["fixture-fipi"]);
             await AddTask(north.WorkspaceId,d,"QA-D","ОГЭ","Математика QA",8,"Числа","Вычисления","Базовый","QA manual","",["fixture-fipi"],kind:"manual");
+            await AddTask(north.WorkspaceId,profilePin,"QA-profile-source",profileExam,math,6,"Уравнения","Линейные","Базовый","QA profile source","4",["fixture-fipi"],latest:2);
+            await AddTask(north.WorkspaceId,profileOther,"QA-profile-other",profileExam,math,6,"Уравнения","Рациональные","Средний","QA profile other","5",["fixture-real"]);
+            await AddTask(north.WorkspaceId,yashSix,"QA-yash-six",yashExam,math,6,"Математическое ожидание","Случайные величины","Базовый","QA Yashchenko six","3",["fixture-real"]);
+            await AddTask(north.WorkspaceId,yashTwenty,"QA-yash-twenty",yashExam,math,20,"Числа и их свойства","Делимость","Базовый","QA Yashchenko twenty","",["fixture-real"],kind:"manual");
+            await AddTask(north.WorkspaceId,basePin,"QA-base-six",baseExam,math,6,"Вычисления","Числа","Базовый","QA base track","7",["fixture-fipi"]);
+            // Same immutable task may have a reviewed additional classification;
+            // the numberless source union must return it only once.
+            await Sql("""INSERT INTO platform."PracticeTaskClassifications"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic) VALUES(@w,@id,2,@exam,@subject,7,'Уравнения','Линейные')""",("w",north.WorkspaceId),("id",profilePin),("exam",yashExam),("subject",math));
             await AddTask(north.WorkspaceId,firstTopic,"QA-first-topic",exam,subject,16,"А · Первая тема","","Базовый","QA first topic","AbC",["fixture-fipi"]);
             await AddTask(north.WorkspaceId,secondTopic,"QA-second-topic",exam,subject,16,"Б · Вторая тема","","Базовый","QA second topic","2",["fixture-real"]);
             await AddTask(north.WorkspaceId,ruExact,"QA-ru-exact","ЕГЭ","Русский язык",7,"QA орфография","","Базовый","QA Russian exact","ЁЛКА ЙОД",["fixture-real"]);
@@ -168,16 +180,63 @@ public sealed partial class TeacherSessionTests
         Guid[] TaskIds(JsonElement page)=>page.GetProperty("items").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray();
         string query="?exam="+Uri.EscapeDataString(exam)+"&subject="+Uri.EscapeDataString(subject)+"&number=15";
         Assert.Equal(HttpStatusCode.Unauthorized,await Status(anonymous,tbase+"/catalog"));
+        Assert.Equal(HttpStatusCode.Unauthorized,await Status(anonymous,tbase+"/bank-availability"+query));
         Assert.Equal(HttpStatusCode.Unauthorized,await Status(anonymous,sbase+"/tasks/"+a+"/solution"));
         Assert.Contains(await Status(learner,tbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
         Assert.Contains(await Status(teacher,sbase+"/catalog"),new[]{HttpStatusCode.Unauthorized,HttpStatusCode.Forbidden});
         foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)}){
-            var catalog=await Get(client,path+"/catalog");NoSecrets(catalog);Assert.Equal(5,catalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,catalog.GetProperty("banks").GetArrayLength());
+            var catalog=await Get(client,path+"/catalog");NoSecrets(catalog);Assert.Equal(8,catalog.GetProperty("tracks").GetArrayLength());Assert.Equal(5,catalog.GetProperty("banks").GetArrayLength());
             Assert.Equal(2,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==15&&t.GetProperty("subtopic").GetString()=="Логарифмы").GetProperty("count").GetInt32());
             Assert.Equal(1,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==13).GetProperty("count").GetInt32());
             var list=await Get(client,path+"/tasks"+query);NoSecrets(list);Assert.Equal(3,list.GetProperty("total").GetInt32());Assert.Equal(3,TaskIds(list).Distinct().Count());Assert.Contains(a,TaskIds(list));Assert.Contains(b,TaskIds(list));Assert.Contains(c,TaskIds(list));
             var real=await Get(client,path+"/tasks"+query+"&bankId=fixture-real");Assert.Equal(2,real.GetProperty("total").GetInt32());Assert.Equal(2,TaskIds(real).Distinct().Count());
+            var availability=await Get(client,path+"/bank-availability"+query+"&bankIds=fixture-real&bankIds=fixture-variant-alias");
+            NoSecrets(availability);Assert.Equal(3,availability.GetProperty("total").GetInt32());Assert.Equal(2,availability.GetProperty("selectedTotal").GetInt32());
+            var bankRows=availability.GetProperty("banks").EnumerateArray().ToArray();Assert.Equal(3,bankRows.Length);
+            Assert.Equal(2,bankRows.Single(x=>x.GetProperty("id").GetString()=="fixture-real").GetProperty("count").GetInt32());
+            Assert.Equal(1,bankRows.Single(x=>x.GetProperty("id").GetString()=="fixture-variant-alias").GetProperty("count").GetInt32());
+            Assert.DoesNotContain(bankRows,x=>x.GetProperty("id").GetString() is "fixture-empty" or "fixture-stale");
+            var past=availability.GetProperty("groups").EnumerateArray().Single(x=>x.GetProperty("id").GetString()=="ege-past");
+            Assert.Equal(2,past.GetProperty("count").GetInt32());Assert.Equal(2,past.GetProperty("bankIds").GetArrayLength());
+            var scoped=await Get(client,path+"/bank-availability"+query+"&subtopic="+Uri.EscapeDataString("Показательные")+"&bankIds=fixture-real");
+            Assert.Equal(1,scoped.GetProperty("total").GetInt32());Assert.Equal(0,scoped.GetProperty("selectedTotal").GetInt32());
+            Assert.Equal("fixture-fipi",Assert.Single(scoped.GetProperty("banks").EnumerateArray()).GetProperty("id").GetString());
+            var alias=await Get(client,path+"/bank-availability"+query.Replace("number=15","number=13"));
+            Assert.Equal(1,alias.GetProperty("total").GetInt32());Assert.Equal(3,alias.GetProperty("banks").GetArrayLength());
+            var empty=await Get(client,path+"/bank-availability"+query+"&search=nonexistent-qabank");
+            Assert.Equal(0,empty.GetProperty("total").GetInt32());Assert.Empty(empty.GetProperty("groups").EnumerateArray());
+            Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+"/bank-availability?exam=EGE"));
             const string both="bankIds=fixture-fipi&bankIds=fixture-real";
+            string TrackQuery(string rawExam)=>"?exam="+Uri.EscapeDataString(rawExam)+"&subject="+Uri.EscapeDataString(math);
+            var profileQuery=TrackQuery(profileExam);var yashQuery=TrackQuery(yashExam);
+            const string together="&includeRelatedProfile=true";
+            var profileOnly=await Get(client,path+"/tasks"+profileQuery+"&number=6");
+            Assert.Equal(new[]{profilePin,profileOther}.Order().ToArray(),TaskIds(profileOnly).Order().ToArray());
+            var yashOnly=await Get(client,path+"/tasks"+yashQuery+"&number=6");
+            Assert.Equal(yashSix,Assert.Single(TaskIds(yashOnly)));Assert.Equal(yashExam,Assert.Single(yashOnly.GetProperty("items").EnumerateArray()).GetProperty("exam").GetString());
+            var manualUnion=await Get(client,path+"/tasks"+profileQuery+together);NoSecrets(manualUnion);
+            Assert.Equal(4,manualUnion.GetProperty("total").GetInt32());
+            Assert.Equal(new[]{profilePin,profileOther,yashSix,yashTwenty}.Order().ToArray(),TaskIds(manualUnion).Order().ToArray());
+            var selectedSources=await Get(client,path+"/tasks"+profileQuery+together+"&bankIds=fixture-fipi");
+            Assert.Equal(new[]{profilePin,yashSix,yashTwenty}.Order().ToArray(),TaskIds(selectedSources).Order().ToArray());
+            var manualFacet=await Get(client,path+"/bank-availability"+profileQuery+together+"&bankIds=fixture-fipi");
+            Assert.Equal(4,manualFacet.GetProperty("total").GetInt32());Assert.Equal(3,manualFacet.GetProperty("selectedTotal").GetInt32());
+            Assert.Equal(3,manualFacet.GetProperty("relatedSource").GetProperty("count").GetInt32());
+            Assert.Equal(yashExam,manualFacet.GetProperty("relatedSource").GetProperty("exam").GetString());
+            Assert.Equal(1,manualFacet.GetProperty("banks").EnumerateArray().Single(x=>x.GetProperty("id").GetString()=="fixture-real").GetProperty("count").GetInt32());
+            var stillPinned=await Get(client,path+"/tasks/"+profilePin+"?revision=1");
+            Assert.Equal(1,stillPinned.GetProperty("revision").GetInt32());Assert.Equal(profileExam,stillPinned.GetProperty("exam").GetString());
+            var pages=new List<Guid>();for(int pageIndex=0;pageIndex<4;pageIndex++)
+                pages.Add(Assert.Single(TaskIds(await Get(client,path+"/tasks"+profileQuery+together+"&limit=1&offset="+pageIndex))));
+            Assert.Equal(4,pages.Distinct().Count());
+            var beyondUnion=await Get(client,path+"/tasks"+profileQuery+together+"&limit=1&offset=8");
+            Assert.Equal(4,beyondUnion.GetProperty("total").GetInt32());Assert.Empty(TaskIds(beyondUnion));
+            foreach(var readRoute in new[]{"/tasks","/bank-availability"}){
+                Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+readRoute+profileQuery+together+"&number=6"));
+                Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+readRoute+profileQuery+together+"&topic=QA"));
+                Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+readRoute+TrackQuery(baseExam)+together));
+                Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+readRoute+yashQuery+together));
+            }
             var combined=await Get(client,path+"/tasks"+query+"&"+both+"&bankIds=fixture-fipi");
             Assert.Equal(3,combined.GetProperty("total").GetInt32());Assert.Equal(3,TaskIds(combined).Distinct().Count());
             Assert.Equal(new[]{a,b,c}.Order().ToArray(),TaskIds(combined).Order().ToArray());NoSecrets(combined);
@@ -189,7 +248,7 @@ public sealed partial class TeacherSessionTests
             var selected=await Get(client,path+"/tasks"+query+"&"+both+"&difficulty="+Uri.EscapeDataString("Средний")+"&search=QA%20Course%20B");
             Assert.Equal(b,Assert.Single(TaskIds(selected)));
             var bankCatalog=await Get(client,path+"/catalog?bankIds=fixture-real");
-            Assert.Equal(5,bankCatalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,bankCatalog.GetProperty("banks").GetArrayLength());
+            Assert.Equal(8,bankCatalog.GetProperty("tracks").GetArrayLength());Assert.Equal(5,bankCatalog.GetProperty("banks").GetArrayLength());
             var logTopic=bankCatalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==15&&t.GetProperty("subtopic").GetString()=="Логарифмы");
             Assert.Equal(2,logTopic.GetProperty("count").GetInt32());
             Assert.DoesNotContain(bankCatalog.GetProperty("topics").EnumerateArray(),t=>t.GetProperty("subtopic").GetString()=="Показательные");

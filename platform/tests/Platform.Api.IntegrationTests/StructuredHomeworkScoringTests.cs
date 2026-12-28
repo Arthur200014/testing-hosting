@@ -159,6 +159,21 @@ public sealed class StructuredHomeworkSelectionTests
     }
 
     [Fact]
+    public void ProfileAndYashchenkoManualPinsCanShareOneHomeworkWhileOtherTracksStaySeparate()
+    {
+        var profile = Pin(13, exam:"ЕГЭ (профильный уровень)");
+        var yash = Pin(13, exam:"ЕГЭ (профильный уровень, сборник Ященко 2027)");
+        StructuredHomeworkSelection.Validate([profile,yash]);
+        StructuredHomeworkSelection.Validate([yash,profile]);
+        // Same raw number does not make the tasks equivalent: both retain their
+        // exact source numbering and revision, and ID is the deduplication key.
+        Assert.Throws<ArgumentException>(()=>StructuredHomeworkSelection.Validate([profile,yash with{Id=profile.Id}]));
+        Assert.Throws<ArgumentException>(()=>StructuredHomeworkSelection.Validate([profile,Pin(13,exam:"ЕГЭ (базовый уровень)")]));
+        Assert.Throws<ArgumentException>(()=>StructuredHomeworkSelection.Validate([yash,Pin(13)]));
+        Assert.Throws<ArgumentException>(()=>StructuredHomeworkSelection.Validate([yash,profile with{Subject="Информатика"}]));
+    }
+
+    [Fact]
     public void MissingScrambledOrMixedContextCannotBecomeHomework()
     {
         var a = Group("tires");

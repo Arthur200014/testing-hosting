@@ -25,16 +25,18 @@ export const practiceAssetAccept=(attachment?:true|'ods')=>attachment==='ods'?pr
 /** Exact revision only; never consume a URL provided by external task content. */
 export function practiceAssetPath(asset:AssetRef){return asset.kind==='task'?'practice/tasks/'+id(asset.id)+'/assets/'+assetId(asset.assetId)+'?revision='+integer(asset.revision,1,Number.MAX_SAFE_INTEGER):'practice/skills/'+id(asset.id)+'/assets/'+assetId(asset.assetId);}
 // A narrow allow-list for the existing student session owner. Repeated bankIds
-// are admitted only for these three filters; all other duplicate keys remain forbidden.
+// are admitted only for these scoped filters; all other duplicate keys remain forbidden.
 export const bankIdLimit=50;
 export const validPracticeBankId=(v:unknown):v is string=>typeof v==='string'&&v.trim().length>0&&v.length<=120&&!/[\u0000-\u001f\u007f-\u009f]/.test(v);
 export function isPracticeRead(path:string){if(path.length>8000||path.includes('#')||path.includes('\\'))return false;const [p,q,...rest]=path.split('?');if(rest.length)return false;
- const params=new URLSearchParams(q),bankRoute=['practice/catalog','practice/tasks','practice/variants'].includes(p),banks=params.getAll('bankIds'),other=[...params.keys()].filter(k=>k!=='bankIds');
+ const params=new URLSearchParams(q),bankRoute=['practice/catalog','practice/tasks','practice/variants','practice/bank-availability'].includes(p),banks=params.getAll('bankIds'),other=[...params.keys()].filter(k=>k!=='bankIds');
  if(new Set(other).size!==other.length||banks.length&&(!bankRoute||banks.length+(params.get('bankId')?1:0)>bankIdLimit||banks.some(v=>!validPracticeBankId(v)))||bankRoute&&!!params.get('bankId')&&!validPracticeBankId(params.get('bankId'))||path.length>2500&&!banks.length)return false;
  const validKeys=(keys:string[])=>[...params].every(([k,v])=>keys.includes(k)&&v.length<=500);
  const revision=()=>params.size<=1&&validKeys(['revision'])&&(params.size===0||/^[1-9]\d{0,14}$/.test(params.get('revision')??''));
  if(p==='practice/catalog')return validKeys(['bankId','bankIds']);
- if(p==='practice/tasks')return validKeys(['exam','subject','number','topic','subtopic','bankId','bankIds','difficulty','search','offset','limit']);
+ const related=()=>!params.has('includeRelatedProfile')||['true','false'].includes(params.get('includeRelatedProfile')??'');
+ if(p==='practice/tasks')return related()&&validKeys(['exam','subject','number','topic','subtopic','bankId','bankIds','difficulty','search','offset','limit','includeRelatedProfile']);
+ if(p==='practice/bank-availability')return related()&&validKeys(['exam','subject','number','topic','subtopic','bankId','bankIds','difficulty','search','includeRelatedProfile']);
  if(p==='practice/variants')return validKeys(['exam','subject','bankId','bankIds','difficulty','search','offset','limit','collectionId']);
  if(p==='practice/skills')return validKeys(['exam','subject','category','search','offset','limit']);
  const m=p.match(/^practice\/(tasks|variants|skills)\/([a-f0-9-]{36})(\/solution)?$/i);
