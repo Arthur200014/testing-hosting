@@ -19,6 +19,14 @@ internal sealed class NativeHomeworkTaskMapping : IEntityTypeConfiguration<Nativ
         entity.HasKey(x => x.Id);
         entity.HasAlternateKey(x => new { x.WorkspaceId, x.Id, x.ProgramId });
         entity.HasIndex(x => new { x.WorkspaceId, x.RequestId }).IsUnique();
+        entity.HasIndex(x => new { x.WorkspaceId, x.SupersedesTaskId, x.ProgramId }).IsUnique()
+            .HasFilter("\"SupersedesTaskId\" IS NOT NULL").HasDatabaseName("IX_NativeHomeworkTasks_Supersession");
+        entity.HasOne<NativeHomeworkTask>().WithMany()
+            .HasForeignKey(x => new { x.WorkspaceId, x.SupersedesTaskId, x.ProgramId })
+            .HasPrincipalKey(x => new { x.WorkspaceId, x.Id, x.ProgramId }).OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("FK_NativeHomeworkTasks_Supersedes");
+        entity.ToTable(t => t.HasCheckConstraint("CK_NativeHomeworkTasks_Supersedes",
+            "\"SupersedesTaskId\" IS NULL OR (\"SupersedesTaskId\" <> \"Id\" AND \"StructuredSpec\" IS NOT NULL)"));
         entity.Property(x => x.Title).HasMaxLength(200);
         entity.Property(x => x.Prompt).HasMaxLength(10000);
         entity.HasOne<LearningProgram>().WithMany()

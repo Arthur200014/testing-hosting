@@ -153,6 +153,9 @@ export interface NativeTaskView {
   structured?: boolean;
   items?: Array<StructuredHomeworkPin> | null;
   policy?: StructuredHomeworkPolicy | null;
+  supersedesTaskId?: string | null;
+  isCurrent?: boolean;
+  canEdit?: boolean;
 }
 
 export interface NativeAssignmentView {
@@ -781,6 +784,7 @@ export interface CreateNativeTaskRequest {
   prompt: string;
   items?: Array<StructuredHomeworkPin> | null;
   policy?: StructuredHomeworkPolicy | null;
+  supersedesTaskId?: string | null;
 }
 
 export interface AssignNativeTaskRequest {
@@ -2010,6 +2014,25 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "null"
           }
         ]
+      },
+      "supersedesTaskId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "isCurrent": {
+        "type": "boolean",
+        "description": "No visible successor in the reader’s template catalog."
+      },
+      "canEdit": {
+        "type": "boolean",
+        "description": "Structured current version managed by this teacher or workspace owner."
       }
     },
     "required": [
@@ -5222,6 +5245,17 @@ const schemas: Readonly<Record<string, Schema>> = {
         "anyOf": [
           {
             "$ref": "#/components/schemas/StructuredHomeworkPolicy"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "supersedesTaskId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "uuid"
           },
           {
             "type": "null"

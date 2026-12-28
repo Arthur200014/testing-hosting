@@ -156,7 +156,7 @@ public sealed partial class TeacherSessionTests
             // responses are still checked against every declared property.
             var required=props.EnumerateObject().Select(x=>x.Name);
             if(dto==typeof(TeacherScheduleRuleView))required=required.Where(x=>x is not ("startsOn" or "endsOn"));
-            if(dto==typeof(NativeTaskView))required=required.Where(x=>x is not ("structured" or "items" or "policy"));
+            if(dto==typeof(NativeTaskView))required=required.Where(x=>x is not ("structured" or "items" or "policy" or "supersedesTaskId" or "isCurrent" or "canEdit"));
             if(dto==typeof(NativeAssignmentView))required=required.Where(x=>x!="structured");
             if(dto==typeof(StructuredHomeworkPin))required=required.Where(x=>x!="maxPoints");
             if(dto==typeof(StructuredHomeworkPolicy))required=required.Where(x=>x!="timerMinutes");
