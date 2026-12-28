@@ -3,7 +3,7 @@ import {FormHeading} from '../../shared/FormPresentation';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {DataProgress} from '../../shared/data-motion';
-import {LoadingState,ErrorState} from '../../shared/ReadState';
+import {LoadingState,ErrorState,useReadReveal} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {createWorkspaceUsageApi,type FeatureControlChange,type FeatureControls,type WorkspaceUsage as Usage} from './usage-api';
 import type {TeacherProfileHost} from '../profile/contracts';
@@ -73,6 +73,9 @@ export function WorkspaceUsage({host,onBusy}:{host:TeacherProfileHost;onBusy:(bu
  const api=useMemo(()=>createWorkspaceUsageApi((path,opts)=>request.current.request(path,opts)),[]);
  const [usage,setUsage]=useState<Usage|null>(null),[controls,setControls]=useState<FeatureControls|null>(null),[usageError,setUsageError]=useState(''),[controlError,setControlError]=useState('');
  const [loading,setLoading]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[pause,setPause]=useState<Feature|null>(null),[pending,setPending]=useState<FeatureControlChange|null>(null);
+ const controlsRef=useRef<HTMLDivElement>(null),usageRef=useRef<HTMLDivElement>(null);
+ useReadReveal(controls?'ready':controlError?'error':'loading',controlsRef);
+ useReadReveal(usage?'ready':usageError?'error':'loading',usageRef);
  const read=useRef<AbortController|null>(null),change=useRef<AbortController|null>(null),alive=useRef(true);
  useEffect(()=>{
   alive.current=true;const unregister=host.registerDepartureGuard?.(()=>!change.current);void refresh();
@@ -116,9 +119,9 @@ export function WorkspaceUsage({host,onBusy}:{host:TeacherProfileHost;onBusy:(bu
  return <div data-tas-workspace-usage style={{display:'grid',gap:14,minWidth:0}}>
   <div className="tap-actions"><Button disabled={busy||loading} onClick={()=>void refresh()}>{loading?'Обновляем…':'Обновить использование'}</Button>{usage&&<small className="tap-muted">Данные на {timeFmt.format(new Date(usage.asOf))}</small>}</div>
   <Panel title="Управление локальными функциями">
-   {controlError?<ErrorState>{controlError}</ErrorState>:!controls?<LoadingState>Загружаем настройки…</LoadingState>:<>
+   {controlError?<ErrorState>{controlError}</ErrorState>:!controls?<LoadingState variant="list" rows={2}>Загружаем настройки…</LoadingState>:<>
     {!controls.localAvailable&&<p className="tap-muted">Локальный помощник выключен на сервере. Настройки владельца сохраняются, но сами по себе не подключают провайдера.</p>}
-    <div style={{display:'grid',gap:12}}>{(['homework','studio'] as const).map(feature=>{
+    <div ref={controlsRef} style={{display:'grid',gap:12}}>{(['homework','studio'] as const).map(feature=>{
      const enabled=feature==='homework'?controls.homeworkEnabled:controls.studioEnabled;
      return <div key={feature} data-tas-feature-control={feature} style={{display:'flex',gap:10,alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'}}>
       <div><strong>{featureTitle[feature]}</strong><p className="tap-muted">{enabled?'Разрешено владельцем':'Приостановлено владельцем'}</p></div>
@@ -131,7 +134,7 @@ export function WorkspaceUsage({host,onBusy}:{host:TeacherProfileHost;onBusy:(bu
    {pending&&<Button disabled={busy||loading} onClick={()=>void apply(pending)}>Повторить изменение</Button>}
    {notice&&<p role="status">{notice}</p>}
   </Panel>
-  {usageError?<ErrorState>{usageError}</ErrorState>:usage?<Overview usage={usage}/>:<LoadingState>Загружаем использование…</LoadingState>}
+  {usageError?<ErrorState>{usageError}</ErrorState>:usage?<div ref={usageRef} style={{display:'grid',gap:14}}><Overview usage={usage}/></div>:<LoadingState variant="list" rows={4}>Загружаем использование…</LoadingState>}
   {pause&&<PauseDialog feature={pause} close={()=>setPause(null)} confirm={()=>{const input=makeChange(pause,false);setPause(null);void apply(input);}}/>}
  </div>;
 }

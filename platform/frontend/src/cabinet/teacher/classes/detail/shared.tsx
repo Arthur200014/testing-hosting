@@ -1,3 +1,4 @@
+import {LoadingState,type LoadingVariant} from '../../../shared/ReadState';
 import {useEffect,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import type {ClassDetailTransport} from './contract.js';
@@ -23,8 +24,8 @@ export function useScoped<T>({key,cached,load,version=0}:{key:string;cached?:T;l
  const data=cached??(fresh?state.data:undefined);
  return {data,error,loading:able&&data===undefined&&!error,retry:()=>setRetry(n=>n+1),available:able||cached!==undefined};
 }
-export function LoadState({loading,error,available,retry}:{loading:boolean;error?:string;available:boolean;retry:()=>void}) {
- if(loading)return <p role="status" data-tas-read-state="loading">Загружаем данные…</p>;
+export function LoadState({loading,error,available,retry,variant='compact',rows}:{loading:boolean;error?:string;available:boolean;retry:()=>void;variant?:LoadingVariant;rows?:number}) {
+ if(loading)return <LoadingState variant={variant} rows={rows}>Загружаем данные…</LoadingState>;
  if(error)return <div className="tas-class-detail-notice tcNo" role="alert"><p>{error}</p><button type="button" onClick={retry}>Повторить</button></div>;
  if(!available)return <p>Раздел недоступен для текущего кабинета.</p>;
  return null;

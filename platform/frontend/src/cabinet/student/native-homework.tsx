@@ -1,3 +1,4 @@
+import {LoadingState} from '../shared/ReadState';
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react';
 import {PracticeMath} from '../shared/practice/math';
 import {DataProgress} from '../shared/data-motion';
@@ -165,7 +166,7 @@ export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{s
  }
  // Opening untimed work can prepare its draft. Timed attempts always wait for the explicit Start action.
  useEffect(()=>{if(work&&loaded&&!work.policy.timerMinutes&&!work.attempt.startedAt&&!work.attempt.submittedAt&&!startOp.current&&(work.policy.allowLate||Date.parse(work.deadlineAt)>Date.now()))void start();},[work,loaded]);
- if(!work)return <section className="tas-student-view native-hw-workspace" data-testid="native-homework-workspace"><button type="button" className="tas-student-secondary native-hw-back" onClick={onBack}>‹ К заданиям</button><section className="tas-student-panel">{!loaded?<p role="status" data-tas-read-state="loading">Открываем работу…</p>:<><p role="alert">{failure}</p><button className="tas-student-secondary" onClick={()=>void load()}>Повторить</button></>}</section></section>;
+ if(!work)return <section className="tas-student-view native-hw-workspace" data-testid="native-homework-workspace"><button type="button" className="tas-student-secondary native-hw-back" onClick={onBack}>‹ К заданиям</button><section className="tas-student-panel">{!loaded?<LoadingState variant="list" rows={3}>Открываем работу…</LoadingState>:<><p role="alert">{failure}</p><button className="tas-student-secondary" onClick={()=>void load()}>Повторить</button></>}</section></section>;
  const item=work.items[index]??work.items[0]!,submitted=!!work.attempt.submittedAt,expires=deadline(work),remaining=Math.max(0,Math.ceil((expires-now)/1000));
  const requiresStart=!work.attempt.startedAt&&!submitted;
  const locked=!training&&(!!lockedReason(work,now)||!!submitOp.current||accepted.current||!!action||refreshing||requiresStart);

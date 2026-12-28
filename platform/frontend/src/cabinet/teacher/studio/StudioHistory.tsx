@@ -36,7 +36,7 @@ function HistoryDetail({api,row,target,onBack}:{api:StudioHistoryApi;row:StudioH
  },[api,row,retry]);
  return <section className="tas-studio-panel" aria-label="Подробности назначения">
   <header className="tas-studio-actions"><h3 tabIndex={-1} ref={heading}>Подробности назначения</h3><BackButton label="К списку назначений" onBack={onBack}/></header>
-  {state.status==='loading'&&<LoadingState>Загружаем результат и сохранённую версию…</LoadingState>}
+  {state.status==='loading'&&<LoadingState variant="list" rows={3}>Загружаем результат и сохранённую версию…</LoadingState>}
   {state.status==='error'&&<ErrorState>{state.message} <Button onClick={()=>setRetry(n=>n+1)}>Повторить</Button></ErrorState>}
   {state.status==='ready'&&<>
    <div><h3>{state.value.row.title}</h3><p>{pupil(state.value.row,target)} · Версия {state.value.row.version}</p></div>
@@ -103,7 +103,7 @@ function History({host,studioLessonId}:Props){
  },[selected,history]);
  const read=history.scope===scope?history.read:{status:'loading' as const};
  const changeClass=(value:string)=>{setSelectedClass(value);setOffset(0);setLocalPage(0);setSelected(null);returnFocus.current='';};
- if(classes.status==='loading')return <LoadingState>Загружаем классы…</LoadingState>;
+ if(classes.status==='loading')return <LoadingState variant="list" rows={3}>Загружаем классы…</LoadingState>;
  if(classes.status==='error')return <ErrorState>{classes.message} <Button onClick={()=>{changeClass('');setClassRetry(n=>n+1);}}>Повторить</Button></ErrorState>;
  if(!classes.value.length)return <p>Нет доступных классов.</p>;
  const openDetail=(row:StudioHistoryRow)=>{returnFocus.current=row.id;setSelected(row);};
@@ -119,7 +119,7 @@ function History({host,studioLessonId}:Props){
    </TasSelect></label>
    {target&&<Button disabled={read.status==='loading'} onClick={()=>setRevision(n=>n+1)}>Обновить результаты</Button>}
   </div>
-  {target&&read.status==='loading'&&<LoadingState>Загружаем назначения…</LoadingState>}
+  {target&&read.status==='loading'&&<LoadingState variant="list" rows={3}>Загружаем назначения…</LoadingState>}
   {target&&read.status==='error'&&<ErrorState>{read.message} <Button onClick={()=>setRevision(n=>n+1)}>Повторить</Button></ErrorState>}
   {target&&read.status==='ready'&&<>
    {visible.length>0?<ul className="tas-studio-rows" ref={list}>{visible.map(row=><li key={row.id} className="tas-studio-actions">

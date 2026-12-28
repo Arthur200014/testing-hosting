@@ -1,7 +1,7 @@
 name: TAS integrated design and motion
 on:
   push:
-    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228', 'tas/motion-polish-1229']
+    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228', 'tas/motion-polish-1229', 'tas/motion-nested-1229']
   workflow_dispatch:
 permissions:
   contents: read
@@ -58,7 +58,7 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
-          node --test --test-concurrency=1 react-integration-browser.mjs form-drawer-browser.mjs overlay-motion-browser.mjs dialog-focus-browser.mjs tas-select-browser.mjs controls-theme-browser.mjs motion-routes-loading-browser.mjs read-skeleton-browser.mjs perceptible-motion-browser.mjs icon-actions-browser.mjs entry-motion-verified-browser.mjs entry-loading-browser.mjs appearance-drawer-interaction-browser.mjs controls-link-press-browser.mjs constructor-redesign-browser.mjs data-motion-real-browser.mjs
+          node --test --test-concurrency=1 react-integration-browser.mjs form-drawer-browser.mjs overlay-motion-browser.mjs dialog-focus-browser.mjs tas-select-browser.mjs controls-theme-browser.mjs motion-routes-loading-browser.mjs read-skeleton-browser.mjs nested-skeleton-browser.mjs nested-loading-browser.mjs perceptible-motion-browser.mjs icon-actions-browser.mjs entry-motion-verified-browser.mjs entry-loading-browser.mjs appearance-drawer-interaction-browser.mjs controls-link-press-browser.mjs constructor-redesign-browser.mjs data-motion-real-browser.mjs
       - name: Real topographic background, themes and appearance preferences
         working-directory: platform/frontend
         env:

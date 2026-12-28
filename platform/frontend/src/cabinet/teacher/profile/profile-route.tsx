@@ -3,7 +3,7 @@ import {FormHeading} from '../../shared/FormPresentation';
 import {TeacherReminders} from '../reminders/TeacherReminders';
 import {WorkspaceUsage} from '../usage/WorkspaceUsage';
 import {useSectionMotion} from '../../shared/motion';
-import {useReadReveal} from '../../shared/ReadState';
+import {LoadingState,useReadReveal} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {ActionIcon} from '../../action-icon';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode,type RefObject} from 'react';
@@ -49,8 +49,8 @@ function Panel({title,children,icon}:{title:string;children:ReactNode;icon?:'stu
   const id=useId();
   return <section className="tap-panel" data-tas-surface aria-labelledby={id}>{icon?<FormHeading icon={icon} title={title} id={id}/>:<h2 id={id}>{title}</h2>}{children}</section>;
 }
-function Loading({title,retry,error}:{title:string;retry:()=>void;error:boolean}){
-  return <Panel title={title}>{error?<><p role="alert" data-tas-read-state="error">Не удалось загрузить данные.</p><button onClick={retry}>Повторить</button></>:<p role="status" data-tas-read-state="loading">Загружаем данные…</p>}</Panel>;
+function Loading({title,retry,error,cold=true}:{title:string;retry:()=>void;error:boolean;cold?:boolean}){
+  return <Panel title={title}>{error?<><p role="alert" data-tas-read-state="error">Не удалось загрузить данные.</p><button onClick={retry}>Повторить</button></>:<LoadingState variant={cold?"list":"compact"} rows={3}>Загружаем данные…</LoadingState>}</Panel>;
 }
 function Confirmation({item,close}:{item:Confirm;close:()=>void}){
   const dialog=useRef<HTMLDialogElement>(null),id=useId();
@@ -210,7 +210,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
   }
   const s=settings.value;
   let content:ReactNode;
-  if(!account.value||(tab==='personal'&&!dirty&&account.phase==='loading'))content=<Loading title="Профиль" error={account.phase==='error'} retry={readAccount}/>;
+  if(!account.value||(tab==='personal'&&!dirty&&account.phase==='loading'))content=<Loading title="Профиль" error={account.phase==='error'} retry={readAccount} cold={!account.value}/>;
   else if(tab==='team')content=teamView();
   else if(tab==='usage')content=canOwn?<WorkspaceUsage host={controller} onBusy={value=>{operation.current=value;setBusy(value);}}/>:<Panel title="Использование и лимиты"><p>Доступно только владельцу рабочего пространства.</p></Panel>;
   else if(tab==='personal')content=<Panel title="Имя и почта" icon="students">
@@ -224,7 +224,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
       <label>Новый пароль<input name="newPassword" type="password" autoComplete="new-password" minLength={16} maxLength={1024} required/></label>
       <label>Повторите новый пароль<input name="confirmPassword" type="password" autoComplete="new-password" minLength={16} maxLength={1024} required/></label></>,'Сменить пароль')}
   </Panel>;
-  else if(!s||(!dirty&&settings.phase==='loading'))content=<Loading title={tab==='reminders'?'Встроенные напоминания':'Реквизиты для оплаты'} error={settings.phase==='error'} retry={readSettings}/>;
+  else if(!s||(!dirty&&settings.phase==='loading'))content=<Loading title={tab==='reminders'?'Встроенные напоминания':'Реквизиты для оплаты'} error={settings.phase==='error'} retry={readSettings} cold={!s}/>;
   else if(tab==='reminders')content=<Panel title="Встроенные напоминания" icon="calendar">
     <p className="tap-muted">Напоминания показываются в этом разделе. Почта, мессенджеры и уведомления браузера недоступны.</p>
     {settings.phase==='error'&&<div role="alert">Не удалось обновить настройки. <button onClick={readSettings}>Повторить загрузку</button></div>}

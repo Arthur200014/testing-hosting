@@ -1,3 +1,4 @@
+import {LoadingState,useReadReveal} from '../../shared/ReadState';
 import {FormHeading} from '../../shared/FormPresentation';
 import {DataFill,DataStack,DataNumber} from '../../shared/data-motion';
 import {IconButton} from '../../shared/Button';
@@ -37,6 +38,7 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen,motio
  const mean=graded.length?Math.round(graded.reduce((sum,x)=>sum+x.score!,0)/graded.length):null;
  const statuses=statusOrder.map(status=>({status,n:index.get(status)??0})).filter(x=>x.n>0);
  const filtered=rows.filter(x=>filter==='all'||x.status===filter);
+ const tableRef=useRef<HTMLDivElement>(null);useReadReveal(!rows.length&&pending?'loading':!rows.length&&error?'error':'ready',tableRef,motionKey);
  const visiblePage=Math.min(page,Math.max(0,Math.ceil(filtered.length/8)-1));
  return <section className="tas-results-panel" data-tas-surface="" id="results-homework" aria-labelledby="results-homework-heading">
   <header className="tr-head"><h2 id="results-homework-heading" tabIndex={-1}>Домашние задания</h2></header>
@@ -49,7 +51,7 @@ export function HomeworkPanel({rows,pending,error,truncated,onOpen,canOpen,motio
     </div>
   </div>:null}
   {rows.length&&filter!=='all'?<div className="tr-head tr-hw-journal"><button type="button" onClick={()=>{setFilter('all');setPage(0);}}>Все задания</button></div>:null}
-  {!filtered.length?<div className="tr-empty"><p data-tas-read-state={pending?'loading':error&&!rows.length?'error':undefined}>{pending?'Загружаем задания…':error&&!rows.length?'Данные ДЗ недоступны.':filter==='all'?'Заданий за выбранный период нет.':'Нет заданий по выбранным условиям.'}</p>{!pending&&!error&&filter!=='all'&&<button type="button" onClick={()=>{setFilter('all');setPage(0);}}>Все статусы</button>}</div>:<div role="table" aria-label="Домашние задания" className="tas-results-hw-table">
+  {!filtered.length&&!rows.length&&pending?<LoadingState variant="list" rows={4}>Загружаем задания…</LoadingState>:!filtered.length?<div className="tr-empty"><p data-tas-read-state={pending?'loading':error&&!rows.length?'error':undefined}>{pending?'Загружаем задания…':error&&!rows.length?'Данные ДЗ недоступны.':filter==='all'?'Заданий за выбранный период нет.':'Нет заданий по выбранным условиям.'}</p>{!pending&&!error&&filter!=='all'&&<button type="button" onClick={()=>{setFilter('all');setPage(0);}}>Все статусы</button>}</div>:<div ref={tableRef} role="table" aria-label="Домашние задания" className="tas-results-hw-table">
     <div role="row" className="tr-hw-labels"><span role="columnheader">Задание</span><span role="columnheader">Статус</span><span role="columnheader">Результат</span></div>
     {filtered.slice(visiblePage*8,(visiblePage+1)*8).map(x=><div role="row" className="tr-hw-row" key={x.source+':'+x.id}>
       <div role="cell">
@@ -91,6 +93,7 @@ export function Journal({rows,names,showMember=true,busy,partial,practiceStatus,
  {rows:readonly ResultRow[];names:ReadonlyMap<string,string>;showMember?:boolean;busy:boolean;partial:boolean;practiceStatus:'idle'|'loading'|'ready'|'error';practiceEnabled:boolean;practiceTruncated:boolean;onOpen:(row:ResultRow)=>void}) {
  const [kind,setKind]=useState<ResultKind|'all'>('all'),[page,setPage]=useState(0);
  const filtered=rows.filter(x=>kind==='all'||x.kind===kind);
+ const historyRef=useRef<HTMLDivElement>(null);useReadReveal(!rows.length&&busy?'loading':!rows.length&&partial?'error':'ready',historyRef,kind);
  const currentPage=Math.min(page,Math.max(0,Math.ceil(filtered.length/10)-1));
  return <section className="tas-results-panel tas-results-history" data-tas-surface="" data-tas-tone="results" id="results-history" aria-labelledby="results-history-heading">
   <header className="tr-head"><div><h2 id="results-history-heading">История результатов</h2></div>
@@ -100,14 +103,14 @@ export function Journal({rows,names,showMember=true,busy,partial,practiceStatus,
   </header>
   {kind==='practice'&&practiceTruncated?<p className="tr-muted">В источнике доступны 50 последних сессий с завершёнными раундами.</p>:null}
   {partial?<p className="tr-muted" role="status">Показаны только записи, которые удалось загрузить.</p>:null}
-  {filtered.length?<div className="tas-results-history-rows">
+  {filtered.length?<div ref={historyRef} className="tas-results-history-rows">
    {filtered.slice(currentPage*10,(currentPage+1)*10).map(row=><article key={row.id} className="tas-results-history-row">
     <div><span className="tr-muted">{row.source}{row.taskNumber?' · № '+row.taskNumber:''}</span><h3><button type="button" className="tr-link" onClick={()=>onOpen(row)}>{row.title} ↗</button></h3>
      {showMember?<span>{names.get(row.membershipId)}</span>:null}</div>
     <span className="tr-muted">{formatResultDate(row.when)}{row.detail?<small>{row.detail}</small>:null}</span>
     <strong className="tr-score" data-ungraded={row.score==null}>{row.score==null?'Без оценки':row.score+'%'}</strong>
    </article>)}
-  </div>:<div className="tr-empty"><p data-tas-read-state={busy?'loading':partial?'error':undefined}>{busy?'Загружаем историю…':partial?'Данные истории недоступны.':kind==='all'?'Результатов за выбранный период нет.':'Нет результатов по выбранным условиям.'}</p>{!busy&&!partial&&kind!=='all'&&<button type="button" onClick={()=>{setKind('all');setPage(0);}}>Все записи</button>}</div>}
+  </div>:!rows.length&&busy?<LoadingState variant="list" rows={4}>Загружаем историю…</LoadingState>:<div className="tr-empty"><p data-tas-read-state={busy?'loading':partial?'error':undefined}>{busy?'Загружаем историю…':partial?'Данные истории недоступны.':kind==='all'?'Результатов за выбранный период нет.':'Нет результатов по выбранным условиям.'}</p>{!busy&&!partial&&kind!=='all'&&<button type="button" onClick={()=>{setKind('all');setPage(0);}}>Все записи</button>}</div>}
   <Pager page={currentPage} total={filtered.length} size={10} onChange={setPage} label="Страницы истории результатов"/>
  </section>;
 }

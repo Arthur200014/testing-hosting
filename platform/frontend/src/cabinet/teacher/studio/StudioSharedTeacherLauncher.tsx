@@ -103,7 +103,7 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
  }
  if(room)return <TeacherStudioRoom host={host} room={room} onBack={back} onBusy={onBusy}/>;
  if(opening)return <TeacherStudioLiveRoute host={host} sessionId={opening} onBack={back} onBusy={onBusy}/>;
- if(classes.phase==='loading')return <LoadingState>Загружаем классы и учеников…</LoadingState>;
+ if(classes.phase==='loading')return <LoadingState variant="list" rows={2}>Загружаем классы и учеников…</LoadingState>;
  if(classes.phase==='error')return <ErrorState>Не удалось загрузить классы. <Button onClick={()=>setReloadClasses(x=>x+1)}>Повторить</Button></ErrorState>;
  if(!classes.value.length)return <p>Нет доступных классов с учениками.</p>;
  return <div className="tas-studio-editor" data-tas-studio-live-launch>
@@ -144,7 +144,7 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
   </form>
   {target&&<section aria-label="Ранее открытые уроки" data-tas-surface className="tas-studio-panel">
    <h3>Сохранённые комнаты этого класса</h3>
-   {rooms.phase==='loading'&&<LoadingState>Загружаем комнаты…</LoadingState>}
+   {rooms.phase==='loading'&&<LoadingState variant="list" rows={2}>Загружаем комнаты…</LoadingState>}
    {rooms.phase==='error'&&<ErrorState>Не удалось загрузить комнаты. <Button onClick={()=>setReloadRooms(x=>x+1)}>Повторить</Button></ErrorState>}
    {rooms.phase==='ready'&&(rooms.value.length?<ul className="tas-studio-rows">{rooms.value.map((row,index)=><li className="tas-studio-actions" key={row.id}>
     <div><strong>{row.title}</strong><p>Комната {index+1} · Версия {row.version} · {row.mode==='teacher-led'?'Учитель ведёт':'Работаем вместе'} · {row.status==='ended'?'Завершён':'Доступен'}</p></div>

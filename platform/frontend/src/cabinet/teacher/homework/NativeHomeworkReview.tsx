@@ -1,3 +1,4 @@
+import {LoadingState} from '../../shared/ReadState';
 import {useEffect,useMemo,useRef,useState,type PointerEvent,type ReactNode} from 'react';
 import {createPracticeApi,type Task,type Block,type PracticeTransport} from '../../shared/practice/practice-api';
 import {HomeworkStatement} from './NativeBankBuilder';
@@ -57,7 +58,7 @@ export function NativeHomeworkReview({id,request,transport,readonly,onSaved,onBu
   try{await request(path+'/'+kind,{method:'POST',body:{...body,operationId}});if(kind==='review-item')setWork(parseWork(await request(path+'/work')));else setReload(x=>x+1);retry.current=null;setNotice(kind==='review-item'?'Проверка сохранена.':'Повторная сдача разрешена.');onSaved();}
   catch{setError('Сервер не подтвердил операцию. Обновите работу, чтобы проверить состояние, или повторите с теми же данными.');}finally{setBusy(false);onBusy(false);}
  }
- if(!work||!item)return <div role={error?'alert':'status'}>{error||'Загружаем работу…'}{error&&<button type="button" onClick={()=>setReload(x=>x+1)}>Повторить</button>}</div>;
+ if(!work||!item)return error?<div role="alert">{error} <button type="button" onClick={()=>setReload(x=>x+1)}>Повторить</button></div>:<LoadingState variant="list" rows={3}>Загружаем работу…</LoadingState>;
  const canReview=!readonly&&!!work.attempt.submittedAt;const auto=item.answerKind!=='manual';const shared=item.sharedStatement?.length&&JSON.stringify(item.sharedStatement)!==JSON.stringify(item.statement)?item.sharedStatement:null;const sharedOwner=work.items.find(t=>t.stimulusId&&t.stimulusId===item.stimulusId&&t.provider===item.provider&&t.stimulusPosition===1)??item;const maximum=item.maxPoints??item.result?.maxPoints??1;
  return <section className="tdz-native-review" data-tas-structured-review>
  {showTitle&&<h3>{work.title}</h3>}
