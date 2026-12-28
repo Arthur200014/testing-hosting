@@ -62,8 +62,10 @@ export function bankUnits(items:Task[]):Task[][]{
  }
  return units;
 }
+const profileSelectionExams=new Set(['ЕГЭ (профильный уровень)','ЕГЭ (профильный уровень, сборник Ященко 2027)']);
+export function sameBankSelectionTrack(a:string,b:string){return a===b||profileSelectionExams.has(a)&&profileSelectionExams.has(b);}
 export function validateBankItems(items:Task[]){
- if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, сборник Ященко 2027)'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>t.exam!==items[0].exam||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
+ if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, сборник Ященко 2027)'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>!sameBankSelectionTrack(t.exam,items[0].exam)||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
  bankUnits(items);
 }
 export function editBankUnit(items:Task[],points:Record<string,number>,id:string,replacement:Task[]=[]){

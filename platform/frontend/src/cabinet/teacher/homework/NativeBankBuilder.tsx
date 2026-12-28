@@ -4,6 +4,7 @@ import {PracticeMath} from '../../shared/practice/math';
 import {BankChoices,useBankTopics} from '../../shared/practice/BankChoices';
 import {practiceTextBoundary} from '../../shared/practice/practice-text';
 import {TasSelect} from '../../shared/TasSelect';
+import {useNativeDialog} from '../../shared/useNativeDialog';
 import {validateBankItems,bankUnits,editBankUnit,isLinkedBankTask} from './homework-data';
 import './native-homework.css';
 
@@ -20,13 +21,43 @@ function taskExcerpt(task:Task){
  if(!text)return task.statement.some(b=>b.type==='image')?'Содержит рисунок':'Формула или условие в просмотре';
  return text.length>132?text.slice(0,132).replace(/\s+\S*$/,'')+'…':text;
 }
-function Asset({api,task,block}:{api:PracticeApi;task:Pick<Task,'id'|'revision'>;block:Extract<Block,{type:'image'|'attachment'}>}){
- const [url,setUrl]=useState(''),[failed,setFailed]=useState(false);
- useEffect(()=>{const abort=new AbortController();let objectUrl='';setUrl('');setFailed(false);void api.asset({kind:'task',id:task.id,revision:task.revision,assetId:block.assetId,...(block.type==='attachment'?{attachment:true as const}:{})},abort.signal).then(blob=>{if(abort.signal.aborted)return;objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);}).catch(()=>{if(!abort.signal.aborted)setFailed(true);});return()=>{abort.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};},[api,task.id,task.revision,block.assetId,block.type]);
- return failed?<span role="alert">Материал недоступен</span>:url?block.type==='image'?<img src={url} alt={block.alt||'Рисунок к задаче'}/>:<a href={url} download={block.alt}>Скачать материал</a>:<span role="status">Загружаем материал…</span>;
+type HomeworkAssetEntry={abort:AbortController;refs:number;url:string;promise:Promise<string>};
+const homeworkAssets=new WeakMap<PracticeApi,Map<string,HomeworkAssetEntry>>();
+/** Revision-pinned, authenticated reads shared between a visible thumbnail and full preview.
+ * Object URLs exist only while this editor has a consumer; route/account cleanup releases them. */
+function acquireHomeworkAsset(api:PracticeApi,task:Pick<Task,'id'|'revision'>,block:Extract<Block,{type:'image'|'attachment'}>){
+ let cache=homeworkAssets.get(api);if(!cache){cache=new Map();homeworkAssets.set(api,cache);}
+ const key=JSON.stringify([task.id,task.revision,block.type,block.assetId]);let entry=cache.get(key);
+ if(!entry){
+  const abort=new AbortController(),created:HomeworkAssetEntry={abort,refs:0,url:'',promise:Promise.resolve('')};
+  created.promise=api.asset({kind:'task',id:task.id,revision:task.revision,assetId:block.assetId,...(block.type==='attachment'?{attachment:true as const}:{})},abort.signal).then(blob=>{abort.signal.throwIfAborted();created.url=URL.createObjectURL(blob);return created.url;}).catch(error=>{if(cache.get(key)===created)cache.delete(key);throw error;});
+  cache.set(key,created);entry=created;
+ }
+ const current=entry;current.refs++;
+ return {promise:current.promise,release:()=>{if(--current.refs>0)return;current.abort.abort();if(current.url)URL.revokeObjectURL(current.url);if(cache!.get(key)===current)cache!.delete(key);}};
 }
-export function HomeworkStatement({api,task}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'statement'|'choices'>}){
- return <div className="tdz-native-statement">{task.statement.map((b,i)=>b.type==='math'?<PracticeMath key={i} latex={b.latex} display={b.display}/>:b.type==='text'?<span key={i}>{practiceTextBoundary(task.statement[i-1],b)}{b.text}</span>:<Asset key={i} api={api} task={task} block={b}/>)}{task.choices.length>0&&<ol>{task.choices.map((c,i)=><li key={i}>{c}</li>)}</ol>}</div>;
+function HomeworkImageViewer({url,alt,onClose}:{url:string;alt:string;onClose:()=>void}){
+ const ref=useRef<HTMLDialogElement>(null);useNativeDialog(ref);
+ return <dialog ref={ref} className="tse-image-viewer" aria-label="Увеличенный рисунок" onCancel={e=>{e.preventDefault();onClose();}}><header><strong>Рисунок к задаче</strong><button type="button" aria-label="Закрыть рисунок" onClick={onClose}>×</button></header><div className="tse-image-viewer-scroll" tabIndex={0}><img src={url} alt={alt}/></div></dialog>;
+}
+function Asset({api,task,block,thumbnail=false,zoomable=false}:{api:PracticeApi;task:Pick<Task,'id'|'revision'>;block:Extract<Block,{type:'image'|'attachment'}>;thumbnail?:boolean;zoomable?:boolean}){
+ const [url,setUrl]=useState(''),[failed,setFailed]=useState(false),[retry,setRetry]=useState(0),[zoom,setZoom]=useState(false);
+ useEffect(()=>{let active=true;setUrl('');setFailed(false);const handle=acquireHomeworkAsset(api,task,block);void handle.promise.then(value=>{if(active)setUrl(value);}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;handle.release();};},[api,task.id,task.revision,block.assetId,block.type,retry]);
+ if(failed)return <span className="tdz-native-asset-error" role="alert">Материал недоступен <button type="button" onClick={()=>setRetry(n=>n+1)}>Повторить</button></span>;
+ if(!url)return <span role="status">Загружаем материал…</span>;
+ if(block.type==='attachment')return <a href={url} download={block.alt}>Скачать материал</a>;
+ const alt=block.alt||'Рисунок к задаче',image=<img src={url} alt={alt} decoding="async" className={thumbnail?'tdz-native-thumbnail-image':undefined}/>;
+ return zoomable?<><button type="button" className="tse-image-zoom" aria-label="Увеличить рисунок" onClick={()=>setZoom(true)}>{image}<small>Нажмите для увеличения</small></button>{zoom&&<HomeworkImageViewer url={url} alt={alt} onClose={()=>setZoom(false)}/>}</>:image;
+}
+export function HomeworkIllustration({api,task}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'statement'>}){
+ const node=useRef<HTMLDivElement>(null),[visible,setVisible]=useState(false);
+ const image=task.statement.find((b):b is Extract<Block,{type:'image'}>=>b.type==='image');
+ useEffect(()=>{if(!image||!node.current)return;if(typeof IntersectionObserver==='undefined'){setVisible(true);return;}const target=node.current;const observer=new IntersectionObserver(rows=>{if(rows.some(r=>r.isIntersecting)){setVisible(true);observer.disconnect();}},{root:target.closest('.tse-bank-list'),rootMargin:'140px 0px'});observer.observe(target);return()=>observer.disconnect();},[task.id,task.revision,image?.assetId]);
+ if(!image)return null;
+ return <div ref={node} className="tse-task-illustration" aria-label="Рисунок к задаче">{visible?<Asset api={api} task={task} block={image} thumbnail/>:<span>Рисунок</span>}</div>;
+}
+export function HomeworkStatement({api,task,zoomable=false}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'statement'|'choices'>;zoomable?:boolean}){
+ return <div className="tdz-native-statement">{task.statement.map((b,i)=>b.type==='math'?<PracticeMath key={i} latex={b.latex} display={b.display}/>:b.type==='text'?<span key={i}>{practiceTextBoundary(task.statement[i-1],b)}{b.text}</span>:<Asset key={i} api={api} task={task} block={b} zoomable={zoomable}/>)}{task.choices.length>0&&<ol>{task.choices.map((c,i)=><li key={i}>{c}</li>)}</ol>}</div>;
 }
 type Props={transport:PracticeTransport;items:Task[];onChange:(items:Task[],points?:Record<string,number>)=>void;programName?:string;points:Record<string,number>;onPoints:(points:Record<string,number>)=>void;onPendingChange?:(pending:boolean)=>void;mobilePane:'bank'|'selection';onMobilePane:(pane:'bank'|'selection')=>void};
 export function NativeBankBuilder({transport,items,onChange,programName,points,onPoints,onPendingChange,mobilePane,onMobilePane}:Props){

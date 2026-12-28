@@ -7,6 +7,7 @@ export type Block={type:'text';text:string}|{type:'math';latex:string;display?:b
 export type Track={exam:string;subject:string};
 export type Topic=Track&{number:number;topic:string;subtopic:string|null;count:number};
 export type Bank={id:string;title:string};
+export type BankAvailability=Track&{total:number;selectedTotal:number;banks:(Bank&{groupId:string;count:number})[];groups:(Bank&{bankIds:string[];count:number})[];relatedSource:{exam:string;title:string;count:number}|null};
 export type Catalog={tracks:Track[];banks:Bank[];topics:Topic[];difficulties:string[];variantCollections:(Track&{bankId:string|null;collectionId:string|null;title:string;count:number})[];skillCategories:(Track&{category:string;count:number})[]};
 export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;stimulusId?:string;stimulusPosition?:number;provider?:string;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual'|'ordered-table';choices:string[];answerSpec?:OrderedTableSpec};
 export function practiceVariantErrorMessage(error:unknown):string{
@@ -28,7 +29,7 @@ export type SkillDetail=Skill&{theory:Block[];tasks:TaskRef[];practiceTasks:Task
 export type Selection={number:number;topic?:string;subtopic?:string;count:number};
 export type VariantInput=Track&{id:string;title:string;selections:Selection[];bankId?:string;bankIds?:readonly string[];difficulty?:string;minutes?:number};
 export type Page<T>={items:T[];total:number;offset:number;limit:number};
-export type PracticeQuery=Partial<Track>&{number?:number;topic?:string;subtopic?:string;bankId?:string;bankIds?:readonly string[];difficulty?:string;search?:string;category?:string;collectionId?:string;offset?:number;limit?:number};
+export type PracticeQuery=Partial<Track>&{number?:number;topic?:string;subtopic?:string;bankId?:string;bankIds?:readonly string[];difficulty?:string;search?:string;category?:string;collectionId?:string;offset?:number;limit?:number;includeRelatedProfile?:boolean};
 export type PracticeTransport={request:(path:string,opts:{body?:object;signal?:AbortSignal})=>Promise<unknown>;readAsset:(asset:AssetRef,signal:AbortSignal)=>Promise<Blob>};
 const obj=(x:unknown):Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:(()=>{throw invalid();})();
 const string=(x:unknown,max=300):string=>typeof x==='string'&&x.trim()&&x.length<=max?x:(()=>{throw invalid();})();
