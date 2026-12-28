@@ -18,6 +18,10 @@ var teacher = Manifest()["roles"]!["teacher"]!["studio"]!.GetValue<string>();
 var student = Manifest()["roles"]!["student"]!["studio"]!.GetValue<string>();
 var practiceTeacher = Manifest()["roles"]!["teacher"]!["practice"]!.GetValue<string>();
 var practiceStudent = Manifest()["roles"]!["student"]!["practice"]!.GetValue<string>();
+var schema = Manifest()["schema"]!.GetValue<int>();
+Require(schema is 4 or 5, "Unsupported packed schema for this test.");
+var homework = schema == 5 ? new[] {Manifest()["roles"]!["teacher"]!["homework"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homework"]!.GetValue<string>()} : Array.Empty<string>();
+var homeworkCss = schema == 5 ? new[] {Manifest()["roles"]!["teacher"]!["homeworkStylesheet"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homeworkStylesheet"]!.GetValue<string>()} : Array.Empty<string>();
 
 Directory.CreateDirectory(child);
 try
@@ -50,14 +54,60 @@ try
         File.Copy(Path.Combine(platform, name), Path.Combine(root, name));
     }
     Restore();
-    var real = ReactCabinetAssets.TryLoad(root) ?? throw new InvalidOperationException("Schema4 package rejected.");
-    foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent})
+    var real = ReactCabinetAssets.TryLoad(root) ?? throw new InvalidOperationException("Schema" + schema + " package rejected.");
+    foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent}.Concat(homework))
     {
         var context = new DefaultHttpContext();
         var result = real.Serve(context, name);
         Require(result is FileContentHttpResult file && file.ContentType == "text/javascript" &&
             file.FileContents.Span.SequenceEqual(File.ReadAllBytes(Path.Combine(dist, name))), "Deferred bytes or MIME differ");
         Require(context.Response.Headers.CacheControl == "no-store" && context.Response.Headers["X-Content-Type-Options"] == "nosniff", "Deferred cache policy differs");
+    }
+    foreach (var name in homeworkCss)
+    {
+        var context = new DefaultHttpContext();
+        var result = real.Serve(context, name);
+        Require(result is FileContentHttpResult file && file.ContentType == "text/css" &&
+            file.FileContents.Span.SequenceEqual(File.ReadAllBytes(Path.Combine(dist, name))), "Deferred Homework CSS bytes or MIME differ");
+        Require(context.Response.Headers.CacheControl == "no-store" && context.Response.Headers["X-Content-Type-Options"] == "nosniff", "Homework CSS cache policy differs");
+    }
+    Require(real.Serve(new DefaultHttpContext(), "teacher-homework-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted homework module served");
+    Require(real.Serve(new DefaultHttpContext(), "teacher-homework-zzzzzzzz.css") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted homework CSS served");
+    if (schema == 5)
+    {
+        foreach (var (names, member, kind, cap) in new[] {(homework, "homework", "homework-script", 240_000), (homeworkCss, "homeworkStylesheet", "homework-css", 55_000)})
+        {
+            foreach (var name in names)
+            {
+                Reject(() => File.Delete(Path.Combine(child,name)), "Missing Homework asset admitted");
+                Reject(() => File.AppendAllText(Path.Combine(child,name), "/* corrupt */"), "Altered Homework asset admitted");
+                Reject(() => ChangeManifest(m=>m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==name)!["kind"]="script"), "Wrong Homework kind admitted");
+                Reject(() => {
+                    var bytes=new byte[cap+1];
+                    File.WriteAllBytes(Path.Combine(child,name),bytes);
+                    ChangeManifest(m=>{
+                        var row=m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==name)!;
+                        row["bytes"]=bytes.Length;row["sha256"]=Convert.ToHexStringLower(SHA256.HashData(bytes));
+                    });
+                }, "Oversized Homework asset admitted with manifest digest");
+                if (!OperatingSystem.IsWindows())
+                    Reject(() => {
+                        var path=Path.Combine(child,name);
+                        File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,name));
+                    }, "Symbolic Homework asset admitted");
+            }
+            Reject(() => ChangeManifest(m=>m["roles"]!["teacher"]![member]=names[1]), "Cross-role Homework alias admitted");
+            Reject(() => ChangeManifest(m=>m["roles"]!["teacher"]![member]="../"+names[0]), "Homework traversal admitted");
+            Reject(() => ChangeManifest(m=>m["roles"]!["teacher"]!.AsObject().Remove(member)), "Missing Homework role field admitted");
+            Reject(() => {
+                var fake="teacher-homework-zzzzzzzz"+Path.GetExtension(names[0]);
+                var bytes=System.Text.Encoding.UTF8.GetBytes("not admitted");
+                File.WriteAllBytes(Path.Combine(child,fake),bytes);
+                ChangeManifest(m=>m["files"]!.AsArray().Add(new JsonObject{["fileName"]=fake,["kind"]=kind,["bytes"]=bytes.Length,["sha256"]=Convert.ToHexStringLower(SHA256.HashData(bytes))}));
+            }, "Extra manifest Homework asset admitted");
+        }
+        // Old schemas cannot smuggle new deferred role fields.
+        Reject(() => ChangeManifest(m=>m["schema"]=4), "Schema 4 admitted Homework role fields");
     }
     Require(real.Serve(new DefaultHttpContext(), "teacher-studio-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted chunk served");
     Reject(() => File.Delete(Path.Combine(child, teacher)), "Missing deferred module admitted");
@@ -110,9 +160,26 @@ try
         }, "Symbolic deferred module admitted");
     // Legacy manifest shapes remain recognized; byte-admission only,
     // not a claim that stripped schema4 JS can mount as an older build.
-    foreach (var name in new[]{practiceTeacher,practiceStudent}) File.Delete(Path.Combine(child,name));
+    void RemoveHomeworkFromManifest(JsonObject m)
+    {
+        foreach(var role in new[]{"teacher","student"})
+        {
+            m["roles"]![role]!.AsObject().Remove("homework");
+            m["roles"]![role]!.AsObject().Remove("homeworkStylesheet");
+        }
+        var files=m["files"]!.AsArray();
+        foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>() is "homework-script" or "homework-css").ToArray())files.Remove(row);
+    }
+    if(schema==5)
+    {
+        foreach(var name in homework.Concat(homeworkCss))File.Delete(Path.Combine(child,name));
+        ChangeManifest(m=>{m["schema"]=4;RemoveHomeworkFromManifest(m);});
+        Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema4 admission lost");
+        Restore();
+    }
+    foreach (var name in new[]{practiceTeacher,practiceStudent}.Concat(homework).Concat(homeworkCss)) File.Delete(Path.Combine(child,name));
     ChangeManifest(m => {
-        m["schema"]=3;
+        m["schema"]=3;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("practice");
         m["roles"]!["student"]!.AsObject().Remove("practice");
         var files=m["files"]!.AsArray();
@@ -120,9 +187,9 @@ try
     });
     Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema3 admission lost");
     Restore();
-    foreach (var name in new[]{teacher,student,practiceTeacher,practiceStudent}) File.Delete(Path.Combine(child,name));
+    foreach (var name in new[]{teacher,student,practiceTeacher,practiceStudent}.Concat(homework).Concat(homeworkCss)) File.Delete(Path.Combine(child,name));
     ChangeManifest(m => {
-        m["schema"]=2;
+        m["schema"]=2;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("studio");
         m["roles"]!["student"]!.AsObject().Remove("studio");
         m["roles"]!["teacher"]!.AsObject().Remove("practice");
@@ -131,6 +198,6 @@ try
         foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>() is "studio-script" or "practice-script").ToArray()) files.Remove(row);
     });
     Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema2 admission lost");
-    Console.WriteLine("STUDIO_ASSET_ADMISSION_PASS: exact role modules, corruption, missing, extra, cross-role, traversal, type, caps, symlink, schema2, schema3, schema4.");
+    Console.WriteLine("STUDIO_ASSET_ADMISSION_PASS: exact role modules, corruption, missing, extra, cross-role, traversal, type, caps, symlink, schema2, schema3, schema4, packed schema"+schema+".");
 }
 finally { Directory.Delete(root, true); }

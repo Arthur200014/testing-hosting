@@ -1,3 +1,4 @@
+using TestingHosting.Platform.Students;
 using System.Security.Claims;
 using TestingHosting.Platform.IdentityAccess;
 using Microsoft.AspNetCore.Authorization;
@@ -9,12 +10,15 @@ namespace TestingHosting.Platform.Homework;
 internal sealed record StudentLessonAssignmentView(Guid Id, string Title, string Prompt, DateTimeOffset DeadlineAt,
     bool Submitted, bool Graded);
 
-public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clock)
+public sealed partial class NativeHomeworkService
 {
-    public Task<List<NativeTaskView>> TasksAsync(Guid workspace, CancellationToken ct) =>
-        db.NativeHomeworkTasks.AsNoTracking().Where(x => x.WorkspaceId == workspace)
+    private readonly PlatformDbContext db;
+    private readonly TimeProvider clock;
+    public NativeHomeworkService(PlatformDbContext db, TimeProvider clock) { this.db=db; this.clock=clock; }
+    public Task<List<NativeTaskView>> TasksAsync(Guid workspace, CancellationToken ct,ClaimsPrincipal? structuredPrincipal=null) =>
+        StructuredHomeworkVisibility.TeacherTasks(db,db.NativeHomeworkTasks.AsNoTracking().Where(x => x.WorkspaceId == workspace),structuredPrincipal)
             .OrderByDescending(x => x.CreatedAt)
-            .Select(x => new NativeTaskView(x.Id, x.ProgramId, x.Title, x.Prompt, x.CreatedAt))
+            .Select(x => new NativeTaskView(x.Id, x.ProgramId, x.Title, x.Prompt, x.CreatedAt, x.StructuredSpec))
             .ToListAsync(ct);
 
     public Task<(int Status, object? Value)> CreateAsync(Guid workspace, CreateNativeTaskRequest request, CancellationToken ct) =>
@@ -34,6 +38,10 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
     {
         var title = request.Title?.Trim() ?? "";
         var prompt = request.Prompt?.Trim() ?? "";
+        if(request.Items is {Length:>0}&&prompt.Length==0)prompt="Работа с заданиями банка";
+        var spec = request.Items is null && request.Policy is null ? null : request.Items is {Length:>=1 and <=50} && request.Policy is {} policy && StructuredHomeworkSpec.ValidPolicy(policy) ? new StructuredHomeworkSpec(request.Items,policy) : null;
+        if((request.Items is not null||request.Policy is not null)&&spec is null)return (400,new {code="structured_spec_invalid"});
+        var specJson=spec is null?null:System.Text.Json.JsonSerializer.Serialize(spec,StructuredHomeworkSpec.Wire);
         if (request.RequestId == Guid.Empty || request.ProgramId == Guid.Empty || title.Length is < 1 or > 200 ||
             prompt.Length is < 1 or > 10000) return (400, "Fill in the program, title (1–200) and task text (1–10000).");
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
@@ -45,22 +53,34 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             // Shared read/assignment permission never grants template ownership.
             if(restrictedScope&&principal is not null&&!await TeacherNativeTaskOwnership.Active(principal,db)
                 .AnyAsync(o=>o.TaskId==existing.Id&&o.ProgramId==existing.ProgramId,ct))return (404,null);
-            return existing.ProgramId == request.ProgramId && existing.Title == title && existing.Prompt == prompt
-                ? (200, new NativeTaskView(existing.Id, existing.ProgramId, existing.Title, existing.Prompt, existing.CreatedAt))
+            return existing.ProgramId == request.ProgramId && existing.Title == title && existing.Prompt == prompt && existing.StructuredSpec==specJson
+                ? (200, new NativeTaskView(existing.Id, existing.ProgramId, existing.Title, existing.Prompt, existing.CreatedAt, existing.StructuredSpec))
                 : (409, "Request ID already used for another task.");
         }
-        if(restrictedScope&&principal is not null&&!await new TeacherEducationalScope(principal,db).Pupils()
+        if(restrictedScope&&principal is not null&&(spec is null||principal.FindFirstValue("workspace_role")!="owner")&&!await new TeacherEducationalScope(principal,db).Pupils()
             .AnyAsync(p=>p.ProgramId==request.ProgramId,ct))return (404,null);
         if (!await db.Programs.AnyAsync(x => x.WorkspaceId == workspace && x.Id == request.ProgramId && x.IsActive, ct))
             return (404, null);
+        if(spec is not null&&!await ValidateStructuredSpec(workspace,spec,ct))return (400,new {code="structured_pins_invalid"});
         var task = new NativeHomeworkTask { Id = Guid.NewGuid(), WorkspaceId = workspace,
             ProgramId = request.ProgramId, RequestId = request.RequestId, Title = title, Prompt = prompt,
-            CreatedAt = clock.GetUtcNow() };
+            CreatedAt = clock.GetUtcNow(), StructuredSpec=specJson };
         db.NativeHomeworkTasks.Add(task);
         await db.SaveChangesAsync(ct);
+        if(spec is not null)
+        {
+            for(int i=0;i<spec.Items.Length;i++)
+            {
+                var pin=spec.Items[i];
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."NativeHomeworkTaskPracticePins" (workspace_id,native_task_id,program_id,position,practice_task_id,revision)
+                    VALUES ({workspace},{task.Id},{task.ProgramId},{i+1},{pin.TaskId},{pin.Revision})
+                    """,ct);
+            }
+        }
         if(principal is not null)await TeacherNativeTaskOwnership.AddAsync(principal,db,task,ct);
         if(tx is not null)await tx.CommitAsync(ct);
-        return (201, new NativeTaskView(task.Id, task.ProgramId, task.Title, task.Prompt, task.CreatedAt));
+        return (201, new NativeTaskView(task.Id, task.ProgramId, task.Title, task.Prompt, task.CreatedAt, task.StructuredSpec));
     }
 
     public Task<(int Status, object? Value)> AssignAsync(Guid workspace, AssignNativeTaskRequest request, CancellationToken ct) =>
@@ -71,14 +91,14 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
 
     private async Task<(int Status, object? Value)> AssignCoreAsync(Guid workspace, AssignNativeTaskRequest request,bool rubricAuthorized,CancellationToken ct)
     {
-        if(request.RubricVersion.HasValue!=rubricAuthorized||
+        if(request.VariantMode is not ("same" or "equivalent")||request.RubricVersion.HasValue!=rubricAuthorized||
             rubricAuthorized&&(db.Database.CurrentTransaction is null||request.RubricVersion is not (>=1 and <=NativeHomeworkRubricStore.VersionLimit)))
             return (400,new {code="invalid_request"});
         var ids = request.MembershipIds?.Distinct().Order().ToArray() ?? [];
         if (request.RequestId == Guid.Empty || request.TaskId == Guid.Empty || ids.Length is < 1 or > 100 ||
             ids.Any(x => x == Guid.Empty) || request.GroupClassId == Guid.Empty || request.IndividualClassId == Guid.Empty || request.LessonId == Guid.Empty ||
             (request.GroupClassId != null && request.IndividualClassId != null) ||
-            (request.LessonId != null && request.GroupClassId == null && request.IndividualClassId == null) || request.DeadlineHours is not (24 or 48 or 72))
+            (request.LessonId != null && request.GroupClassId == null && request.IndividualClassId == null) || (request.DeadlineAt is null&&request.DeadlineHours is not (24 or 48 or 72)))
             return (400, "Choose a task, students and a 24/48/72 hour deadline.");
         await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await LockAsync(workspace, request.RequestId, ct);
@@ -86,7 +106,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             .Where(x => x.WorkspaceId == workspace && x.RequestId == request.RequestId).ToListAsync(ct);
         if (existing.Count > 0)
             return existing.Count == ids.Length && existing.All(x => x.GroupClassId == request.GroupClassId && x.IndividualClassId == request.IndividualClassId && x.LessonId == request.LessonId && x.TaskId == request.TaskId &&
-                ids.Contains(x.MembershipId) && (x.DeadlineAt - x.AssignedAt).TotalHours == request.DeadlineHours) &&
+                ids.Contains(x.MembershipId) && (x.StructuredVariant is not null)==(request.VariantMode=="equivalent") && (request.DeadlineAt.HasValue ? x.DeadlineAt==request.DeadlineAt.Value : (x.DeadlineAt - x.AssignedAt).TotalHours == request.DeadlineHours)) &&
                 await NativeHomeworkRubricStore.MatchBatch(db,workspace,request.RequestId,existing.Count,request.RubricVersion,ct)
                 ? (200, existing.Select(x => x.Id).ToArray()) : (409, "Request ID already used for another assignment.");
         if (request.GroupClassId is { } groupId)
@@ -123,19 +143,45 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         var task = await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(x =>
             x.WorkspaceId == workspace && x.Id == request.TaskId, ct);
         if (task is null) return (404, null);
+        if((task.StructuredSpec is null&&(request.DeadlineAt.HasValue||request.VariantMode=="equivalent"))||(task.StructuredSpec is not null&&rubricAuthorized))return (400,new {code="structured_assignment_invalid"});
         var members = await db.WorkspaceStudentMemberships.AsNoTracking().Where(x =>
             x.WorkspaceId == workspace && x.ProgramId == task.ProgramId && x.IsActive && ids.Contains(x.Id) &&
             ((request.GroupClassId == null && request.IndividualClassId == null) || (x.Student.IsActive && x.Program.IsActive)))
             .Select(x => new { x.Id, x.StudentId }).ToListAsync(ct);
         if (members.Count != ids.Length) return (404, null);
         var now = clock.GetUtcNow();
+        var deadline=request.DeadlineAt?.ToUniversalTime()??now.AddHours(request.DeadlineHours);
+        if(deadline<=now||deadline>now.AddDays(365))return (400,new {code="deadline_invalid"});
+        Dictionary<Guid,StructuredHomeworkSpec>? individualSpecs=null;
+        if(request.VariantMode=="equivalent")
+        {
+            var baseSpec=StructuredHomeworkSpec.Read(task.StructuredSpec)!;
+            var selection=await EquivalentVariants(workspace,request.RequestId,ids,baseSpec,ct);
+            if(selection.Specs is null)return (409,new {code=selection.Error});
+            individualSpecs=selection.Specs;
+        }
         var items = members.Select(m => new NativeHomeworkAssignment { Id = Guid.NewGuid(),
             WorkspaceId = workspace, TaskId = task.Id, ProgramId = task.ProgramId,
             MembershipId = m.Id, StudentId = m.StudentId, RequestId = request.RequestId, GroupClassId = request.GroupClassId,
             IndividualClassId = request.IndividualClassId, LessonId = request.LessonId,
-            AssignedAt = now, DeadlineAt = now.AddHours(request.DeadlineHours) }).ToArray();
+            AssignedAt = now, DeadlineAt = deadline, StructuredVariant=individualSpecs is null?null:System.Text.Json.JsonSerializer.Serialize(individualSpecs[m.Id],StructuredHomeworkSpec.Wire) }).ToArray();
         db.NativeHomeworkAssignments.AddRange(items);
         await db.SaveChangesAsync(ct);
+        if(individualSpecs is not null)
+        {
+            foreach(var assignment in items)
+            {
+                var pins=individualSpecs[assignment.MembershipId].Items;
+                for(int i=0;i<pins.Length;i++)
+                {
+                    var pin=pins[i];
+                    await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO platform."NativeHomeworkAssignmentPracticePins" (workspace_id,assignment_id,position,practice_task_id,revision)
+                        VALUES ({workspace},{assignment.Id},{i+1},{pin.TaskId},{pin.Revision})
+                        """,ct);
+                }
+            }
+        }
         if(request.RubricVersion is int pinned &&
             await NativeHomeworkRubricStore.PinBatch(db,workspace,request.RequestId,pinned,ct)!=items.Length)
             throw new InvalidOperationException("Homework rubric pins did not match assigned recipients.");
@@ -144,7 +190,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
     }
 
     public async Task<StudentHomeworkPage?> PupilAssignmentsAsync(Guid workspace, Guid membershipId, int page, bool results, CancellationToken ct,
-        DateOnly? month = null, Guid? classId = null, string? classKind = null)
+        DateOnly? month = null, Guid? classId = null, string? classKind = null, ClaimsPrincipal? structuredPrincipal=null)
     {
         var member = await db.WorkspaceStudentMemberships.AsNoTracking().Where(x =>
             x.WorkspaceId == workspace && x.Id == membershipId && x.IsActive)
@@ -157,7 +203,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             : await db.TeacherClasses.AnyAsync(x => x.WorkspaceId == workspace && x.Id == classId && x.StudentMembershipId == membershipId, ct))) return null;
         var from = month.HasValue ? Students.PupilHistoryReader.MoscowStart(month.Value) : (DateTimeOffset?)null;
         var until = month.HasValue ? Students.PupilHistoryReader.MoscowStart(month.Value.AddMonths(1)) : (DateTimeOffset?)null;
-        var query = Query(workspace).AsNoTracking().Where(x => x.MembershipId == membershipId &&
+        var query = StructuredHomeworkVisibility.TeacherAssignments(db,Query(workspace).AsNoTracking(),structuredPrincipal).Where(x => x.MembershipId == membershipId &&
             x.StudentId == member.StudentId && x.ProgramId == member.ProgramId && (!results || x.GradedAt != null) &&
             (!from.HasValue || x.AssignedAt >= from && x.AssignedAt < until) &&
             (!classId.HasValue || (classKind == "group" ? x.GroupClassId == classId : x.IndividualClassId == classId)));
@@ -170,32 +216,32 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == workspace).Select(t => t.Title).First(),
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == workspace).Select(t => t.Prompt).First(),
                 x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt,
-                x.GroupClassId, x.IndividualClassId, x.LessonId)).ToListAsync(ct);
+                x.GroupClassId, x.IndividualClassId, x.LessonId, null, db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==x.WorkspaceId&&t.Id==x.TaskId&&t.StructuredSpec!=null))).ToListAsync(ct);
         return new StudentHomeworkPage(rows, total, page, size);
     }
 
-    public async Task<List<NativeAssignmentView>?> GroupAssignmentsAsync(Guid workspace, Guid groupId, CancellationToken ct)
+    public async Task<List<NativeAssignmentView>?> GroupAssignmentsAsync(Guid workspace, Guid groupId, CancellationToken ct, ClaimsPrincipal? structuredPrincipal=null)
     {
         if (!await db.TeacherGroupClasses.AsNoTracking().AnyAsync(x => x.WorkspaceId == workspace && x.Id == groupId, ct))
             return null;
-        return await TeacherAssignmentsAsync(workspace, ct, groupId);
+        return await TeacherAssignmentsAsync(workspace, ct, groupId,structuredPrincipal:structuredPrincipal);
     }
 
-    public async Task<List<NativeAssignmentView>?> ClassAssignmentsAsync(Guid workspace, Guid classId, CancellationToken ct)
+    public async Task<List<NativeAssignmentView>?> ClassAssignmentsAsync(Guid workspace, Guid classId, CancellationToken ct, ClaimsPrincipal? structuredPrincipal=null)
     {
         var member = await db.TeacherClasses.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == classId)
             .Select(x => (Guid?)x.StudentMembershipId).SingleOrDefaultAsync(ct);
-        return member is null ? null : await TeacherAssignmentsAsync(workspace, ct, individualId: classId, memberId: member);
+        return member is null ? null : await TeacherAssignmentsAsync(workspace, ct, individualId: classId, memberId: member,structuredPrincipal:structuredPrincipal);
     }
 
-    public async Task<List<NativeAssignmentView>?> LessonAssignmentsAsync(Guid workspace, Guid lessonId, CancellationToken ct)
+    public async Task<List<NativeAssignmentView>?> LessonAssignmentsAsync(Guid workspace, Guid lessonId, CancellationToken ct, ClaimsPrincipal? structuredPrincipal=null)
     {
         if (!await db.Lessons.AsNoTracking().AnyAsync(x => x.WorkspaceId == workspace && x.Id == lessonId, ct)) return null;
-        return await TeacherAssignmentsAsync(workspace, ct, lessonId: lessonId);
+        return await TeacherAssignmentsAsync(workspace, ct, lessonId: lessonId,structuredPrincipal:structuredPrincipal);
     }
 
-    public async Task<List<NativeAssignmentView>> TeacherAssignmentsAsync(Guid workspace, CancellationToken ct, Guid? groupId = null, Guid? individualId = null, Guid? lessonId = null, Guid? memberId = null) =>
-        await Query(workspace).Where(x => (groupId == null || x.GroupClassId == groupId) &&
+    public async Task<List<NativeAssignmentView>> TeacherAssignmentsAsync(Guid workspace, CancellationToken ct, Guid? groupId = null, Guid? individualId = null, Guid? lessonId = null, Guid? memberId = null, ClaimsPrincipal? structuredPrincipal=null) =>
+        await StructuredHomeworkVisibility.TeacherAssignments(db,Query(workspace),structuredPrincipal).Where(x => (groupId == null || x.GroupClassId == groupId) &&
                 (lessonId == null || x.LessonId == lessonId) &&
                 (individualId == null || x.IndividualClassId == individualId ||
                     (x.IndividualClassId == null && x.GroupClassId == null && x.MembershipId == memberId)))
@@ -203,19 +249,26 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             .Select(x => new NativeAssignmentView(x.Id, x.TaskId, x.MembershipId, x.ProgramId,
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == workspace).Select(t => t.Title).First(),
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == workspace).Select(t => t.Prompt).First(),
-                x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt, x.GroupClassId, x.IndividualClassId, x.LessonId, x.GroupClassId != null ? x.RequestId : null)).ToListAsync(ct);
+                x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt, x.GroupClassId, x.IndividualClassId, x.LessonId, x.GroupClassId != null ? x.RequestId : null, db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==x.WorkspaceId&&t.Id==x.TaskId&&t.StructuredSpec!=null))).ToListAsync(ct);
 
     public async Task<List<NativeAssignmentView>?> StudentAssignmentsAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
-        return await StudentOwnedAssignments(workspace, membership, student)
+        StudentCabinetReadIdentity? bound=StudentCabinetReadIdentity.TryCreate(principal,out var pupil)?pupil:null;
+        var items=await StructuredHomeworkVisibility.StudentAssignments(db,StudentOwnedAssignments(workspace, membership, student),bound)
             .OrderByDescending(x => x.AssignedAt).Take(100)
             .Select(x => new NativeAssignmentView(x.Id, x.TaskId, x.MembershipId, x.ProgramId,
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == x.WorkspaceId).Select(t => t.Title).First(),
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == x.WorkspaceId).Select(t => t.Prompt).First(),
-                x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt, x.GroupClassId, x.IndividualClassId, x.LessonId)).ToListAsync(ct);
+                x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt, x.GroupClassId, x.IndividualClassId, x.LessonId, null, db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==x.WorkspaceId&&t.Id==x.TaskId&&t.StructuredSpec!=null))).ToListAsync(ct);
+        var ids=items.Where(x=>x.Structured).Select(x=>x.Id).ToArray();
+        if(ids.Length==0)return items;
+        var hidden=await StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,membership,clock.GetUtcNow())
+            .Where(id=>ids.Contains(id)).ToListAsync(ct);
+        return items.Select(x=>!hidden.Contains(x.Id)?x:x with {ScorePercent=null,TeacherFeedback=null,GradedAt=null}).ToList();
+
     }
 
     private IQueryable<NativeHomeworkAssignment> StudentOwnedAssignments(Guid workspace, Guid membership, Guid student) =>
@@ -227,13 +280,15 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
-        return await StudentOwnedAssignments(workspace, membership, student)
+        var hidden=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,membership,clock.GetUtcNow());
+        StudentCabinetReadIdentity? bound=StudentCabinetReadIdentity.TryCreate(principal,out var pupil)?pupil:null;
+        return await StructuredHomeworkVisibility.StudentAssignments(db,StudentOwnedAssignments(workspace, membership, student),bound)
             .Where(x => x.LessonId == lessonId)
             .OrderByDescending(x => x.AssignedAt).ThenByDescending(x => x.Id).Take(100)
             .Select(x => new StudentLessonAssignmentView(x.Id,
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == x.WorkspaceId).Select(t => t.Title).First(),
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == x.WorkspaceId).Select(t => t.Prompt).First(),
-                x.DeadlineAt, x.SubmittedAt != null, x.ScorePercent != null || x.GradedAt != null)).ToListAsync(ct);
+                x.DeadlineAt, x.SubmittedAt != null, (x.ScorePercent != null || x.GradedAt != null)&&!hidden.Any(id=>id==x.Id))).ToListAsync(ct);
     }
 
     public async Task<(int Status, object? Value)> SubmitAsync(ClaimsPrincipal principal, SubmitNativeAnswerRequest request, CancellationToken ct)
@@ -255,6 +310,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
             x.Id == request.AssignmentId && x.MembershipId == membership &&
             x.StudentId == student, ct);
         if (assignment is null) return (404, null);
+        if(await db.NativeHomeworkTasks.AnyAsync(t=>t.WorkspaceId==workspace&&t.Id==assignment.TaskId&&t.StructuredSpec!=null,ct))return (409,new {code="structured_assignment_requires_work_endpoint"});
         if(selected.HasValue)
         {
             var strict=await NativeHomeworkAttachmentStore.LockStudent(db,principal,request.AssignmentId,clock,ct);
@@ -347,6 +403,7 @@ public sealed class NativeHomeworkService(PlatformDbContext db, TimeProvider clo
         }
         var assignment = await Query(workspace).SingleOrDefaultAsync(x => x.Id == request.AssignmentId, ct);
         if (assignment is null) return (404, null);
+        if(await db.NativeHomeworkTasks.AnyAsync(t=>t.WorkspaceId==workspace&&t.Id==assignment.TaskId&&t.StructuredSpec!=null,ct))return (409,new {code="structured_assignment_requires_work_endpoint"});
         if (assignment.SubmittedAt is null || assignment.SubmissionId is null)
             return (409, "Student has not submitted an answer.");
         if (assignment.GradeRequestId is not null)

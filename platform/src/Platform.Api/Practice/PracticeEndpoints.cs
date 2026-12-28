@@ -29,10 +29,10 @@ internal sealed record PracticeSkillIdentity(string Provider,string SourceId);
 internal sealed record PracticeSkillCategory(string Exam,string Subject,string Category,int Count);
 internal sealed record PracticeTaskRow(Guid Id, int Revision, string SourceId, string? SourceUrl,
     string Exam, string Subject, int Number, string Topic, string Subtopic, string? FamilyId, string? Difficulty,
-    string BanksJson, string StatementJson, string AnswerKind, string? ChoicesJson, string? AnswerSpecJson, string? StimulusId, int? StimulusPosition, string ClassificationsJson, int Total)
+    string Provider, string BanksJson, string StatementJson, string AnswerKind, string? ChoicesJson, string? AnswerSpecJson, string? StimulusId, int? StimulusPosition, string ClassificationsJson, int Total)
 {
     internal object View() => new { Id, Revision, SourceId, SourceUrl, Exam, Subject, Number, Topic, Subtopic,
-        FamilyId, Difficulty, banks = PracticeEndpoints.Json(BanksJson), statement = PracticeEndpoints.Json(StatementJson),
+        FamilyId, Difficulty, Provider, banks = PracticeEndpoints.Json(BanksJson), statement = PracticeEndpoints.Json(StatementJson),
         AnswerKind, StimulusId, StimulusPosition, classifications=PracticeEndpoints.Json(ClassificationsJson),
         choices = ChoicesJson == null ? (JsonElement?)null : PracticeEndpoints.Json(ChoicesJson),
         answerSpec = AnswerSpecJson == null ? (JsonElement?)null : PracticeEndpoints.Json(AnswerSpecJson) };
@@ -178,9 +178,18 @@ internal static class PracticeEndpoints
     }
 
     private static async Task<IResult> Tasks(string? exam,string? subject,int? number,string? topic,string? subtopic,string? bankId,
-        string? difficulty,string? search,int? offset,int? limit,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+        string? difficulty,string? search,int? offset,int? limit,string? provider,string? stimulusId,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        // Exact coherent OGE family is teacher-only and bounded to one public five-task shell.
+        // Ordinary Practice pagination and student allowlists remain unchanged.
+        if(provider is not null||stimulusId is not null)
+        {
+            if(a.Role!="teacher")return Results.Forbid();
+            if(!PracticeLinkedFamily.ValidRequest(provider,stimulusId,exam,subject,number,topic,subtopic,bankId,difficulty,search,offset,limit))
+                return Invalid();
+            return await PracticeLinkedFamily.ReadAsync(db,a,provider!,stimulusId!,bankId,ct);
+        }
         if(!ValidPage(offset,limit)||!ValidFilter(exam,128)||!ValidFilter(subject,200)||number is <1 or >1000||
             !ValidFilter(topic)||!ValidFilter(subtopic)||!ValidFilter(bankId,120)||!ValidFilter(difficulty,100)||!ValidFilter(search,100))return Invalid();
         var o=offset??0;var l=limit??30;var e=Filter(exam);var s=Filter(subject);var n=number??0;var t=Filter(topic);var st=Filter(subtopic);
@@ -188,7 +197,7 @@ internal static class PracticeEndpoints
         var rows=await db.Database.SqlQuery<PracticeTaskRow>($"""
             SELECT t.id AS "Id", r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
               r.exam AS "Exam", r.subject AS "Subject", r.number AS "Number",r.topic AS "Topic",r.subtopic AS "Subtopic",
-              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",
+              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",t.provider AS "Provider",
               COALESCE((SELECT jsonb_agg(jsonb_build_object('bankId',m.bank_id,'title',bk.title,'sourceRef',m.source_ref,'year',m.year)
                          ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
                        ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)
@@ -237,7 +246,7 @@ internal static class PracticeEndpoints
         return await db.Database.SqlQuery<PracticeTaskRow>($"""
             SELECT t.id AS "Id",r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
               r.exam AS "Exam",r.subject AS "Subject",r.number AS "Number",r.topic AS "Topic",r.subtopic AS "Subtopic",
-              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",
+              r.family_id AS "FamilyId",r.difficulty AS "Difficulty",t.provider AS "Provider",
               COALESCE((SELECT jsonb_agg(jsonb_build_object('bankId',m.bank_id,'title',bk.title,'sourceRef',m.source_ref,'year',m.year)
                          ORDER BY m.bank_id,m.source_ref) FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" bk
                        ON (m.workspace_id,m.bank_id)=(bk.workspace_id,bk.bank_id)
@@ -260,7 +269,7 @@ internal static class PracticeEndpoints
         var row=await ReadTask(db,a,id,revision,ct);
         return row is null?Results.NotFound():Results.Ok(row.View());
     }
-    private static Task<PracticePrivateAnswer?> ReadAnswer(PlatformDbContext db,PracticeActor a,Guid id,int? revision,CancellationToken ct)
+    internal static Task<PracticePrivateAnswer?> ReadAnswer(PlatformDbContext db,PracticeActor a,Guid id,int? revision,CancellationToken ct)
     {
         var v=revision??0;
         return db.Database.SqlQuery<PracticePrivateAnswer>($"""
@@ -272,19 +281,46 @@ internal static class PracticeEndpoints
             WHERE t.workspace_id={a.Workspace} AND t.id={id}
             """).SingleOrDefaultAsync(ct);
     }
-    private static async Task<IResult> Solution(Guid id,int? revision,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    // Practice remains available for study; a student's assigned pinned answer may
+    // not be queried through practice until the assignment's reveal policy permits it.
+    private static async Task<bool> ProtectedHomework(PlatformDbContext db,PracticeActor a,Guid id,int? revision,DateTimeOffset now,CancellationToken ct)
+    {
+        if(a.Role!="student")return false;
+        return await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+              SELECT 1 FROM platform."NativeHomeworkAssignments" assignment
+              JOIN platform."NativeHomeworkTasks" task ON task."WorkspaceId"=assignment."WorkspaceId" AND task."Id"=assignment."TaskId" AND task."ProgramId"=assignment."ProgramId"
+              WHERE assignment."WorkspaceId"={a.Workspace} AND assignment."MembershipId"={a.Membership}
+                AND (
+                    (assignment."StructuredVariant" IS NULL AND EXISTS (SELECT 1 FROM platform."NativeHomeworkTaskPracticePins" pin
+                        WHERE pin.workspace_id=assignment."WorkspaceId" AND pin.native_task_id=assignment."TaskId"
+                            AND pin.practice_task_id={id}))
+                    OR EXISTS (SELECT 1 FROM platform."NativeHomeworkAssignmentPracticePins" pin
+                        WHERE pin.workspace_id=assignment."WorkspaceId" AND pin.assignment_id=assignment."Id"
+                            AND pin.practice_task_id={id})
+                )
+                AND (assignment."SubmittedAt" IS NULL OR NOT COALESCE(
+                    task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterSubmission' OR
+                    (task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterDeadline' AND assignment."DeadlineAt"<={now}) OR
+                    (task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterGrading' AND assignment."GradedAt" IS NOT NULL),false))
+            ) AS "Value"
+            """).SingleAsync(ct);
+    }
+    private static async Task<IResult> Solution(Guid id,int? revision,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
         if(id==Guid.Empty||!ValidRevision(revision))return Invalid();
+        if(await ProtectedHomework(db,a,id,revision,clock.GetUtcNow(),ct))return Results.NotFound();
         var row=await ReadAnswer(db,a,id,revision,ct);
         return row is null?Results.NotFound():Results.Ok(new{answer=Json(row.AnswerJson),solutions=Json(row.SolutionsJson)});
     }
-    private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
         var hasScalar=input.Answer.ValueKind!=JsonValueKind.Undefined;
         var hasRows=input.Rows.ValueKind!=JsonValueKind.Undefined;
         if(id==Guid.Empty||input.Revision<=0||hasScalar==hasRows)return Invalid();
+        if(await ProtectedHomework(db,a,id,input.Revision,clock.GetUtcNow(),ct))return Results.NotFound();
         string? submitted=null;
         string[][] rows=[];
         if(hasScalar)

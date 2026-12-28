@@ -14,7 +14,7 @@ export type ResultRow=Readonly<{
   taskNumber:number|null;primary:number|null;maxPrimary:number|null;mockId?:string;
 }>;
 export type HomeworkStatus='graded'|'review'|'submitted'|'overdue'|'waiting'|'unknown';
-export type HomeworkRow=Readonly<{id:string;membershipId:string;title:string;when:string;due:string;status:HomeworkStatus;score:number|null;source:'native'|'imported'}>;
+export type HomeworkRow=Readonly<{id:string;membershipId:string;title:string;when:string;due:string;status:HomeworkStatus;score:number|null;source:'native'|'imported';structured?:boolean}>;
 export type Source<T>=Readonly<{status:'idle'|'loading'|'error'|'ready'; value?:T}>;
 export type HomeworkSlice=Readonly<{rows:NativeAssignmentView[];truncated:boolean}>;
 export type SourceMap=Readonly<{
@@ -136,7 +136,7 @@ export function homeworkRows(data:SourceMap,member:TeacherStudentView,from:strin
  const native=(data.native.value?.rows??[]).filter(x=>x.membershipId===member.membershipId&&x.programId===member.programId).map((x):HomeworkRow=>{
    const score=percent(x.scorePercent), deadline=Date.parse(x.deadlineAt);
    return {id:x.id,membershipId:x.membershipId,title:x.title||'Домашнее задание',when:x.assignedAt,due:x.deadlineAt,
-     score,source:'native',status:score!==null?'graded':x.submittedAt?'review':!Number.isFinite(deadline)?'unknown':deadline<now?'overdue':'waiting'};
+     score,source:'native',...((x as NativeAssignmentView&{structured?:boolean}).structured===true?{structured:true}:{}),status:score!==null?'graded':x.submittedAt?'review':!Number.isFinite(deadline)?'unknown':deadline<now?'overdue':'waiting'};
  });
  const imported=(data.imported.value??[]).filter(x=>x.membershipId===member.membershipId&&x.programId===member.programId).map((x):HomeworkRow=>{
    const score=percent(x.scorePercent), deadline=Date.parse(x.deadlineAt);

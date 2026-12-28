@@ -115,3 +115,64 @@ lateReader.dispose();guard(fixtures['homework/native/assignments']);await new Pr
 assert.equal(lateReader.getSnapshot().cards.length,0);
 c.dispose();
 console.log('PASS: real lifecycle/group and deadline rules; 0% grade; role scoped reads; idempotent native creation and assignment before/after lost response; missing acknowledgements fail closed; stale reads fenced; four full-role administrative payloads and negative input tests.');
+
+// Structured homework pins and scheduling remain deterministic across retry.
+const {bankPayload,validateBankItems,deadlinePayload}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
+const task=(id,number,extra={})=>({id,revision:1,exam:'ОГЭ',subject:'Математика',number,familyId:null,...extra});
+const set=[1,2,3,4,5].map(n=>task('linked-'+n,n,{familyId:'shared'}));
+assert.doesNotThrow(()=>validateBankItems([...set,task('six',6)]));
+assert.throws(()=>validateBankItems(set.slice(0,4)),/комплектом/);
+assert.throws(()=>validateBankItems([set[1],set[0],...set.slice(2)]),/комплектом/);
+assert.throws(()=>validateBankItems([task('six',6),...set.slice(0,2),task('seven',7),...set.slice(2)]),/комплектом/);
+assert.throws(()=>validateBankItems([...set,task('other',6,{exam:'ЕГЭ (профильный уровень)'})]),/одного экзамена/);
+assert.throws(()=>validateBankItems([task('six',6),task('six',6)]),/разных задач/);
+const bankDraft={...newDraft(),mode:'bank',bankItems:[task('six',6)],policy:{timerMinutes:20,allowLate:false,allowResubmission:true,reveal:'afterDeadline'}};
+assert.deepEqual(bankPayload(bankDraft),{items:[{taskId:'six',revision:1}],policy:bankDraft.policy});
+assert.throws(()=>bankPayload({...bankDraft,policy:{...bankDraft.policy,timerMinutes:0}}),/Таймер/);
+const future=new Date(now()+86400000);
+const local=new Date(future.getTime()-future.getTimezoneOffset()*60000).toISOString().slice(0,16);
+assert.deepEqual(deadlinePayload({...bankDraft,deadlineAtLocal:local},now()),{deadlineAt:future.toISOString()});
+assert.throws(()=>deadlinePayload({...bankDraft,deadlineAtLocal:'2000-01-01T10:00'},now()),/будущем/);
+console.log('Structured homework validation passed');
+const structuredWrites=[];
+const structured=createTeacherHomeworkController({scopeId:'structured-test',restricted:false,now,request:listen,mutate:async(kind,path,build)=>{
+ const payload=build();structuredWrites.push({kind,path,payload});return path.endsWith('/tasks')?{id:'structured-template'}:{id:'assignment'};
+}});
+structured.start();await structured.refresh();
+const assignmentDraft={...bankDraft,id:'structured-assign',recipientKind:'group',recipientId:'pair',variantMode:'equivalent',title:'Тренировка',deadlineAtLocal:local,bankItems:[task('six',6,{exam:'ЕГЭ (профильный уровень)'})],bankPoints:{six:3}};
+await structured.dispatch(assignmentDraft);
+assert.equal(structuredWrites.length,2);
+assert.deepEqual(structuredWrites[0].payload.items,[{taskId:'six',revision:1,maxPoints:3}]);
+assert.deepEqual(structuredWrites[0].payload.policy,assignmentDraft.policy);
+assert.deepEqual(structuredWrites[1].payload,{taskId:'structured-template',membershipIds:['one','two'],deadlineAt:future.toISOString(),variantMode:'equivalent',groupClassId:'pair'});
+structured.dispose();
+console.log('Structured homework group assignment payload passed');
+
+const {bankUnits,editBankUnit}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
+const second=[1,2,3,4,5].map(n=>task('second-'+n,n,{familyId:'second'}));
+const third=[1,2,3,4,5].map(n=>task('third-'+n,n,{familyId:'third'}));
+const plain=task('number-six',6);
+const multi=[...set,...second,plain];
+assert.deepEqual(bankUnits(multi),[set,second,[plain]]);
+assert.doesNotThrow(()=>validateBankItems(multi));
+assert.throws(()=>validateBankItems([...set,...second.slice(0,4),plain]),/комплектом/);
+assert.throws(()=>validateBankItems([...set,...second.map(t=>({...t,familyId:'shared'}))]),/комплектом/);
+const weights={'linked-1':2,'second-2':3,'number-six':4};
+assert.deepEqual(editBankUnit(multi,weights,'second-3'),{items:[...set,plain],points:{'linked-1':2,'number-six':4}});
+assert.deepEqual(editBankUnit(multi,weights,'second-1',third),{items:[...set,...third,plain],points:{'linked-1':2,'third-2':3,'number-six':4}});
+assert.doesNotThrow(()=>validateBankItems([...second,plain,...set]));
+assert.throws(()=>editBankUnit(multi,weights,'second-1',[plain]),/тех же номеров/);
+console.log('Independent linked OGE kits: add/remove/replace/reorder, weighting and identity passed');
+
+const providerGroup=(provider,prefix,stimulusId='stimulus')=>[1,2,3,4,5].map(n=>task(prefix+n,n,{familyId:'shared-topic',provider,stimulusId,stimulusPosition:n}));
+const a=providerGroup('provider-a','a-'),b=providerGroup('provider-b','b-');
+assert.doesNotThrow(()=>validateBankItems([...a,...b]));
+assert.throws(()=>validateBankItems([...a.slice(0,4),b[4]]),/комплектом/);
+assert.throws(()=>validateBankItems(a.map(t=>t.number===4?{...t,stimulusPosition:3}:t)),/комплектом/);
+assert.doesNotThrow(()=>validateBankItems([...a,...providerGroup('provider-a','c-','other-stimulus')]));
+console.log('Provider-qualified stimulus identifiers and positions validated');
+
+const yashchenko=task('yashchenko20',20,{exam:'ЕГЭ (профильный уровень, сборник Ященко 2027)'});
+assert.doesNotThrow(()=>validateBankItems([yashchenko]));
+assert.throws(()=>validateBankItems([yashchenko,task('standard19',19,{exam:'ЕГЭ (профильный уровень)'})]),/одного экзамена/);
+console.log('Yashchenko 2027 distinct verified profile classification passed');

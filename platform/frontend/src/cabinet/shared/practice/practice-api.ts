@@ -8,7 +8,7 @@ export type Track={exam:string;subject:string};
 export type Topic=Track&{number:number;topic:string;subtopic:string|null;count:number};
 export type Bank={id:string;title:string};
 export type Catalog={tracks:Track[];banks:Bank[];topics:Topic[];difficulties:string[];variantCollections:(Track&{bankId:string|null;collectionId:string|null;title:string;count:number})[];skillCategories:(Track&{category:string;count:number})[]};
-export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual'|'ordered-table';choices:string[];answerSpec?:OrderedTableSpec};
+export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;stimulusId?:string;stimulusPosition?:number;provider?:string;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual'|'ordered-table';choices:string[];answerSpec?:OrderedTableSpec};
 export function practiceVariantErrorMessage(error:unknown):string{
  const conflict=error!==null&&typeof error==='object'&&'status' in error&&typeof error.status==='number'?practiceStimulusConflict(error.status,error):undefined;
  if(!conflict)return 'Вариант не собран. Для каждого выбранного номера нужны задачи с учётом банка и сложности. Проверьте фильтры и количество или повторите запрос.';
@@ -53,7 +53,7 @@ export function parseTask(x:unknown):Task{const o=obj(x),kind=answerKind(o.answe
  const spec=kind==='ordered-table'?parseOrderedTableSpec(o.answerSpec):undefined;
  if(kind==='ordered-table'?!spec:o.answerSpec!=null)throw invalid();
  const choices=texts(o.choices);if(kind==='ordered-table'&&choices.length)throw invalid();
- return {...ref(x),...track(x),sourceId:string(o.sourceId,500),number:integer(o.number,1,1000),topic:string(o.topic),subtopic:nullable(o.subtopic),familyId:nullable(o.familyId,160),difficulty:difficulty(o.difficulty),banks:array(o.banks,200,x=>{const b=obj(x);return {bankId:string(b.bankId,160),title:string(b.title),sourceRef:nullable(b.sourceRef,1000),year:maybeInt(b.year,1900,2100)};}),statement:blocks(o.statement),answerKind:kind,choices,...(spec?{answerSpec:spec}:{})};}
+ return {...ref(x),...track(x),sourceId:string(o.sourceId,500),number:integer(o.number,1,1000),topic:string(o.topic),subtopic:nullable(o.subtopic),familyId:nullable(o.familyId,160),...(o.stimulusId!=null?{stimulusId:string(o.stimulusId,300)}:{}),...(o.stimulusPosition!=null?{stimulusPosition:integer(o.stimulusPosition,1,1000)}:{}),...(o.provider!=null?{provider:string(o.provider,160)}:{}),difficulty:difficulty(o.difficulty),banks:array(o.banks,200,x=>{const b=obj(x);return {bankId:string(b.bankId,160),title:string(b.title),sourceRef:nullable(b.sourceRef,1000),year:maybeInt(b.year,1900,2100)};}),statement:blocks(o.statement),answerKind:kind,choices,...(spec?{answerSpec:spec}:{})};}
 export function parseSolution(x:unknown):TaskSolution{const o=obj(x),a=obj(o.answer),kind=answerKind(a.kind);
  let answer:TaskSolution['answer'];
  if(kind==='ordered-table'){
@@ -94,6 +94,20 @@ export function createPracticeApi(transport:PracticeTransport){
  return {
   catalog:async(signal:AbortSignal)=>parseCatalog(await get('practice/catalog',signal)),
   tasks:async(q:PracticeQuery,signal:AbortSignal)=>page(await get('practice/tasks'+query(q),signal),parseTask),
+  // Teacher constructor only. Student transport deliberately does not admit
+  // provider/stimulus query keys. Server authorization remains authoritative.
+  linkedFamily:async(anchor:Task,bankId:string|undefined,signal:AbortSignal)=>{
+   const provider=anchor.provider,stimulusId=anchor.stimulusId;
+   const safe=(v:string|undefined,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\u0000-\u001f\u007f-\u009f]/.test(v);
+   if(anchor.exam!=='ОГЭ'||anchor.subject!=='Математика'||anchor.number<1||anchor.number>5||anchor.stimulusPosition!==anchor.number||!safe(provider,100)||!safe(stimulusId,300)||bankId!==undefined&&!safe(bankId,120))throw invalid();
+   const params=new URLSearchParams({exam:'ОГЭ',subject:'Математика',provider:provider!,stimulusId:stimulusId!,offset:'0',limit:'5'});
+   if(bankId)params.set('bankId',bankId);
+   const result=page(await get('practice/tasks?'+params.toString(),signal),parseTask);
+   if(result.total!==5||result.items.length!==5||result.offset!==0||result.limit!==5||new Set(result.items.map(t=>t.id)).size!==5||
+      result.items.some((t,i)=>t.exam!=='ОГЭ'||t.subject!=='Математика'||t.provider!==provider||t.stimulusId!==stimulusId||t.number!==i+1||t.stimulusPosition!==i+1||Boolean(bankId&&!t.banks.some(b=>b.bankId===bankId)))||
+      !result.items.some(t=>t.id===anchor.id&&t.revision===anchor.revision))throw invalid();
+   return result.items;
+  },
   task:async(t:TaskRef,signal:AbortSignal)=>{const result=parseTask(await get(taskPath(t),signal));if(result.id!==t.id||result.revision!==t.revision)throw invalid();return result;},
   solution:async(t:TaskRef,signal:AbortSignal)=>parseSolution(await get('practice/tasks/'+id(t.id)+'/solution?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER),signal)),
   check:async(t:TaskRef&Partial<Pick<Task,'answerKind'|'answerSpec'>>,answer:string|OrderedTableRows,signal:AbortSignal)=>{

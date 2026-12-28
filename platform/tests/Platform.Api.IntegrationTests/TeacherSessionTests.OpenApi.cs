@@ -102,7 +102,7 @@ public sealed partial class TeacherSessionTests
             typeof(TeacherLessonParticipantView),typeof(TeacherScheduleRuleView),typeof(TeacherSubscriptionView),
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherProfileEndpoints+ProfileRow", throwOnError:true)!,
             typeof(TeacherLoginResponse).Assembly.GetType("TestingHosting.Platform.IdentityAccess.TeacherWorkspaceSettingsEndpoints+Settings", throwOnError:true)!,
-            typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage),
+            typeof(NativeTaskView),typeof(NativeAssignmentView),typeof(StudentHomeworkPage),typeof(StructuredHomeworkPin),typeof(StructuredHomeworkPolicy),
             typeof(TeacherHomeworkCatalogView),typeof(TeacherHomeworkAssignmentView),typeof(TeacherHomeworkSubmissionView),
             typeof(TeacherTestResultView),typeof(TeacherLiveTestAttemptView),typeof(TeacherMockResultView),typeof(TeacherMockTaskView),typeof(TeacherMockSessionView),
             typeof(TeacherLibraryFolder),typeof(TeacherMaterialView),typeof(TeacherClassMaterialView),typeof(TeacherLessonMaterialView),typeof(TeacherClassTopicView),typeof(TeacherTopicMaterialView),typeof(TeacherTopicTaskView),typeof(TeacherLessonTopicSet),typeof(TeacherRecordingView),
@@ -156,6 +156,10 @@ public sealed partial class TeacherSessionTests
             // responses are still checked against every declared property.
             var required=props.EnumerateObject().Select(x=>x.Name);
             if(dto==typeof(TeacherScheduleRuleView))required=required.Where(x=>x is not ("startsOn" or "endsOn"));
+            if(dto==typeof(NativeTaskView))required=required.Where(x=>x is not ("structured" or "items" or "policy"));
+            if(dto==typeof(NativeAssignmentView))required=required.Where(x=>x!="structured");
+            if(dto==typeof(StructuredHomeworkPin))required=required.Where(x=>x!="maxPoints");
+            if(dto==typeof(StructuredHomeworkPolicy))required=required.Where(x=>x!="timerMinutes");
             Assert.Equal(required.Order(),schema.GetProperty("required").EnumerateArray().Select(x=>x.GetString()!).Order());
             foreach(var prop in properties)
             {

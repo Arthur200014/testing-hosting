@@ -19,3 +19,33 @@ export function appendStudioInkPoint(stroke:StudioInkStroke,p:StudioInkPoint):St
 }
 export const studioInkPrefix='studio:ink:';
 export const studioInkActor=(id:unknown):string|null=>typeof id==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)&&id!=='00000000-0000-0000-0000-000000000000'?id.replaceAll('-','').toLowerCase():null;
+
+// Homework uses the same bounded ink engine with a larger, per-item budget.
+// The default Studio wire validator above remains unchanged for live scenes.
+export type StudioInkLimits=Readonly<{strokes:number;totalPoints:number}>;
+export function validBoundedStudioInkSnapshot(value:unknown,limits:StudioInkLimits):value is StudioInkSnapshot{
+ return Number.isSafeInteger(limits.strokes)&&limits.strokes>=0&&limits.strokes<=128&&Number.isSafeInteger(limits.totalPoints)&&limits.totalPoints>=0&&limits.totalPoints<=4096&&Array.isArray(value)&&value.length<=limits.strokes&&value.every(validStudioInkStroke)&&value.reduce((n,stroke)=>n+stroke.length,0)<=limits.totalPoints;
+}
+
+
+/** Pure hit-test in the existing 1000x600 ink coordinate space.
+ * Returns the nearest complete stroke (newest wins on an exact tie), not a
+ * partial line or a mutated snapshot. Only the optional homework eraser uses it.
+ */
+export function nearestStudioInkStroke(ink:StudioInkSnapshot,p:StudioInkPoint,radius:number):number{
+ if(!validStudioInkPoint(p)||!Number.isFinite(radius)||radius<=0)return -1;
+ let best=radius*radius,index=-1;
+ for(let i=ink.length-1;i>=0;i--){
+  const stroke=ink[i]!;
+  for(let j=0;j<stroke.length;j++){
+   const a=stroke[j]!,b=stroke[Math.min(j+1,stroke.length-1)]!,dx=b[0]-a[0],dy=b[1]-a[1],length=dx*dx+dy*dy;
+   const t=length?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/length)):0;
+   const d=(p[0]-a[0]-t*dx)**2+(p[1]-a[1]-t*dy)**2;
+   if(d<best||(d===best&&index===-1)){index=i;best=d;}
+  }
+ }
+ return index;
+}
+export function eraseNearestStudioInkStroke(ink:StudioInkSnapshot,p:StudioInkPoint,radius:number):StudioInkSnapshot{
+ const i=nearestStudioInkStroke(ink,p,radius);return i<0?ink:ink.filter((_,index)=>index!==i);
+}

@@ -150,6 +150,9 @@ export interface NativeTaskView {
   title: string;
   prompt: string;
   createdAt: string;
+  structured?: boolean;
+  items?: Array<StructuredHomeworkPin> | null;
+  policy?: StructuredHomeworkPolicy | null;
 }
 
 export interface NativeAssignmentView {
@@ -170,6 +173,7 @@ export interface NativeAssignmentView {
   individualClassId: string | null;
   lessonId: string | null;
   assignmentBatchId: string | null;
+  structured?: boolean;
 }
 
 export interface StudentHomeworkPage {
@@ -775,6 +779,8 @@ export interface CreateNativeTaskRequest {
   programId: string;
   title: string;
   prompt: string;
+  items?: Array<StructuredHomeworkPin> | null;
+  policy?: StructuredHomeworkPolicy | null;
 }
 
 export interface AssignNativeTaskRequest {
@@ -786,6 +792,8 @@ export interface AssignNativeTaskRequest {
   individualClassId?: string | null;
   lessonId?: string | null;
   rubricVersion?: number | null;
+  deadlineAt?: string | null;
+  variantMode?: "same" | "equivalent";
 }
 
 export interface SubmitNativeAnswerRequest {
@@ -1040,6 +1048,19 @@ export interface ClassAnnouncementView {
   title: string;
   body: string;
   publishedAt: string;
+}
+
+export interface StructuredHomeworkPin {
+  taskId: string;
+  revision: number;
+  maxPoints?: number;
+}
+
+export interface StructuredHomeworkPolicy {
+  timerMinutes?: number | null;
+  allowLate: boolean;
+  allowResubmission: boolean;
+  reveal: "afterSubmission" | "afterDeadline" | "afterGrading" | "never";
 }
 
 export class TasApiError extends Error {
@@ -1961,6 +1982,34 @@ const schemas: Readonly<Record<string, Schema>> = {
       "createdAt": {
         "type": "string",
         "format": "date-time"
+      },
+      "structured": {
+        "type": "boolean"
+      },
+      "items": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StructuredHomeworkPin"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "policy": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/StructuredHomeworkPolicy"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -2100,6 +2149,9 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "null"
           }
         ]
+      },
+      "structured": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -5150,6 +5202,31 @@ const schemas: Readonly<Record<string, Schema>> = {
       "prompt": {
         "type": "string",
         "description": "1–10000 characters after trimming."
+      },
+      "items": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StructuredHomeworkPin"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "policy": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/StructuredHomeworkPolicy"
+          },
+          {
+            "type": "null"
+          }
+        ]
       }
     },
     "required": [
@@ -5233,6 +5310,24 @@ const schemas: Readonly<Record<string, Schema>> = {
           }
         ],
         "description": "Optional immutable numeric rubric version. Omit for manual homework."
+      },
+      "deadlineAt": {
+        "anyOf": [
+          {
+            "type": "string",
+            "format": "date-time"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "variantMode": {
+        "type": "string",
+        "enum": [
+          "same",
+          "equivalent"
+        ]
       }
     },
     "required": [
@@ -6548,6 +6643,69 @@ const schemas: Readonly<Record<string, Schema>> = {
       "title",
       "body",
       "publishedAt"
+    ]
+  },
+  "StructuredHomeworkPin": {
+    "type": "object",
+    "properties": {
+      "taskId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "revision": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1
+      },
+      "maxPoints": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 1,
+        "maximum": 10,
+        "description": "Optional teacher-selected practice weight; default 1, not official exam points."
+      }
+    },
+    "required": [
+      "taskId",
+      "revision"
+    ]
+  },
+  "StructuredHomeworkPolicy": {
+    "type": "object",
+    "properties": {
+      "timerMinutes": {
+        "anyOf": [
+          {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 1440
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "allowLate": {
+        "type": "boolean"
+      },
+      "allowResubmission": {
+        "type": "boolean"
+      },
+      "reveal": {
+        "type": "string",
+        "enum": [
+          "afterSubmission",
+          "afterDeadline",
+          "afterGrading",
+          "never"
+        ]
+      }
+    },
+    "required": [
+      "allowLate",
+      "allowResubmission",
+      "reveal"
     ]
   }
 };

@@ -2,7 +2,8 @@ import {TasSelect} from '../shared/TasSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {FormEvent,ReactNode} from 'react';
 import type {NativeAssignmentView,TeacherClassView,TeacherGroupClassView,TeacherLessonMaterialView,TeacherLessonView,TeacherMaterialView,TeacherStudentView} from '../../../../contracts/teacher-read.generated';
-import {TeacherHomeworkRoute} from './homework/homework-route';
+import {StudioModuleGate} from '../shared/StudioModuleGate';
+const loadHomework=()=>import('./homework/homework-route');
 import {createTeacherHomeworkController} from './homework/homework-data';
 import type {HomeworkLessonScope,HomeworkRouteIntent,Intent} from './homework/homework-data';
 import {TeacherLessonJournal} from './lessons/lesson-journal';
@@ -56,7 +57,7 @@ function journalRecord(s:TeacherSnapshot,chosen:Selection,lesson:TeacherLessonVi
 
 export async function openWorkshopHomework(intent:Intent,host:TeacherCabinetController){
   if(intent.kind==='open'){
-    await host.showFeature({kind:'homework',action:'detail',key:intent.key,memberId:intent.memberId},'homework');
+    await host.showFeature({kind:'homework',action:'detail',key:intent.key,memberId:intent.memberId,structured:intent.structured,readonly:intent.readonly},'homework');
   }else await host.showFeature({kind:'homework',action:'create',key:intent.key,recipientId:intent.recipientId,
     recipientKind:intent.recipientKind,templateId:intent.templateId},'homework');
 }
@@ -71,6 +72,7 @@ function useHomework(host:TeacherCabinetController,scope:string,restricted:boole
   const owned=useMemo(()=>createTeacherHomeworkController({scopeId:lesson?scope+':'+lesson.lessonId:scope,restricted,lesson,
     request:async path=>{ensureScope(host,scope);const value=await host.featureRequest(path);ensureScope(host,scope);return value;},
     assistantRequest:async(path,options)=>{ensureScope(host,scope);const value=await host.authorizedRequest<unknown>(path,options);ensureScope(host,scope);return value;},
+    bankTransport:{request:async(path,opts)=>{ensureScope(host,scope);const value=await host.authorizedRequest<unknown>(path,{method:opts.body===undefined?'GET':'POST',...opts});ensureScope(host,scope);return value;},readAsset:async(asset,signal)=>{ensureScope(host,scope);const value=await host.readPracticeAsset(asset,signal);ensureScope(host,scope);return value;}},
     attachmentReader:async(assignment,attachment,signal)=>{ensureScope(host,scope);const value=await host.readHomeworkAttachment(assignment,attachment,signal);ensureScope(host,scope);return value;},
     mutate:async (kind,path,build)=>{ensureScope(host,scope);const value=await host.authorizedMutation(kind,path,build);ensureScope(host,scope);return value;},
     invalidate:keys=>{ensureScope(host,scope);host.invalidate(lesson&&keys.includes('nativeAssignments')?[...keys,'lessonHomework:'+lesson.lessonId]:keys);},
@@ -82,13 +84,13 @@ function Homework({snapshot,host}:{snapshot:TeacherSnapshot;host:TeacherCabinetC
   const owned=useHomework(host,scopeKey(snapshot),Boolean(snapshot.scope?.restricted));
   const feature=snapshot.feature?.kind==='homework'?snapshot.feature:null;
   const intent=useMemo<HomeworkRouteIntent|undefined>(()=>{
-    if(feature?.action==='detail'&&feature.key)return {kind:'open',key:feature.key,memberId:feature.memberId,eventId:crypto.randomUUID()};
+    if(feature?.action==='detail'&&feature.key)return {kind:'open',key:feature.key,memberId:feature.memberId,structured:feature.structured,readonly:feature.readonly,eventId:crypto.randomUUID()};
     if(feature?.action==='create-template'&&feature.key)return {kind:'create-template',key:feature.key};
     if(feature?.action==='create')return {kind:'compose',key:feature.key||crypto.randomUUID(),recipientId:feature.recipientId,
       recipientKind:feature.recipientKind,templateId:feature.templateId};
     return undefined;
   },[feature]);
-  return <TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard} templateOnly={snapshot.routeId==='library'} onTemplateDone={saved=>void host.finishLibraryTemplate(saved)}/>;
+  return <StudioModuleGate load={loadHomework} label="домашние задания" render={({TeacherHomeworkRoute})=><TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard} templateOnly={snapshot.routeId==='library'} onTemplateDone={saved=>void host.finishLibraryTemplate(saved)}/>}/>;
 }
 function LessonHomework({record,host,scope,restricted,template}:{record:JournalRecord;host:TeacherCabinetController;scope:string;restricted:boolean;template?:Selection['homeworkTemplate']}){
   const members=record.lesson.participants.map(x=>x.membershipId).sort().join(':');
@@ -98,7 +100,7 @@ function LessonHomework({record,host,scope,restricted,template}:{record:JournalR
   }),[record.lesson.id,members,record.context.classId,record.context.classKind,record.context.canEditResults,record.context.isArchived]);
   const owned=useHomework(host,scope,restricted,sc);
   const intent=useMemo<Intent|undefined>(()=>template&&sc.writable&&sc.classId&&sc.classKind?{kind:'compose',key:template.key,recipientId:sc.classId,recipientKind:sc.classKind,templateId:template.id}:undefined,[template,sc]);
-  return <TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard}/>;
+  return <StudioModuleGate load={loadHomework} label="домашние задания" render={({TeacherHomeworkRoute})=><TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard}/>}/>;
 }
 function LessonMaterials({record,host,scope}:{record:JournalRecord;host:TeacherCabinetController;scope:string}){
  const lessonId=record.lesson.id;

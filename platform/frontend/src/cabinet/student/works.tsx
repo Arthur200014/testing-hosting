@@ -6,7 +6,7 @@ import {attachmentMessage} from '../shared/homework/attachments';
 import {DataNumber} from '../shared/data-motion';
 import {noticeReadState} from '../shared/ReadState';
 import {IconButton} from '../shared/Button';
-import {useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type FormEvent,type ReactNode} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,lazy,Suspense,type FormEvent,type ReactNode} from 'react';
 import type {StudentSessionAdapter,StudentAssignment,StudentWorks,StudentWork} from './contracts';
 import {dateLabel,statusOf,errorText} from './contracts';
 import {getStudentSubmissionController} from './writer';
@@ -14,7 +14,11 @@ import {getStudentSubmissionController} from './writer';
 import {studentWorksModel} from '../../../../student-cabinet-view.mjs';
 // @ts-expect-error Presentation-only shared deadline module is plain JavaScript.
 import {nativeHomeworkDeadlineStatus} from '../../../../homework-deadline.mjs';
+import {projectNativeHomeworkAttention} from '../shared/homework/homework-attention';
 import './student.css';
+const loadNativeHomework=()=>import('./native-homework');
+const NativeHomeworkCard=lazy(()=>loadNativeHomework().then(m=>({default:m.NativeHomeworkCard})));
+const NativeHomeworkWorkspace=lazy(()=>loadNativeHomework().then(m=>({default:m.NativeHomeworkWorkspace})));
 import {StudentNextLesson,StudentProgress,studentProgressHeading} from './learning';
 // Color reinforces the real deadline state but never replaces the visible label.
 const workTone=(status:string)=>status.startsWith('Просрочено')||status==='Сдано с опозданием'?'late':status==='Сдано вовремя'||status==='Ответ отправлен'?'ok':status==='Ожидает сдачи'?'wait':'neutral';
@@ -54,15 +58,16 @@ export function StudentWorksRoute({session,refreshVersion=0,onNavigate,registerE
  return <StudentWorksContent key={`${snapshot.account.workspaceId}/${snapshot.account.id}/${snapshot.sessionVersion}`} session={session} refreshVersion={refreshVersion} version={snapshot.sessionVersion} accountId={snapshot.account.id} workspaceId={snapshot.account.workspaceId} onNavigate={onNavigate} registerExitGuard={registerExitGuard} onExitBlocked={onExitBlocked}/>;
 }
 function StudentWorksContent({session,refreshVersion,version,accountId,workspaceId,onNavigate,registerExitGuard,onExitBlocked}:{session:StudentSessionAdapter;refreshVersion:number;version:number;accountId:string;workspaceId:string;onNavigate?:(route:ResourceRoute)=>void;registerExitGuard?:RegisterExitGuard;onExitBlocked?:(message:string)=>void}){
- const [learningRefresh,setLearningRefresh]=useState(0);
+ const [learningRefresh,setLearningRefresh]=useState(0),[nativeId,setNativeId]=useState<string|null>(null);
+ const nativeDirty=useRef(false),markNativeDirty=useCallback((value:boolean)=>{nativeDirty.current=value;},[]);
  const [items,setItems]=useState<readonly StudentAssignment[]|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [drafts,setDrafts]=useState<Record<string,string>>({}),[states,setStates]=useState<Record<string,SubmissionState>>({}),[pendingPage,setPendingPage]=useState(1),[submittedPage,setSubmittedPage]=useState(1),[historyOpen,setHistoryOpen]=useState(true);
  const writer=getStudentSubmissionController(session),attachments=getHomeworkAttachmentController(session),active=useRef(true),loadId=useRef(0),readAbort=useRef<AbortController|null>(null);
  // Switching sections keeps drafts mounted. Signing out clears private session
  // state, but must not interrupt an actual submission or attachment request.
  useLayoutEffect(()=>registerExitGuard?.(()=>{
-  if(!attachments.busy()&&!writer.busy()&&!Object.values(states).some(state=>state.kind==='sending'))return true;
-  onExitBlocked?.('Дождитесь окончания отправки ответа или вложения, затем выйдите из кабинета.');
+  if(!nativeDirty.current&&!attachments.busy()&&!writer.busy()&&!Object.values(states).some(state=>state.kind==='sending'))return true;
+  onExitBlocked?.('Дождитесь сохранения работы или отправки ответа, затем выйдите из кабинета.');
   return false;
  }),[registerExitGuard,onExitBlocked,states,writer,attachments]);
  const valid=useCallback(()=>{const snapshot=session.getSnapshot();return active.current&&snapshot.phase==='ready'&&snapshot.sessionVersion===version&&snapshot.account?.id===accountId&&snapshot.account.workspaceId===workspaceId;},[session,version,accountId,workspaceId]);
@@ -77,6 +82,15 @@ function StudentWorksContent({session,refreshVersion,version,accountId,workspace
  const saved=items?model(items.filter(row=>!acceptedIds.has(row.id)),historyOpen):null;
  const localCards=model(locallyAccepted,historyOpen).pending.map(row=>({...row,submitted:true,status:'Ответ отправлен',submittedLabel:'Принято сервером. Список заданий ещё не обновлён.',answer:writer.get(row.id)?.answer??''}));
  const work=saved?{...saved,submitted:[...localCards,...saved.submitted]}:null;
+ // Complement the existing Today summary, not a second notification feed.
+ // Authoritative redaction is preserved; a missing result is not proof that
+ // the teacher has not graded it. Exclude accepted-but-stale local receipts.
+ const attention=items?projectNativeHomeworkAttention('student',items.filter(row=>!acceptedIds.has(row.id)),Date.now(),100).items:[];
+ const priorityAttention=attention.find(item=>item.id===work?.priority?.id);
+ const recentAttention=attention.find(item=>item.assignedRecently&&item.id!==work?.priority?.id);
+ const waitingResult=attention.find(item=>item.kind==='result-unavailable');
+ const priorityLabel=priorityAttention?.label??work?.priority?.label;
+
  // Only this student's actually saved homework is available here, not the
  // teacher's lesson calendar or results feed. Distinguish missing grades from zero.
  const latest=items?.filter(row=>!!row.submittedAt&&(row.gradedAt||row.scorePercent!=null))
@@ -89,17 +103,19 @@ function StudentWorksContent({session,refreshVersion,version,accountId,workspace
  }
  const learningScope={session,version,accountId,workspaceId,refreshVersion:refreshVersion+learningRefresh};
  const card=(row:StudentWork)=>{
-  const prior=writer.get(row.id);
+  const prior=writer.get(row.id),source=items?.find(a=>a.id===row.id);
+  if(source?.structured)return <Suspense key={row.id} fallback={<StudentPanel role="status">Загружаем задание…</StudentPanel>}><NativeHomeworkCard session={session} row={row} assignment={source} onOpen={()=>setNativeId(row.id)}/></Suspense>;
   return <WorkCard key={row.id} session={session} row={row} draft={prior?.answer??drafts[row.id]??''} retryIds={prior?prior.attachmentIds??[]:undefined} onDraft={value=>setDrafts(old=>({...old,[row.id]:value}))}
    state={acceptedIds.has(row.id)?{kind:'refresh',locked:true,message:'Ответ отправлен. Список заданий ещё не обновлён.'}:prior&&!prior.accepted?{kind:prior.sending?'sending':'error',locked:true,message:prior.sending?'Отправляем ответ…':'Повторите отправку с тем же ответом и вложением.'}:states[row.id]||{kind:'idle'}}
    refreshBusy={busy} onSubmit={ids=>void submit(row,ids)}/>;
  };
+ if(nativeId)return <Suspense fallback={<StudentPanel role="status">Открываем работу…</StudentPanel>}><NativeHomeworkWorkspace key={nativeId} session={session} assignmentId={nativeId} onDirty={markNativeDirty} onBack={()=>{nativeDirty.current=false;setNativeId(null);void refresh();}}/></Suspense>;
  return <section className="tas-student-view tas-student-today" aria-label="Учёба"><header className="tas-student-heading"><div><ChapterTitle icon="learningPath" tone="lesson">Сегодня</ChapterTitle><p className="tas-student-muted">{new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,weekday:'long',day:'numeric',month:'long'}).format(new Date())}</p></div><div className="tas-student-actions"><button type="button" className="tas-student-secondary" onClick={()=>{const target=document.getElementById(studentProgressHeading);target?.scrollIntoView({block:'start'});target?.focus({preventScroll:true});}}>К моему прогрессу</button><IconButton icon="refresh" label={busy?'Обновляем…':'Обновить'} className="tas-student-secondary" onClick={()=>{setLearningRefresh(n=>n+1);void refresh();}} disabled={busy}/></div></header>
   <StudentNextLesson {...learningScope}/>
   {notice&&<p role="status" className="tas-student-notice" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}{error&&<StudentRetry message={error} onRetry={()=>void refresh()} busy={busy}/>}
   {!work&&!error&&<StudentPanel role="status"><p data-tas-read-state="loading">Загружаем задания…</p></StudentPanel>}
-  {work&&<><StudentPanel className="tas-student-summary">{work.priority?<button type="button" className="tas-student-priority" onClick={()=>openWork(work.priority!.id)}><span><small>{work.priority.label}</small><strong>{work.priority.title}</strong><small>Срок: {work.pending.find(row=>row.id===work.priority!.id)?.deadline}</small></span><span>Открыть ↗</span></button>:<p className="tas-student-muted">Нет заданий к сдаче.</p>}<dl className="tas-student-metrics"><div><dt>К сдаче</dt><dd><DataNumber value={work.pending.length} motionKey={'student-works:'+workspaceId+':'+accountId+':pending'}/></dd></div><div><dt>Просрочено</dt><dd><DataNumber value={work.overdue} motionKey={'student-works:'+workspaceId+':'+accountId+':overdue'}/></dd></div><div><dt>Проверено</dt><dd><DataNumber value={work.graded} motionKey={'student-works:'+workspaceId+':'+accountId+':graded'}/></dd></div></dl></StudentPanel>{(items!.length>=100||error)&&<p className="tas-student-muted">{items!.length>=100?'Показаны до 100 последних заданий. ':''}{error?'Показаны ранее загруженные данные.':''}</p>}
-   <StudentPanel className="tas-student-latest"><h2>Последняя проверенная работа</h2>{latest?<><div className="tas-student-heading"><strong>{latest.title}</strong>{latest.scorePercent!=null&&<strong>{latest.scorePercent}%</strong>}</div>{latest.gradedAt&&Number.isFinite(Date.parse(latest.gradedAt))&&<p className="tas-student-muted">Проверено {dateLabel(latest.gradedAt)}</p>}{latest.teacherFeedback?<p className="tas-student-copy">{latest.teacherFeedback.length>240?latest.teacherFeedback.slice(0,240)+'…':latest.teacherFeedback}</p>:<p className="tas-student-muted">Комментария пока нет.</p>}<div className="tas-student-actions"><button className="tas-student-secondary" type="button" onClick={()=>openWork(latest.id,true)}>Открыть проверенную работу</button></div></>:<p className="tas-student-muted">В загруженных заданиях пока нет проверенных работ.</p>}</StudentPanel>
+  {work&&<><StudentPanel className="tas-student-summary">{work.priority?<button type="button" className="tas-student-priority" onClick={()=>openWork(work.priority!.id)}><span><small>{priorityLabel}{priorityAttention?.assignedRecently&&priorityAttention.kind!=='assigned'?' · Назначено за последние сутки':''}</small><strong>{work.priority.title}</strong><small>Срок: {work.pending.find(row=>row.id===work.priority!.id)?.deadline}</small></span><span>Открыть ↗</span></button>:<p className="tas-student-muted">Нет заданий к сдаче.</p>}<dl className="tas-student-metrics"><div><dt>К сдаче</dt><dd><DataNumber value={work.pending.length} motionKey={'student-works:'+workspaceId+':'+accountId+':pending'}/></dd></div><div><dt>Просрочено</dt><dd><DataNumber value={work.overdue} motionKey={'student-works:'+workspaceId+':'+accountId+':overdue'}/></dd></div><div><dt>Проверено</dt><dd><DataNumber value={work.graded} motionKey={'student-works:'+workspaceId+':'+accountId+':graded'}/></dd></div></dl>{recentAttention&&<div className="tas-student-actions"><button type="button" className="tas-student-secondary" data-homework-attention="recent" style={{minWidth:0,overflowWrap:'anywhere'}} disabled={busy} onClick={()=>openWork(recentAttention.id)}>Назначено за последние сутки: {recentAttention.title}</button></div>}</StudentPanel>{(items!.length>=100||error)&&<p className="tas-student-muted">{items!.length>=100?'Показаны до 100 последних заданий. ':''}{error?'Показаны ранее загруженные данные.':''}</p>}
+   <StudentPanel className="tas-student-latest"><h2>Последняя проверенная работа</h2>{latest?<><div className="tas-student-heading"><strong>{latest.title}</strong>{latest.scorePercent!=null&&<strong>{latest.scorePercent}%</strong>}</div>{latest.gradedAt&&Number.isFinite(Date.parse(latest.gradedAt))&&<p className="tas-student-muted">Проверено {dateLabel(latest.gradedAt)}</p>}{latest.teacherFeedback?<p className="tas-student-copy">{latest.teacherFeedback.length>240?latest.teacherFeedback.slice(0,240)+'…':latest.teacherFeedback}</p>:<p className="tas-student-muted">Комментария пока нет.</p>}<div className="tas-student-actions"><button className="tas-student-secondary" type="button" onClick={()=>openWork(latest.id,true)}>Открыть проверенную работу</button></div></>:<p className="tas-student-muted">В загруженных заданиях пока нет проверенных работ.</p>}{waitingResult&&<><p className="tas-student-muted" data-homework-attention="result-unavailable">Сдано · итог пока недоступен: {waitingResult.title}</p><div className="tas-student-actions"><button type="button" className="tas-student-secondary" disabled={busy} aria-label={'Открыть сданную работу '+waitingResult.title} onClick={()=>openWork(waitingResult.id,true)}>Открыть сданную работу</button></div></>}</StudentPanel>
    </>}
   <StudentProgress {...learningScope}/>
   {work&&<>{onNavigate&&<section aria-label="Учебные ресурсы"><h2>Учебные ресурсы</h2><div className="tas-student-actions">{([['files','Материалы'],['recordings','Записи занятий'],['announcements','Объявления']] as const).map(([id,label])=><button key={id} type="button" className="tas-student-secondary" onClick={()=>onNavigate(id)}>{label}</button>)}</div></section>}

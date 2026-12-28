@@ -1,3 +1,4 @@
+import type {Task,PracticeTransport} from '../../shared/practice/practice-api';
 import type {HomeworkAttachmentReader} from '../../shared/homework/attachments';
 import {validStudioMediaId} from '../../shared/studio/media-binary';
 import {createNumericReviewApi,numericReviewError,type AssistantRequest} from './numeric-review-api';
@@ -20,7 +21,7 @@ export const stages = [
 export type Stage = typeof stages[number]['id'];
 export type Scope = TeacherHomeworkStageTab | 'templates' | 'external' | 'history';
 type TeacherHomeworkStageTab = 'all' | Stage;
-export type Intent = {key:string;kind:'open';memberId?:string;eventId?:string} | {key:string;kind:'compose';recipientId?:string;recipientKind?:RecipientKind;templateId?:string};
+export type Intent = {key:string;kind:'open';memberId?:string;eventId?:string;structured?:boolean;readonly?:boolean} | {key:string;kind:'compose';recipientId?:string;recipientKind?:RecipientKind;templateId?:string};
 export type HomeworkRouteIntent=Intent|{key:string;kind:'create-template'};
 export type RecipientKind = 'student'|'individual'|'group';
 export type HomeworkLessonScope={lessonId:string;classId:string|null;classKind:'individual'|'group'|null;memberIds:readonly string[];writable:boolean};
@@ -36,9 +37,63 @@ export type WorkRow = (NativeRow|ExternalRow) & {name:string;status:'late'|'work
 export type Card = {key:string;title:string;label:string;source:'native'|'external';rows:WorkRow[];late:number;submitted:number;review:number;stage:Stage;date:string};
 export type TaskBlock = {prompt:string;links:string[]};
 export type Draft = {
-  id:string; recipientKind:RecipientKind; recipientId:string; mode:'new'|'template'|'external'; title:string; tasks:TaskBlock[];
-  selectedId:string; deadlineHours:24|48|72; rubricVersion?:number|null; lessonMemberIds?:string[];
+  id:string; recipientKind:RecipientKind; recipientId:string; mode:'new'|'template'|'external'|'bank'; title:string; tasks:TaskBlock[];
+  selectedId:string; deadlineHours:24|48|72; bankItems?:Task[]; bankPoints?:Record<string,number>; variantMode?:'same'|'equivalent'; deadlineAtLocal?:string; policy?:HomeworkPolicy; rubricVersion?:number|null; lessonMemberIds?:string[];
 };
+export type HomeworkPolicy={timerMinutes?:number;allowLate:boolean;allowResubmission:boolean;reveal:'afterSubmission'|'afterGrading'|'afterDeadline'|'never'};
+export const defaultPolicy:HomeworkPolicy={allowLate:true,allowResubmission:false,reveal:'afterGrading'};
+export const isLinkedBankTask=(t:Task)=>t.exam==='ОГЭ'&&t.number>=1&&t.number<=5;
+type LinkedMetadata=Task&{stimulusId?:string|null;stimulusPosition?:number|null;provider?:string|null;providerId?:string|null};
+const groupError='Задания ОГЭ 1–5 должны быть полным комплектом в исходном порядке.';
+function identity(t:Task){const x=t as LinkedMetadata;return x.stimulusId??x.familyId??'';}
+function provider(t:Task){const x=t as LinkedMetadata;return x.providerId??x.provider??'';}
+export function bankUnits(items:Task[]):Task[][]{
+ const units:Task[][]=[],seen=new Set<string>();
+ for(let i=0;i<items.length;){
+  const first=items[i];if(!isLinkedBankTask(first)){units.push([first]);i++;continue;}
+  const group=items.slice(i,i+5),key=JSON.stringify([provider(first),identity(first)]);
+  if(group.length!==5||!identity(first)||seen.has(key)||group.some((t,n)=>{
+   const m=t as LinkedMetadata;
+   return !isLinkedBankTask(t)||t.number!==n+1||identity(t)!==identity(first)||provider(t)!==provider(first)||m.stimulusPosition!=null&&m.stimulusPosition!==n+1;
+  }))throw Error(groupError);
+  seen.add(key);units.push(group);i+=5;
+ }
+ return units;
+}
+export function validateBankItems(items:Task[]){
+ if(!items.length||items.length>50||!['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, сборник Ященко 2027)'].includes(items[0].exam)||new Set(items.map(t=>t.id)).size!==items.length||items.some(t=>t.exam!==items[0].exam||t.subject!=='Математика'||!Number.isSafeInteger(t.revision)||t.revision<1))throw Error('Выберите от 1 до 50 разных задач одного экзамена.');
+ bankUnits(items);
+}
+export function editBankUnit(items:Task[],points:Record<string,number>,id:string,replacement:Task[]=[]){
+ const units=bankUnits(items),index=units.findIndex(unit=>unit.some(t=>t.id===id));
+ if(index<0)throw Error('Выберите задачу для замены.');
+ const old=units[index];
+ if(replacement.length&&(replacement.length!==old.length||replacement.some((t,n)=>t.number!==old[n].number||t.exam!==old[n].exam)))throw Error('Выберите задачи тех же номеров.');
+ const next=units.flatMap((unit,i)=>i===index?replacement:unit);
+ if(next.length)validateBankItems(next);
+ const weights={...points};old.forEach(t=>delete weights[t.id]);
+ replacement.forEach((t,n)=>{const weight=points[old[n].id];if(weight!=null)weights[t.id]=weight;});
+ return {items:next,points:weights};
+}
+export function bankPayload(draft:Draft){
+ if(draft.mode!=='bank')return {};
+ const items=draft.bankItems??[];validateBankItems(items);
+ const policy=draft.policy??defaultPolicy;
+ if(policy.timerMinutes!=null&&(!Number.isInteger(policy.timerMinutes)||policy.timerMinutes<1||policy.timerMinutes>600))throw Error('Таймер от 1 до 600 минут.');
+ return {items:items.map(t=>{const points=draft.bankPoints?.[t.id];if(points!=null&&(!Number.isInteger(points)||points<1||points>10))throw Error('Максимум баллов за задачу от 1 до 10.');return {taskId:t.id,revision:t.revision,...(points!=null?{maxPoints:points}:{})};}),policy};
+}
+export function deadlinePayload(draft:Draft,now=Date.now()){
+ if(draft.mode==='bank'&&draft.deadlineAtLocal){
+  const stamp=Date.parse(draft.deadlineAtLocal);
+  if(!Number.isFinite(stamp)||stamp<=now||localDate(new Date(stamp))!==draft.deadlineAtLocal)throw Error('Выберите дату и время сдачи в будущем.');
+  return {deadlineAt:new Date(stamp).toISOString()};
+ }
+ return {deadlineHours:draft.deadlineHours};
+}
+export function equivalentAssignmentError(error:unknown){
+ const code=(error as {code?:unknown}|null)?.code;
+ return code==='equivalent_metadata_missing'?'У выбранных задач нет проверенных метаданных для равнозначных вариантов. Выберите другие задачи или одинаковый вариант.':code==='insufficient_equivalent_tasks'?'В банке недостаточно равнозначных задач для всех получателей. Выберите другие фильтры или одинаковый вариант.':code==='equivalent_selection_limit'?'Слишком большой набор для персонального подбора. Уменьшите число задач или получателей.':undefined;
+}
 export type AdminDraft =
   | {id:string;kind:'catalog';programId:string;taskNumber:string;name:string;url:string}
   | {id:string;kind:'template';programId:string;title:string;prompt:string}
@@ -87,7 +142,7 @@ export type HomeworkSnapshot={data:HomeworkData;status:'loading'|'ready'|'error'
 type Mutation=(kind:string,path:string,build:()=>Record<string,unknown>)=>Promise<unknown>;
 type Options={
   scopeId:string;restricted:boolean;request:(path:string)=>Promise<unknown>;mutate:Mutation;
-  invalidate?:(keys:string[])=>void;now?:()=>number;lesson?:HomeworkLessonScope;assistantRequest?:AssistantRequest;attachmentReader?:HomeworkAttachmentReader;
+  invalidate?:(keys:string[])=>void;now?:()=>number;lesson?:HomeworkLessonScope;assistantRequest?:AssistantRequest;attachmentReader?:HomeworkAttachmentReader;bankTransport?:PracticeTransport;
 };
 
 export function projectCards(data:HomeworkData, now=Date.now()):Card[] {
@@ -149,6 +204,9 @@ export function validateComposeContent(data:HomeworkData,draft:Draft,recipient:A
     prompt=homeworkPrompt(draft);
     if(!prompt||prompt.length>10000)throw Error('Общий текст со ссылками должен занимать не больше 10 000 символов.');
     taskId='';
+  }else if(draft.mode==='bank'){
+    title=draft.title.trim();if(!title||title.length>200)throw Error('Укажите название работы.');
+    bankPayload(draft);prompt='Вариант из банка задач · '+draft.bankItems!.length+' заданий';taskId='';
   }else if(draft.mode==='template'){
     if(!data.nativeTasks.some(t=>t.id===taskId&&t.programId===recipient.programId))throw Error('Выберите шаблон для программы получателя.');
   }else if(!data.catalog.some(t=>t.id===taskId&&t.programId===recipient.programId&&t.isActive)){
@@ -157,7 +215,7 @@ export function validateComposeContent(data:HomeworkData,draft:Draft,recipient:A
   return {title,prompt,taskId};
 }
 export function draftFingerprint(draft:Draft) {
-  return JSON.stringify([draft.recipientKind,draft.recipientId,draft.mode,draft.title,draft.tasks,draft.selectedId,draft.deadlineHours,draft.lessonMemberIds,draft.rubricVersion??null]);
+  return JSON.stringify([draft.recipientKind,draft.recipientId,draft.mode,draft.title,draft.tasks,draft.selectedId,draft.deadlineHours,draft.lessonMemberIds,draft.rubricVersion??null,draft.mode==='bank'?bankPayload(draft):null,draft.deadlineAtLocal??null,draft.variantMode??null]);
 }
 export function newDraft(initial?:Partial<Pick<Draft,'recipientId'|'recipientKind'|'selectedId'>>):Draft {
   return {id:crypto.randomUUID(),recipientKind:initial?.recipientKind||'student',recipientId:initial?.recipientId||'',
@@ -218,7 +276,7 @@ export function createTeacherHomeworkController(options:Options) {
     await load(affected.filter(k=>keys.some(key=>key===k)));
   };
   return {
-    restricted:options.restricted, scopeId:options.scopeId,lesson:options.lesson,assistant:options.assistantRequest?createNumericReviewApi(options.assistantRequest):undefined,
+    restricted:options.restricted, scopeId:options.scopeId,lesson:options.lesson,bankTransport:options.bankTransport,workRequest:options.assistantRequest,assistant:options.assistantRequest?createNumericReviewApi(options.assistantRequest):undefined,
     attachments:options.assistantRequest&&options.attachmentReader?{list:(id:string,signal:AbortSignal)=>{
       if(!validStudioMediaId(id)||disposed)throw Error('Вложение недоступно.');
       return options.assistantRequest!('homework/native/assignments/'+id+'/attachments',{signal});
@@ -227,6 +285,7 @@ export function createTeacherHomeworkController(options:Options) {
     getSnapshot:()=>snapshot,
     subscribe(fn:()=>void){if(disposed)return ()=>{};listeners.add(fn);return ()=>listeners.delete(fn);},
     refresh:()=>load(keys,true),
+    refreshStructured:()=>refreshAfter(['nativeAssignments']),
     dispose(){disposed=true;invalidateTeacherData(cache);listeners.clear();interrupted.clear();snapshot=project();},
     runAdmin: (draft:AdminDraft)=>checkedWrite(async()=>{
       const operation=adminOperation(snapshot.data,draft,options.restricted||Boolean(options.lesson));
@@ -251,6 +310,7 @@ export function createTeacherHomeworkController(options:Options) {
       const data=snapshot.data;
       const recipient=validateComposeRecipient(data,draft,options.restricted,options.lesson);
       if(![24,48,72].includes(draft.deadlineHours))throw Error('Выберите срок сдачи.');
+      const deadline=deadlinePayload(draft,now());
       const fingerprint=draftFingerprint(draft);
       const previous=interrupted.get(draft.id);
       if(previous&&previous.draftFingerprint!==fingerprint)throw Error('Для повтора используйте прежние данные.');
@@ -260,7 +320,7 @@ export function createTeacherHomeworkController(options:Options) {
         throw Object.assign(Error('Состав группы изменился. Проверьте уже назначенные работы перед повтором.'),{locked:true,canAbandon:true});
       const content=validateComposeContent(data,draft,recipient);
       const {title,prompt}=content;
-      let taskId=draft.mode==='new'?pending.createdTaskId||'':content.taskId;
+      let taskId=draft.mode==='new'||draft.mode==='bank'?pending.createdTaskId||'':content.taskId;
       interrupted.set(draft.id,pending);
       try {
         if(draft.mode==='external'){
@@ -270,7 +330,7 @@ export function createTeacherHomeworkController(options:Options) {
           }));
         } else {
           if(!taskId){
-            const saved=await options.mutate('hwTask:'+draft.id,'homework/native/tasks',()=>({programId:recipient.programId,title,prompt})) as {id?:string}|null;
+            const saved=await options.mutate('hwTask:'+draft.id,'homework/native/tasks',()=>({programId:recipient.programId,title,prompt,...bankPayload(draft)})) as {id?:string}|null;
             if(disposed) return;
             if(!saved || typeof saved.id!=='string' || !saved.id){
               pending.confirmationMissing=true;
@@ -282,7 +342,7 @@ export function createTeacherHomeworkController(options:Options) {
           if(disposed)return;
           const context=draft.recipientKind==='group'?{groupClassId:recipient.id}:draft.recipientKind==='individual'?{individualClassId:recipient.id}:{};
           await options.mutate('hwAssign:'+draft.id,draft.recipientKind==='student'?'homework/native/assignments':'homework/native/context-assignments',
-            ()=>({taskId,membershipIds:pending.memberIds,deadlineHours:draft.deadlineHours,...rubricPin(draft.rubricVersion),...context,...(options.lesson?{lessonId:options.lesson.lessonId}:{})}));
+            ()=>({taskId,membershipIds:pending.memberIds,...deadline,...(draft.mode==='bank'?{variantMode:draft.variantMode??'same'}:{}),...rubricPin(draft.rubricVersion),...context,...(options.lesson?{lessonId:options.lesson.lessonId}:{})}));
         }
       } catch (reason) {
         const error=reason as Interrupted;
@@ -293,8 +353,8 @@ export function createTeacherHomeworkController(options:Options) {
         throw Object.assign(new Error(pending.confirmationMissing ?
           'Проверьте раздел «Шаблоны»: сервер не вернул идентификатор. Повторять создание нельзя.' : pending.conflicting ?
           'Сервер не подтвердил отправку. Повторите с прежними данными.' : pending.createdTaskId ?
-          'Шаблон сохранён, но задание не назначено. Повторите отправку или закройте форму.' :
-          numericReviewError(reason,'Не удалось назначить ДЗ. Проверьте данные и повторите.')),{locked, retrySameRequest:pending.conflicting});
+          (equivalentAssignmentError(reason)?'Шаблон сохранён, но не назначен. '+equivalentAssignmentError(reason):'Шаблон сохранён, но задание не назначено. Повторите отправку или закройте форму.') :
+          equivalentAssignmentError(reason)??numericReviewError(reason,'Не удалось назначить ДЗ. Проверьте данные и повторите.')),{locked, retrySameRequest:pending.conflicting});
       }
       interrupted.delete(draft.id);
       await refreshAfter(draft.mode==='external'?['assignments']:['nativeTasks','nativeAssignments']);

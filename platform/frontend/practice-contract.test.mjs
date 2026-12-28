@@ -18,6 +18,11 @@ const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef012345678
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
  assert.equal(parseTask(task).statement[2].text,'\n');
+ const linked=parseTask({...task,provider:'exam-bank',stimulusId:'paper-set-1',stimulusPosition:3});
+ assert.equal(linked.provider,'exam-bank');assert.equal(linked.stimulusId,'paper-set-1');assert.equal(linked.stimulusPosition,3);
+ assert.throws(()=>parseTask({...task,stimulusPosition:0}));
+ assert.throws(()=>parseTask({...task,provider:''}));
+ assert.equal(parseTask(task).stimulusId,undefined);
  assert.equal(parseTask({...task,statement:[{type:'text',text:'<img onerror=alert(1)>'}]}).statement[0].text,'<img onerror=alert(1)>');
  assert.throws(()=>parseTask({...task,statement:[{type:'html',text:'<script>evil()</script>'}]}));
  assert.throws(()=>parseTask({...task,statement:[{type:'image',assetId:'https://example.test/x.svg'}]}));
@@ -347,4 +352,27 @@ test('ordered check transmits rows exclusively through exact revision and no inv
  await assert.rejects(api.check(ordered,'a b',signal));await assert.rejects(api.check(ordered,[['a','']],signal));await assert.rejects(api.check({id,revision},[['a','b']],signal));assert.equal(calls.length,1);
  const leakApi=createPracticeApi({request:async()=>({kind:'ordered-table',correct:true,acceptedTables:[[['private']]]}),readAsset:()=>Promise.reject(Error())});
  await assert.rejects(leakApi.check(ordered,[['a','b']],signal));
+});
+
+test('teacher exact linked kit fetches only the clicked provider/stimulus and revision, never a variant or private answer',async()=>{
+ const group=Array.from({length:5},(_,i)=>({...task,id:'aabbccdd-1111-2222-3333-44445555666'+i,revision:2,exam:'ОГЭ',number:i+1,provider:'bank-zadach',stimulusId:'paper:set-7',stimulusPosition:i+1,banks:[{bankId:'official',title:'Банк',sourceRef:null,year:null}]}));
+ let returned=group,reads=[];
+ const api=createPracticeApi({request:async(path,opts)=>{reads.push([path,opts.body]);return {items:returned,total:returned.length,offset:0,limit:5};},readAsset:async()=>new Blob()});
+ const signal=new AbortController().signal;
+ const selected=await api.linkedFamily(parseTask(group[2]),'official',signal);
+ assert.deepEqual(selected.map(t=>t.id),group.map(t=>t.id));assert.equal(reads.length,1);assert.equal(reads[0][1],undefined);
+ const url=new URL(reads[0][0],'https://example.test/');assert.equal(url.pathname,'/practice/tasks');assert.equal(url.searchParams.get('provider'),'bank-zadach');assert.equal(url.searchParams.get('stimulusId'),'paper:set-7');assert.equal(url.searchParams.get('bankId'),'official');
+ assert.equal(isPracticeRead(reads[0][0]),false); // Student transport cannot call the teacher-only filter.
+ for(const bad of [
+  group.slice(0,4),
+  [...group.slice(0,4),{...group[4],provider:'foreign'}],
+  [...group.slice(0,4),{...group[4],stimulusId:'other'}],
+  [...group.slice(0,4),{...group[4],stimulusPosition:4}],
+  [...group.slice(0,4),{...group[4],banks:[]}],
+  group.map((t,i)=>i===2?{...t,revision:3}:t),
+  group.map((t,i)=>i===2?{...t,accepted:['private']}:t),
+  group.map((t,i)=>i===4?{...t,id:group[0].id}:t)
+ ]){returned=bad;await assert.rejects(api.linkedFamily(parseTask(group[2]),'official',signal));}
+ const before=reads.length;
+ await assert.rejects(api.linkedFamily({...parseTask(group[2]),provider:undefined},undefined,signal));assert.equal(reads.length,before);
 });
