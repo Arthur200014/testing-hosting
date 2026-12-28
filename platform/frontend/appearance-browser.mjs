@@ -2,7 +2,7 @@ import {chooseSelect,selectValue,selectOptions} from "./select-browser-helpers.m
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {createRequire} from 'node:module';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -33,12 +33,14 @@ try {
   browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   const errors=[], external=[];
   const syntheticGl=process.env.TAS_TEST_SYNTHETIC_GL==='1';
-  async function pageAt(w, reducedMotion, fallback=false, hasTouch=false) {
+  async function pageAt(w, reducedMotion, fallback=false, hasTouch=false, background='liquid') {
     const page=await browser.newPage({viewport:{width:w,height:820},reducedMotion,hasTouch});
     page.setDefaultTimeout(7500);
     page.on('pageerror',err=>errors.push(err.message));
     page.on('request',req=>{if(!req.url().startsWith(origin))external.push(req.url());});
-    await page.addInitScript(({fallback,syntheticGl})=>{
+    await page.addInitScript(({fallback,syntheticGl,background})=>{
+      const key='tas.teacher.appearance.v1:00000000-0000-4000-8000-000000000001';
+      if(background==='liquid'&&!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({background:'liquid'}));
       const original=HTMLCanvasElement.prototype.getContext;
       const draw=WebGLRenderingContext.prototype.drawArrays;
       const rAF=window.requestAnimationFrame.bind(window), cancel=window.cancelAnimationFrame.bind(window);
@@ -75,9 +77,10 @@ try {
         return id;
       };
       window.cancelAnimationFrame=function(id){watched.delete(id);return cancel(id);};
-    },{fallback,syntheticGl});
+    },{fallback,syntheticGl,background});
     await page.goto(origin);
-    await page.waitForSelector('[data-tas-liquid][data-engine="'+(fallback?'fallback':'webgl')+'"]');
+    if(background==='liquid')await page.waitForSelector('[data-tas-liquid][data-engine="'+(fallback?'fallback':'webgl')+'"]');
+    else await page.waitForSelector('[data-tas-topography]');
     return page;
   }
   const p=await pageAt(1440,'no-preference');
@@ -97,7 +100,7 @@ try {
   const themes=dialog.getByRole('combobox',{name:'Цветовая тема'});
   const fonts=dialog.getByRole('combobox',{name:'Шрифты'});
   const finish=dialog.getByRole('combobox',{name:'Отделка'});
-  const motion=dialog.getByRole('combobox',{name:'Фон'});
+  const motion=dialog.getByRole('combobox',{name:'Движение'});
   assert.equal((await selectOptions(themes)).length,12);
   assert.equal((await selectOptions(fonts)).length,13);
   for(const id of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
@@ -127,10 +130,14 @@ try {
   assert((await p.evaluate(()=>window.coreTest.frames))-n<=1,'paused canvas rendered repeatedly');
   await p.reload();
   await p.waitForSelector('[data-theme-id="jade"][data-font-pair-id="fine"][data-finish="marble"]');
+  const originalScope=await root.getAttribute('data-tas-data-scope');
   await p.getByRole('button',{name:'Второй аккаунт'}).click();
   assert.equal(await root.getAttribute('data-theme-id'),'mirror');
+  const otherScope=await root.getAttribute('data-tas-data-scope');
+  assert.match(otherScope,/^\d+$/);assert.notEqual(otherScope,originalScope);
   await p.getByRole('button',{name:'Первый аккаунт'}).click();
   assert.equal(await root.getAttribute('data-theme-id'),'jade');
+  assert.notEqual(await root.getAttribute('data-tas-data-scope'),otherScope);
   await control.click();await chooseSelect(motion, 'on');
   await dialog.getByRole('button',{name:'Готово'}).click();
   await p.waitForSelector('[data-tas-liquid][data-running="true"]');
@@ -173,13 +180,14 @@ try {
   await p.getByRole('button',{name:'Выйти'}).click();
   assert(await control.isDisabled());
   assert.equal(await root.getAttribute('data-theme-id'),'mirror');
-  assert.equal(await canvas.getAttribute('data-running'),'false');
+  assert.equal(await canvas.count(),0);
+  assert.equal(await p.locator('[data-tas-topography]').count(),0);
 
   const m=await pageAt(320,'reduce');
   const mroot=m.locator('[data-tas-appearance]');
   await m.getByRole('button',{name:'Оформление',exact:true}).click();
   const md=m.getByRole('dialog',{name:'Оформление'});
-  await chooseSelect(md.getByRole('combobox',{name:'Фон'}), 'on');
+  await chooseSelect(md.getByRole('combobox',{name:'Движение'}), 'on');
   assert.equal(await mroot.getAttribute('data-motion-effective'),'off');
   assert.equal(await mroot.getAttribute('data-ui-motion-effective'),'off');
   assert.equal(await m.locator('[data-tas-liquid]').getAttribute('data-running'),'false');
@@ -213,6 +221,77 @@ try {
     await touch.waitForFunction(n=>window.coreTest.waveFrames>n,noWave);
     console.log('PASS synthetic (not GPU) scheduler: touch confirmed-tap-only, coarse cadence, single static lesson canvas.');
   }
+  // New/unconfigured accounts never allocate a WebGL context. Actual SVG
+  // isolines are theme-aware; motion is a bounded transform and is reversible.
+  const shots=process.env.TAS_APPEARANCE_SCREENSHOTS;
+  if(shots)await mkdir(shots,{recursive:true});
+  for(const [width,height] of [[320,600],[390,844],[768,820],[1440,900]]){
+    const t=await pageAt(width,'no-preference',false,width<768,'topography');
+    await t.setViewportSize({width,height});
+    const frame=t.locator('[data-tas-appearance]'),topo=t.locator('[data-tas-topography]');
+    const dialog=t.getByRole('dialog',{name:'Оформление'}),control=t.getByRole('button',{name:'Оформление'});
+    assert.equal(await frame.getAttribute('data-background'),'topography');
+    assert.equal(await topo.getAttribute('data-running'),'true');
+    assert.equal(await t.locator('[data-tas-liquid]').count(),0);
+    assert.equal(await t.evaluate(()=>window.coreTest.contexts),0);
+    assert.equal(await topo.locator('path').count(),18);
+    assert(await topo.locator('path').evaluateAll(nodes=>nodes.every(n=>n.getAttribute('d')?.length>30)));
+    assert.equal(await topo.locator('[data-index-contour=true]').count(),3);
+    const tone=await topo.locator('path').first().evaluate(n=>getComputedStyle(n).stroke);
+    assert.equal(await topo.locator('svg').evaluate(n=>getComputedStyle(n).animationName),'tas-topography-drift');
+    if(width===1440){
+      await t.mouse.move(900,600);
+      await t.waitForFunction(()=>parseFloat(document.querySelector('[data-tas-topography]').style.getPropertyValue('--topo-x'))>0);
+      await frame.evaluate(n=>n.dispatchEvent(new PointerEvent('pointerleave')));
+      await t.waitForFunction(()=>parseFloat(document.querySelector('[data-tas-topography]').style.getPropertyValue('--topo-x'))===0);
+    }
+    if(shots)await t.screenshot({path:join(shots,`topography-${width}-mirror.png`)});
+    await control.click();
+    const themes=dialog.getByRole('combobox',{name:'Цветовая тема'});
+    if(width===1440){
+      for(const id of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
+        await chooseSelect(themes,id);
+        assert.equal(await frame.getAttribute('data-theme-id'),id);
+        assert(await topo.locator('path').first().evaluate(n=>getComputedStyle(n).stroke!=='none'));
+      }
+    }
+    await chooseSelect(themes,'pearl');
+    assert.notEqual(await topo.locator('path').first().evaluate(n=>getComputedStyle(n).stroke),tone);
+    if(shots){await t.locator('.tas-select-popup').waitFor({state:'detached'});await t.screenshot({path:join(shots,`topography-${width}-settings.png`)});}
+    const background=dialog.getByRole('combobox',{name:'Фон',exact:true});
+    assert.deepEqual(await selectOptions(background),['topography','liquid','plain']);
+    await chooseSelect(background,'plain');assert.equal(await topo.count(),0);assert.equal(await t.locator('[data-tas-liquid]').count(),0);
+    await chooseSelect(background,'topography');
+    await chooseSelect(dialog.getByRole('combobox',{name:'Движение',exact:true}),'paused');
+    assert.equal(await topo.getAttribute('data-running'),'false');
+    await chooseSelect(dialog.getByRole('combobox',{name:'Движение',exact:true}),'on');
+    assert.equal(await frame.getAttribute('data-background'),'topography');
+    assert.equal(await topo.getAttribute('data-running'),'true');
+    await dialog.getByRole('button',{name:'Готово'}).click();
+    if(shots)await t.screenshot({path:join(shots,`topography-${width}-pearl.png`)});
+    await t.emulateMedia({reducedMotion:'reduce'});await t.waitForSelector('[data-tas-topography][data-running=false]');
+    assert.equal(await topo.locator('svg').evaluate(n=>getComputedStyle(n).animationName),'none');
+    await t.emulateMedia({reducedMotion:'no-preference'});await t.waitForSelector('[data-tas-topography][data-running=true]');
+    await t.evaluate(()=>{Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));});
+    await t.waitForSelector('[data-tas-topography][data-running=false]');
+    await t.evaluate(()=>{delete document.hidden;document.dispatchEvent(new Event('visibilitychange'));});
+    await t.waitForSelector('[data-tas-topography][data-running=true]');
+    await t.evaluate(()=>window.dispatchEvent(new Event('beforeprint')));await topo.waitFor({state:'hidden'});
+    await t.evaluate(()=>window.dispatchEvent(new Event('afterprint')));await topo.waitFor({state:'visible'});
+    // The active lesson does not start a decorative layer or animation.
+    await t.evaluate(()=>{const d=document.createElement('dialog');d.className='tas-react-lesson-dialog';document.body.append(d);d.showModal();document.dispatchEvent(new Event('tas:lesson-backdrop-change'));});
+    await topo.waitFor({state:'hidden'});
+    await t.evaluate(()=>{const d=document.querySelector('.tas-react-lesson-dialog');d.close();d.remove();document.dispatchEvent(new Event('tas:lesson-backdrop-change'));});
+    await topo.waitFor({state:'visible'});
+    await t.getByRole('button',{name:'Доска / кабинет'}).click();await topo.waitFor({state:'hidden'});
+    await t.getByRole('button',{name:'Доска / кабинет'}).click();await topo.waitFor({state:'visible'});
+    await t.reload();await t.waitForSelector('[data-tas-topography][data-running=true]');
+    assert.equal(await frame.getAttribute('data-theme-id'),'pearl');
+    assert.equal(await t.evaluate(()=>document.documentElement.scrollWidth===innerWidth),true);
+    assert.equal(await t.evaluate(()=>window.coreTest.contexts),0);
+    await t.close();
+  }
+  console.log('PASS topography 320/390/768/1440: 18 SVG isolines, 12 palettes, real type controls, local persistence, no WebGL, pause/reduced/hidden/lesson, plain and back.');
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
   console.log(syntheticGl?'PASS synthetic (not GPU) React appearance: 12 palettes, 12 font pairs; one persistent canvas / max one RAF; scope, stale/failed storage, draft, focus, reduced motion, paused/hidden/board/print and static fallback.':'PASS React appearance: 12 palettes, 12 font pairs; one persistent canvas / max one RAF; scope, stale/failed storage, draft, focus, reduced motion, paused/hidden/board/print and static fallback.');

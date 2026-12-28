@@ -3,6 +3,7 @@ import {lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,relative,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'vite';
+import {minify} from '@swc/core';
 
 const self=fileURLToPath(import.meta.url), root=dirname(self), platform=resolve(root,'..');
 const output=join(root,'react-cabinets-dist');
@@ -68,7 +69,12 @@ async function buildRole(role,config,homeworkEnabled) {
             return config.stylesheet;
           }},
       }},
-    plugins:[{name:'tas-cabinet-files',enforce:'pre',resolveId(specifier,importer){
+    plugins:[{name:'tas-compress-js',enforce:'post',renderChunk:{order:'post',async handler(code){
+      // A pinned secondary minification pass keeps the existing asset admission
+      // bounds intact; preserve module exports and required legal notices.
+      const result=await minify(code,{module:true,ecma:2022,compress:{passes:3},mangle:true,format:{asciiOnly:false,comments:'some'}});
+      return {code:result.code,map:null};
+    }}},{name:'tas-cabinet-files',enforce:'pre',resolveId(specifier,importer){
       if(!importer||!specifier.startsWith('.'))return null;
       const name=relative(platform,resolve(dirname(importer.split('?')[0]),specifier));
       if(!externalModules.has(name))return null;

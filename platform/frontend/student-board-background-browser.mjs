@@ -3,6 +3,7 @@ import {mkdtemp as createScreenshotDirectory} from 'node:fs/promises';
 import {join as screenshotJoin} from 'node:path';
 const screenshotDir=await createScreenshotDirectory(screenshotJoin(screenshotTmpDir(),'tas-visual-'));
 import assert from 'node:assert/strict';
+import {chooseSelect} from './select-browser-helpers.mjs';
 import { createHash } from 'node:crypto';
 import { readdir,readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -93,6 +94,10 @@ try {
   await page.getByLabel('Пароль',{exact:true}).fill(pupilPassword);
   await page.getByRole('button',{name:'Зарегистрироваться',exact:true}).click();
   await page.locator('[data-tas-react-shell][data-cabinet-role=student]').waitFor();
+  await page.getByRole('button',{name:'Оформление',exact:true}).click();
+  const settings=page.getByRole('dialog',{name:'Оформление'});
+  await chooseSelect(settings.getByRole('combobox',{name:'Фон',exact:true}),'liquid');
+  await settings.getByRole('button',{name:'Готово'}).click();
   await page.waitForSelector('[data-tas-liquid][data-engine=fallback]');
   await page.evaluate(()=>window.qaLiquid=document.querySelector('[data-tas-liquid]'));
   await page.evaluate(id=>{location.hash='#board='+id;},classId);
@@ -113,10 +118,39 @@ try {
   await modal.getByRole('button',{name:'Назад к доскам'}).click();await modal.waitFor({state:'detached'});
   await page.waitForSelector('[data-tas-liquid][data-engine=fallback]');
   assert.ok(await page.evaluate(()=>window.qaLiquid===document.querySelector('[data-tas-liquid]')&&window.qaBackdropContexts===1));
-  assert.notEqual(await page.evaluate(()=>getComputedStyle(document.documentElement).overflowY),'hidden');
+  // Closing a board must return control to the *internal* student workspace,
+  // not restore page-wide scrolling (the admitted cabinet is a fixed viewport).
+  const shell=page.locator('[data-tas-react-shell][data-cabinet-role=student][data-cabinet-route=boards]');
+  await shell.waitFor();
+  assert.equal(await page.locator('iframe[src="'+boardPath+'"]').count(),0);
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).overflowY),'hidden');
+  assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight]),[390,844]);
+  const pane=shell.locator('[data-tas-cabinet-scroll]');
+  assert.ok(await pane.evaluate(el=>!el.closest('[inert]')&&['auto','scroll'].includes(getComputedStyle(el).overflowY)&&el.clientHeight>160));
+  // This was an external board link, so there is no original on-page opener.
+  // Verify keyboard control of the returned cabinet and a real scroll in Учёба.
+  await page.getByRole('button',{name:'Открыть меню',exact:true}).press('Enter');
+  const works=page.locator('[data-cabinet-nav=works]');await works.waitFor();
+  await works.press('Enter');
+  const learning=page.locator('[data-tas-react-shell][data-cabinet-role=student][data-cabinet-route=works]');await learning.waitFor();
+  const main=learning.locator('.tas-cab-main');
+  await page.waitForFunction(()=>document.activeElement?.matches('.tas-cab-main'));
+  assert.ok(await main.evaluate(el=>!el.inert&&el===document.activeElement));
+  await page.setViewportSize({width:320,height:480});
+  const learningPane=learning.locator('[data-tas-cabinet-scroll]');
+  await page.waitForFunction(()=>{const e=document.querySelector('[data-tas-cabinet-scroll]');return e&&e.scrollHeight>e.clientHeight+1;});
+  const bounds=await learningPane.boundingBox();assert.ok(bounds&&bounds.width>0&&bounds.height>160);
+  const initialScroll=await learningPane.evaluate(e=>e.scrollTop);
+  const headerTop=await learning.locator('.tas-cab-sidebar').evaluate(e=>e.getBoundingClientRect().top);
+  await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+  await page.mouse.wheel(0,220);
+  await page.waitForFunction(start=>document.querySelector('[data-tas-cabinet-scroll]').scrollTop>start,initialScroll);
+  assert.ok(await page.evaluate(()=>window.scrollY===0&&document.documentElement.scrollHeight<=innerHeight+1));
+  assert.equal(await learning.locator('.tas-cab-sidebar').evaluate(e=>e.getBoundingClientRect().top),headerTop);
+  assert.ok(await page.evaluate(()=>window.qaLiquid===document.querySelector('[data-tas-liquid]')&&window.qaBackdropContexts===1));
   assert.equal(boardRequests.length,1);assert.equal(hubCalls.filter(x=>x==='Join').length,1);assert.equal(assigned.length,0);
   assert.deepEqual(failures,[]);assert.deepEqual(fixture.failures,[]);
-  console.log('STUDENT_BOARD_BACKGROUND_PASS same canvas open/close, viewer, paper unchanged, no submit; 1440/390 viewport');
+  console.log('STUDENT_BOARD_BACKGROUND_PASS same canvas open/close, viewer, paper unchanged, no submit; 1440/390 viewport, keyboard return and internal scroll at 320×480');
  }catch(e){console.error('Student diagnostics',{failures,fixture:fixture.failures,boardPermits:boardRequests.length,hubActions:hubCalls.slice(0,20),url:page.url(),frames:page.frames().map(r=>r.url()),body:(await page.locator('body').innerText()).slice(0,500)});throw e;}
  finally{await context.close();}
 }finally{await launch.close();await fixture.close();}

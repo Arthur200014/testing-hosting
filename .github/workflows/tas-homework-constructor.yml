@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22.23.5'
+          node-version: '24'
       - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
@@ -58,6 +58,7 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
           TAS_QA_ARTIFACTS: ${{ runner.temp }}/tas-homework-constructor
+          TAS_QA_FRESH_MOTION: '1'
         run: |
           node --test practice-contract.test.mjs src/cabinet/teacher/homework/homework-data.test.mjs
           node --test --test-concurrency=1 constructor-redesign-browser.mjs saved-sets-browser.mjs saved-sets-shell-browser.mjs tas-bank-union-browser.mjs

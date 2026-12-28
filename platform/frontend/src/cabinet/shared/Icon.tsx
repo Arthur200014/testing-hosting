@@ -1,3 +1,4 @@
+
 /** Shared application chrome glyphs. Navigation and material symbols keep their
  * exact existing silhouettes; specialized drawing/media glyphs remain local. */
 const paths={
@@ -38,10 +39,24 @@ const paths={
  link:'M9 15l6-6M9 17l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4-2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',
  task:'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5',
 } as const;
+// Preserve the original silhouette while giving the meaning-bearing part its own
+// transform: e.g. the arrow in a download moves, not the file or hit target.
+const movingParts:Partial<Record<keyof typeof paths,{fixed?:string;moving:string;motion:string}>>={
+ left:{moving:paths.left,motion:'left'},right:{moving:paths.right,motion:'right'},
+ open:{moving:paths.open,motion:'right'},back:{moving:paths.back,motion:'left'},
+ download:{fixed:'M4 16v4h16v-4',moving:'M12 3v12m-5-5 5 5 5-5',motion:'down'},
+ folderAdd:{fixed:'M3 6h7l2 2h9v12H3z',moving:'M12 11v6m-3-3h6',motion:'add'},
+ copy:{fixed:'M16 5V3H4v13h2',moving:'M8 8h12v13H8z',motion:'copy'},
+ trash:{fixed:'M20 6l-1 15H5L4 6m5 4v7m6-7v7',moving:'M3 6h18M9 6V3h6v3',motion:'lid'},
+ refresh:{moving:paths.refresh,motion:'refresh'},
+ logout:{fixed:'M10 17v4H4V3h6v4',moving:'M14 8l4 4-4 4m4-4H8',motion:'right'},
+ calendar:{fixed:'M5 5h14l2 2v12l-2 2H5l-2-2V7l2-2ZM3 10h18',moving:'M8 3v4m8-4v4',motion:'calendar'}
+};
 export type IconName=keyof typeof paths;
 export type ActionIconName='left'|'right'|'close'|'calendar'|'edit'|'grid'|'list'|'folderAdd'|'refresh'|'download'|'attach'|'trash'|'open'|'back'|'info'|'report'|'homework'|'copy'|'reset'|'settings';
 export type CabinetIconName='learningPath'|'home'|'students'|'classes'|'calendar'|'boards'|'homework'|'library'|'results'|'report'|'invoices'|'menu'|'close'|'appearance'|'logout';
 export function Icon({name,kind='action'}:{name:IconName;kind?:'action'|'nav'|'material'}){
+ const parts=movingParts[name];
  const className=kind==='action'?'tas-action-glyph':kind==='nav'?'tas-cab-icon':undefined;
- return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={kind==='material'?'1.6':'1.7'} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable={kind==='action'?'false':undefined}><path d={paths[name]}/></svg>;
+ return <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={kind==='material'?'1.6':'1.7'} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable={kind==='action'?'false':undefined} data-tas-icon={name}>{parts?<>{parts.fixed&&<path d={parts.fixed}/>}<path d={parts.moving} data-tas-icon-motion={parts.motion}/></>:<path d={paths[name]}/>}</svg>;
 }

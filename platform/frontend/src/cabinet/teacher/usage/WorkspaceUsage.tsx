@@ -2,6 +2,7 @@ import {localZone} from '../../shared/local-time';
 import {FormHeading} from '../../shared/FormPresentation';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
+import {DataProgress} from '../../shared/data-motion';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {createWorkspaceUsageApi,type FeatureControlChange,type FeatureControls,type WorkspaceUsage as Usage} from './usage-api';
@@ -22,7 +23,7 @@ function Gauge({label,used,limit,bytes=false,note}:{label:string;used:number;lim
  const format=bytes?size:count;
  return <div style={{display:'grid',gap:6,minWidth:0}}>
   <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'baseline'}}><span>{label}</span><strong>{format(used)} / {format(limit)}</strong></div>
-  <progress aria-label={label} max={limit} value={Math.min(used,limit)} style={{width:'100%',accentColor:used>=limit?'var(--tas-late)':'var(--tas-primary)'}}/>
+  <DataProgress motionKey={"teacher-usage:"+label} label={label} max={limit} value={Math.min(used,limit)} style={{color:used>=limit?"var(--tas-late)":"var(--tas-primary)"}} className="tas-usage-progress"/>
   {note&&<small className="tap-muted">{note}</small>}
   {used>=limit&&<small>Лимит достигнут.</small>}
  </div>;

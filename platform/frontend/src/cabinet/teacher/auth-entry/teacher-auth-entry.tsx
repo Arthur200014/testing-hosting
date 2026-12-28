@@ -1,4 +1,5 @@
 import {TasSelect} from '../../shared/TasSelect';
+import {useEntryMotion} from '../../shared/entry-motion';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import type {TeacherAuthActions,TeacherAuthResult,TeacherWorkspaceChoice} from './contracts';
 import './teacher-auth-entry.css';
@@ -24,6 +25,7 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
   const current=useRef(host);current.current=host;
   const title=useId(),stateError=useRef<HTMLParagraphElement>(null),formRef=useRef<HTMLFormElement>(null);
   const workspaceSelect=useRef<HTMLSelectElement>(null);
+  const {headingRoot,...stepMotion}=useEntryMotion(host.phase==='sign-in'?mode:host.phase);
   useEffect(()=>{
     active.current=true;
     return ()=>{active.current=false;};
@@ -80,7 +82,7 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
     login:host.formula17?'Кухня формул · №17':'Ваши занятия в одном месте',
     signup:'Создайте аккаунт преподавателя',claim:'Подключение кабинета',invite:'Вход по приглашению',
   };
-  if(host.phase!=='sign-in')return <main className="tas-teacher-entry" aria-labelledby={title}>
+  if(host.phase!=='sign-in')return <main ref={headingRoot} {...stepMotion} className="tas-teacher-entry" aria-labelledby={title}>
     <section className="tae-panel" data-tas-surface>
       <p className="tae-brand">Teacher AI Student</p><h1 id={title}>{host.phase==='restoring'?'Открываем кабинет…':'Не удалось восстановить вход'}</h1>
       {host.phase==='restoring'?<p role="status" data-tas-read-state="loading">Проверяем текущую сессию.</p>:
@@ -110,7 +112,7 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
     {mode==='claim'&&<label>Код подтверждения владельца<input name="claimCode" type="password" required minLength={24} autoComplete="off" spellCheck={false}/></label>}
     {mode==='invite'&&<p className="tae-muted">Если у вас уже есть аккаунт, используйте его пароль. Для нового аккаунта придумайте пароль от 16 символов.</p>}
   </>;
-  return <main className="tas-teacher-entry" aria-labelledby={title}>
+  return <main ref={headingRoot} {...stepMotion} className="tas-teacher-entry" aria-labelledby={title}>
     <section className="tae-panel" data-tas-surface>
       <p className="tae-brand">Teacher AI Student <span>Кабинет преподавателя</span></p>
       <h1 id={title}>{header[mode]}</h1>

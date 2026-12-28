@@ -18,7 +18,7 @@ function verifyStore(){
     store.update({themeId:'rose'});
     completeA?.(results);
     await new Promise(resolve=>setTimeout(resolve,0));
-    if(store.get().appearance.themeId!=='rose'||store.get().appearance.motion!=='paused')throw Error('late preference replaced local edit');
+    if(store.get().appearance.themeId!=='rose'||store.get().appearance.motion!=='paused'||store.get().appearance.background!=='liquid')throw Error('late preference replaced local edit');
     old();
     let late:((value:unknown)=>void)|undefined;
     const abort=store.bind(A,{load:()=>new Promise(resolve=>{late=resolve;})});
@@ -27,10 +27,16 @@ function verifyStore(){
     store.bind(B);
     late?.(results);
     await new Promise(resolve=>setTimeout(resolve,0));
-    if(store.get().appearance.themeId!=='mirror'||store.get().appearance.finish!=='glass')throw Error('account preference leaked');
+    if(store.get().appearance.themeId!=='mirror'||store.get().appearance.finish!=='glass'||store.get().appearance.background!=='topography')throw Error('account preference leaked');
     store.bind(B,{load:async()=>({...results,motion:'paused'})});
     await new Promise(resolve=>setTimeout(resolve,0));
-    if(store.get().appearance.themeId!=='pearl'||store.get().appearance.motion!=='system')throw Error('synced or local tuple rule failed');
+    if(store.get().appearance.themeId!=='pearl'||store.get().appearance.motion!=='system'||store.get().appearance.background!=='topography')throw Error('synced or local tuple rule failed');
+    store.update({background:'plain'});
+    store.bind(B,{load:async()=>({...results,background:'liquid'})});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    if(store.get().appearance.background!=='plain')throw Error('server response replaced device background');
+    store.bind(A);
+    if(store.get().appearance.background!=='liquid')throw Error('legacy background did not remain scoped to first account');
     store.bind(null);
     const before=local.size;
     store.update({themeId:'wine'});

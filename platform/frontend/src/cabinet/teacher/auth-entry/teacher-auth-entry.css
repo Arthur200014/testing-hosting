@@ -19,3 +19,28 @@
 .tae-nav button{background:transparent}
 .tae-footer a{color:inherit;min-height:44px;display:inline-flex;align-items:center;text-decoration:underline}
 .tae-notice{border-inline-start:3px solid var(--tas-accent,#d1ebfa);padding:3px 10px}
+
+/* The public entry has its own restrained, static relief (unbound accounts
+   never render the signed-in canvas). It is isolated behind the real form. */
+.tas-teacher-entry{position:relative;isolation:isolate;overflow-x:clip}
+.tas-teacher-entry::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:
+  repeating-radial-gradient(ellipse at 86% 32%,transparent 0 25px,color-mix(in srgb,var(--tas-accent,#9ab9d1) 11%,transparent) 25.8px 26.8px,transparent 28px 44px),
+  radial-gradient(ellipse at 85% 22%,color-mix(in srgb,var(--tas-accent,#9ab9d1) 12%,transparent),transparent 65%);
+  mask-image:linear-gradient(112deg,transparent 20%,#000 85%);}
+.tae-panel{position:relative;border-color:var(--tas-control-border,var(--tas-line,#c3ddff3e));box-shadow:0 16px 54px #0002;gap:18px}
+.tae-panel label{font-weight:600;gap:6px}
+.tae-brand{justify-content:space-between;align-items:center;font-size:.82rem}
+.tae-panel .tae-primary{min-height:48px}
+.tae-panel .tae-nav{padding-top:8px;border-top:1px solid var(--tas-line,#c3ddff3e)}
+.tae-notice{border-radius:8px;background:var(--tas-surface-soft,#283f53);padding-block:8px}
+.tae-notice[role=alert]{border-color:var(--tas-late,var(--tas-accent,#d1ebfa))}
+@media(prefers-reduced-motion:no-preference){
+ .tae-panel button{transition:background-color var(--tas-motion-state,160ms) var(--tas-ease-out,cubic-bezier(.23,1,.32,1)),border-color 160ms ease-out,transform var(--tas-motion-press,120ms) ease-out}
+ .tae-panel button:not(:disabled):active:not(:focus-visible){transform:scale(.98)}
+ .tae-panel :is(input,select){transition:border-color 160ms ease-out,background-color 160ms ease-out}
+}
+@media(forced-colors:active){.tas-teacher-entry::before{display:none}}
+.tae-panel .tae-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.tae-panel .tae-nav button{min-width:0;font-size:.88rem;font-weight:600;line-height:1.35}
+.tae-panel .tae-nav button:last-child:nth-child(odd){grid-column:1/-1}
+@media(max-width:480px){.tae-panel .tae-nav{grid-template-columns:minmax(0,1fr)}}

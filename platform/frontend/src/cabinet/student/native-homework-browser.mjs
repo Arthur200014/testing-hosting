@@ -34,7 +34,7 @@ const server=createServer(async(req,res)=>{
  }
  return json(res,[]);
 });
-await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--no-sandbox']});
 try{
  const page=await browser.newPage({viewport:{width:1366,height:850},reducedMotion:'reduce'});const errors=[];page.on('pageerror',e=>errors.push(String(e)));
  await page.goto('http://127.0.0.1:'+server.address().port+'/');
@@ -42,11 +42,12 @@ try{
  await page.getByTestId('native-homework-open').click();
  await page.getByTestId('native-homework-workspace').waitFor();
  await page.getByRole('button',{name:'Начать работу',exact:true}).waitFor();assert.equal(startRequests,0);
+ const meter=page.getByRole('progressbar',{name:'Прогресс работы'});assert.equal(await meter.getAttribute('value'),'0');assert.equal(await meter.getAttribute('max'),'2');
  await page.getByRole('button',{name:'Начать работу',exact:true}).click();
  await page.getByTestId('native-homework-answer').fill('1,5');assert.equal(startRequests,1);
  await page.getByRole('heading',{name:'Задание 1 из 2 · №6'}).waitFor();
  const first=page.getByRole('button',{name:'Задание 1 из 2, номер 6, заполнено'}),second=page.getByRole('button',{name:'Задание 2 из 2, номер 6, не заполнено'});
- assert.equal(await first.getAttribute('aria-current'),'step');assert.equal(await second.count(),1);
+ assert.equal(await first.getAttribute('aria-current'),'step');assert.equal(await second.count(),1);assert.equal(await meter.getAttribute('value'),'1');
  await page.getByRole('button',{name:'Повторить сохранение'}).waitFor();
  await page.getByRole('button',{name:'Повторить сохранение'}).click();
  await page.getByTestId('native-homework-save-state').filter({hasText:'Черновик сохранён'}).waitFor();

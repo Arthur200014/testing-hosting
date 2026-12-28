@@ -2,6 +2,7 @@ import {useEffect,useId,useMemo,useRef,useState,type CSSProperties,type ReactNod
 import {Button} from '../Button';
 import {TasSelect} from '../TasSelect';
 import {RouteTabs,RouteTabPanel} from '../RouteTabs';
+import {LoadingState,ErrorState,useReadReveal} from '../ReadState';
 import {PracticeMath} from './math';
 import {BankChoices,useBankTopics} from './BankChoices';
 import {practiceTextBoundary} from './practice-text';
@@ -41,9 +42,10 @@ function useRead<T>(key:string,read:(signal:AbortSignal)=>Promise<T>):Read<T>{
  return result?.key===key&&result.attempt===retry?result.data:{phase:'loading'};
 }
 function ReadView<T>({state,children}:{state:Read<T>;children:(value:T)=>ReactNode}){
- if(state.phase==='loading')return <p role="status" style={quiet}>Загрузка…</p>;
- if(state.phase==='error')return <Panel><p role="alert" style={quiet}>Не удалось загрузить данные. Попробуйте ещё раз.</p><Btn onClick={state.retry}>Повторить</Btn></Panel>;
- return <>{children(state.value)}</>;
+ const container=useRef<HTMLDivElement>(null);useReadReveal(state.phase,container);
+ if(state.phase==='loading')return <LoadingState>Загрузка…</LoadingState>;
+ if(state.phase==='error')return <Panel><ErrorState>Не удалось загрузить данные. Попробуйте ещё раз.</ErrorState><Btn onClick={state.retry}>Повторить</Btn></Panel>;
+ return <div ref={container} style={{display:'contents'}}>{children(state.value)}</div>;
 }
 function Pager<T>({page,move}:{page:Page<T>;move:(offset:number)=>void}){return page.total>page.limit?<div style={{...row,justifyContent:'space-between'}}><Btn disabled={page.offset===0} onClick={()=>move(Math.max(0,page.offset-page.limit))}>Назад</Btn><span style={quiet}>{page.offset+1}–{Math.min(page.offset+page.limit,page.total)} из {page.total}</span><Btn disabled={page.offset+page.limit>=page.total} onClick={()=>move(page.offset+page.limit)}>Далее</Btn></div>:null}
 function Search({label,value,commit}:{label:string;value:string;commit:(q:string)=>void}){

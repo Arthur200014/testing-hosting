@@ -54,12 +54,12 @@ try{
  await actualSearch.press('End');assert.equal(await actualSearch.evaluate(el=>el.selectionStart),7);
  await actualSearch.press('Tab');assert(await actualSettings.getByRole('combobox',{name:'Отделка'}).evaluate(el=>el===document.activeElement));
  await actualSettings.getByRole('button',{name:'Готово'}).click();
- await app.locator('[data-cabinet-nav="overview"]').click();const filter=app.getByRole('combobox',{name:'Формат',exact:true});await filter.waitFor();
+ await app.locator('[data-cabinet-nav="overview"]').click();const filter=app.getByRole('combobox',{name:'Программа',exact:true});await filter.waitFor();assert(await filter.isEnabled(),'current class Program filter must be actionable');
  for(const width of [1440,390]){
   await app.setViewportSize({width,height:844});
   for(const theme of ['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']){
    if(width===390)await app.getByRole('button',{name:'Открыть меню'}).click();await app.getByRole('button',{name:'Оформление',exact:true}).click();const d=app.getByRole('dialog',{name:'Оформление'});await chooseSelect(d.getByRole('combobox',{name:'Цветовая тема'}),theme);await d.getByRole('button',{name:'Готово'}).click();if(width===390&&await app.getByRole('button',{name:'Свернуть меню'}).isVisible())await app.getByRole('button',{name:'Свернуть меню'}).click();
-   await filter.click();const actual=app.getByRole('listbox',{name:'Формат'});assert(await actual.isVisible());
+   await filter.click();const actual=app.getByRole('listbox',{name:'Программа',exact:true});assert(await actual.isVisible());
    const info=await actual.evaluate(el=>{const p=el.parentElement,r=p.getBoundingClientRect(),s=getComputedStyle(p),token=getComputedStyle(document.querySelector('[data-tas-appearance]')).getPropertyValue('--tas-dialog').trim();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,w:innerWidth,h:innerHeight,bg:s.backgroundColor,theme:token}});
    assert(info.left>=0&&info.right<=info.w&&info.top>=0&&info.bottom<=info.h,JSON.stringify(info));
    if(screens&&['pearl','mirror'].includes(theme))await app.screenshot({path:screens+'/class-'+theme+'-'+width+'.png'});

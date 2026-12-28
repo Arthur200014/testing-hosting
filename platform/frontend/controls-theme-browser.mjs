@@ -55,15 +55,18 @@ async function dialogMotion(p){
  await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='on');
  await p.evaluate(()=>{window.__tasDialogStarts=0;document.addEventListener('animationstart',e=>{if(e.animationName==='tas-overlay-enter'&&e.target.matches('.tas-appearance-dialog[open]'))window.__tasDialogStarts++},true);document.addEventListener('transitionrun',e=>{if(e.propertyName==='opacity'&&!e.pseudoElement&&e.target.matches('.tas-appearance-dialog[open]'))window.__tasDialogStarts++},true);});
  for(let i=1;i<=2;i++){
+  // Two independent entry checks: let the previous discrete exit fully
+  // finish. Rapid close/reopen interruption is covered separately.
+  await p.waitForFunction(()=>{const el=document.querySelector('.tas-appearance-dialog');return el&&!el.open&&getComputedStyle(el).display==='none'&&el.getAnimations().every(x=>x.playState==='finished'||x.playState==='idle');});
   await trigger.press('Enter');await d.waitFor();const a=await animation();const token=await d.evaluate(e=>getComputedStyle(e).getPropertyValue('--tas-motion-dialog').trim()||'180ms');const seconds=token.endsWith('ms')?parseFloat(token)/1000:parseFloat(token);assert.equal(seconds,.24,'current shared TAS dialog duration');if(a.discrete){assert.equal(a.name,'none');assert.equal(parseFloat(a.transition),seconds);}else{assert.equal(a.name,'tas-overlay-enter');assert.equal(parseFloat(a.duration),seconds);}assert.ok(a.focused,'focus must enter modal immediately');
   await p.waitForFunction(i=>window.__tasDialogStarts>=i,i);await close(p,d);assert.ok(await trigger.evaluate(e=>e===document.activeElement),'Escape must return focus to appearance trigger');
  }
  await p.emulateMedia({reducedMotion:'reduce'});await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='off');
  await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','reduced motion must not animate modal');assert((await animation()).transition.split(',').every(v=>parseFloat(v)===0));await close(p,d);
  await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='on');
- await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'paused');await close(p,d);
+ await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Движение'}), 'paused');await close(p,d);
  await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='off');await trigger.press('Enter');await d.waitFor();assert.equal((await animation()).name,'none','paused motion must not animate modal');assert((await animation()).transition.split(',').every(v=>parseFloat(v)===0));await close(p,d);
- await p.emulateMedia({reducedMotion:'reduce'});await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Фон'}), 'system');await close(p,d);
+ await p.emulateMedia({reducedMotion:'reduce'});await trigger.press('Enter');await d.waitFor();await chooseSelect(d.getByRole('combobox',{name:'Движение'}), 'system');await close(p,d);
  checks.push('native dialog keyboard open/reopen (shared duration, immediate focus), Escape restore, reduced and paused motion no animation');
 }
 try{
