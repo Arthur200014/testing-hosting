@@ -40,7 +40,7 @@ try{
  const calls=()=>page.evaluate(()=>window.calls);
  assert.equal((await calls()).length,0,'mount starts motion');
  await click('Second');await page.getByRole('heading',{name:'second'}).waitFor();
- assert.equal((await calls()).length,1);assert.equal((await calls())[0].name,'H1');assert.equal((await calls())[0].id,'actual');assert.equal((await calls())[0].opts.duration,460);
+ assert.equal((await calls()).length,1);assert.equal((await calls())[0].name,'H1');assert.equal((await calls())[0].id,'actual');assert.equal((await calls())[0].opts.duration,460);assert.equal((await calls())[0].opts.easing,'cubic-bezier(.333,.667,.667,1)','monotonically decelerating ease-out');
  await click('First');await page.getByRole('heading',{name:'first'}).waitFor();
  assert.equal((await calls()).length,2);assert(await page.evaluate(()=>window.cancelled>=1),'rapid A-B-A failed to cancel previous animation');
  await page.getByRole('button',{name:'Second'}).press('Enter');await page.getByRole('heading',{name:'second'}).waitFor();

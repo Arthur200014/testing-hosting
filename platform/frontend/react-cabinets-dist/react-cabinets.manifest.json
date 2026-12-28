@@ -167,8 +167,8 @@
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 421519,
-      "sha256": "dac488ee39977cc6d365dfd6abc93fc2b08a0409eda92845a6e9a3449fb8fa7a",
+      "bytes": 421522,
+      "sha256": "c764ab0ec5cd417cb7cc7d749baa6dedc49a59149dbc878aef7ee4469b85dfe5",
       "kind": "script"
     },
     {
@@ -203,8 +203,8 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 991129,
-      "sha256": "eb6f09a56f9638b0fa54b5418dbe88b13233d3fdd20ce0953949251b402dcf68",
+      "bytes": 991132,
+      "sha256": "d81573a6950eb6445e74c8708e0a8bd27a136503452dfd89de8d6364f7ffc407",
       "kind": "script"
     },
     {

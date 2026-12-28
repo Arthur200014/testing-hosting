@@ -7,7 +7,7 @@ const owners=new WeakMap<Document,Owner>();
 const readAnimations=new WeakSet<Animation>();
 const ease='cubic-bezier(.22,.62,.36,1)';
 export const contentFrames:Keyframe[]=[{opacity:.20,transform:'translateY(18px)'},{opacity:1,transform:'none'}];
-export const contentTiming:KeyframeAnimationOptions={duration:460,easing:'cubic-bezier(.22,.45,.36,1)'};
+export const contentTiming:KeyframeAnimationOptions={duration:460,easing:'cubic-bezier(.333,.667,.667,1)'};
 const protectedContent='dialog,[role=dialog],canvas,iframe,video,audio,[contenteditable=true],[data-tas-motion-skip],.tas-react-lesson-shell,.tas-react-lesson-dialog,.tas-student-video-host,.tas-student-interactive-host,.tas-lesson-video-dock,[data-tas-react-media],.tas-board-workspace,.tas-select-popup,.tas-action-tooltip,.tas-student-live,.tas-cab-skip';
 // Route structure and actual collection groups, not individual labels/fields.
 const listContent='ul:not([role=tablist]),ol,tbody,.ts-grid,.tlib-items,.tbc-grid,.tas-classes-grid,.tas-studio-rows,.tse-catalog-table,.tas-results-history-rows,.tse-topic-list,.tse-bank-list,.tse-selected-work,.tse-basket-scroll,.tse-preview-scroll,[role=rowgroup],[data-tas-motion-list]';
