@@ -13,6 +13,9 @@ let releaseRecording,startedRecording;
 const recordHeld=new Promise(resolve=>{releaseRecording=resolve;});
 const recordStarted=new Promise(resolve=>{startedRecording=resolve;});
 let recordingWrites=0;
+let holdCatalogue=false,releaseCatalogue,startedCatalogue;
+const catalogueStarted=new Promise(resolve=>{startedCatalogue=resolve;});
+const catalogueHeld=new Promise(resolve=>{releaseCatalogue=resolve;});
 const id=n=>`11111111-1111-4111-8111-11111111111${n}`;
 const base={individualClassId:null,groupClassId:null,lessonId:null,updatedAt:'2026-12-24T11:00:00Z',hasPreview:false};
 const rows=[
@@ -51,6 +54,7 @@ try {
     requests.push({method:req.method(),path:url.pathname});
     if(req.method()==='GET'&&url.pathname.endsWith('/boards')){
       assert.equal(url.searchParams.get('personal'),'true');
+      if(holdCatalogue){holdCatalogue=false;startedCatalogue();await catalogueHeld;}
       // Deliberately include mismatched records to verify the view's defensive filter.
       return r.fulfill({json:rows});
     }
@@ -110,12 +114,28 @@ try {
   assert.equal(writes[1].boardId,boardId);
   assert.equal(writes.length,2);
   await page.frameLocator('dialog[open] iframe').locator('#status[data-board-target="'+boardId+'"]').waitFor();
+  // Hold the close-triggered catalogue read until the original focused node is captured.
+  holdCatalogue=true;
   await page.getByRole('button',{name:'Назад к доскам',exact:true}).click();
   await page.locator('dialog[open] iframe').waitFor({state:'hidden'});
   await page.waitForFunction(boardId=>document.activeElement?.getAttribute('data-open-independent-board')===boardId,boardId);
   const created=catalog.getByRole('button',{name:'Открыть доску: Новая личная доска',exact:true});
   assert.equal(await created.locator('time').getAttribute('datetime'),'2026-12-25T10:00:00.000Z');
-  assert.equal(await created.evaluate(el=>document.activeElement===el),true);
+  const original=await created.elementHandle();
+  assert.ok(original);
+  await page.waitForFunction(({boardId,original})=>original.isConnected&&document.activeElement===original&&original.getAttribute('data-open-independent-board')===boardId,{boardId,original});
+  let catalogueDeadline;
+  try{await Promise.race([catalogueStarted,new Promise((_,reject)=>{catalogueDeadline=setTimeout(()=>reject(Error('Close-triggered catalogue refresh did not start')),7500);})]);}finally{clearTimeout(catalogueDeadline);}
+  releaseCatalogue();
+  // Refresh replaces the old DOM node. Check identity and final data on the
+  // *current* active element in one browser evaluation, not a stale locator.
+  await page.waitForFunction(({boardId,original})=>{
+    const active=document.activeElement;
+    return !original.isConnected&&active!==original&&active?.getAttribute('data-open-independent-board')===boardId&&
+      active?.getAttribute('aria-label')==='Открыть доску: Новая личная доска'&&
+      active.querySelector('time')?.getAttribute('datetime')==='2026-12-25T10:00:00.000Z'&&active.querySelector('img')===null;
+  },{boardId,original});
+  await original.dispose();
   assert.equal(await created.locator('img').count(),0,'no fabricated preview for new board');
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
@@ -144,4 +164,4 @@ try {
   assert.deepEqual(nativeDialogs,[]);
   assert.deepEqual(fixture.failures,[]);
   console.log('PASS native personal board gallery and acknowledged recording return: protected preview, exclusion, title-only/no-dialog cancel, exact retry, editor target, focus, dates, mobile and mutation guard');
-} finally {releaseRecording();await browser.close();await fixture.close();}
+} finally {releaseCatalogue();releaseRecording();await browser.close();await fixture.close();}
