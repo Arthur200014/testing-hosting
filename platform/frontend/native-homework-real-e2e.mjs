@@ -201,7 +201,7 @@ async function assertSelectionSurface(page){
    surface=surface.parentElement;
   }
   const probe=document.createElement('span');probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';el.append(probe);
-  try{probe.style.backgroundColor='var(--tas-surface)';return {tag:el.tagName,kind,color,actual,images,withinPanel:!!surface&&!!boundary&&(surface===el||surface===boundary||boundary.contains(surface)),expected:getComputedStyle(probe).backgroundColor};}
+  try{probe.style.backgroundColor=boundary?.classList.contains('tdz-native-selection')?'var(--tas-surface-soft)':'var(--tas-surface)';return {tag:el.tagName,kind,color,actual,images,withinPanel:!!surface&&!!boundary&&(surface===el||surface===boundary||boundary.contains(surface)),expected:getComputedStyle(probe).backgroundColor};}
   finally{probe.remove();}
  }));
  assert.ok(samples.length>=2,'selection and results surfaces must be present');
@@ -219,6 +219,12 @@ async function audit(page,label,root,themes=false){
  await page.screenshot({path:output+'/'+label+'.png'});
  if(impeccable&&['teacher-queue','teacher-builder','student-player'].includes(label))try{await impeccable.auditHomeworkImpeccable(page,{label,artifactDir:output});}catch(e){failures.push('Impeccable '+label);console.error('FAIL Impeccable '+label+': '+e.message);}
 }
+
+async function openLegacyComposer(page){
+ await page.getByRole('tab',{name:'Наборы',exact:true}).click();
+ const disclosure=page.locator('.tse-catalog-history:is(details)');if(await disclosure.getAttribute('open')===null)await disclosure.locator('summary').click();
+ await page.getByRole('button',{name:'Назначить разовое из банка',exact:true}).click();
+}
 try{
  await phase('legacy unstructured compatibility',async()=>{
   const legacy=await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'QA legacy unstructured',prompt:'Вычислите 2+2'},201);
@@ -228,17 +234,49 @@ try{
   assert.equal((await call(teacher,north.token)).find(x=>x.id===id).answer,'4');
   console.log('PASS existing unstructured compatibility token and submission still work');
  });
+ await phase('reusable saved set editor and exact version assignment',async()=>{
+ const t=await tab('teacher');await loginTeacher(t.page,north);await go(t.page,'homework');
+ const editor=t.page.locator('[data-tas-saved-set-workspace]');
+ await t.page.getByRole('tab',{name:'Наборы',exact:true}).waitFor();
+ await t.page.getByRole('button',{name:/Создать набор/}).first().click();
+ await editor.getByRole('heading',{name:'Выберите задания по номерам'}).waitFor();
+ await editor.getByRole('textbox',{name:'Название набора'}).fill('QA reusable native set');
+ const program=editor.locator('.tse-program .tas-select-trigger');
+ if(await program.count())await chooseSelect(program,north.program.id);
+ await editor.getByRole('button',{name:'ОГЭ',exact:true}).click();
+ await editor.getByRole('button',{name:'Выбрать вручную',exact:true}).click();
+ await editor.locator('[data-tas-set-manual-number="6"]').click();
+ const row=editor.locator('[data-tas-set-bank-task="'+p6.taskId+'"]');
+ await row.waitFor();await row.getByRole('button',{name:'Добавить задачу',exact:true}).click();
+ const [saved]=await Promise.all([t.page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/teacher/homework/native/tasks')),editor.getByRole('button',{name:'Сохранить набор',exact:true}).click()]);
+ assert.ok(saved.ok());const first=await saved.json();assert.ok(first.id);const exact=saved.request().postDataJSON().items;assert.equal(exact.length,1);
+ const firstRow=t.page.locator('[data-tas-saved-set="'+first.id+'"]');await firstRow.waitFor();
+ assert.equal((await call(teacher,north.token)).some(x=>x.title==='QA reusable native set'),false,'save-only must not issue homework');
+ await firstRow.getByRole('button',{name:'Редактировать QA reusable native set'}).click();
+ const name=editor.getByRole('textbox',{name:'Название набора'});await name.fill('QA reusable native revision');
+ const [revised]=await Promise.all([t.page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/teacher/homework/native/tasks')),editor.getByRole('button',{name:'Сохранить новую версию',exact:true}).click()]);
+ assert.ok(revised.ok());const revision=await revised.json();assert.equal(revised.request().postDataJSON().supersedesTaskId,first.id);assert.deepEqual(revised.request().postDataJSON().items,exact.map(i=>({...i,maxPoints:i.maxPoints??1})));
+ const current=t.page.locator('[data-tas-saved-set="'+revision.id+'"]');await current.waitFor();assert.equal(await firstRow.count(),0);
+ await current.getByRole('button',{name:'Назначить',exact:true}).click();
+ const assignDialog=t.page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
+ await assignDialog.getByRole('button',{name:/QA north ученик 1/}).first().click();
+ const [issued]=await Promise.all([t.page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/teacher/homework/native/assignments')),assignDialog.getByRole('button',{name:'Назначить ДЗ',exact:true}).click()]);
+ assert.ok(issued.ok());assert.equal(issued.request().postDataJSON().taskId,revision.id);
+ await assignDialog.waitFor({state:'hidden'});const assigned=(await call(teacher,north.token)).find(x=>x.title==='QA reusable native revision'&&x.membershipId===alice.membershipId);assert.ok(assigned);
+ assert.deepEqual((await tWork(assigned.id)).items.map(i=>({taskId:i.taskId,revision:i.revision})),exact.map(i=>({taskId:i.taskId,revision:i.revision})));
+ console.log('PASS real saved-only set, immutable exact revision, latest catalog and direct assignment');
+ });
  await phase('teacher and student browser',async()=>{
  // Require the real teacher composer to create a bank-backed assignment.
  const t=await tab('teacher');await loginTeacher(t.page,north);
- await go(t.page,'homework');
+ await go(t.page,'homework');await t.page.getByRole('tab',{name:'На проверку',exact:true}).click();
  await audit(t.page,'teacher-queue','[data-tas-react-shell]',true);
  if(audits){
   await go(t.page,'practice');await auditPracticeUx(t.page,'teacher',output);await go(t.page,'homework');
   const dialog=t.page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
   await audits.auditHomeworkThemes(t.page,{label:'teacher-builder',artifactDir:output,root:'[data-tas-native-bank-builder]',
    open:async()=>{
-    await t.page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+    await openLegacyComposer(t.page);
     await dialog.waitFor();
     await chooseSelect(dialog.getByLabel('Получатель',{exact:true}),alice.membershipId);
     await dialog.getByRole('button',{name:'Далее: задание',exact:true}).click();
@@ -252,7 +290,7 @@ try{
   });
  }
 
- await t.page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+ await openLegacyComposer(t.page);
  const compose=t.page.getByRole('dialog',{name:'Назначить ДЗ'});
  await compose.waitFor();
  await chooseSelect(compose.getByLabel('Получатель',{exact:true}),alice.membershipId);
@@ -260,9 +298,41 @@ try{
  await compose.getByLabel('Название задания',{exact:true}).fill('QA native bank homework');
  const builder=compose.locator('[data-tas-native-bank-builder]');
  await builder.waitFor();
+ if(audits){
+  // Short-screen quick stress: the entire queue may need inner scrolling, but
+  // the generation control and wizard navigation must remain available together.
+  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+  await t.page.setViewportSize({width:320,height:640});
+  for(const n of [1,6,7,8,9]){
+   await chooseSelect(builder.getByLabel('Номер',{exact:true}),String(n));
+   await builder.getByRole('button',{name:'Добавить номер в подбор',exact:true}).click();
+  }
+  assert.equal(await builder.locator('.tdz-native-quick-list span').count(),9);
+  const generate=builder.locator('.tdz-native-generate'),footer=compose.locator('.tdz-wizard-actions');
+  const g=await generate.boundingBox(),f=await footer.boundingBox();
+  assert.ok(g&&f&&g.y+g.height<=f.y+1&&f.y+f.height<=640,'quick generation and navigation stay inside 320×640');
+  assert.ok(await generate.evaluate(el=>{const b=el.getBoundingClientRect();const hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return hit===el||el.contains(hit);}), 'generation control physically reachable');
+  assert.equal(await builder.locator('.tdz-native-bank-controls').evaluate(el=>getComputedStyle(el).overflowY),'auto');
+  await t.page.screenshot({path:output+'/teacher-builder-quick-stress-320.png',animations:'disabled'});
+  await builder.getByRole('button',{name:'Очистить подбор',exact:true}).click();
+  await t.page.setViewportSize({width:1440,height:900});
+  await chooseSelect(builder.getByLabel('Номер',{exact:true}),'0');
+ }
  await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
  await assertSelectionSurface(t.page);
  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+ // Actual paginated OGE bank with linked common conditions: the first screen
+ // never mounts eight massive repeated maps/statements, and the pager is reachable.
+ if(audits){
+  const first=builder.locator('[data-tas-bank-task]').first();await first.waitFor();
+  await t.page.setViewportSize({width:1280,height:720});
+  await t.page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const viewport=await compose.boundingBox(),action=await first.locator('.tdz-native-add').boundingBox(),pager=await builder.locator('.tdz-native-results nav').boundingBox();
+  assert.ok(viewport&&action&&pager&&action.y+action.height<=pager.y,'first OGE add/preview and pager visible at 1280×720');
+  assert.equal(await builder.locator('[data-tas-bank-task] img,[data-tas-bank-task] .tdz-native-statement').count(),0);
+  await t.page.screenshot({path:output+'/teacher-builder-oge-page-1280.png',animations:'disabled'});
+  await t.page.setViewportSize({width:1440,height:900});
+ }
  await chooseSelect(builder.getByLabel('Номер',{exact:true}),'6');
  await builder.locator('[data-tas-bank-task="'+p6.taskId+'"]').waitFor();
  const filters=builder.locator('.tdz-native-filter-disclosure');
@@ -363,6 +433,8 @@ try{
  await audit(s.page,'student-player','[data-testid="native-homework-workspace"]',true);
  await s.page.reload();await s.page.locator('[data-tas-react-shell][data-cabinet-role="student"]').waitFor();
  await go(s.page,'works');if(!await player.isVisible())await cardById.getByTestId('native-homework-open').click();
+ await player.locator('[data-item-id="'+saved.items[1].itemId+'"][aria-current="step"]').waitFor();
+ await player.locator('[data-item-id="'+saved.items[0].itemId+'"]').click();
  await answer.waitFor();assert.equal(await answer.inputValue(),'8');
  const reloaded=await work(id,alice.token);assert.deepEqual(reloaded.items[0].draft,saved.items[0].draft);
  await player.getByTestId('native-homework-next').click();
@@ -383,7 +455,7 @@ try{
  await call('homework/native/submissions',alice.token,{submissionId:randomUUID(),assignmentId:id,answer:'legacy bypass'},[400,409]);
  assert.deepEqual((await work(id,alice.token)).items[0].draft,saved.items[0].draft);
  // Review exact assignment in teacher queue, preserve pupil ink, add a distinct overlay.
- await t.page.reload();await t.page.locator('[data-tas-react-shell][data-cabinet-role="teacher"]').waitFor();await go(t.page,'homework');
+ await t.page.reload();await t.page.locator('[data-tas-react-shell][data-cabinet-role="teacher"]').waitFor();await go(t.page,'homework');await t.page.getByRole('tab',{name:'На проверку',exact:true}).click();
  const reviewCard=t.page.locator('li[data-tas-homework-card]').filter({hasText:title});
  await reviewCard.locator('button.tas-dz-card').click();
  const review=t.page.locator('[data-tas-structured-review]');await review.waitFor();
@@ -447,7 +519,7 @@ try{
  console.log('PASS three exact provider/stimulus families, wrong bank/provider/partial rejected, student exact query denied');
  const t=await tab('teacher');await loginTeacher(t.page,north);await go(t.page,'homework');
  let variantPosts=0;t.page.on('request',req=>{if(req.method()==='POST'&&req.url().endsWith('/practice/variants'))variantPosts++;});
- await t.page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+ await openLegacyComposer(t.page);
  const compose=t.page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});await compose.waitFor();
  await chooseSelect(compose.getByLabel('Получатель',{exact:true}),bob.membershipId);
  await compose.getByRole('button',{name:'Далее: задание',exact:true}).click();
@@ -637,6 +709,83 @@ try{
  assert.ok((await work(allowedLateId,bob.token)).attempt.submittedAt);
  console.log('PASS deadline, server-clock timer, afterDeadline and late allowed; all writes isolated real PostgreSQL');
  });
+ await phase('reusable native template versions and assignment immutability',async()=>{
+ const originalPins=[1,2,3,4,5].map(n=>({...pin(1,n),maxPoints:n}));
+ const replacementPins=[1,2,3,4,5].map(n=>({...pin(2,n),maxPoints:6-n}));
+ const originalPolicy={...policy,reveal:'afterGrading',timerMinutes:90};
+ const originalRequest={requestId:randomUUID(),programId:north.program.id,title:'QA reusable set original',prompt:'QA original prompt',items:originalPins,policy:originalPolicy};
+ const assignmentCount=(await call(teacher,north.token)).length;
+ const original=await call(tasks,north.token,originalRequest,201);
+ assert.equal(original.structured,true);assert.equal(original.isCurrent,true);assert.equal(original.canEdit,true);assert.equal(original.supersedesTaskId,null);
+ assert.deepEqual(original.items,originalPins);assert.deepEqual(original.policy,originalPolicy);
+ assert.equal((await call(teacher,north.token)).length,assignmentCount,'saving a set alone does not assign it');
+ assert.equal((await call(tasks,north.token,originalRequest,200)).id,original.id);
+ const oldA=await assign(original,alice),oldB=await assign(original,bob);
+ await start(oldA,alice.token);
+ let workBefore=await work(oldA,alice.token);
+ await draft(oldA,alice.token,attemptVersion(workBefore),workBefore.items[0].itemId,{answer:'QA old draft'});
+ workBefore=await work(oldA,alice.token);
+ const revisedRequest={requestId:randomUUID(),programId:north.program.id,title:'QA reusable set revised',prompt:'QA revised prompt',items:replacementPins,policy:{...policy,reveal:'never'},supersedesTaskId:original.id};
+ const revision=await call(tasks,north.token,revisedRequest,201);
+ assert.notEqual(revision.id,original.id);assert.equal(revision.supersedesTaskId,original.id);
+ assert.equal(revision.isCurrent,true);assert.equal(revision.canEdit,true);
+ assert.deepEqual(revision.items,replacementPins);
+ const replay=await call(tasks,north.token,revisedRequest,200);assert.equal(replay.id,revision.id);
+ await call(tasks,north.token,{...revisedRequest,supersedesTaskId:null},409);
+ let visible=await call(tasks,north.token),oldRow=visible.find(t=>t.id===original.id);
+ assert.equal(oldRow.isCurrent,false);assert.equal(oldRow.canEdit,false);assert.deepEqual(oldRow.items,originalPins);
+ assert.deepEqual(oldRow.policy,originalPolicy);assert.equal(oldRow.title,original.title);
+ assert.deepEqual(await work(oldA,alice.token),workBefore,'already started same variant retains original title, prompt, pins, policy, and draft');
+ assert.equal((await tWork(oldB)).title,original.title);
+ const nextAssignment=await assign(revision,alice);
+ const nextWork=await tWork(nextAssignment);assert.equal(nextWork.title,revision.title);
+ assert.deepEqual(nextWork.items.map(x=>({taskId:x.taskId,revision:x.revision,maxPoints:x.maxPoints})),replacementPins);
+ const copy=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),supersedesTaskId:null},201);
+ assert.notEqual(copy.id,revision.id);assert.equal(copy.supersedesTaskId,null);assert.equal(copy.isCurrent,true);assert.deepEqual(copy.items,replacementPins);
+ // Owner can reuse the same saved set for several independent pupils in
+ // one all-or-nothing transaction (without fabricating a group/class ID).
+ const direct={requestId:randomUUID(),taskId:copy.id,membershipIds:[alice.membershipId,bob.membershipId],deadlineHours:24,variantMode:'same'};
+ const directIds=await call(teacher,north.token,direct,201);
+ assert.equal(directIds.length,2);
+ assert.deepEqual((await call(teacher,north.token,direct,200)).slice().sort(),directIds.slice().sort());
+ const directRows=(await call(teacher,north.token)).filter(a=>directIds.includes(a.id));
+ assert.equal(directRows.length,2);assert.ok(directRows.every(a=>a.taskId===copy.id&&a.lessonId==null&&a.groupClassId==null&&a.individualClassId==null));
+ const beforeForeign=(await call(teacher,north.token)).length;
+ await call(teacher,north.token,{...direct,requestId:randomUUID(),membershipIds:[alice.membershipId,outsider.membershipId]},404);
+ assert.equal((await call(teacher,north.token)).length,beforeForeign,'foreign direct batch rolls back all recipients');
+
+ const stale=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID()},409);assert.equal(stale.code,'template_superseded');
+ const raceRequests=['QA race left','QA race right'].map(title=>({...revisedRequest,requestId:randomUUID(),title,supersedesTaskId:revision.id}));
+ const race=await Promise.all(raceRequests.map(body=>call(tasks,north.token,body,[201,409])));
+ assert.equal(race.filter(row=>row.code==='template_superseded').length,1);const winner=race.find(row=>row.id);assert.ok(winner);
+ assert.equal(winner.supersedesTaskId,revision.id);
+ assert.equal((await call(tasks,north.token,raceRequests.find(req=>req.title===winner.title),200)).id,winner.id);
+ visible=await call(tasks,north.token);
+ assert.equal(visible.filter(t=>t.supersedesTaskId===revision.id).length,1);
+ assert.equal(visible.find(t=>t.id===revision.id).isCurrent,false);assert.equal(visible.find(t=>t.id===copy.id).isCurrent,true);
+ assert.equal((await call(tasks,north.token,originalRequest,200)).isCurrent,false,'initial create replay returns current metadata even after edit');
+ // A second valid program in the same workspace is still the wrong predecessor scope.
+ const otherProgramId=randomUUID();
+ runSql(`INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt")
+ SELECT '${otherProgramId}',"Id",'QA-OTHER-PROGRAM','QA другое направление',true,now()
+ FROM platform."Workspaces" WHERE "Slug"='tas-homework-qa-north';`);
+ const invalidProgram=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),programId:otherProgramId,supersedesTaskId:copy.id},404);
+ assert.ok(!invalidProgram?.id);
+
+ const crossBank=await call('teacher/practice/tasks?'+new URLSearchParams({exam:'ОГЭ',subject:'Математика',number:'6'}),south.token);
+ const crossPin=crossBank.items[0];assert.ok(crossPin);
+ await call(tasks,south.token,{...revisedRequest,requestId:randomUUID(),programId:south.program.id,items:[{taskId:crossPin.id,revision:crossPin.revision}],supersedesTaskId:copy.id},404);
+ await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'Invalid manual edit',prompt:'Manual',supersedesTaskId:copy.id},400);
+ const manual=await call(tasks,north.token,{requestId:randomUUID(),programId:north.program.id,title:'QA manual legacy template',prompt:'Manual'},201);
+ assert.equal(manual.structured,false);assert.equal(manual.canEdit,false);assert.equal(manual.isCurrent,true);
+ await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),supersedesTaskId:manual.id},404);
+ const linkedRequest={requestId:randomUUID(),taskId:copy.id,membershipIds:[alice.membershipId,bob.membershipId],groupClassId:north.group.id,deadlineHours:24,variantMode:'equivalent'};
+ const variants=await call('teacher/homework/native/group-assignments',north.token,linkedRequest,201);
+ const copies=await Promise.all(variants.map(id=>tWork(id)));
+ for(const row of copies)assert.deepEqual(row.items.map(x=>x.number),[1,2,3,4,5]);
+ assert.equal(new Set(copies.flatMap(row=>row.items.map(i=>i.taskId))).size,10);
+ console.log('PASS saved sets, immutable old attempts and exact linked family, repeat assign/edit/duplication/thread race/tenant');
+ });
  await phase('restricted same-workspace teacher grants and revocation',async()=>{
  const spec=await makeTask('QA restricted teacher',[pin(2,7)],{...policy,reveal:'afterSubmission'});
  const id=await assign(spec,alice);await start(id,alice.token);
@@ -686,6 +835,23 @@ try{
  const grant=randomUUID(),grants='teacher/workspace-access/class-assignments';
  await call(grants,owner,{requestId:grant,teacherMembershipId:identity.membershipId,classKind:'individual',classId:alice.individual.id},201);
  assert.equal((await tWork(id,scoped)).id,id);
+ const sharedRow=(await call(tasks,scoped)).find(t=>t.id===spec.id);
+ assert.ok(sharedRow);assert.equal(sharedRow.canEdit,false);
+ await call(tasks,scoped,{requestId:randomUUID(),programId:north.program.id,title:'Unauthorized revision',prompt:'QA',items:spec.items,policy:spec.policy,supersedesTaskId:spec.id},404);
+ const staffTemplateBody={requestId:randomUUID(),programId:north.program.id,title:'QA restricted owner set',prompt:'QA',items:spec.items,policy:spec.policy};
+ const own=await call(tasks,scoped,staffTemplateBody,201);assert.equal(own.canEdit,true);
+ const ownNext=await call(tasks,scoped,{...staffTemplateBody,requestId:randomUUID(),title:'QA restricted owner set revised',supersedesTaskId:own.id},201);
+ assert.equal(ownNext.supersedesTaskId,own.id);assert.equal(ownNext.canEdit,true);
+ const ownerRows=await call(tasks,north.token);assert.equal(ownerRows.find(t=>t.id===own.id).isCurrent,false);
+ // Owner can supersede an actual staff-owned version, without leaking a
+ // private successor ID to staff who can still see their old task.
+ const privateNext=await call(tasks,north.token,{...staffTemplateBody,requestId:randomUUID(),title:'QA private owner revision',supersedesTaskId:ownNext.id},201);
+ const staffRows=await call(tasks,scoped);const staffOld=staffRows.find(t=>t.id===ownNext.id);
+ assert.ok(staffOld);assert.equal(staffOld.canEdit,false);assert.equal(staffOld.isCurrent,true);
+ assert.ok(!staffRows.some(t=>t.id===privateNext.id));assert.doesNotMatch(JSON.stringify(staffRows),new RegExp(privateNext.id,'i'));
+ assert.equal((await call(tasks,north.token)).find(t=>t.id===ownNext.id).isCurrent,false);
+ await call(tasks,scoped,{...staffTemplateBody,requestId:randomUUID(),supersedesTaskId:ownNext.id},409);
+
  await call(teacher+'/'+id+'/review-item',scoped,body,200);
  const durable=await tWork(id,owner);assert.equal(durable.items[0].result.feedback,'QA granted teacher');
  await call(grants+'/'+grant+'/revoke',owner,{},204);

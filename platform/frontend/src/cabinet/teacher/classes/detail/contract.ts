@@ -34,7 +34,8 @@ export type DetailNavigation=Pick<ClassNavigation,'student'|'lesson'|'schedule'|
  studentProfile?(membershipId:string,target:ClassTarget):void;
  studentLearning?(membershipId:string,target:ClassTarget,tab:'tasks'|'results',originTab:ClassDetailTab):void;
  tabChanged?(target:ClassTarget,tab:ClassDetailTab):void;
- invoices?(membershipId?:string):void;
+ invoices?(membershipId?:string,target?:ClassTarget):void;
+ contextRoute?(route:'practice'|'studio'|'library'|'results',target:ClassTarget):void;
  download?(id:string,fileName:string):Promise<void>;
  assign?(target:ClassTarget,templateId?:string):void;
  openHomework?(target:ClassTarget,row:NativeAssignmentView):void;

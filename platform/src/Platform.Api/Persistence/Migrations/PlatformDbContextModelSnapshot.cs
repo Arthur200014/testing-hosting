@@ -326,13 +326,19 @@ namespace TestingHosting.Platform.Persistence.Migrations
                     b.Property<Guid>("WorkspaceId").HasColumnType("uuid");
                     b.Property<string>("StructuredSpec")
                         .HasColumnType("text");
+                    b.Property<Guid?>("SupersedesTaskId").HasColumnType("uuid");
 
                     b.HasKey("Id");
                     b.HasAlternateKey("WorkspaceId", "Id", "ProgramId");
                     b.HasIndex("WorkspaceId", "ProgramId");
                     b.HasIndex("WorkspaceId", "RequestId").IsUnique();
+                    b.HasIndex("WorkspaceId", "SupersedesTaskId", "ProgramId").IsUnique().HasFilter("\"SupersedesTaskId\" IS NOT NULL")
+                        .HasDatabaseName("IX_NativeHomeworkTasks_Supersession");
                     b.ToTable("NativeHomeworkTasks", "platform", t =>
-                        t.HasCheckConstraint("CK_NativeHomeworkTasks_Content", "length(\"Title\") > 0 AND length(\"Prompt\") > 0"));
+                    {
+                        t.HasCheckConstraint("CK_NativeHomeworkTasks_Content", "length(\"Title\") > 0 AND length(\"Prompt\") > 0");
+                        t.HasCheckConstraint("CK_NativeHomeworkTasks_Supersedes", "\"SupersedesTaskId\" IS NULL OR (\"SupersedesTaskId\" <> \"Id\" AND \"StructuredSpec\" IS NOT NULL)");
+                    });
                 });
 
             modelBuilder.Entity("TestingHosting.Platform.Homework.NativeHomeworkAssignment", b =>
@@ -1396,6 +1402,10 @@ namespace TestingHosting.Platform.Persistence.Migrations
 
             modelBuilder.Entity("TestingHosting.Platform.Homework.NativeHomeworkTask", b =>
                 {
+                    b.HasOne("TestingHosting.Platform.Homework.NativeHomeworkTask", null)
+                        .WithMany().HasForeignKey("WorkspaceId", "SupersedesTaskId", "ProgramId")
+                        .HasPrincipalKey("WorkspaceId", "Id", "ProgramId").OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_NativeHomeworkTasks_Supersedes");
                     b.HasOne("TestingHosting.Platform.Students.LearningProgram", null)
                         .WithMany().HasForeignKey("WorkspaceId", "ProgramId")
                         .HasPrincipalKey("WorkspaceId", "Id").OnDelete(DeleteBehavior.Restrict).IsRequired();

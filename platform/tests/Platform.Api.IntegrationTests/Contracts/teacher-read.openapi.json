@@ -656,7 +656,7 @@
         "tags": [
           "Teacher"
         ],
-        "description": "Create a native homework template, independent of assigning it.",
+        "description": "Create a reusable native homework template independently of assigning it. For structured templates only, supersedesTaskId creates an immutable successor; already assigned versions are unchanged.",
         "requestBody": {
           "required": true,
           "content": {
@@ -701,7 +701,7 @@
             "description": "The resource is not available in this scope."
           },
           "409": {
-            "description": "The request ID, submission or grade already exists with different contents; read the current data before retrying."
+            "description": "The request ID already exists with different contents, or the template was superseded by another editor; read current data before retrying."
           },
           "default": {
             "description": "Other error; do not assume a JSON error body."
@@ -5290,6 +5290,25 @@
                 "type": "null"
               }
             ]
+          },
+          "supersedesTaskId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "isCurrent": {
+            "type": "boolean",
+            "description": "No visible successor in the reader’s template catalog."
+          },
+          "canEdit": {
+            "type": "boolean",
+            "description": "Structured current version managed by this teacher or workspace owner."
           }
         },
         "required": [
@@ -8502,6 +8521,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/StructuredHomeworkPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supersedesTaskId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"

@@ -52,10 +52,10 @@ export function calendarDefaultPlanSeed(day:string,now=Date.now()):CalendarPlanS
  const next=Math.max(540,(Math.floor(current.minute/15)+1)*15);
  return next+60<1440?{day:current.day,minute:next}:{day:shiftCalendarDay(current.day,1),minute:540};
 }
-export type CalendarPlanSeed={day:string;minute:number;classId?:string;classKind?:'individual'|'group';durationMinutes?:number;memberIds?:readonly string[];repeatWeekly?:boolean};
+export type CalendarPlanSeed={day:string;minute:number;classId?:string;classKind?:'individual'|'group';durationMinutes?:number;memberIds?:readonly string[];repeatWeekly?:boolean;inherited?:boolean};
 export function occurrenceSeed(e:CalendarOccurrence):CalendarPlanSeed{
  const [hour,minute]=String(calendarTime(e.start)).split(':').map(Number);
- return {day:calendarDay(e.start),minute:hour*60+minute,classId:e.classId,classKind:e.classKind,durationMinutes:(e.end-e.start)/60000,repeatWeekly:false};
+ return {day:calendarDay(e.start),minute:hour*60+minute,classId:e.classId,classKind:e.classKind,durationMinutes:(e.end-e.start)/60000,repeatWeekly:false,inherited:true};
 }
 export type PlanDraft={mode:'one-time'|'class';classKey:string;title:string;description:string;day:string;start:string;end:string;memberIds:string[];nativeTaskId:string;deadlineHours:number;repeatWeekly:boolean;repeatUntil:string};
 export type PlannedLesson={title:string;description:string|null;lessonAt:string;individualClassId:string|null;groupClassId:string|null;participants:{membershipId:string;durationMinutes:number;attendanceStatus:'Unknown';taskNumbers:null;topicComment:null}[]};
@@ -77,9 +77,9 @@ export function planTasks(draft:PlanDraft,model:CalendarModel){
 export function newPlan(seed:CalendarPlanSeed,model:CalendarModel):PlanDraft{
  const item=classChoices(model).find(c=>c.id===seed.classId&&c.kind===seed.classKind);
  const start=Math.min(1439,Math.max(0,seed.minute));
- const memberIds=item?classMembers(item):!model.restricted?model.students.filter(p=>seed.memberIds?.includes(p.membershipId)).map(p=>p.membershipId):[];
+ const memberIds=item?classMembers(item).filter(id=>seed.memberIds===undefined||seed.memberIds.includes(id)):!model.restricted?model.students.filter(p=>seed.memberIds?.includes(p.membershipId)).map(p=>p.membershipId):[];
  const duration=seed.durationMinutes??item?.durationMinutes??60;
- return {mode:model.restricted||item||(!seed.memberIds?.length&&classChoices(model).length)?'class':'one-time',classKey:item?item.kind+':'+item.id:'',title:item?'Занятие':'',description:'',day:seed.day,start:clock(start),end:clock((start+duration)%1440),memberIds,nativeTaskId:'',deadlineHours:24,repeatWeekly:seed.repeatWeekly??true,repeatUntil:shiftCalendarDay(seed.day,27)};
+ return {mode:model.restricted||item||(!seed.memberIds?.length&&classChoices(model).length)?'class':'one-time',classKey:item?item.kind+':'+item.id:'',title:item||seed.inherited&&seed.memberIds?.length?'Занятие':'',description:'',day:seed.day,start:clock(start),end:clock((start+duration)%1440),memberIds,nativeTaskId:'',deadlineHours:24,repeatWeekly:seed.repeatWeekly??true,repeatUntil:shiftCalendarDay(seed.day,27)};
 }
 function minutes(time:string){if(!/^\d{2}:\d{2}$/.test(time))return NaN;const [h,m]=time.split(':').map(Number);return h<24&&m<60?h*60+m:NaN;}
 export function selectPlanClass(draft:PlanDraft,model:CalendarModel,classKey:string):PlanDraft{

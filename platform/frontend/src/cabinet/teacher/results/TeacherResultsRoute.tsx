@@ -27,6 +27,8 @@ export type TeacherResultsRouteProps=Readonly<{
   policy:Readonly<{workspaceJournal:boolean;practice:boolean}>;
   navigation?:ResultsNavigation;
   initialMembershipId?:string;
+  initialClassKey?:string;
+  contextLabel?:string;
   onRetryRoster?:()=>void;
   now?:number;
 }>;
@@ -46,20 +48,21 @@ export function TeacherResultsRoute(props:TeacherResultsRouteProps) {
  // Key restricts old data/rendering to the current authenticated workspace and role.
  return <ResultsPage key={props.scopeKey} {...props}/>;
 }
-function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initialMembershipId='',onRetryRoster,now=Date.now(),scopeKey}:TeacherResultsRouteProps) {
- const [selected,setSelected]=useState(initialMembershipId),[classId,setClassId]=useState(''),[period,setPeriod]=useState<Period>('all');
+function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initialMembershipId='',initialClassKey='',contextLabel,onRetryRoster,now=Date.now(),scopeKey}:TeacherResultsRouteProps) {
+ const [selected,setSelected]=useState(initialMembershipId),[classId,setClassId]=useState(initialClassKey),[period,setPeriod]=useState<Period>('all');
  const [monthly,setMonthly]=useState(true),[revision,setRevision]=useState(0),[details,setDetail]=useState<Detail|null>(null);
  const [rosterPage,setRosterPage]=useState(0);
- const [view,setView]=useState<WorkspaceTab>('progress'),[chart,setChart]=useState<ChartTab>('mock'),[filtersOpen,setFiltersOpen]=useState(!initialMembershipId);
- useEffect(()=>{setSelected(initialMembershipId);setDetail(null);},[initialMembershipId]);
+ const [view,setView]=useState<WorkspaceTab>('progress'),[chart,setChart]=useState<ChartTab>('mock'),[filtersOpen,setFiltersOpen]=useState(!initialMembershipId&&!initialClassKey);
+ useEffect(()=>{setSelected(initialMembershipId);setClassId(initialClassKey);setFiltersOpen(!initialMembershipId&&!initialClassKey);setDetail(null);},[initialMembershipId,initialClassKey]);
  const filters=useMemo(()=>classChoices(data),[data]);
  const activeClass=filters.find(x=>x.key===classId);
  const classScope=activeClass?new Set(activeClass.members):null;
- const roster=data.students.filter(x=>classScope===null||classScope.has(x.membershipId))
+ const roster=data.students.filter(x=>(!classId||activeClass!==undefined)&&(classScope===null||classScope.has(x.membershipId)))
    .sort((a,b)=>a.studentName.localeCompare(b.studentName,'ru-RU'));
  const member=roster.find(x=>x.membershipId===selected);
  const ready=status==='ready';
- const workspace=ready&&policy.workspaceJournal;
+ const invalid=ready&&(!!classId&&!activeClass||!!selected&&!member);
+ const workspace=ready&&!invalid&&policy.workspaceJournal;
  const from=periodStart(period,now),to=moscowDay(now);
  const {sources,pending,failed}=useResults(readClient,workspace,workspace&&policy.practice,member?.membershipId??'',from,revision);
  const allowed=new Set(member?[member.membershipId]:roster.map(x=>x.membershipId));
@@ -95,7 +98,8 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
   </header>
   {status==='loading'?<p className="tr-empty" role="status" data-tas-read-state="loading">Загружаем список учеников…</p>:null}
   {status==='error'?<div className="tr-empty" role="alert" data-tas-read-state="error">Не удалось загрузить список учеников. {onRetryRoster?<button type="button" onClick={onRetryRoster}>Повторить</button>:null}</div>:null}
-  {ready&&!workspace?<section className="tas-results-panel" data-tas-surface="" aria-label="Доступные ученики">
+  {invalid?<p role="alert">Выбранный класс или ученик больше недоступен. <button type="button" onClick={()=>{setClassId('');changePupil('');setFiltersOpen(true)}}>Сбросить контекст</button></p>:null}
+  {ready&&!workspace&&!invalid?<section className="tas-results-panel" data-tas-surface="" aria-label="Доступные ученики">
     <header className="tr-head"><div><h2>Ученики</h2><p>История доступна по ученикам назначенных классов.</p></div></header>
     {roster.length?<div className="tas-results-roster">{roster.slice(actualRosterPage*10,(actualRosterPage+1)*10).map(p=>
       <article key={p.membershipId} className="tr-roster"><div><h3>{p.studentName}</h3><span>{p.programName}</span></div>
@@ -103,8 +107,8 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
     :<p className="tr-empty">Нет доступных учеников.</p>}
     <Pager page={actualRosterPage} total={roster.length} size={10} onChange={setRosterPage} label="Страницы списка учеников"/>
   </section>:null}
-  {workspace?<><div className="tr-filters" data-collapsible={!!member} data-expanded={filtersOpen}>
-    {member?<button className="tr-filter-btn" type="button" aria-label="Фильтры результатов" aria-expanded={filtersOpen} aria-controls="results-filters" onClick={()=>setFiltersOpen(v=>!v)}><span>Фильтры <small>{[activeClass?.title,periods[period]].filter(Boolean).join(' · ')}</small></span><ActionIcon name={filtersOpen?'close':'settings'}/></button>:null}
+  {workspace?<><div className="tr-filters" data-context={!!initialMembershipId||!!initialClassKey} data-collapsible={!!member||!!activeClass} data-expanded={filtersOpen}>
+    {member||activeClass?<button className="tr-filter-btn" type="button" aria-label="Фильтры результатов" aria-expanded={filtersOpen} aria-controls="results-filters" onClick={()=>setFiltersOpen(v=>!v)}><span>{contextLabel|| (initialMembershipId||initialClassKey?"Контекст":"Фильтры")} <small>{[activeClass?.title,member?.studentName,periods[period]].filter(Boolean).join(' · ')}</small></span><ActionIcon name={filtersOpen?'close':'settings'}/></button>:null}
     <div id="results-filters" className="tas-results-filters">
     {filters.length?<label><TasSelect aria-label="Класс" value={activeClass?.key??''} onChange={e=>{setClassId(e.currentTarget.value);changePupil('');}}>
       <option value="">Все классы</option>{filters.map(x=><option key={x.key} value={x.key}>{x.title}</option>)}

@@ -174,3 +174,8 @@ html:has([data-tas-appearance] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dia
  [data-practice-role] .practice-number-select{flex:1 1 0;max-width:none}
  [data-practice-role] .practice-header{gap:8px}
  [data-practice-role] .practice-task-source{margin-inline-start:0;flex-basis:100%;text-align:start}}
+
+/* Contextual Practice bank: topic rail on desktop, stacked on mobile. */
+[data-practice-role] .practice-context-split{display:grid;grid-template-columns:minmax(200px,245px) minmax(0,1fr);gap:16px;align-items:start;min-width:0}
+[data-practice-role] .practice-context-number{display:grid;gap:8px;min-width:0}
+@media(max-width:850px){[data-practice-role] .practice-context-split{grid-template-columns:minmax(0,1fr);gap:12px}[data-practice-role] .practice-context-number{display:flex;flex-wrap:wrap;align-items:center}[data-practice-role] .practice-context-number strong{flex-basis:100%}}

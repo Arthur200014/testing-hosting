@@ -6,6 +6,7 @@ import {TasSelect} from '../../shared/TasSelect';
 import {parseStudioRoomSummaries,parseStudioSession,studioSessionParticipantLimit,type StudioLaunchRequest,type StudioRoomSummary,type StudioSession} from '../../shared/studio/realtime-document';
 import type {StudioLiveMode} from '../../shared/studio/realtime-state';
 import type {TeacherCabinetController} from '../mount-controller';
+import {resolveStudioTarget,resolveStudioParticipants,type StudioContext} from './studio-context';
 import {TeacherStudioLiveRoute,TeacherStudioRoom} from './TeacherStudioLiveRoute';
 
 type Member=Readonly<{id:string;name:string}>;
@@ -16,15 +17,16 @@ type Read<T>={phase:'loading'}|{phase:'error'}|{phase:'ready';value:T};
 const keyOf=(target:Target)=>target.kind+':'+target.id;
 const dates=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 
-export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,onBusy}:{
- host:TeacherCabinetController;studioLessonId:string;latestVersion:number;onBusy:(busy:boolean)=>void;
+export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,onBusy,context}:{
+ host:TeacherCabinetController;studioLessonId:string;latestVersion:number;onBusy:(busy:boolean)=>void;context?:StudioContext|null;
 }){
  const [classes,setClasses]=useState<Read<Target[]>>({phase:'loading'}),[reloadClasses,setReloadClasses]=useState(0);
  const [rooms,setRooms]=useState<Read<StudioRoomSummary[]>>({phase:'loading'}),[reloadRooms,setReloadRooms]=useState(0);
  const [lessons,setLessons]=useState<Read<Scheduled[]>>({phase:'loading'}),[reloadLessons,setReloadLessons]=useState(0);
  const [room,setRoom]=useState<StudioSession|null>(null),[opening,setOpening]=useState('');
  const [targetKey,setTargetKey]=useState(''),[selected,setSelected]=useState<string[]>([]),[version,setVersion]=useState(latestVersion);
- const [mode,setMode]=useState<StudioLiveMode>('teacher-led'),[linked,setLinked]=useState(false),[lessonId,setLessonId]=useState('');
+ const [mode,setMode]=useState<StudioLiveMode>('teacher-led'),[linked,setLinked]=useState(!!context?.lessonId),[lessonId,setLessonId]=useState(context?.lessonId??'');
+ const [editContext,setEditContext]=useState(false),[editOptions,setEditOptions]=useState(false);const applied=useRef(false);
  const [busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[error,setError]=useState('');
  const alive=useRef(false),running=useRef(false),pending=useRef<Pending|null>(null);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -38,7 +40,7 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
     ...individual.filter(row=>!row.isArchived).map(row=>({id:row.id,title:row.title,kind:'individual' as const,members:row.studentMembershipId&&row.studentName?[{id:row.studentMembershipId,name:row.studentName}]:[]})),
     ...group.filter(row=>!row.isArchived).map(row=>({id:row.id,title:row.title,kind:'group' as const,members:row.members.filter(member=>member.isApproved).map(member=>({id:member.membershipId,name:member.studentName}))})),
    ].filter(target=>target.members.length>0);
-   if(!controller.signal.aborted)setClasses({phase:'ready',value:targets});
+   if(!controller.signal.aborted){setClasses({phase:'ready',value:targets});if(context&&!applied.current){applied.current=true;const inherited=resolveStudioTarget(targets,context);if(inherited){setTargetKey(keyOf(inherited));setSelected(resolveStudioParticipants(inherited,context,studioSessionParticipantLimit));}}}
   }).catch(()=>{if(!controller.signal.aborted)setClasses({phase:'error'});});
   return ()=>controller.abort();
  },[host,reloadClasses]);
@@ -68,6 +70,7 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
  const eligibleLessons=lessons.phase==='ready'?lessons.value.filter(row=>selected.length>0&&selected.every(id=>row.members.includes(id))):[];
  const valid=!!target&&selected.length>0&&selected.length<=studioSessionParticipantLimit&&selected.every(id=>target.members.some(member=>member.id===id))&&
   (!linked||eligibleLessons.some(row=>row.id===lessonId));
+ const fixedContext=!!context&&!editContext&&!!target;const fixedPeople=fixedContext&&selected.length>0&&selected.every(id=>target.members.some(m=>m.id===id));const fixedLesson=fixedContext&&linked&&eligibleLessons.some(l=>l.id===lessonId);
  const back=()=>{setRoom(null);setOpening('');setReloadRooms(x=>x+1);};
  async function launch(event:FormEvent){
   event.preventDefault();
@@ -106,30 +109,31 @@ export function StudioSharedTeacherLauncher({host,studioLessonId,latestVersion,o
  return <div className="tas-studio-editor" data-tas-studio-live-launch>
   <form onSubmit={launch}>
    <fieldset disabled={busy||uncertain}>
-    <label>Опубликованная версия<TasSelect value={String(version)} onChange={e=>setVersion(Number(e.target.value))}>
+    {context&&!editOptions?<div className="tas-studio-actions"><strong>Версия {version} · {mode==='teacher-led'?'Учитель ведёт':'Работаем вместе'}</strong><Button onClick={()=>setEditOptions(true)}>Дополнительные настройки</Button></div>:<><label>Опубликованная версия<TasSelect value={String(version)} onChange={e=>setVersion(Number(e.target.value))}>
      {Array.from({length:latestVersion},(_,i)=>latestVersion-i).map(n=><option key={n} value={String(n)}>Версия {n}</option>)}
     </TasSelect></label>
     <label>Режим урока<TasSelect value={mode} onChange={e=>setMode(e.target.value as StudioLiveMode)}>
      <option value="teacher-led">Учитель ведёт</option><option value="shared">Работаем вместе</option>
     </TasSelect></label>
-    <p>{mode==='teacher-led'?'Страницы и общий график меняет преподаватель.':'Ученики могут менять общий график, страницы переключает преподаватель.'} Ответы ученика сохраняются отдельно.</p>
-    <label>Класс<TasSelect value={targetKey} required onChange={e=>{setTargetKey(e.target.value);setSelected([]);setLessonId('');setRooms({phase:'loading'});setLessons({phase:'loading'});}}>
+    <p>{mode==='teacher-led'?'Страницы и общий график меняет преподаватель.':'Ученики могут менять общий график, страницы переключает преподаватель.'} Ответы ученика сохраняются отдельно.</p></>}
+    {fixedContext?<div data-studio-inherited><strong>{target.title}</strong>{fixedPeople&&<p>{target.members.filter(m=>selected.includes(m.id)).map(m=>m.name).join(', ')}</p>}{fixedLesson&&<p>Занятие · {eligibleLessons.find(l=>l.id===lessonId)?.label}</p>}<Button onClick={()=>setEditContext(true)}>Изменить участников и занятие</Button></div>:<label>Класс<TasSelect value={targetKey} required onChange={e=>{setTargetKey(e.target.value);setSelected([]);setLessonId('');setRooms({phase:'loading'});setLessons({phase:'loading'});}}>
      <option value="">Выберите класс</option>{classes.value.map(c=><option value={keyOf(c)} key={keyOf(c)}>{c.title}</option>)}
-    </TasSelect></label>
-    {target&&<fieldset>
+    </TasSelect></label>}
+    {target&&!fixedPeople&&<fieldset>
      <legend>Ученики</legend>
      {target.members.length>studioSessionParticipantLimit&&<p>Выберите до {studioSessionParticipantLimit} учеников.</p>}
      {target.members.map(member=><label key={member.id} className="tas-studio-check">
       <input type="checkbox" checked={selected.includes(member.id)}
-       disabled={!selected.includes(member.id)&&selected.length>=studioSessionParticipantLimit} onChange={e=>{const checked=e.target.checked;setSelected(current=>checked?[...current,member.id]:current.filter(id=>id!==member.id));setLessonId('');}}/>{member.name}
+       disabled={!selected.includes(member.id)&&selected.length>=studioSessionParticipantLimit} onChange={e=>{const checked=e.target.checked;setSelected(current=>checked?[...current,member.id]:current.filter(id=>id!==member.id));if(!fixedContext)setLessonId('');}}/>{member.name}
      </label>)}
     </fieldset>}
-    <label className="tas-studio-check"><input type="checkbox" checked={linked} disabled={!target}
-     onChange={e=>{setLinked(e.target.checked);setLessonId('');}}/>Привязать к занятию</label>
-    {linked&&<label>Занятие<TasSelect value={lessonId} onChange={e=>setLessonId(e.target.value)} required disabled={!eligibleLessons.length}>
+    {(!fixedContext||!fixedLesson)&&<label className="tas-studio-check"><input type="checkbox" checked={linked} disabled={!target}
+     onChange={e=>{setLinked(e.target.checked);setLessonId('');}}/>Привязать к занятию</label>}
+    {linked&&!fixedLesson&&<label>Занятие<TasSelect value={lessonId} onChange={e=>setLessonId(e.target.value)} required disabled={!eligibleLessons.length}>
      <option value="">{lessons.phase==='loading'?'Загружаем…':'Выберите занятие'}</option>
      {eligibleLessons.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}
     </TasSelect></label>}
+    {context?.lessonId&&linked&&lessons.phase==='ready'&&!fixedLesson&&!eligibleLessons.some(l=>l.id===lessonId)&&<ErrorState>Исходное занятие недоступно выбранным участникам. Уточните состав.</ErrorState>}
     {linked&&lessons.phase==='error'&&<ErrorState>Не удалось загрузить занятия. <Button onClick={()=>setReloadLessons(x=>x+1)}>Повторить</Button></ErrorState>}
     {linked&&lessons.phase==='ready'&&selected.length>0&&!eligibleLessons.length&&<p>Для выбранных учеников нет подходящего занятия.</p>}
    </fieldset>

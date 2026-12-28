@@ -55,6 +55,6 @@ export type ClassNavigation = Readonly<{
   stats?():void;
   student?(membershipId:string, origin:ClassTarget|null):void;
   lesson?(lessonId:string, owner:ClassTarget|null):void;
-  schedule?(value:Readonly<{classId?:string;classKind?:ClassKind;memberIds?:readonly string[]}>):void;
+  schedule?(value:Readonly<{classId?:string;classKind?:ClassKind;memberIds?:readonly string[];repeatWeekly?:boolean}>):void;
   board?(target:ClassTarget):void;
 }>;

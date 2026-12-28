@@ -158,7 +158,8 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    <div className="tcd-hero-actions tcX">
     {canOpenBoard?<button type="button" className="tcd-row tcRw" onClick={()=>navigation.board?.(target)}><Icon name="boards"/>Доска</button>:null}
     {canInvite?<button type="button" aria-label="Пригласить ученика" onClick={()=>openInvite()}>Пригласить</button>:null}
-    {managed||canAnnounce?<MoreMenu label="Действия с классом">
+    {managed||canAnnounce||navigation.contextRoute&&!item.archived?<MoreMenu label="Действия с классом">
+     {navigation.contextRoute&&!item.archived?(['practice','library','studio','results'] as const).map((route,i)=><button key={route} type="button" onClick={()=>{if(form.discard())navigation.contextRoute?.(route,target);}}>{['Практика','Библиотека','Студия','Результаты'][i]}</button>):null}
      {canAnnounce?<button type="button" onClick={()=>setOpened({kind:'announcements'})}>Объявления</button>:null}
      {editable?<button type="button" onClick={edit}>Редактировать</button>:null}
      {managed?<button type="button" onClick={()=>{writer.setError('');setOpened({kind:'archive'});}}>{item.archived?'Восстановить':'В архив'}</button>:null}
@@ -198,7 +199,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   </>:null}
   {showTab==='payment'&&policy.finance?<DetailPanel title="Оплата">
    <p>{price(item)}</p><p>Это условие оплаты класса. Счета и поступления учитываются отдельно.</p>
-   {navigation.invoices?<button type="button" onClick={()=>navigation.invoices?.(group?undefined:item.membershipId??undefined)}>{group?'Открыть счета':'Счета ученика'} ↗</button>:null}
+   {navigation.invoices?<button type="button" onClick={()=>navigation.invoices?.(group?undefined:item.membershipId??undefined,target)}>{group?'Открыть счета':'Счета ученика'} ↗</button>:null}
   </DetailPanel>:null}
   {opened?.kind==='edit'&&editable?<ClassForm kind={target.kind} data={data} existing={item} commands={commands!}
    onClose={()=>setOpened(null)} onSaved={result=>updated(result,'Класс обновлён.')}/>:null}

@@ -1,3 +1,4 @@
+import {openOneOff} from './saved-set-browser-helpers.mjs';
 import {tmpdir as screenshotTmpDir} from 'node:os';
 import {mkdtemp as createScreenshotDirectory} from 'node:fs/promises';
 import {join as screenshotJoin} from 'node:path';
@@ -42,7 +43,7 @@ try{
   await go('overview');await p.getByRole('button',{name:/Создать класс/i}).first().click();await d.getByRole('button',{name:/Групповой/}).click();await d.getByRole('button',{name:'60 мин',exact:true}).click();await d.locator('input[name=title]').fill('Проверочный групповой класс');await d.locator('input[type=checkbox]').first().check();await geometry('class',w,h);await p.keyboard.press('Escape');
   await go('students');await p.getByRole('button',{name:'Открыть карточку',exact:true}).first().click();await p.getByRole('button',{name:'Редактировать профиль',exact:true}).click();await geometry('student',w,h);await p.keyboard.press('Escape');await d.waitFor({state:'hidden'});
   await go('library');await p.getByRole('button',{name:'Загрузить файл'}).click();await geometry('library',w,h);await p.keyboard.press('Escape');
-  await go('homework');await p.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();await chooseSelect(d.getByLabel('Получатель',{exact:true}), {index:1});await d.getByRole('button',{name:'Далее: задание'}).click();await d.getByRole('button',{name:'Добавить условие',exact:true}).click();await d.getByRole('button',{name:'Добавить условие',exact:true}).click();for(const t of await d.locator('textarea').all())await t.fill('Длинное синтетическое условие. '.repeat(12));await geometry('homework',w,h);await p.keyboard.press('Escape');await d.waitFor({state:'hidden'});
+  await go('homework');await openOneOff(p);await chooseSelect(d.getByLabel('Получатель',{exact:true}), {index:1});await d.getByRole('button',{name:'Далее: задание'}).click();await d.getByRole('button',{name:'Добавить условие',exact:true}).click();await d.getByRole('button',{name:'Добавить условие',exact:true}).click();for(const t of await d.locator('textarea').all())await t.fill('Длинное синтетическое условие. '.repeat(12));await geometry('homework',w,h);await p.keyboard.press('Escape');await d.waitFor({state:'hidden'});
   await go('invoices');await p.getByRole('button',{name:'Новый счёт',exact:true}).click();await d.getByLabel('Назначение').fill('Проверочный счёт');await geometry('finance',w,h);await p.keyboard.press('Escape');await d.waitFor({state:'hidden'});
   await go('results');await p.locator('.tas-results-history-row button').first().click();await geometry('results',w,h);await p.keyboard.press('Escape');
  }

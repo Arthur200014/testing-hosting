@@ -151,8 +151,8 @@ try{
  // Outage drops obsolete rows rather than displaying a fake current list.
  await openInbox(p);await inbox.getByText(name,{exact:true}).waitFor();failReminders=true;await button(inbox,'Обновить').click();await inbox.getByRole('alert').filter({hasText:'Не удалось загрузить напоминания.'}).waitFor();assert.equal(await inbox.getByText(name,{exact:true}).count(),0);await button(inbox,'Повторить').click();await inbox.getByText(name,{exact:true}).waitFor();
  // Actual canonical report route: no export snapshot before explicit click.
- await p.locator('[data-cabinet-nav=report]').click();await button(p,'Отчёт ученика').click();const report=p.locator('[data-tas-react-report]');await report.getByRole('heading',{name:'Отчёт ученика',exact:true}).waitFor();const csv=button(report,'Скачать CSV');await csv.waitFor();assert.equal(exportReads().length,0);
- await chooseSelect(report.getByRole('combobox',{name:'Ученик',exact:true}),member);
+ await p.locator('[data-cabinet-nav=report]').click();await button(p,'Отчёт ученика').click();const report=p.locator('[data-tas-react-report]');await report.getByRole('heading',{name:'Отчёт ученика',exact:true}).waitFor();const csv=button(report,'Скачать CSV');assert.equal(await csv.count(),0,'global report must not guess a recipient');assert.equal(exportReads().length,0);
+ await chooseSelect(report.getByRole('combobox',{name:'Ученик',exact:true}),member);await csv.waitFor();
  const [download]=await Promise.all([p.waitForEvent('download'),csv.click()]);assert.equal(download.suggestedFilename(),'tas-report-2026-12-24.csv');assert.equal(await download.failure(),null);
  const csvRows=parseCsv(await readFile(await download.path()));assert.deepEqual(csvRows[0],['Раздел','Название','Сведения','Результат','Статус','Комментарий']);
  assert.equal(exportReads().length,1);assert.equal(exportReads()[0].path,exportPath(member));
@@ -170,7 +170,7 @@ try{
  // Hold the authorized snapshot past selected-pupil change. Aborted old
  // read cannot generate a file for the new selection.
  exportMode='valid';holdExport=true;await csv.click();await waitFor(()=>enteredExport,'export request not held');
- try{await chooseSelect(report.getByRole('combobox',{name:'Ученик',exact:true}),otherMember);await report.getByRole('heading',{name:'Fixture Group Pupil',exact:true}).waitFor();}finally{releaseExport?.();}
+ try{await button(report,'Изменить ученика').click();await chooseSelect(report.getByRole('combobox',{name:'Ученик',exact:true}),otherMember);await report.getByRole('heading',{name:'Fixture Group Pupil',exact:true}).waitFor();}finally{releaseExport?.();}
  await p.waitForTimeout(100);assert.equal(downloads,0);assert.equal(exportReads().length,5);assert.ok(exportReads().every(r=>r.path===exportPath(member)));
  for(const width of [390,320]){await p.setViewportSize({width,height:844});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);}
  // A late reminder list from prior workspace cannot leak into another

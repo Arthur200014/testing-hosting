@@ -4,6 +4,7 @@ import {Button} from '../../shared/Button';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import type {TeacherCabinetController} from '../mount-controller';
+import {resolveStudioTarget,resolveStudioParticipants,type StudioContext} from './studio-context';
 
 type Member={id:string;name:string};
 type ClassTarget={id:string;title:string;kind:'individual'|'group';members:readonly Member[]};
@@ -13,13 +14,14 @@ type Pending={id:string;input:AssignmentInput};
 const classKey=(c:ClassTarget)=>c.kind+':'+c.id;
 const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 
-export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBusy}:{
+export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBusy,context}:{
  host:TeacherCabinetController;studioLessonId:string;latestVersion:number;
- onAssigned:(version:number)=>void;onBusy:(busy:boolean)=>void;
+ onAssigned:(version:number)=>void;onBusy:(busy:boolean)=>void;context?:StudioContext|null;
 }){
  const [classes,setClasses]=useState<ClassTarget[]|null>(null),[error,setError]=useState(''),[loadError,setLoadError]=useState(false),[reload,setReload]=useState(0);
  const [version,setVersion]=useState(latestVersion),[key,setKey]=useState(''),[member,setMember]=useState('');
- const [withLesson,setWithLesson]=useState(false),[lessons,setLessons]=useState<Destination[]|null>(null),[lesson,setLesson]=useState('');
+ const [withLesson,setWithLesson]=useState(!!context?.lessonId),[lessons,setLessons]=useState<Destination[]|null>(null),[lesson,setLesson]=useState(context?.lessonId??'');
+ const [editContext,setEditContext]=useState(false),[editVersion,setEditVersion]=useState(false);const applied=useRef(false);
  const [loadingLessons,setLoadingLessons]=useState(false),[lessonError,setLessonError]=useState(''),[lessonReload,setLessonReload]=useState(0);
  const [busy,setBusy]=useState(false),[locked,setLocked]=useState(false);
  const pending=useRef<Pending|null>(null),running=useRef(false),alive=useRef(true);
@@ -30,10 +32,14 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
   const api=host.typedReads();
   void Promise.all([api.listClasses(controller.signal),api.listGroups(controller.signal)]).then(([individual,group])=>{
    if(controller.signal.aborted)return;
-   setClasses([
+   const found:ClassTarget[]=[
     ...individual.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'individual' as const,members:c.studentMembershipId&&c.studentName?[{id:c.studentMembershipId,name:c.studentName}]:[]})),
     ...group.filter(c=>!c.isArchived).map(c=>({id:c.id,title:c.title,kind:'group' as const,members:c.members.filter(m=>m.isApproved).map(m=>({id:m.membershipId,name:m.studentName}))})),
-   ].filter(c=>c.members.length));
+   ].filter(c=>c.members.length);
+   setClasses(found);
+   if(context&&!applied.current){applied.current=true;const inherited=resolveStudioTarget(found,context);if(inherited){
+    setKey(classKey(inherited));setMember(resolveStudioParticipants(inherited,context,1)[0]??'');
+   }}
   },()=>{if(!controller.signal.aborted)setLoadError(true);});
   return ()=>controller.abort();
  },[host,reload]);
@@ -53,6 +59,7 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
  },[host,targetId,targetKind,withLesson,lessonReload]);
  const memberOptions=target?.members??[], availableLessons=lessons?.filter(row=>row.members.includes(member))??[];
  const valid=!!target&&memberOptions.some(m=>m.id===member)&&(!withLesson||availableLessons.some(l=>l.id===lesson));
+ const fixedContext=!!context&&!editContext&&!!target;const fixedMember=fixedContext&&memberOptions.some(m=>m.id===member);const fixedLesson=fixedContext&&withLesson&&availableLessons.some(l=>l.id===lesson);
 
  async function submit(event:FormEvent){
   event.preventDefault();
@@ -78,19 +85,20 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
  return <form onSubmit={submit}>
   <p>Ученик получит выбранную выпущенную версию. Новые версии урока не заменят её автоматически.</p>
   <fieldset disabled={busy||locked}>
-   <label>Опубликованная версия<TasSelect value={String(version)} onChange={e=>setVersion(Number(e.target.value))}>
+   {context&&!editVersion?<div className="tas-studio-actions"><strong>Опубликованная версия {version}</strong><Button onClick={()=>setEditVersion(true)}>Изменить версию</Button></div>:<label>Опубликованная версия<TasSelect value={String(version)} onChange={e=>setVersion(Number(e.target.value))}>
     {Array.from({length:latestVersion},(_,i)=>latestVersion-i).map(n=><option key={n} value={String(n)}>Версия {n}</option>)}
-   </TasSelect></label>
-   <label>Класс<TasSelect value={key} required onChange={e=>{setKey(e.target.value);setMember('');setLesson('');setLessonError('');}}>
+   </TasSelect></label>}
+   {fixedContext?<div data-studio-inherited><strong>{target.title}</strong><div>{fixedMember?memberOptions.find(m=>m.id===member)?.name:null}{fixedLesson?' · Занятие '+availableLessons.find(l=>l.id===lesson)?.label:null}</div><Button onClick={()=>setEditContext(true)}>Изменить получателя</Button></div>:<label>Класс<TasSelect value={key} required onChange={e=>{setKey(e.target.value);setMember('');setLesson('');setLessonError('');}}>
     <option value="">Выберите класс</option>{classes.map(c=><option key={classKey(c)} value={classKey(c)}>{c.title}</option>)}
-   </TasSelect></label>
-   <label>Ученик<TasSelect value={member} disabled={!target} required onChange={e=>{setMember(e.target.value);setLesson('');}}>
+   </TasSelect></label>}
+   {!fixedMember&&<label>Ученик<TasSelect value={member} disabled={!target} required onChange={e=>{setMember(e.target.value);if(!fixedContext)setLesson('');}}>
     <option value="">Выберите ученика</option>{memberOptions.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-   </TasSelect></label>
-   <label><input type="checkbox" checked={withLesson} disabled={!target} onChange={e=>{setWithLesson(e.target.checked);setLesson('');}}/> Привязать к занятию</label>
-   {withLesson&&<label>Занятие<TasSelect required disabled={!member||loadingLessons||!availableLessons.length} value={lesson} onChange={e=>setLesson(e.target.value)}>
+   </TasSelect></label>}
+   {(!fixedContext||!fixedLesson)&&<label><input type="checkbox" checked={withLesson} disabled={!target} onChange={e=>{setWithLesson(e.target.checked);setLesson('');}}/> Привязать к занятию</label>}
+   {withLesson&&!fixedLesson&&<label>Занятие<TasSelect required disabled={!member||loadingLessons||!availableLessons.length} value={lesson} onChange={e=>setLesson(e.target.value)}>
     <option value="">{loadingLessons?'Загружаем…':'Выберите занятие'}</option>{availableLessons.map(l=><option value={l.id} key={l.id}>{l.label}</option>)}
    </TasSelect></label>}
+   {context?.lessonId&&withLesson&&lessons&&!fixedLesson&&!availableLessons.some(l=>l.id===lesson)&&<ErrorState>Исходное занятие недоступно выбранному ученику. Уточните получателя или занятие.</ErrorState>}
    {withLesson&&lessonError&&<ErrorState>{lessonError} <Button onClick={()=>setLessonReload(n=>n+1)}>Повторить</Button></ErrorState>}
    {withLesson&&!lessonError&&lessons&&member&&!availableLessons.length&&<p>Для этого ученика нет доступных занятий в выбранном классе.</p>}
   </fieldset>

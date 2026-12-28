@@ -1,5 +1,27 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+// Preserve every schema field while sharing identical, immutable scalar leaves.
+// The cabinet validates and projects these as data; it never mutates them.
+const sharedLeaves = {
+ schemaString: {type:"string"},
+ schemaUuid: {type:"string",format:"uuid"},
+ schemaNull: {type:"null"},
+ schemaInt32: {type:"integer",format:"int32"},
+ schemaDateTime: {type:"string",format:"date-time"},
+ schemaBoolean: {type:"boolean"},
+ schemaDate: {type:"string",format:"date"},
+};
+function emitSchemas(value, depth=0){
+ const indent="  ".repeat(depth), next=indent+"  ";
+ if(Array.isArray(value))return value.length?"[\n"+value.map(v=>next+emitSchemas(v,depth+1)).join(",\n")+"\n"+indent+"]":"[]";
+ if(value&&typeof value==="object"){
+  const entries=Object.entries(value);
+  const shared=Object.entries(sharedLeaves).find(([,leaf])=>entries.length===Object.keys(leaf).length&&entries.every(([key,val])=>Object.hasOwn(leaf,key)&&leaf[key]===val));
+  if(shared)return shared[0];
+  return entries.length?"{\n"+entries.map(([key,val])=>next+JSON.stringify(key)+": "+emitSchemas(val,depth+1)).join(",\n")+"\n"+indent+"}":"{}";
+ }
+ return JSON.stringify(value);
+}
 function generateClient(doc){
  const studentReadPath="/api/v1/homework/native/assignments",studentWritePath="/api/v1/homework/native/submissions";
  const lines=["// Generated from teacher-read.openapi.json by generate-client.mjs. Do not edit.",""];
@@ -12,7 +34,8 @@ export class TasContractError extends Error {
   constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
 }
 type Schema = { description?: string; const?: string; enum?: readonly (string | number)[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean | number; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
-const schemas: Readonly<Record<string, Schema>> = ${JSON.stringify(doc.components.schemas,null,2)};
+${Object.entries(sharedLeaves).map(([name,value])=>`const ${name}: Schema = Object.freeze(${JSON.stringify(value)});`).join("\n")}
+const schemas: Readonly<Record<string, Schema>> = ${emitSchemas(doc.components.schemas)};
 function matches(value: unknown, schema: Schema): boolean {
   if (schema.const !== undefined && value !== schema.const) return false;
   if (schema.enum && !schema.enum.some(item => item === value)) return false;
