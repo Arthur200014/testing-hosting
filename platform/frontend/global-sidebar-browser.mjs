@@ -126,6 +126,14 @@ async function teacher(){
    assert.ok(await bank.evaluate(e=>e.clientWidth>=500&&e.scrollWidth<=e.clientWidth+1),'narrow desktop editor bank should own available width');
    await pane.click();await basket.waitFor();assert.equal(await bank.isVisible(),false);
    await pane.click();await bank.waitFor();assert.equal(await basket.isVisible(),false);
+   // Actual hover must not make the primary ink unreadable in any theme.
+   await pane.hover();
+   const ratios=await pane.evaluate((el,ids)=>{
+    const root=el.closest('[data-tas-appearance][data-theme-id]'),original=root.getAttribute('data-theme-id');
+    const lum=color=>color.match(/[\d.]+/g).slice(0,3).map(Number).map(x=>x/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4).reduce((sum,x,i)=>sum+x*[.2126,.7152,.0722][i],0);
+    return ids.map(id=>{root.setAttribute('data-theme-id',id);const style=getComputedStyle(el),a=lum(style.color),b=lum(style.backgroundColor);return [id,(Math.max(a,b)+.05)/(Math.min(a,b)+.05)];}).map((row,i,all)=>{if(i===all.length-1)root.setAttribute('data-theme-id',original);return row;});
+   },themeIds);
+   for(const [id,ratio] of ratios)assert.ok(ratio>=4.5,id+' basket hover contrast '+ratio);
    await shot(p,'teacher-editor-expanded-'+width);
   }
   await p.setViewportSize({width:1440,height:900});await state(p,false);

@@ -301,3 +301,6 @@
  .tse-toolbar{flex-wrap:wrap;gap:5px}
  .tse-modes,.tse-exams{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 }
+
+/* Keep the compact basket action legible in both narrow modes while hovered. */
+.tas-saved-set-workspace .tse-mobile-basket:hover:not(:disabled),.tas-saved-set-workspace .tse-mobile-basket:active:not(:disabled){background:var(--tas-primary-active);color:var(--tas-primary-ink)}
