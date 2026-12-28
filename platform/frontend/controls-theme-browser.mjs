@@ -55,6 +55,9 @@ async function dialogMotion(p){
  await p.waitForFunction(()=>document.querySelector('[data-tas-appearance]').dataset.motionEffective==='on');
  await p.evaluate(()=>{window.__tasDialogStarts=0;document.addEventListener('animationstart',e=>{if(e.animationName==='tas-overlay-enter'&&e.target.matches('.tas-appearance-dialog[open]'))window.__tasDialogStarts++},true);document.addEventListener('transitionrun',e=>{if(e.propertyName==='opacity'&&!e.pseudoElement&&e.target.matches('.tas-appearance-dialog[open]'))window.__tasDialogStarts++},true);});
  for(let i=1;i<=2;i++){
+  // Two independent entry checks: let the previous discrete exit fully
+  // finish. Rapid close/reopen interruption is covered separately.
+  await p.waitForFunction(()=>{const el=document.querySelector('.tas-appearance-dialog');return el&&!el.open&&getComputedStyle(el).display==='none'&&el.getAnimations().every(x=>x.playState==='finished'||x.playState==='idle');});
   await trigger.press('Enter');await d.waitFor();const a=await animation();const token=await d.evaluate(e=>getComputedStyle(e).getPropertyValue('--tas-motion-dialog').trim()||'180ms');const seconds=token.endsWith('ms')?parseFloat(token)/1000:parseFloat(token);assert.equal(seconds,.24,'current shared TAS dialog duration');if(a.discrete){assert.equal(a.name,'none');assert.equal(parseFloat(a.transition),seconds);}else{assert.equal(a.name,'tas-overlay-enter');assert.equal(parseFloat(a.duration),seconds);}assert.ok(a.focused,'focus must enter modal immediately');
   await p.waitForFunction(i=>window.__tasDialogStarts>=i,i);await close(p,d);assert.ok(await trigger.evaluate(e=>e===document.activeElement),'Escape must return focus to appearance trigger');
  }
