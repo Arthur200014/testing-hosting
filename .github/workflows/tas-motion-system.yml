@@ -1,7 +1,7 @@
 name: TAS integrated design and motion
 on:
   push:
-    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228', 'tas/motion-polish-1229', 'tas/motion-nested-1229', 'tas/bank-provenance-1229']
+    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228', 'tas/motion-polish-1229', 'tas/motion-nested-1229', 'tas/bank-provenance-1229', 'tas/visual-followup-1229']
   workflow_dispatch:
 permissions:
   contents: read
@@ -81,3 +81,9 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: node --test --test-concurrency=1 practice-bank-audit-browser.mjs practice-bank-metadata-browser.mjs
+      - name: Responsive teacher tools and Russian date fields
+        if: ${{ !cancelled() && steps.admitted.outcome == 'success' && github.ref_name == 'tas/visual-followup-1229' }}
+        working-directory: platform/frontend
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: node --test --test-concurrency=1 visual-regression-browser.mjs src/cabinet/shared/localized-date-browser.mjs src/cabinet/teacher/students/students-route-browser.mjs src/cabinet/teacher/homework/homework-route-browser.mjs

@@ -8,7 +8,7 @@ import {reviewFeedback,type GradeReviewContext,type NumericReviewApi} from './nu
 import {LoadingState,noticeReadState} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
 import {useReadReveal} from '../../shared/ReadState';
-import {DateReadout} from '../../shared/DateReadout';
+import {HomeworkDateTimeField} from './HomeworkDateTimeField';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
 import {IconButton} from '../../shared/Button';
@@ -470,7 +470,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
       {!retry&&draft.mode!=='new'&&draft.mode!=='bank'&&!chosen&&<p role="status">Выберите доступное задание на предыдущем шаге.</p>}
       {draft.mode==='template'&&chosen&&!chosen.structured&&controller.assistant&&<NumericRubricChoice key={chosen.id} api={controller.assistant} taskId={chosen.id} value={draft.rubricVersion} onChange={rubricVersion=>change({rubricVersion})}/>}
       <div className="tdz-compose-deadline"><div><strong>Срок сдачи</strong><FormChoices label="Срок сдачи" value={draft.deadlineHours} options={deadlines} onChange={deadlineHours=>change({deadlineHours,deadlineAtLocal:undefined})}/></div>
-      {draft.mode==='bank'&&<label><span>Или точная дата и время</span><input type="datetime-local" value={draft.deadlineAtLocal??''} min={localDate()} onChange={e=>change({deadlineAtLocal:e.currentTarget.value})}/></label>}</div>
+      {draft.mode==='bank'&&<HomeworkDateTimeField label="Или точная дата и время" value={draft.deadlineAtLocal} min={localDate()} onChange={deadlineAtLocal=>change({deadlineAtLocal})}/>}</div>
       {draft.mode==='bank'&&<>
       <div className="tdz-compose-policy"><label><span>Когда показать решения</span><TasSelect value={(draft.policy??defaultPolicy).reveal} onChange={e=>change({policy:{...defaultPolicy,...draft.policy,reveal:e.currentTarget.value as typeof defaultPolicy.reveal}})}><option value="afterSubmission">После сдачи</option><option value="afterGrading">После проверки</option><option value="afterDeadline">После срока</option><option value="never">Не показывать</option></TasSelect></label>
       {(recipient?.memberIds.length??0)>1&&<label><span>Вариант для группы</span><TasSelect value={draft.variantMode??'same'} onChange={e=>change({variantMode:e.currentTarget.value as 'same'|'equivalent'})}><option value="same">Одинаковый для всех</option><option value="equivalent">Персональные равнозначные варианты</option></TasSelect></label>}</div>
@@ -527,7 +527,7 @@ function AdminForm({draft,data,assistant,busy,locked,update,submit}:{
           onChange={e=>update({...draft,membershipIds:e.currentTarget.checked?[...draft.membershipIds,s.membershipId]:draft.membershipIds.filter(id=>id!==s.membershipId)})}/>{s.studentName}</label>)}</div>
         {!visible.length&&<p className="tdz-empty" data-tas-read-state="empty">Не найдено подходящих учеников.</p>}</fieldset>}
       {draft.kind==='native-bulk'&&choice&&assistant&&<NumericRubricChoice key={choice.id} api={assistant} taskId={choice.id} value={draft.rubricVersion} onChange={rubricVersion=>update({...draft,rubricVersion})}/>}
-      {draft.kind==='external-bulk'&&<label><span>Дата назначения (местное время)</span><input type="datetime-local" aria-label="Дата назначения (местное время)" required value={draft.assignedAt} onChange={e=>update({...draft,assignedAt:e.currentTarget.value})}/><DateReadout value={draft.assignedAt} mode="local"/></label>}
+      {draft.kind==='external-bulk'&&<HomeworkDateTimeField label="Дата назначения (местное время)" required value={draft.assignedAt} onChange={assignedAt=>update({...draft,assignedAt})}/>}
       <div>Срок сдачи<FormChoices label="Срок сдачи" value={draft.deadlineHours} options={deadlines} onChange={deadlineHours=>update({...draft,deadlineHours})}/></div>
     </>;
   }
@@ -570,7 +570,7 @@ function AssignSavedSet({source,draft,controller,disabled,busy,retry,edit,submit
  {draft.recipientKind==='student'&&controller.canAssignPupils?<div className="tse-member-picker"><RouteSearch aria-label="Найти ученика" placeholder="Найти ученика" value={search} onChange={e=>setSearch(e.currentTarget.value)}/><div className="tse-member-chips">{picked.map(id=><button type="button" key={id} disabled={disabled} onClick={()=>change({recipientId:'',bulkMemberIds:picked.filter(p=>p!==id)})}>{options.find(p=>p.id===id)?.label??id} ×</button>)}</div><div className="tse-member-list" role="group" aria-label="Ученики программы">{options.filter(p=>p.label.toLocaleLowerCase('ru').includes(search.toLocaleLowerCase('ru'))&&!picked.includes(p.id)).map(p=><button type="button" key={p.id} disabled={disabled||p.disabled||picked.length>=100} onClick={()=>change({recipientId:'',bulkMemberIds:[...picked,p.id]})}>＋ {p.label}</button>)}</div></div>:<label><span>Получатель</span><TasSelect aria-label="Получатель" value={draft.recipientId} required onChange={e=>change({recipientId:e.currentTarget.value})}><option value="">Выберите получателя</option>{options.map(p=><option key={p.id} value={p.id} disabled={p.disabled}>{p.label}</option>)}</TasSelect></label>}{!options.length&&<p>Нет получателей этой программы.</p>}</>}
  {selected&&valid&&<p className="tdz-dim">Получателей: {selected.memberIds.length}</p>}
  <div><strong>Срок сдачи</strong><FormChoices label="Срок сдачи" value={custom?0:draft.deadlineHours} options={[[24,'1 день'],[48,'2 дня'],[72,'3 дня'],[0,'Дата']] as const} onChange={(v:0|24|48|72)=>{setCustom(v===0);if(v)change({deadlineHours:v,deadlineAtLocal:undefined})}}/></div>
- {custom&&<label><span>Дата и время сдачи</span><input type="datetime-local" required min={localDate()} value={draft.deadlineAtLocal??''} onChange={e=>change({deadlineAtLocal:e.currentTarget.value})}/><DateReadout value={draft.deadlineAtLocal??''} mode="local"/></label>}
+ {custom&&<HomeworkDateTimeField label="Дата и время сдачи" required min={localDate()} value={draft.deadlineAtLocal} onChange={deadlineAtLocal=>change({deadlineAtLocal})}/>}
  {(selected?.memberIds.length??0)>1&&<details><summary>Дополнительные настройки</summary><label><span>Вариант для группы</span><TasSelect value={draft.variantMode??'same'} onChange={e=>change({variantMode:e.currentTarget.value as 'same'|'equivalent'})}><option value="same">Одинаковый для всех</option><option value="equivalent">Персональные равнозначные варианты</option></TasSelect></label></details>}
  <p className="tse-due-summary">Сдать до: {custom?draft.deadlineAtLocal&&Number.isFinite(Date.parse(draft.deadlineAtLocal))?date(draft.deadlineAtLocal):'выберите дату':date(new Date(Date.now()+draft.deadlineHours*3600000).toISOString())}</p></fieldset><footer className="tas-dz-form-actions tdz-wizard-actions"><button type="button" onClick={cancel} disabled={busy}>Отмена</button><button type="submit" className="tdz-primary" disabled={busy||!valid||custom&&!draft.deadlineAtLocal}>{busy?'Назначаем…':retry?'Повторить отправку':(selected?.memberIds.length??0)>1?'Назначить '+selected!.memberIds.length+' ученикам':'Назначить ДЗ'}</button></footer>
  </form>;

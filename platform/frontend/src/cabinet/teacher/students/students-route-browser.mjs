@@ -39,6 +39,11 @@ try{
  await page.getByLabel('Поиск учеников и групп').fill('Анна');
  await page.getByRole('button',{name:'Открыть карточку'}).first().click();
  await page.getByText('100% среди занятий',{exact:false}).waitFor();assert.equal(await page.getByText('Чужое занятие',{exact:true}).count(),0);
+ const month=page.getByRole('button',{name:'Месяц',exact:true});assert.match(await month.innerText(),/июнь 2030/i);
+ await month.click();let picker=page.getByRole('dialog',{name:'Месяц: выбрать месяц',exact:true});await picker.locator('[data-schedule-day="2030-07-01"]').click();
+ await page.getByText('За выбранный период занятий нет.',{exact:true}).waitFor();assert.equal((await page.evaluate(()=>window.actions.at(-1))).patch.month,'2030-07');
+ await month.click();await picker.locator('[data-schedule-day="2030-06-01"]').click();await page.getByText('100% среди занятий',{exact:false}).waitFor();
+
  const archived=page.getByRole('dialog',{name:'Архивировать обучение?',exact:true});
  await page.getByRole('button',{name:'В архив',exact:true}).click();await archived.waitFor();
  assert(await archived.getByRole('button',{name:'Отмена',exact:true}).evaluate(el=>el===document.activeElement));
@@ -59,6 +64,11 @@ try{
  const calls=await page.evaluate(()=>window.calls);assert.deepEqual(calls[0],calls[1]);assert.equal(calls[0].path,'students/a/edit');assert.equal(calls[0].payload.expectedStudentName,'Анна');
  await page.getByRole('button',{name:'Задания',exact:true}).click();
  await page.getByText('Работа ученика',{exact:true}).waitFor();assert.equal(await page.getByText('Чужая работа',{exact:true}).count(),0);
+ const workMonth=page.getByRole('button',{name:'Месяц назначения',exact:true});assert.match(await workMonth.innerText(),/Все месяцы/);
+ await workMonth.click();picker=page.getByRole('dialog',{name:'Месяц назначения: выбрать месяц',exact:true});
+ const monthValue=await picker.locator(':focus').getAttribute('data-schedule-day');await page.keyboard.press('Enter');assert.equal((await page.evaluate(()=>window.actions.at(-1))).patch.workMonth,monthValue.slice(0,7));
+ await workMonth.click();await page.keyboard.press('Delete');assert.equal((await page.evaluate(()=>window.actions.at(-1))).patch.workMonth,'');await page.getByText('Работа ученика',{exact:true}).waitFor();
+
  await page.getByRole('button',{name:'Открыть',exact:true}).click();
  await page.getByLabel('Оценка, %').fill('0');await page.getByRole('button',{name:'Оценить ответ'}).click();
  await page.getByText('Оценка: 0%',{exact:true}).waitFor();assert.equal((await page.evaluate(()=>window.calls.at(-1))).path,'homework/native/grades');

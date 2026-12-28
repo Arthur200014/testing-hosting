@@ -81,10 +81,13 @@
  .tcN>button{flex-basis:100%}.tcNR{grid-template-columns:minmax(0,1fr) auto}
  .tcP>header,.tcL li{flex-wrap:wrap}
  .tcH,.tcP{gap:9px;padding:13px}
- .tcT{gap:3px}
- .tcT button{padding-inline:7px}
 }
 @media(min-width:1050px){
  .tcO{grid-template-columns:minmax(0,1.85fr) minmax(0,1fr)}
  .tcV,.tcO:not(:has(.tcQ)) .tcY{grid-column:1/-1}
+}
+
+@media(max-width:850px){
+ .tcT{flex-wrap:nowrap;min-width:0;overflow:auto;overscroll-behavior-inline:contain;scrollbar-width:thin;padding:4px 4px 6px;scroll-padding-inline:4px}
+ .tcT>button{flex:none;min-width:44px;white-space:nowrap;padding-inline:12px}
 }

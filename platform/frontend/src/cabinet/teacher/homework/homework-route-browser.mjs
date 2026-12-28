@@ -208,7 +208,14 @@ try {
     await admin.getByRole('checkbox',{name:'Анна Семёнова'}).check();
     await admin.getByRole('checkbox',{name:'Пётр Кононов'}).check();
     await admin.getByRole('radiogroup',{name:'Срок сдачи'}).getByText('72 часа',{exact:true}).click();
-    if(kind==='внешнее')await admin.getByLabel('Дата назначения (местное время)').fill('2026-12-22T13:30');
+    if(kind==='внешнее'){
+      const dateTime=admin.getByRole('group',{name:'Дата назначения (местное время)',exact:true});
+      const day=dateTime.getByRole('button',{name:'Дата',exact:true}),current=await day.locator('..').getAttribute('data-date-value');
+      const [year,month]=current.split('-').map(Number),delta=(2026-year)*12+12-month;
+      await day.click();const picker=admin.getByRole('dialog',{name:'Дата: выбрать дату',exact:true});
+      for(let i=0;i<Math.abs(delta);i++)await picker.getByRole('button',{name:delta<0?'Предыдущий месяц':'Следующий месяц',exact:true}).click();
+      await picker.locator('[data-schedule-day="2026-12-22"]').click();await dateTime.getByLabel('Время',{exact:true}).fill('1330');
+    }
     await admin.getByRole('button',{name:'Назначить выбранным'}).click();
     await admin.waitFor({state:'hidden'});
   }
