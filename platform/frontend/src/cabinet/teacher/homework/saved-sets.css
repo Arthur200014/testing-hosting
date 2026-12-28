@@ -3,7 +3,7 @@
 .tse-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;padding:0;clip-path:inset(50%);white-space:nowrap}
 .tas-dz-editor-wrapper{height:100%;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);overflow:hidden}
 .tas-cab-content:has(.tas-saved-set-workspace){height:100%;min-height:0;display:grid;grid-template-rows:minmax(0,1fr)}
-.tas-saved-set-workspace{display:flex;flex-direction:column;min-width:0;min-height:0;gap:12px;color:var(--tas-ink);font:inherit;overflow:hidden}
+.tas-saved-set-workspace{container:tas-set / inline-size;display:flex;flex-direction:column;min-width:0;min-height:0;gap:12px;color:var(--tas-ink);font:inherit;overflow:hidden}
 .tas-saved-set-workspace :is(h1,h2,h3,p){margin:0;overflow-wrap:anywhere}
 .tas-saved-set-workspace h1{font-size:clamp(1.4rem,2.2vw,2rem);line-height:1.2;font-family:var(--tas-font-heading);font-weight:700;letter-spacing:-.025em}
 .tas-saved-set-workspace h2{font-size:1.35rem;line-height:1.3;font-family:var(--tas-font-heading);font-weight:700;letter-spacing:-.015em}
@@ -178,20 +178,6 @@
 .tse-catalog-empty{padding:30px 18px;text-align:center;display:grid;justify-items:center;gap:12px}
 .tse-catalog-empty h2{font-size:1.15rem}
 .tse-catalog-empty p{color:var(--tas-muted);max-width:44ch}
-/* Editor-only rail compactness: actual nav names remain accessible, every control
-   retains 44px target and returns to normal when leaving the editor. */
-@media(min-width:901px){
- .tas-cab-frame:has(.tas-saved-set-workspace){grid-template-columns:68px minmax(0,1fr);column-gap:22px}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-brand-row{padding:10px 5px;justify-content:center}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-brand>span:nth-child(2),.tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-nav-group>span,.tas-cab-frame:has(.tas-saved-set-workspace) [data-cabinet-nav]>span,.tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-profile>span:nth-child(2){position:absolute;width:1px;height:1px;padding:0;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-nav{margin-inline:5px;padding-inline:0}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-nav [data-cabinet-nav]{display:grid;place-items:center;grid-template-columns:44px;justify-content:center;padding:0;min-height:44px;position:relative}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-nav [data-cabinet-nav] small{position:absolute;inset-inline-end:1px;inset-block-start:1px;padding:1px 3px;font-size:.65rem;line-height:1}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-sidebar-foot{margin-inline:5px}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-sidebar-foot .tas-appearance-control{font-size:0;justify-content:center;display:flex;align-items:center;min-width:44px;padding-inline:0}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-profile{display:flex;justify-content:center;flex-wrap:wrap}
- .tas-cab-frame:has(.tas-saved-set-workspace) .tas-cab-profile .tas-cab-avatar{display:none}
-}
 @media(max-width:900px){
  .tse-layout{grid-template-columns:minmax(0,1fr);gap:0}
  .tas-saved-set-workspace[data-phone-pane=bank] .tse-basket,.tas-saved-set-workspace[data-phone-pane=basket] .tse-work{display:none}
@@ -305,3 +291,13 @@
  [data-tas-appearance]:is([data-theme-id="copper"],[data-theme-id="pearl"],[data-theme-id="rose"],[data-theme-id="lavender"],[data-theme-id="frost"],[data-theme-id="sage"],[data-theme-id="sand"]) .tas-cab-main:has(.tas-saved-set-workspace,.tse-catalog){padding:4px 5px}
 }
 .tse-catalog .tse-catalog-actions>button{white-space:nowrap;overflow-wrap:normal;flex:none}
+
+/* A person may expand the global rail while editing at a narrow desktop
+   size. Switch to the existing one-pane basket pattern by available width. */
+@container tas-set (max-width:780px){
+ .tse-layout{grid-template-columns:minmax(0,1fr);gap:0}
+ [data-tas-appearance][data-theme-id] .tas-saved-set-workspace[data-phone-pane=bank] .tse-basket,[data-tas-appearance][data-theme-id] .tas-saved-set-workspace[data-phone-pane=basket] .tse-work{display:none}
+ .tas-saved-set-workspace .tse-mobile-basket{display:inline-flex;white-space:nowrap;background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent}
+ .tse-toolbar{flex-wrap:wrap;gap:5px}
+ .tse-modes,.tse-exams{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+}

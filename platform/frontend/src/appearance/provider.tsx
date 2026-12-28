@@ -1,6 +1,7 @@
 import {installActionTooltips} from '../cabinet/action-tooltip';
 import {TasSelect} from '../cabinet/shared/TasSelect';
 import {FormHeading} from '../cabinet/shared/FormPresentation';
+import {Icon} from '../cabinet/shared/Icon';
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, useId, useState, type ReactNode} from 'react';
 import {DEFAULT_APPEARANCE, getPair, PAIRS, THEMES, type Finish, type FontPairId, type Motion, type ThemeId} from './preferences.js';
 import {createAppearanceStore, DEFAULT_SNAPSHOT, type AppearanceAdapter} from './store.js';
@@ -158,7 +159,7 @@ export function AppearanceControl({className=''}:{className?:string}) {
     setOpen(true);
   };
   return <>
-    <button className={`tas-appearance-control ${className}`} type="button" aria-label="Оформление" aria-haspopup="dialog" aria-controls={dialogId} aria-expanded={open} onClick={handleOpen} disabled={!accountBound}>Оформление</button>
+    <button className={`tas-appearance-control ${className}`} type="button" aria-label="Оформление" aria-haspopup="dialog" aria-controls={dialogId} aria-expanded={open} onClick={handleOpen} disabled={!accountBound} title="Оформление"><Icon name="appearance" kind="nav"/><span>Оформление</span></button>
     <dialog ref={dialog} id={dialogId} className="tas-appearance-dialog" aria-labelledby={titleId} aria-hidden={!open||undefined}
       onCancel={event=>{event.preventDefault();close();}} onClose={finishClose}>
       <div className="tas-appearance-header"><FormHeading icon="appearance" title="Оформление" id={titleId}/>
