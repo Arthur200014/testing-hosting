@@ -67,7 +67,7 @@ try{
     document.removeEventListener('transitionrun',probe,true);document.removeEventListener('animationstart',probe,true);
     const duration=Number(effect.effect.getComputedTiming().duration),old=effect.currentTime;
     effect.currentTime=0;const start=Number(getComputedStyle(el).opacity);
-    effect.currentTime=duration*.35;const mid=Number(getComputedStyle(el).opacity);
+    effect.currentTime=duration*.5;const mid=Number(getComputedStyle(el).opacity);
     effect.currentTime=old??0;
     effect.finished.then(()=>resolve({start,mid,end:Number(getComputedStyle(el).opacity),duration}),()=>resolve({start,mid,end:Number(getComputedStyle(el).opacity),duration,cancelled:true}));
    }
