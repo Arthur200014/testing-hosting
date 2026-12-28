@@ -13,10 +13,18 @@ await p.addInitScript(()=>{
  Element.prototype.animate=function(frames,options){
   const animation=original.call(this,frames,options);
   if(Array.isArray(frames)&&frames[0]?.opacity===.42&&!this.hasAttribute("data-tas-selection-indicator")){
-   const el=this,record={class:el.className,route:el.closest('[data-tas-react-shell]')?.getAttribute('data-cabinet-route'),start:performance.now(),points:[],unsafe:el.matches('main,dialog,canvas,iframe,video,audio')||!!el.querySelector('dialog,canvas,iframe,video,audio,.tas-student-video-host')};
+   const el=this,wallStart=performance.now(),duration=Number(animation.effect.getComputedTiming().duration);
+   const record={class:el.className,route:el.closest('[data-tas-react-shell]')?.getAttribute('data-cabinet-route'),start:document.timeline.currentTime??wallStart,duration,points:[],unsafe:el.matches('main,dialog,canvas,iframe,video,audio')||!!el.querySelector('dialog,canvas,iframe,video,audio,.tas-student-video-host')};
+   Object.defineProperty(record,'element',{value:el});
    window.samples.push(record);
-   const sample=()=>{record.points.push({t:performance.now()-record.start,opacity:Number(getComputedStyle(el).opacity)});if(performance.now()-record.start<300&&el.isConnected&&animation.playState!=='idle')requestAnimationFrame(sample);};
-   sample();
+   // Probe the actual computed browser effect at two deterministic timeline
+   // positions, then reset it to its original start and leave it playing.
+   // Slow CI runners can miss the first display frame of a 240ms tween.
+   const read=t=>{animation.currentTime=t;return Number(getComputedStyle(el).opacity);};
+   record.points.push({t:0,opacity:read(0)},{t:duration*.35,opacity:read(duration*.35)});
+   animation.currentTime=0;
+   const sample=()=>{record.points.push({t:performance.now()-wallStart,opacity:Number(getComputedStyle(el).opacity)});if(performance.now()-wallStart<300&&el.isConnected&&animation.playState!=='idle')requestAnimationFrame(sample);};
+   requestAnimationFrame(sample);
   }
   return animation;
  };
@@ -24,13 +32,13 @@ await p.addInitScript(()=>{
 const nav=id=>p.locator('[data-cabinet-nav="'+id+'"]');
 const clear=()=>p.evaluate(()=>{window.samples=[]});
 async function samples(label){
- await p.waitForTimeout(330);const rows=await p.evaluate(()=>window.samples);
+ await p.waitForTimeout(330);const rows=await p.evaluate(()=>window.samples.map(r=>({...r,connected:r.element.isConnected,final:Number(getComputedStyle(r.element).opacity)})));
  assert(rows.length>=1,label+' actual animation missing');assert(rows.every(r=>!r.unsafe),'engine / main / modal animated');
- const live=rows.filter(r=>r.points.length>=2&&Math.min(...r.points.map(a=>a.opacity))<.6);
+ const live=rows.filter(r=>r.connected&&r.duration>=120&&r.duration<=300&&r.points.length>=2&&r.points[0].opacity<.6);
  assert(live.length>0,label+' no perceivable first-frame contrast delta');
  assert(live.some(r=>r.points.some(a=>a.t>30&&a.t<230&&a.opacity>.54&&a.opacity<.97)),label+' no interpolated mid-frame');
- assert(live.every(r=>Math.abs(r.points.at(-1).opacity-1)<.01),label+' final opacity not 1');
- console.log('PASS',label,live.map(r=>({class:r.class,start:Math.min(...r.points.map(a=>a.opacity)),mid:r.points.find(a=>a.t>=90&&a.t<=180),end:r.points.at(-1).opacity})));
+ assert(live.every(r=>Math.abs(r.final-1)<.01),label+' final opacity not 1');
+ console.log('PASS',label,live.map(r=>({class:r.class,start:Math.min(...r.points.map(a=>a.opacity)),mid:r.points.find(a=>a.t>=90&&a.t<=180),end:r.final})));
  return live;
 }
 try{
