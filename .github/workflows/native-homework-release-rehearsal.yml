@@ -1,0 +1,234 @@
+name: Native homework isolated release rehearsal
+on:
+  push:
+    branches: ['tas/homework-release-rehearsal-20261228']
+    paths: ['.github/workflows/native-homework-release-rehearsal.yml']
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 10d338049ad5f2d1758b52127ff4946f6df037fb
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ea34a1e063a4b7531012fb1646278b04d0646824
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Exact source fingerprints and publish both API binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C baseline rev-parse HEAD)" = 10d338049ad5f2d1758b52127ff4946f6df037fb
+          test "$(git -C candidate rev-parse HEAD)" = ea34a1e063a4b7531012fb1646278b04d0646824
+          mkdir -p "$RUNNER_TEMP/release-rehearsal"
+          for src in baseline candidate; do
+            printf '%s source-id: ' "$src" | tee -a "$RUNNER_TEMP/release-rehearsal/evidence.txt"
+            bash "$src/platform/scripts/release-source-id.sh" | tee -a "$RUNNER_TEMP/release-rehearsal/evidence.txt"
+            dotnet publish "$src/platform/src/Platform.Api/Platform.Api.csproj" -c Release -o "$RUNNER_TEMP/$src-api" /p:UseAppHost=false
+            cp "$src/platform/scripts/runtime-entrypoint.sh" "$RUNNER_TEMP/$src-api/"
+            chmod 755 "$RUNNER_TEMP/$src-api/runtime-entrypoint.sh"
+          done
+      - name: Restorable backup, upgrade and previous API compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == Arthur200014/testing-hosting && "${GITHUB_REF_NAME:-}" == tas/homework-release-rehearsal-20261228 ]]
+          evidence="$RUNNER_TEMP/release-rehearsal/evidence.txt"
+          out="$RUNNER_TEMP/release-rehearsal"
+          scratch="$(mktemp -d)"
+          pg="tas-release-rehearsal-$GITHUB_RUN_ID"
+          pid=""
+          cleanup() {
+            if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+            if [[ -L /app && "$(readlink /app)" == "$RUNNER_TEMP/"*-api ]]; then sudo unlink /app; fi
+            docker rm -f "$pg" >/dev/null 2>&1 || true
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+          test ! -e /app && test ! -L /app
+          export PGPASSWORD="$(openssl rand -hex 24)"
+          docker run -d --name "$pg" -e POSTGRES_USER=platform_tests -e POSTGRES_PASSWORD="$PGPASSWORD" -e POSTGRES_DB=platform_tests -p 127.0.0.1:15439:5432 postgres:17 >/dev/null
+          for i in {1..60}; do if docker exec "$pg" pg_isready -U platform_tests -d platform_tests >/dev/null 2>&1; then break; fi; sleep 1; done
+          pgq() { docker exec -i "$pg" psql -X -At -v ON_ERROR_STOP=1 -U platform_tests -d platform_tests "$@"; }
+          [[ "$(pgq -c "select current_database() || '|' || current_setting('server_version_num')::int/10000")" == 'platform_tests|17' ]]
+          export ASPNETCORE_ENVIRONMENT=IntegrationTests ASPNETCORE_URLS=http://127.0.0.1:18091
+          export Database__ConnectionString="Host=127.0.0.1;Port=15439;Database=platform_tests;Username=platform_tests;Password=$PGPASSWORD"
+          export Jwt__Issuer=tas-release-rehearsal Jwt__Audience=tas-release-rehearsal Jwt__SigningKey="$(openssl rand -base64 48)" Jwt__LifetimeMinutes=15 StudentCodes__Pepper="$(openssl rand -base64 48)"
+          export Cors__AllowedOrigins__0="$ASPNETCORE_URLS" StudentSessions__RateLimitPermitLimit=5 StudentSessions__RateLimitWindowSeconds=60
+          export BoardPrototype__Enabled=false BoardPrototype__HostedPilot=false BoardSignalR__Enabled=false BoardSignalR__HostedContractTest=false
+          export TeacherBootstrap__Workspace=tas-homework-qa-north TeacherBootstrap__Email=homework-qa-north@example.invalid TeacherBootstrap__Password="$(openssl rand -hex 24)"
+          export QA_STATE="$scratch/api-state.json" QA_OUTPUT="$out"
+          record() { echo "$*" | tee -a "$evidence"; }
+          select_api() { if [[ -L /app ]]; then sudo unlink /app; fi; sudo ln -s "$RUNNER_TEMP/$1-api" /app; export ASPNETCORE_CONTENTROOT=/app; }
+          stop_api() { kill "$pid"; wait "$pid" || true; pid=""; }
+          start_api() {
+            local mode="$1" phase="$2"
+            TAS_DB_STARTUP_MODE="$mode" /app/runtime-entrypoint.sh >"$scratch/$phase.log" 2>&1 &
+            pid=$!
+            for i in {1..60}; do
+              kill -0 "$pid" 2>/dev/null || { echo "$phase API exited"; return 1; }
+              if curl -fsS --max-time 2 "$ASPNETCORE_URLS/health/ready" >/dev/null && curl -fsS --max-time 2 "$ASPNETCORE_URLS/health/migrations" >/dev/null; then
+                record "$phase /health/ready=200 /health/migrations=200"; return 0
+              fi
+              sleep 1
+            done
+            echo "$phase readiness timed out"; return 1
+          }
+          cat > candidate/platform/test-fixtures/native-homework-upgrade-rehearsal.mjs <<'JS'
+          import assert from 'node:assert/strict';
+          import {randomUUID} from 'node:crypto';
+          import {readFile,writeFile} from 'node:fs/promises';
+          import {registerPupil} from './student-password.mjs';
+          assert.equal(process.env.ASPNETCORE_URLS,'http://127.0.0.1:18091');
+          const stage=process.argv[2];
+          async function call(path,token,body,expected=200,method=body?'POST':'GET'){
+            const r=await fetch(process.env.ASPNETCORE_URLS+'/api/v1/'+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'manual'});
+            assert.ok((Array.isArray(expected)?expected:[expected]).includes(r.status),method+' '+path+' returned '+r.status);
+            const raw=await r.text();return raw?JSON.parse(raw):null;
+          }
+          const tPath='teacher/homework/native/assignments',sPath='homework/native/assignments',taskPath='teacher/homework/native/tasks';
+          const login=async()=> (await call('teacher-sessions',null,{workspace:process.env.TeacherBootstrap__Workspace,email:process.env.TeacherBootstrap__Email,password:process.env.TeacherBootstrap__Password})).accessToken;
+          const pupilLogin=async c=>(await call('student-sessions/login',null,{...c,persistent:true})).accessToken;
+          async function task(t,program,title,extra={}){
+            return call(taskPath,t,{requestId:randomUUID(),programId:program,title,prompt:'Synthetic rehearsal 2+2',...extra},201);
+          }
+          async function assign(t,task,pupil,clazz){
+            const ids=await call('teacher/homework/native/context-assignments',t,{requestId:randomUUID(),taskId:task,membershipIds:[pupil],individualClassId:clazz,deadlineHours:24},201);
+            assert.equal(ids.length,1);return ids[0];
+          }
+          function stable(x){return {id:x.id,taskId:x.taskId,title:x.title,prompt:x.prompt,answer:x.answer,submittedAt:x.submittedAt,gradedAt:x.gradedAt,scorePercent:x.scorePercent,teacherFeedback:x.teacherFeedback,deadlineAt:x.deadlineAt,membershipId:x.membershipId,individualClassId:x.individualClassId};}
+          async function readRows(t,s,ids){
+            const a=await call(tPath,t),b=await call(sPath,s);
+            return ids.map(id=>{const x=a.find(x=>x.id===id),y=b.find(x=>x.id===id);assert.ok(x&&y);return {teacher:stable(x),student:stable(y)};});
+          }
+          if(stage==='seed'){
+            const t=await login(),[program]=await call('teacher/programs',t);assert.ok(program);
+            const pupil=await call('teacher/students',t,{requestId:randomUUID(),programId:program.id,studentName:'Synthetic migration pupil'},201);
+            const clazz=await call('teacher/classes',t,{requestId:randomUUID(),studentMembershipId:pupil.membershipId,title:'Synthetic migration class',durationMinutes:60},201);
+            const registered=await registerPupil(call,t,clazz.id),s=registered.session.accessToken;
+            const template=await task(t,program.id,'Synthetic legacy graded');
+            const id=await assign(t,template.id,pupil.membershipId,clazz.id);
+            await call('homework/native/submissions',s,{submissionId:randomUUID(),assignmentId:id,answer:'4'},201);
+            await call('teacher/homework/native/grades',t,{requestId:randomUUID(),assignmentId:id,scorePercent:87,feedback:'Synthetic retained feedback'},[200,201]);
+            const pending=await task(t,program.id,'Synthetic legacy pending');
+            const other=await assign(t,pending.id,pupil.membershipId,clazz.id);
+            const expected=await readRows(t,s,[id,other]);
+            assert.equal(expected[0].teacher.scorePercent,87);assert.equal(expected[0].student.answer,'4');assert.equal(expected[0].teacher.teacherFeedback,'Synthetic retained feedback');
+            await writeFile(process.env.QA_STATE,JSON.stringify({program:program.id,pupil:pupil.membershipId,clazz:clazz.id,credentials:registered.credentials,ids:[id,other],expected}),{mode:0o600});
+            console.log('PASS baseline real API seeded graded and pending legacy assignments');
+          }else{
+            const state=JSON.parse(await readFile(process.env.QA_STATE,'utf8')),t=await login(),s=await pupilLogin(state.credentials);
+            assert.deepEqual(await readRows(t,s,state.ids),state.expected);
+            console.log('PASS '+stage+' legacy assignments deliberately compared across both teacher and student APIs');
+            if(stage==='new'){
+              const list=await call('teacher/practice/tasks?'+new URLSearchParams({exam:'ОГЭ',subject:'Математика',limit:'100'}),t);
+              const row=list.items.find(x=>x.sourceId==='fixture-1-6');assert.ok(row);
+              const templ=await task(t,state.program,'Synthetic structured assignment',{items:[{taskId:row.id,revision:row.revision}],policy:{timerMinutes:null,allowLate:false,allowResubmission:true,reveal:'afterSubmission'}});
+              const id=await assign(t,templ.id,state.pupil,state.clazz);
+              const work=await call(sPath+'/'+id+'/work',s);
+              assert.equal(work.items.length,1);
+              await writeFile(process.env.QA_STATE,JSON.stringify({...state,structuredId:id}),{mode:0o600});
+              console.log('PASS upgraded API created actual pinned structured task and student read new work');
+            }
+            if(stage==='rollback-observe'){
+              const items=await call(sPath,s);
+              // Old model has no native structured discriminator or state. Rollback must not expose new records to legacy write paths.
+              const exposes=items.some(x=>x.id===state.structuredId);
+              console.log('ROLLBACK_STRUCTURED_VISIBLE='+exposes+'; old API is only a compatibility observation, not an approved post-activation rollback');
+              await writeFile(process.env.QA_OUTPUT+'/rollback-observation.txt','Previous API sees new structured assignment in legacy list: '+exposes+'\nNever run destructive Down; freeze structured writes before release recovery.\n');
+            }
+          }
+          JS
+          test_node() { node candidate/platform/test-fixtures/native-homework-upgrade-rehearsal.mjs "$1" | tee -a "$evidence"; }
+          select_api baseline
+          /app/runtime-entrypoint.sh --migrate >"$scratch/migrate-baseline.log" 2>&1
+          for side in north south; do
+            TeacherBootstrap__Workspace=tas-homework-qa-$side TeacherBootstrap__Email=homework-qa-$side@example.invalid /app/runtime-entrypoint.sh --bootstrap-teacher >"$scratch/bootstrap-$side.log" 2>&1
+          done
+          pgq <<'SQL'
+          INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt") SELECT gen_random_uuid(),"Id",'QA-MATH','QA mathematics',true,now() FROM platform."Workspaces";
+          SQL
+          start_api legacy baseline
+          test_node seed
+          stop_api
+          migration=20261228000000_StructuredNativeHomework
+          export migration
+          # History may reside in public rather than platform; resolve its actual schema independently.
+          history_schema="$(pgq -c "select table_schema from information_schema.tables where table_name='__EFMigrationsHistory'")"
+          [[ "$history_schema" == platform || "$history_schema" == public ]]
+          history_count() { pgq -c "select count(*) from $history_schema.\"__EFMigrationsHistory\" where \"MigrationId\"='$migration'"; }
+          [[ "$(history_count)" == 0 ]]
+          # Real backup/restore on an isolated database, no application writes between backup and copy.
+          docker exec "$pg" pg_dump -Fc -U platform_tests -d platform_tests >"$scratch/baseline.dump"
+          docker exec "$pg" createdb -U platform_tests platform_restore
+          docker exec -i "$pg" pg_restore --exit-on-error -U platform_tests -d platform_restore <"$scratch/baseline.dump"
+          for tbl in NativeHomeworkTasks NativeHomeworkAssignments; do
+            original="$(pgq -c "select md5(coalesce(string_agg(to_jsonb(t)::text,'' order by t.\"Id\"),'')) from platform.\"$tbl\" t")"
+            restored="$(docker exec "$pg" psql -X -At -v ON_ERROR_STOP=1 -U platform_tests -d platform_restore -c "select md5(coalesce(string_agg(to_jsonb(t)::text,'' order by t.\"Id\"),'')) from platform.\"$tbl\" t")"
+            [[ "$original" == "$restored" ]]
+          done
+          record 'PASS pg_dump/pg_restore and exact legacy task/assignment row hashes; isolated copy verified'
+          # Migrate the restored database, not the original. Swap the names with no active sessions.
+          docker exec "$pg" psql -X -v ON_ERROR_STOP=1 -U platform_tests -d postgres -c 'ALTER DATABASE platform_tests RENAME TO platform_original;'
+          docker exec "$pg" psql -X -v ON_ERROR_STOP=1 -U platform_tests -d postgres -c 'ALTER DATABASE platform_restore RENAME TO platform_tests;'
+          select_api candidate
+          # Missing migration: actual migration-first entrypoint must block, not silently migrate.
+          set +e
+          TAS_DB_STARTUP_MODE=migration-first timeout 30 /app/runtime-entrypoint.sh >"$scratch/blocked.log" 2>&1
+          rc=$?
+          set -e
+          [[ "$rc" == 1 && "$(history_count)" == 0 ]]
+          grep -q 'Migration-first startup blocked' "$scratch/blocked.log"
+          record 'PASS migration-first refuses old schema without touching migration history'
+          start_api legacy candidate-auto-migrate
+          [[ "$(history_count)" == 1 ]]
+          test_node candidate-auto
+          stop_api
+          # Compare projection excluding strictly additive columns, proving SQL data preservation.
+          for tbl in NativeHomeworkTasks NativeHomeworkAssignments; do
+            old="$(docker exec "$pg" psql -X -At -v ON_ERROR_STOP=1 -U platform_tests -d platform_original -c "select md5(coalesce(string_agg(to_jsonb(t)::text,'' order by t.\"Id\"),'')) from platform.\"$tbl\" t")"
+            new="$(pgq -c "select md5(coalesce(string_agg((to_jsonb(t)-'StructuredSpec'-'StructuredState'-'StructuredVariant')::text,'' order by t.\"Id\"),'')) from platform.\"$tbl\" t")"
+            [[ "$old" == "$new" ]]
+          done
+          [[ "$(pgq -c "select count(*) from information_schema.tables where table_schema='platform' and table_name in ('NativeHomeworkTaskPracticePins','NativeHomeworkAssignmentPracticePins')")" == 2 ]]
+          record 'PASS additive migration retained exact old-column row hashes and created both pin tables'
+          start_api migration-first candidate-migrated
+          test_node candidate-manual
+          stop_api
+          # Rehearse prior API binary on already-upgraded schema; never run Down.
+          select_api baseline
+          start_api migration-first prior-binary-pre-activation
+          test_node prior-binary-pre-activation
+          stop_api
+          [[ "$(history_count)" == 1 ]]
+          # Populate a structured work only after previous-binary rehearsal.
+          pgq <candidate/platform/test-fixtures/native-homework-qa-bank.sql >/dev/null
+          select_api candidate
+          start_api migration-first candidate-structured
+          test_node new
+          stop_api
+          select_api baseline
+          start_api migration-first prior-binary-post-activation
+          test_node rollback-observe
+          stop_api
+          [[ "$(history_count)" == 1 ]]
+          record 'PASS previous binary health and old-data reads on upgraded schema; migration history remains intact; destructive Down NOT executed'
+          record 'ISOLATED_RELEASE_REHEARSAL_PASS'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-release-rehearsal-evidence
+          path: ${{ runner.temp }}/release-rehearsal/
+          if-no-files-found: warn
