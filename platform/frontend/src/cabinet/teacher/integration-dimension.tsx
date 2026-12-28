@@ -140,7 +140,8 @@ function makeNavigation(s:TeacherSnapshot,c:DimensionController,options:Dimensio
   calendarSeed:()=>calendarDefaultPlanSeed(c.getSnapshot().today),
   homework:ready('homework')?intent=>go(()=>homework(intent)):undefined,
   hasHomeworkAssignment:match,
-  invoices:ready('invoices')?({membershipId})=>go(()=>membershipId?c.studentAction({kind:'invoices',membershipId}):c.navigate('invoices')):undefined,
+  invoices:ready('invoices')?({membershipId,classId,classKind})=>go(()=>classId&&classKind?c.navigateWithContext('invoices',{origin:'class',classId,classKind,...membershipId?{membershipId}:{}}):membershipId?c.studentAction({kind:'invoices',membershipId}):c.navigate('invoices')):undefined,
+  contextRoute:(route,target)=>go(()=>c.navigateWithContext(route,{origin:'class',classId:target.classId,classKind:target.classKind})),
   openClassBoard:ready('boards')&&options.openClassBoard?(id,kind,label)=>go(()=>options.openClassBoard!(id,kind,label)):undefined,
   downloadProtected:c.download,
   pupilReport:ready('report')?id=>go(()=>c.studentAction({kind:'report',membershipId:id})):undefined,
@@ -217,7 +218,7 @@ export function dimensionFeatures(options:DimensionOptions=noOptions):{overview:
     if(!s.scope)return null;
     const restricted=s.scope.restricted;
     return <TeacherResultsRoute scopeKey={scopeKey(s)} data={getClasses(s)} status={s.status} readClient={c.typedReads()}
-      policy={{workspaceJournal:!restricted,practice:!restricted}}
+      {...{context:s.context??null,initialMembershipId:s.context?.membershipId,initialClassKey:s.context?.classId&&s.context.classKind?(s.context.classKind==='individual'?'i:':'g:')+s.context.classId:undefined,contextLabel:s.context?.label}} policy={{workspaceJournal:!restricted,practice:!restricted}}
       navigation={makeNavigation(s,c,options).results} onRetryRoster={()=>void c.refresh(true)}/>;
   },
  };

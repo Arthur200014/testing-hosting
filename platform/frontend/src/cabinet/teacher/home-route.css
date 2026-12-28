@@ -100,3 +100,4 @@
 [data-home-signal=review]{--home-signal:var(--tas-review)}[data-home-signal=ok]{--home-signal:var(--tas-ok)}[data-home-signal=late]{--home-signal:var(--tas-late)}[data-home-signal=wait]{--home-signal:var(--tas-wait)}[data-home-signal=library]{--home-signal:var(--tas-library-accent)}.tas-home-route [data-home-signal]{color:var(--home-signal,var(--tas-accent))}.th-count[data-home-signal=review]{background:var(--tas-review-bg)}
 
 .th-main-grid[data-finance-read=false]>.tas-home-agenda{grid-column:1/-1}.th-payments .th-work-label{flex:1;min-width:0}.th-table-open{display:flex;gap:6px;align-items:center}
+.th-row-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}.th-row-actions button{min-height:44px}

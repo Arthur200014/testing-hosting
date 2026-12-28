@@ -17,6 +17,7 @@ import type {TeacherCabinetController} from '../mount-controller';
 import {createStudioApi,studioError,type StudioApi,type StudioDraft,type StudioLessonRow,type StudioVersion} from './studio-api';
 import {blockLabels,StudioBlockFields} from './StudioBlocks';
 import {StudioAssign} from './StudioAssign';
+import type {StudioContext} from './studio-context';
 import {StudioHistory} from './StudioHistory';
 import {StudioSharedTeacherLauncher} from './StudioSharedTeacherLauncher';
 import {TeacherStudioLiveRoute} from './TeacherStudioLiveRoute';
@@ -85,7 +86,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  </>;
 }
 
-function OpenStudioDraft({api,lessonId,onBack,host}:{api:StudioApi;lessonId:string;onBack:()=>void;host:TeacherCabinetController}){
+function OpenStudioDraft({api,lessonId,onBack,host,context}:{api:StudioApi;lessonId:string;onBack:()=>void;host:TeacherCabinetController;context?:StudioContext|null}){
  const [state,setState]=useState<ReadState<StudioDraft>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -97,7 +98,7 @@ function OpenStudioDraft({api,lessonId,onBack,host}:{api:StudioApi;lessonId:stri
   });
   return ()=>controller.abort();
  },[api,lessonId,attempt]);
- if(state.status==='ready')return <StudioEditor api={api} initial={state.value} host={host} onBack={onBack}/>;
+ if(state.status==='ready')return <StudioEditor api={api} initial={state.value} host={host} onBack={onBack} context={context}/>;
  return <>
   <BackButton label="К списку уроков" onBack={onBack}/>
   {state.status==='loading'?<LoadingState>Открываем черновик…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
@@ -148,7 +149,7 @@ function issueText(code:string){
  };
  return map[code]??'Проверьте текст, числа и обязательные поля.';
 }
-function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;host:TeacherCabinetController;onBack:()=>void}){
+function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:StudioApi;host:TeacherCabinetController;onBack:()=>void;context?:StudioContext|null}){
  const [doc,setDoc]=useState(initial.document),[saved,setSaved]=useState(initial),[pageId,setPageId]=useState(initial.document.pages[0]!.id);
  const [busy,setBusy]=useState<'save'|'publish'|'reload'|null>(null),[conflict,setConflict]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[issues,setIssues]=useState<readonly {code:string;path:string}[]>([]);
  const [modal,setModal]=useState<Modal|null>(null),[assignBusy,setAssignBusy]=useState(false),[sharedBusy,setSharedBusy]=useState(false),[newType,setNewType]=useState<StudioBlockType>('theory'),[versionGroup,setVersionGroup]=useState(0);
@@ -267,10 +268,10 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
    <StudioHistory host={host} studioLessonId={saved.id}/>
   </StudioDialog>}
   {modal==='assign'&&latest>0&&<StudioDialog title="Назначить урок ученику" busy={assignBusy} onClose={()=>setModal(null)}>
-   <StudioAssign host={host} studioLessonId={saved.id} latestVersion={latest} onBusy={setAssignBusy} onAssigned={version=>{setAssignBusy(false);setModal(null);setNotice('Урок назначен. Версия '+version+'.');setError('');}}/>
+   <StudioAssign host={host} context={context} studioLessonId={saved.id} latestVersion={latest} onBusy={setAssignBusy} onAssigned={version=>{setAssignBusy(false);setModal(null);setNotice('Урок назначен. Версия '+version+'.');setError('');}}/>
   </StudioDialog>}
   {modal==='shared'&&latest>0&&<StudioDialog title="Совместный урок Studio" busy={sharedBusy} onClose={()=>setModal(null)}>
-   <StudioSharedTeacherLauncher host={host} studioLessonId={saved.id} latestVersion={latest} onBusy={setSharedBusy}/>
+   <StudioSharedTeacherLauncher host={host} context={context} studioLessonId={saved.id} latestVersion={latest} onBusy={setSharedBusy}/>
   </StudioDialog>}
   {modal&&typeof modal==='object'&&'removePage' in modal&&<StudioDialog title="Удалить страницу?" onClose={()=>setModal(null)}>
    <p>Страница и её блоки будут убраны из черновика. Опубликованные версии не изменятся.</p>
@@ -285,7 +286,7 @@ function StudioEditor({initial,api,host,onBack}:{initial:Draft;api:StudioApi;hos
  </div>;
 }
 
-export function TeacherStudioRoute({host}:{host:TeacherCabinetController}){
+export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController;context?:StudioContext|null}){
  const api=useMemo(()=>createStudioApi(host.authorizedRequest),[host]);
  const [catalogueQuery,setCatalogueQuery]=useState(''),[cataloguePage,setCataloguePage]=useState(0);
  const [selected,setSelected]=useState<Selected|null>(null),[generation,setGeneration]=useState(false),[generationBusy,setGenerationBusy]=useState(false),[room,setRoom]=useState(()=>studioSessionId(location.hash));
@@ -307,8 +308,8 @@ export function TeacherStudioRoute({host}:{host:TeacherCabinetController}){
  }
  return <div data-tas-studio data-tas-nested-page={room?'studio-live:'+room:selected?'studio:'+(selected.kind==='new'?selected.draft.id:selected.id):undefined} className="tas-studio">
   {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)} query={catalogueQuery} page={cataloguePage} onQuery={value=>{setCatalogueQuery(value);setCataloguePage(0);}} onPage={setCataloguePage}/>:selected.kind==='new'?
-   <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back}/>:
-   <OpenStudioDraft key={selected.id} api={api} lessonId={selected.id} host={host} onBack={back}/>}
+   <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back} context={context}/>:
+   <OpenStudioDraft key={selected.id} api={api} lessonId={selected.id} host={host} onBack={back} context={context}/>}
   {generation&&!room&&!selected&&<StudioDialog title="Создание по шаблону" busy={generationBusy} onClose={()=>setGeneration(false)}><StudioGenerationDialog host={host} onBusy={setGenerationBusy} onOpen={id=>{setGeneration(false);setSelected({kind:'saved',id});}}/></StudioDialog>}
  </div>;
 }

@@ -5,7 +5,7 @@ import type {StudioMediaType} from '../shared/studio/document';
 import type {SaveStudioAttempt} from './studio/student-studio-api';
 // Student role boundary. The cabinet controller owns bearer/session renewal;
 // routes never read or persist a token, infer access, or create a second session.
-export type StudentAccount=Readonly<{id:string;workspaceId:string;displayName:string}>;
+export type StudentAccount=Readonly<{id:string;workspaceId:string;displayName:string;programCode?:string}>;
 export type StudentSnapshot=Readonly<{
  phase:'restoring'|'sign-in'|'ready'|'error'; account:StudentAccount|null;
  sessionVersion:number; error?:string;

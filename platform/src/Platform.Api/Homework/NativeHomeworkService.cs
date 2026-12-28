@@ -16,10 +16,29 @@ public sealed partial class NativeHomeworkService
     private readonly TimeProvider clock;
     public NativeHomeworkService(PlatformDbContext db, TimeProvider clock) { this.db=db; this.clock=clock; }
     public Task<List<NativeTaskView>> TasksAsync(Guid workspace, CancellationToken ct,ClaimsPrincipal? structuredPrincipal=null) =>
-        StructuredHomeworkVisibility.TeacherTasks(db,db.NativeHomeworkTasks.AsNoTracking().Where(x => x.WorkspaceId == workspace),structuredPrincipal)
-            .OrderByDescending(x => x.CreatedAt)
-            .Select(x => new NativeTaskView(x.Id, x.ProgramId, x.Title, x.Prompt, x.CreatedAt, x.StructuredSpec))
-            .ToListAsync(ct);
+        TaskViews(db,StructuredHomeworkVisibility.TeacherTasks(db,db.NativeHomeworkTasks.AsNoTracking().Where(x => x.WorkspaceId == workspace),structuredPrincipal),structuredPrincipal).ToListAsync(ct);
+
+    // Keep every visible historical task in the API to resolve existing lesson
+    // and topic links. Editors filter IsCurrent for their default catalog view.
+    // Do not leak IDs of versions outside the reader's educational scope.
+    internal static IQueryable<NativeTaskView> TaskViews(PlatformDbContext db,IQueryable<NativeHomeworkTask> rows,ClaimsPrincipal? principal,Guid? onlyId=null)
+    {
+        var ordered=(onlyId.HasValue?rows.Where(t=>t.Id==onlyId.Value):rows).OrderByDescending(x=>x.CreatedAt).ThenBy(x=>x.Id);
+        if(principal is null)
+            return ordered.Select(t=>new NativeTaskView(t.Id,t.ProgramId,t.Title,t.Prompt,t.CreatedAt,t.StructuredSpec,
+                t.SupersedesTaskId,!rows.Any(n=>n.WorkspaceId==t.WorkspaceId&&n.SupersedesTaskId==t.Id),false));
+        var owner=principal.FindFirstValue("workspace_role")=="owner";
+        var owned=TeacherNativeTaskOwnership.Active(principal,db);
+        return ordered.Select(t=>new NativeTaskView(t.Id,t.ProgramId,t.Title,t.Prompt,t.CreatedAt,t.StructuredSpec,
+            rows.Any(previous=>previous.WorkspaceId==t.WorkspaceId&&previous.Id==t.SupersedesTaskId)?t.SupersedesTaskId:null,
+            !rows.Any(n=>n.WorkspaceId==t.WorkspaceId&&n.SupersedesTaskId==t.Id),
+            t.StructuredSpec!=null&&(owner||owned.Any(o=>o.WorkspaceId==t.WorkspaceId&&o.TaskId==t.Id&&o.ProgramId==t.ProgramId))&&
+            !db.NativeHomeworkTasks.Any(n=>n.WorkspaceId==t.WorkspaceId&&n.SupersedesTaskId==t.Id)));
+    }
+
+    private Task<NativeTaskView> ReadCreatedTask(Guid workspace,Guid id,ClaimsPrincipal? principal,CancellationToken ct)=>
+        TaskViews(db,StructuredHomeworkVisibility.TeacherTasks(db,db.NativeHomeworkTasks.AsNoTracking().Where(t=>t.WorkspaceId==workspace),principal),principal,id)
+            .SingleAsync(ct);
 
     public Task<(int Status, object? Value)> CreateAsync(Guid workspace, CreateNativeTaskRequest request, CancellationToken ct) =>
         CreateCoreAsync(workspace,request,null,false,ct);
@@ -41,6 +60,8 @@ public sealed partial class NativeHomeworkService
         if(request.Items is {Length:>0}&&prompt.Length==0)prompt="Работа с заданиями банка";
         var spec = request.Items is null && request.Policy is null ? null : request.Items is {Length:>=1 and <=50} && request.Policy is {} policy && StructuredHomeworkSpec.ValidPolicy(policy) ? new StructuredHomeworkSpec(request.Items,policy) : null;
         if((request.Items is not null||request.Policy is not null)&&spec is null)return (400,new {code="structured_spec_invalid"});
+        if(request.SupersedesTaskId.HasValue&&(request.SupersedesTaskId==Guid.Empty||spec is null||principal is null))
+            return (400,new {code="template_revision_invalid"});
         var specJson=spec is null?null:System.Text.Json.JsonSerializer.Serialize(spec,StructuredHomeworkSpec.Wire);
         if (request.RequestId == Guid.Empty || request.ProgramId == Guid.Empty || title.Length is < 1 or > 200 ||
             prompt.Length is < 1 or > 10000) return (400, "Fill in the program, title (1–200) and task text (1–10000).");
@@ -54,17 +75,33 @@ public sealed partial class NativeHomeworkService
             if(restrictedScope&&principal is not null&&!await TeacherNativeTaskOwnership.Active(principal,db)
                 .AnyAsync(o=>o.TaskId==existing.Id&&o.ProgramId==existing.ProgramId,ct))return (404,null);
             return existing.ProgramId == request.ProgramId && existing.Title == title && existing.Prompt == prompt && existing.StructuredSpec==specJson
-                ? (200, new NativeTaskView(existing.Id, existing.ProgramId, existing.Title, existing.Prompt, existing.CreatedAt, existing.StructuredSpec))
+                &&existing.SupersedesTaskId==request.SupersedesTaskId
+                ? (200, await ReadCreatedTask(workspace,existing.Id,principal,ct))
                 : (409, "Request ID already used for another task.");
         }
         if(restrictedScope&&principal is not null&&(spec is null||principal.FindFirstValue("workspace_role")!="owner")&&!await new TeacherEducationalScope(principal,db).Pupils()
             .AnyAsync(p=>p.ProgramId==request.ProgramId,ct))return (404,null);
         if (!await db.Programs.AnyAsync(x => x.WorkspaceId == workspace && x.Id == request.ProgramId && x.IsActive, ct))
             return (404, null);
+        if(request.SupersedesTaskId is Guid predecessor)
+        {
+            if(principal is null)return (400,new {code="template_revision_invalid"});
+            // Serialize revisions of one immutable predecessor. The unique
+            // predecessor index is a second, database-level fork guard.
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM platform.\"NativeHomeworkTasks\" WHERE \"WorkspaceId\"={workspace} AND \"Id\"={predecessor} AND \"ProgramId\"={request.ProgramId} FOR UPDATE",ct);
+            var prior=await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(t=>t.WorkspaceId==workspace&&t.Id==predecessor&&
+                t.ProgramId==request.ProgramId&&t.StructuredSpec!=null,ct);
+            if(prior is null||principal.FindFirstValue("workspace_role")!="owner"&&
+                !await TeacherNativeTaskOwnership.Active(principal,db).AnyAsync(o=>o.TaskId==predecessor&&o.ProgramId==request.ProgramId,ct))
+                return (404,null);
+            if(await db.NativeHomeworkTasks.AsNoTracking().AnyAsync(t=>t.WorkspaceId==workspace&&t.SupersedesTaskId==predecessor,ct))
+                return (409,new {code="template_superseded"});
+        }
         if(spec is not null&&!await ValidateStructuredSpec(workspace,spec,ct))return (400,new {code="structured_pins_invalid"});
         var task = new NativeHomeworkTask { Id = Guid.NewGuid(), WorkspaceId = workspace,
             ProgramId = request.ProgramId, RequestId = request.RequestId, Title = title, Prompt = prompt,
-            CreatedAt = clock.GetUtcNow(), StructuredSpec=specJson };
+            CreatedAt = clock.GetUtcNow(), StructuredSpec=specJson, SupersedesTaskId=request.SupersedesTaskId };
         db.NativeHomeworkTasks.Add(task);
         await db.SaveChangesAsync(ct);
         if(spec is not null)
@@ -79,8 +116,9 @@ public sealed partial class NativeHomeworkService
             }
         }
         if(principal is not null)await TeacherNativeTaskOwnership.AddAsync(principal,db,task,ct);
+        var view=await ReadCreatedTask(workspace,task.Id,principal,ct);
         if(tx is not null)await tx.CommitAsync(ct);
-        return (201, new NativeTaskView(task.Id, task.ProgramId, task.Title, task.Prompt, task.CreatedAt, task.StructuredSpec));
+        return (201,view);
     }
 
     public Task<(int Status, object? Value)> AssignAsync(Guid workspace, AssignNativeTaskRequest request, CancellationToken ct) =>

@@ -83,7 +83,8 @@ try
                 Reject(() => File.AppendAllText(Path.Combine(child,name), "/* corrupt */"), "Altered Homework asset admitted");
                 Reject(() => ChangeManifest(m=>m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==name)!["kind"]="script"), "Wrong Homework kind admitted");
                 Reject(() => {
-                    var bytes=new byte[cap+1];
+                    var effectiveCap = kind == "homework-css" && name.StartsWith("teacher-homework-", StringComparison.Ordinal) ? 75_000 : cap;
+                    var bytes=new byte[effectiveCap+1];
                     File.WriteAllBytes(Path.Combine(child,name),bytes);
                     ChangeManifest(m=>{
                         var row=m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==name)!;

@@ -1,7 +1,7 @@
 name: TAS Practice and Homework UX acceptance
 on:
   push:
-    branches: ['tas/practice-homework-ux-integrated-20261228']
+    branches: ['tas/practice-homework-ux-integrated-20261228', 'tas/compact-homework-constructor-20261228', 'tas/context-approved-integrated-20261228']
   workflow_dispatch:
 permissions:
   contents: read
@@ -144,3 +144,39 @@ jobs:
         run: |
           echo "Schema5 admission: $ADMISSION_OUTCOME; pinned detector preparation: $IMPECCABLE_OUTCOME; Practice fixture: $PRACTICE_OUTCOME"
           [[ "$ADMISSION_OUTCOME" == success && "$IMPECCABLE_OUTCOME" == success && "$PRACTICE_OUTCOME" == success ]]
+
+  approved-context-fixtures:
+    if: github.ref_name == 'tas/context-approved-integrated-20261228'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Materialize full verified cabinet assets for browser fixtures
+        run: |
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/context-prior-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          for file in "$RUNNER_TEMP/context-prior-dist"/*; do cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"; done
+      - name: Context scope, finance safety and exact program selection
+        working-directory: platform/frontend
+        run: node --test context-teacher-tools.test.mjs src/cabinet/teacher/teacher-context.test.mjs src/cabinet/teacher/finance/finance-data.test.mjs
+      - name: Teacher approved workflows and student direct-resume browser fixtures
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          TAS_SCREENSHOT_DIR: ${{ runner.temp }}/tas-context-approval
+          TAS_CONTEXT_TOOLS_SCREENSHOTS: ${{ runner.temp }}/tas-context-approval
+        working-directory: platform/frontend
+        run: |
+          mkdir -p "$TAS_SCREENSHOT_DIR"
+          node --test --test-concurrency=1 saved-sets-browser.mjs saved-sets-shell-browser.mjs student-context-browser.mjs student-practice-context-browser.mjs context-teacher-tools-browser.mjs lesson-context-retry-browser.mjs react-integration-browser.mjs src/cabinet/teacher/finance/finance-nested-browser.mjs src/cabinet/teacher/finance/finance-report-browser.mjs reminders-report-export-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: approved-context-fixtures-evidence
+          path: ${{ runner.temp }}/tas-context-approval/
+          if-no-files-found: warn

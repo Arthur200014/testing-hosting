@@ -133,6 +133,5 @@ internal static class TeacherOperationalReads
     }
 
     internal static Task<List<NativeTaskView>> Tasks(ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)=>
-        new TeacherEducationalScope(p,db).NativeTasks().OrderByDescending(t=>t.CreatedAt).ThenBy(t=>t.Id)
-            .Select(t=>new NativeTaskView(t.Id,t.ProgramId,t.Title,t.Prompt,t.CreatedAt,t.StructuredSpec)).ToListAsync(ct);
+        NativeHomeworkService.TaskViews(db,new TeacherEducationalScope(p,db).NativeTasks(),p).ToListAsync(ct);
 }

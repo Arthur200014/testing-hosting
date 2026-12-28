@@ -21,7 +21,7 @@ for(const role of ['teacher','student']){
    assert.match(file,new RegExp('^'+role+'-homework-[A-Za-z0-9_-]{8}\\.'+extension+'$'));
    const rows=manifest.files.filter(row=>row.fileName===file);
    assert.equal(rows.length,1);assert.equal(rows[0].kind,kind);
-   assert.ok(rows[0].bytes>0&&rows[0].bytes<=cap,role+' '+kind+' within cap');
+   assert.ok(rows[0].bytes>0&&rows[0].bytes<=(role==='teacher'&&kind==='homework-css'?75000:cap),role+' '+kind+' within cap');
   }
  }else{
   assert.equal(manifest.roles[role].homework,undefined);

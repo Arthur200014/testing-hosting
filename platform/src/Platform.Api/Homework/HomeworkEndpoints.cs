@@ -77,7 +77,7 @@ internal static class HomeworkEndpoints
             ClaimsPrincipal principal, NativeHomeworkService homework, PlatformDbContext db,
             Microsoft.AspNetCore.Authorization.IAuthorizationService authorization, CancellationToken ct) =>
         {
-            if(request.Items is not null||request.Policy is not null)
+            if(request.Items is not null||request.Policy is not null||request.SupersedesTaskId.HasValue)
                 return await TeacherOperationalMutations.Run(principal,db,authorization,
                     async()=>StructuredWrite(await homework.CreateOwnedAsync(principal,request,ct)),ct);
             if(!await db.IsRestrictedTeacherAsync(principal,ct))

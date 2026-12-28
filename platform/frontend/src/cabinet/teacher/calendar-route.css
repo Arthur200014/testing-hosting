@@ -110,3 +110,4 @@
 .tdg .tdc>button{min-height:44px;font-size:15px}
 .tdg .tdsw{min-height:50px;font-size:16px;border:0;padding:4px 0}
 .tdg footer button{min-height:44px;font-size:15px}
+.tas-day-dialog [hidden]{display:none!important}.tas-context-plan-summary{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:space-between;background:var(--tas-surface);padding:10px 12px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control)}.tas-context-plan-summary span{color:var(--tas-muted)}

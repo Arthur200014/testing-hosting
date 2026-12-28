@@ -6,7 +6,7 @@ import {classTabs,isId} from './contract.js';
 export type ClassPageIntent=Readonly<{
   classId:string;classKind:ClassKind;isArchived:boolean;tab:ClassDetailTab;
 }>;
-type CalendarIntent=Readonly<{day:string;minute:number;classId?:string;classKind?:ClassKind;memberIds?:readonly string[]}>;
+type CalendarIntent=Readonly<{day:string;minute:number;classId?:string;classKind?:ClassKind;memberIds?:readonly string[];repeatWeekly?:boolean}>;
 type HomeworkIntent=Readonly<{
   kind:'compose';key:string;recipientKind:ClassKind;recipientId:string;templateId?:string;
 }>|Readonly<{kind:'open';key:string;memberId:string;structured?:boolean;readonly?:boolean}>;
@@ -26,7 +26,8 @@ export type ClassHostNavigation=Readonly<{
   homework?:(intent:HomeworkIntent)=>void;
   // Global homework intentionally caps its feed; never hand it an old scoped ID it does not contain.
   hasHomeworkAssignment?:(id:string,membershipId:string)=>boolean;
-  invoices?:(scope:{membershipId?:string})=>void;
+  invoices?:(scope:{membershipId?:string;classId?:string;classKind?:ClassKind})=>void;
+  contextRoute?:(route:'practice'|'studio'|'library'|'results',target:ClassPageIntent)=>void;
   openClassBoard?:(id:string,kind:ClassKind,returnLabel:string)=>void;
   downloadProtected?:DetailNavigation['download'];
   renderScopedHomework?:DetailNavigation['renderScopedHomework'];
@@ -63,7 +64,7 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
    const seed=host.calendarSeed!();
    if(!validDay(seed.day)||!Number.isInteger(seed.minute)||seed.minute<0||seed.minute>=1440)return;
    if(value.classId&&(!isId(value.classId)||!validKind(value.classKind)))return;
-   host.calendar?.({...seed,...(value.classId?{classId:value.classId,classKind:value.classKind}:value.memberIds?.length===1&&isId(value.memberIds[0])?{memberIds:[value.memberIds[0]]}:{})});
+   host.calendar?.({...seed,...(value.repeatWeekly===undefined?{}:{repeatWeekly:value.repeatWeekly}),...(value.classId?{classId:value.classId,classKind:value.classKind}:value.memberIds?.length===1&&isId(value.memberIds[0])?{memberIds:[value.memberIds[0]]}:{})});
  }:undefined;
  const board:ClassNavigation['board']=host.openClassBoard?target=>{
    if(validTarget(target)&&!target.archived)host.openClassBoard?.(target.id,target.kind,'Назад к классу');
@@ -95,7 +96,8 @@ export function createClassPageNavigation(host:ClassHostNavigation):{
      download:host.downloadProtected,
      bindTopicLesson:host.lessonTopic,
      renderScopedHomework:host.renderScopedHomework,
-     invoices:host.invoices?membershipId=>{if(!membershipId||isId(membershipId))host.invoices?.(membershipId?{membershipId}:{});}:undefined,
+     invoices:host.invoices?(membershipId,target)=>{if((!membershipId||isId(membershipId))&&(!target||validTarget(target)))host.invoices?.({...membershipId?{membershipId}:{},...target?{classId:target.id,classKind:target.kind}:{}});}:undefined,
+     contextRoute:host.contextRoute?(route,target)=>{if(validTarget(target)&&!target.archived)host.contextRoute?.(route,intent(target));}:undefined,
    },
    results:{
      pupilResults:host.pupil?membershipId=>{if(isId(membershipId))host.pupil?.({kind:'card',membershipId,tab:'results'});}:undefined,

@@ -1,3 +1,4 @@
+import {openOneOff} from './saved-set-browser-helpers.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {makeIntegrationFixture} from './react-integration-fixture.mjs';
@@ -62,13 +63,13 @@ try{
  await p.keyboard.press('Escape');await p.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Оформление');
  await p.emulateMedia({reducedMotion:'no-preference'});await p.waitForFunction(()=>{const e=document.querySelector('[data-tas-appearance]');return (e?.getAttribute('data-ui-motion-effective')??e?.getAttribute('data-motion-effective'))==='on';});
  await p.locator('[data-cabinet-nav=homework]').click();
- await p.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+ await openOneOff(p);
  const form=p.getByRole('dialog',{name:'Назначить ДЗ',exact:true});await form.waitFor();
  assert.equal(await form.evaluate(e=>getComputedStyle(e).animationName),'tas-overlay-enter');
  assert.equal(await form.evaluate(e=>getComputedStyle(e).transform),'none');
  await p.keyboard.press('Escape');await form.waitFor({state:'detached'});
  const backdrops=await p.locator('.tas-dialog-backdrop-exit').evaluateAll(nodes=>nodes.map(e=>({inert:e.inert,hidden:e.getAttribute('aria-hidden'),pointer:getComputedStyle(e).pointerEvents})));assert(backdrops.every(x=>x.inert&&x.hidden==='true'&&x.pointer==='none'));await p.locator('.tas-dialog-backdrop-exit').waitFor({state:'detached'});
- assert.equal(await p.getByRole('button',{name:'Назначить ДЗ',exact:true}).evaluate(e=>document.activeElement===e),true);
+ assert.equal(await p.getByRole('button',{name:'Назначить разовое задание',exact:true}).evaluate(e=>document.activeElement===e),true);
  // Every transient cabinet family shares native entry (no geometric
  // transforms) and immediate close. Other nested forms use the same primitives.
  const families=[['overview','+ Создать класс','tas-class-sheet'],

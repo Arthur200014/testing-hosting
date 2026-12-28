@@ -153,6 +153,9 @@ export interface NativeTaskView {
   structured?: boolean;
   items?: Array<StructuredHomeworkPin> | null;
   policy?: StructuredHomeworkPolicy | null;
+  supersedesTaskId?: string | null;
+  isCurrent?: boolean;
+  canEdit?: boolean;
 }
 
 export interface NativeAssignmentView {
@@ -781,6 +784,7 @@ export interface CreateNativeTaskRequest {
   prompt: string;
   items?: Array<StructuredHomeworkPin> | null;
   policy?: StructuredHomeworkPolicy | null;
+  supersedesTaskId?: string | null;
 }
 
 export interface AssignNativeTaskRequest {
@@ -1070,20 +1074,20 @@ export class TasContractError extends Error {
   constructor() { super("Incompatible TAS API response"); this.name = "TasContractError"; }
 }
 type Schema = { description?: string; const?: string; enum?: readonly (string | number)[]; pattern?: string; minimum?: number; maximum?: number; minItems?: number; maxItems?: number; default?: boolean | number; type?: string; format?: string; $ref?: string; anyOf?: readonly Schema[]; items?: Schema; properties?: Readonly<Record<string, Schema>>; required?: readonly string[] };
+const schemaString: Schema = Object.freeze({"type":"string"});
+const schemaUuid: Schema = Object.freeze({"type":"string","format":"uuid"});
+const schemaNull: Schema = Object.freeze({"type":"null"});
+const schemaInt32: Schema = Object.freeze({"type":"integer","format":"int32"});
+const schemaDateTime: Schema = Object.freeze({"type":"string","format":"date-time"});
+const schemaBoolean: Schema = Object.freeze({"type":"boolean"});
+const schemaDate: Schema = Object.freeze({"type":"string","format":"date"});
 const schemas: Readonly<Record<string, Schema>> = {
   "ProgramLookup": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "code": {
-        "type": "string"
-      },
-      "displayName": {
-        "type": "string"
-      }
+      "id": schemaUuid,
+      "code": schemaString,
+      "displayName": schemaString
     },
     "required": [
       "id",
@@ -1094,125 +1098,70 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherStudentView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentName": {
-        "type": "string"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programCode": {
-        "type": "string"
-      },
-      "programName": {
-        "type": "string"
-      },
+      "membershipId": schemaUuid,
+      "studentId": schemaUuid,
+      "studentName": schemaString,
+      "programId": schemaUuid,
+      "programCode": schemaString,
+      "programName": schemaString,
       "importExternalId": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "grade": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "groupId": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "targetScore": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "targetGrade": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "initialScore": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "initialPrimaryScore": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "initialGrade": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "parentName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "notes": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -1238,77 +1187,40 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherClassView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "description": {
-        "type": "string"
-      },
-      "kind": {
-        "type": "string"
-      },
+      "id": schemaUuid,
+      "title": schemaString,
+      "description": schemaString,
+      "kind": schemaString,
       "studentMembershipId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "studentName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "programId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "programName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "isArchived": {
-        "type": "boolean"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "isArchived": schemaBoolean,
+      "createdAt": schemaDateTime,
       "durationMinutes": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "priceAmount": {
@@ -1316,74 +1228,41 @@ const schemas: Readonly<Record<string, Schema>> = {
           {
             "type": "number"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "priceCurrency": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "priceBasis": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "allowLessonChat": {
-        "type": "boolean"
-      },
-      "allowPrivateMessages": {
-        "type": "boolean"
-      },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "coverStyle": {
-        "type": "string"
-      },
+      "allowLessonChat": schemaBoolean,
+      "allowPrivateMessages": schemaBoolean,
+      "revision": schemaInt32,
+      "coverStyle": schemaString,
       "invitationStatus": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "invitationExpiresAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "invitationAcceptedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       }
     },
@@ -1414,49 +1293,20 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherGroupClassView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "description": {
-        "type": "string"
-      },
-      "kind": {
-        "type": "string"
-      },
-      "isArchived": {
-        "type": "boolean"
-      },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "coverStyle": {
-        "type": "string"
-      },
-      "capacity": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "autoApproveInvites": {
-        "type": "boolean"
-      },
+      "id": schemaUuid,
+      "title": schemaString,
+      "description": schemaString,
+      "kind": schemaString,
+      "isArchived": schemaBoolean,
+      "revision": schemaInt32,
+      "createdAt": schemaDateTime,
+      "coverStyle": schemaString,
+      "capacity": schemaInt32,
+      "autoApproveInvites": schemaBoolean,
       "durationMinutes": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "priceAmount": {
@@ -1464,56 +1314,33 @@ const schemas: Readonly<Record<string, Schema>> = {
           {
             "type": "number"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "priceCurrency": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "priceBasis": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "allowLessonChat": {
-        "type": "boolean"
-      },
-      "allowPrivateMessages": {
-        "type": "boolean"
-      },
+      "allowLessonChat": schemaBoolean,
+      "allowPrivateMessages": schemaBoolean,
       "invitationStatus": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "invitationExpiresAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "members": {
@@ -1548,19 +1375,10 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherGroupMemberView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentName": {
-        "type": "string"
-      },
-      "programName": {
-        "type": "string"
-      },
-      "isApproved": {
-        "type": "boolean"
-      }
+      "membershipId": schemaUuid,
+      "studentName": schemaString,
+      "programName": schemaString,
+      "isApproved": schemaBoolean
     },
     "required": [
       "membershipId",
@@ -1572,88 +1390,50 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "legacyLessonId": {
-        "type": "string"
-      },
-      "lessonAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "id": schemaUuid,
+      "legacyLessonId": schemaString,
+      "lessonAt": schemaDateTime,
       "participants": {
         "type": "array",
         "items": {
           "$ref": "#/components/schemas/TeacherLessonParticipantView"
         }
       },
-      "revision": {
-        "type": "string"
-      },
+      "revision": schemaString,
       "individualClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "groupClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "title": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "description": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "completedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "createdAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       }
     },
@@ -1674,63 +1454,33 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonParticipantView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "durationMinutes": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "membershipId": schemaUuid,
+      "studentId": schemaUuid,
+      "programId": schemaUuid,
+      "durationMinutes": schemaInt32,
       "taskNumbers": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "topicComment": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "attendanceStatus": {
-        "type": "string"
-      },
+      "attendanceStatus": schemaString,
       "reaction": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "feedback": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -1749,59 +1499,25 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherScheduleRuleView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "classId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "classKind": {
-        "type": "string"
-      },
-      "daysMask": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "startMinute": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "durationMinutes": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "timeZoneId": {
-        "type": "string"
-      },
-      "isActive": {
-        "type": "boolean"
-      },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "id": schemaUuid,
+      "classId": schemaUuid,
+      "classKind": schemaString,
+      "daysMask": schemaInt32,
+      "startMinute": schemaInt32,
+      "durationMinutes": schemaInt32,
+      "timeZoneId": schemaString,
+      "isActive": schemaBoolean,
+      "revision": schemaInt32,
       "startsOn": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date"
-          },
-          {
-            "type": "null"
-          }
+          schemaDate,
+          schemaNull
         ]
       },
       "endsOn": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date"
-          },
-          {
-            "type": "null"
-          }
+          schemaDate,
+          schemaNull
         ]
       }
     },
@@ -1820,56 +1536,29 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherSubscriptionView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "packageSize": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "membershipId": schemaUuid,
+      "studentId": schemaUuid,
+      "programId": schemaUuid,
+      "packageSize": schemaInt32,
       "resetAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
-      "updatedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "updatedAt": schemaDateTime,
       "lessonPrice": {
         "anyOf": [
           {
             "type": "number"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "baseLessonCount": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       }
     },
@@ -1887,23 +1576,13 @@ const schemas: Readonly<Record<string, Schema>> = {
   "ProfileRow": {
     "type": "object",
     "properties": {
-      "email": {
-        "type": "string"
-      },
-      "workspace": {
-        "type": "string"
-      },
-      "role": {
-        "type": "string"
-      },
+      "email": schemaString,
+      "workspace": schemaString,
+      "role": schemaString,
       "displayName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -1917,40 +1596,24 @@ const schemas: Readonly<Record<string, Schema>> = {
   "Settings": {
     "type": "object",
     "properties": {
-      "lessonReminders": {
-        "type": "boolean"
-      },
-      "overdueInvoiceReminders": {
-        "type": "boolean"
-      },
+      "lessonReminders": schemaBoolean,
+      "overdueInvoiceReminders": schemaBoolean,
       "paymentRecipient": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "paymentBank": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "paymentUrl": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -1965,27 +1628,12 @@ const schemas: Readonly<Record<string, Schema>> = {
   "NativeTaskView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "prompt": {
-        "type": "string"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "structured": {
-        "type": "boolean"
-      },
+      "id": schemaUuid,
+      "programId": schemaUuid,
+      "title": schemaString,
+      "prompt": schemaString,
+      "createdAt": schemaDateTime,
+      "structured": schemaBoolean,
       "items": {
         "anyOf": [
           {
@@ -1996,9 +1644,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "minItems": 1,
             "maxItems": 50
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "policy": {
@@ -2006,10 +1652,22 @@ const schemas: Readonly<Record<string, Schema>> = {
           {
             "$ref": "#/components/schemas/StructuredHomeworkPolicy"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
+      },
+      "supersedesTaskId": {
+        "anyOf": [
+          schemaUuid,
+          schemaNull
+        ]
+      },
+      "isCurrent": {
+        "type": "boolean",
+        "description": "No visible successor in the reader’s template catalog."
+      },
+      "canEdit": {
+        "type": "boolean",
+        "description": "Structured current version managed by this teacher or workspace owner."
       }
     },
     "required": [
@@ -2023,136 +1681,69 @@ const schemas: Readonly<Record<string, Schema>> = {
   "NativeAssignmentView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "taskId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "prompt": {
-        "type": "string"
-      },
-      "assignedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "deadlineAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "id": schemaUuid,
+      "taskId": schemaUuid,
+      "membershipId": schemaUuid,
+      "programId": schemaUuid,
+      "title": schemaString,
+      "prompt": schemaString,
+      "assignedAt": schemaDateTime,
+      "deadlineAt": schemaDateTime,
       "answer": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "submittedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "teacherFeedback": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "gradedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "groupClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "individualClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "lessonId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "assignmentBatchId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
-      "structured": {
-        "type": "boolean"
-      }
+      "structured": schemaBoolean
     },
     "required": [
       "id",
@@ -2183,18 +1774,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/NativeAssignmentView"
         }
       },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "page": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "pageSize": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "total": schemaInt32,
+      "page": schemaInt32,
+      "pageSize": schemaInt32
     },
     "required": [
       "items",
@@ -2206,34 +1788,14 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherHomeworkCatalogView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "homeworkId": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "name": {
-        "type": "string"
-      },
-      "url": {
-        "type": "string"
-      },
-      "isActive": {
-        "type": "boolean"
-      },
-      "sortOrder": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "id": schemaUuid,
+      "programId": schemaUuid,
+      "homeworkId": schemaString,
+      "taskNumber": schemaInt32,
+      "name": schemaString,
+      "url": schemaString,
+      "isActive": schemaBoolean,
+      "sortOrder": schemaInt32
     },
     "required": [
       "id",
@@ -2249,79 +1811,34 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherHomeworkAssignmentView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "assignmentRecordId": {
-        "type": "string"
-      },
-      "homeworkId": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "name": {
-        "type": "string"
-      },
-      "url": {
-        "type": "string"
-      },
-      "assignedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "deadlineAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "studentId": schemaUuid,
+      "programId": schemaUuid,
+      "assignmentRecordId": schemaString,
+      "homeworkId": schemaString,
+      "taskNumber": schemaInt32,
+      "name": schemaString,
+      "url": schemaString,
+      "assignedAt": schemaDateTime,
+      "deadlineAt": schemaDateTime,
       "submittedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
-      "status": {
-        "type": "string"
-      },
+      "status": schemaString,
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "legacyLessonId": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -2346,41 +1863,15 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherHomeworkSubmissionView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "assignmentId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "scorePercent": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "durationSeconds": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "completedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "isLate": {
-        "type": "boolean"
-      }
+      "id": schemaUuid,
+      "assignmentId": schemaUuid,
+      "membershipId": schemaUuid,
+      "studentId": schemaUuid,
+      "programId": schemaUuid,
+      "scorePercent": schemaInt32,
+      "durationSeconds": schemaInt32,
+      "completedAt": schemaDateTime,
+      "isLate": schemaBoolean
     },
     "required": [
       "id",
@@ -2397,73 +1888,35 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherTestResultView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "testId": {
-        "type": "string"
-      },
-      "testDate": {
-        "type": "string",
-        "format": "date"
-      },
-      "topicId": {
-        "type": "string"
-      },
-      "topicName": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "membershipId": schemaUuid,
+      "testId": schemaString,
+      "testDate": schemaDate,
+      "topicId": schemaString,
+      "topicName": schemaString,
+      "taskNumber": schemaInt32,
       "correctCount": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "totalCount": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
-      "scorePercent": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "scorePercent": schemaInt32,
       "startedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "finishedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       }
     },
@@ -2484,43 +1937,16 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLiveTestAttemptView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "testId": {
-        "type": "string"
-      },
-      "topic": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "correct": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "percent": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "completedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "durationSeconds": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "moscowMonthKey": {
-        "type": "string"
-      }
+      "membershipId": schemaUuid,
+      "testId": schemaString,
+      "topic": schemaString,
+      "taskNumber": schemaInt32,
+      "correct": schemaInt32,
+      "total": schemaInt32,
+      "percent": schemaInt32,
+      "completedAt": schemaDateTime,
+      "durationSeconds": schemaInt32,
+      "moscowMonthKey": schemaString
     },
     "required": [
       "membershipId",
@@ -2538,52 +1964,23 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherMockResultView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "mockId": {
-        "type": "string"
-      },
-      "mockDate": {
-        "type": "string",
-        "format": "date"
-      },
-      "variantName": {
-        "type": "string"
-      },
+      "membershipId": schemaUuid,
+      "mockId": schemaString,
+      "mockDate": schemaDate,
+      "variantName": schemaString,
       "score": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
-      "primaryScore": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "maxPrimaryScore": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "scorePercent": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "primaryScore": schemaInt32,
+      "maxPrimaryScore": schemaInt32,
+      "scorePercent": schemaInt32,
       "gradeMark": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       }
     },
@@ -2602,53 +1999,24 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherMockTaskView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "mockId": {
-        "type": "string"
-      },
-      "mockDate": {
-        "type": "string",
-        "format": "date"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "topicId": {
-        "type": "string"
-      },
-      "topicName": {
-        "type": "string"
-      },
-      "isCorrect": {
-        "type": "boolean"
-      },
-      "answered": {
-        "type": "boolean"
-      },
+      "membershipId": schemaUuid,
+      "mockId": schemaString,
+      "mockDate": schemaDate,
+      "taskNumber": schemaInt32,
+      "topicId": schemaString,
+      "topicName": schemaString,
+      "isCorrect": schemaBoolean,
+      "answered": schemaBoolean,
       "earnedPoints": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "maxPoints": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       }
     },
@@ -2668,77 +2036,39 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherMockSessionView": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "mockId": {
-        "type": "string"
-      },
-      "startedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "deadlineAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "status": {
-        "type": "string"
-      },
+      "membershipId": schemaUuid,
+      "mockId": schemaString,
+      "startedAt": schemaDateTime,
+      "deadlineAt": schemaDateTime,
+      "status": schemaString,
       "submittedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "primaryScore": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "maxPrimaryScore": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "gradeMark": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       }
     },
@@ -2758,25 +2088,11 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLibraryFolder": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "workspaceId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      }
+      "id": schemaUuid,
+      "workspaceId": schemaUuid,
+      "title": schemaString,
+      "revision": schemaInt32,
+      "createdAt": schemaDateTime
     },
     "required": [
       "id",
@@ -2789,39 +2105,20 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherMaterialView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "url": {
-        "type": "string"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "id": schemaUuid,
+      "title": schemaString,
+      "url": schemaString,
+      "createdAt": schemaDateTime,
       "fileId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "fileName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "sizeBytes": {
@@ -2830,42 +2127,24 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "integer",
             "format": "int64"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "contentType": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "revision": schemaInt32,
       "folderId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
-      "canManage": {
-        "type": "boolean"
-      },
-      "canReuse": {
-        "type": "boolean"
-      }
+      "canManage": schemaBoolean,
+      "canReuse": schemaBoolean
     },
     "required": [
       "id",
@@ -2885,65 +2164,33 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherClassMaterialView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "materialId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
+      "materialId": schemaUuid,
       "individualClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "groupClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
-      "title": {
-        "type": "string"
-      },
-      "url": {
-        "type": "string"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "title": schemaString,
+      "url": schemaString,
+      "createdAt": schemaDateTime,
       "fileId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "fileName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "sizeBytes": {
@@ -2952,19 +2199,13 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "integer",
             "format": "int64"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "contentType": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -2985,47 +2226,22 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonMaterialView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "lessonId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "materialId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "url": {
-        "type": "string"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "id": schemaUuid,
+      "lessonId": schemaUuid,
+      "materialId": schemaUuid,
+      "title": schemaString,
+      "url": schemaString,
+      "createdAt": schemaDateTime,
       "fileId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "fileName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "sizeBytes": {
@@ -3034,19 +2250,13 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "integer",
             "format": "int64"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "contentType": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -3066,61 +2276,30 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherClassTopicView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
       "individualClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "groupClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
-      "title": {
-        "type": "string"
-      },
-      "plan": {
-        "type": "string"
-      },
-      "sortOrder": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "title": schemaString,
+      "plan": schemaString,
+      "sortOrder": schemaInt32,
+      "createdAt": schemaDateTime,
       "completedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
-      "completionRevision": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "completionRevision": schemaInt32
     },
     "required": [
       "id",
@@ -3137,47 +2316,22 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherTopicMaterialView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "topicId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "materialId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "url": {
-        "type": "string"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "id": schemaUuid,
+      "topicId": schemaUuid,
+      "materialId": schemaUuid,
+      "title": schemaString,
+      "url": schemaString,
+      "createdAt": schemaDateTime,
       "fileId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "fileName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "sizeBytes": {
@@ -3186,19 +2340,13 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "integer",
             "format": "int64"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "contentType": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -3218,32 +2366,13 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherTopicTaskView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "topicId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "taskId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "prompt": {
-        "type": "string"
-      },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      }
+      "id": schemaUuid,
+      "topicId": schemaUuid,
+      "taskId": schemaUuid,
+      "programId": schemaUuid,
+      "title": schemaString,
+      "prompt": schemaString,
+      "createdAt": schemaDateTime
     },
     "required": [
       "id",
@@ -3258,20 +2387,11 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonTopicSet": {
     "type": "object",
     "properties": {
-      "lessonId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "lessonId": schemaUuid,
+      "revision": schemaInt32,
       "topicIds": {
         "type": "array",
-        "items": {
-          "type": "string",
-          "format": "uuid"
-        }
+        "items": schemaUuid
       }
     },
     "required": [
@@ -3283,76 +2403,36 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherRecordingView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "lessonId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "sourceUrl": {
-        "type": "string"
-      },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "isAvailable": {
-        "type": "boolean"
-      },
+      "id": schemaUuid,
+      "lessonId": schemaUuid,
+      "title": schemaString,
+      "sourceUrl": schemaString,
+      "revision": schemaInt32,
+      "isAvailable": schemaBoolean,
       "accessUntil": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "lessonAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "createdAt": schemaDateTime,
+      "lessonAt": schemaDateTime,
       "lessonTitle": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "individualClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "groupClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       }
     },
@@ -3374,50 +2454,30 @@ const schemas: Readonly<Record<string, Schema>> = {
   "PriceRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "kind": {
-        "type": "string"
-      },
+      "id": schemaUuid,
+      "kind": schemaString,
       "priceAmount": {
         "anyOf": [
           {
             "type": "number"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "priceCurrency": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "priceBasis": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "isArchived": {
-        "type": "boolean"
-      }
+      "revision": schemaInt32,
+      "isArchived": schemaBoolean
     },
     "required": [
       "id",
@@ -3432,20 +2492,10 @@ const schemas: Readonly<Record<string, Schema>> = {
   "Invoice": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentName": {
-        "type": "string"
-      },
-      "description": {
-        "type": "string"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "studentName": schemaString,
+      "description": schemaString,
       "amount": {
         "type": "number"
       },
@@ -3454,28 +2504,15 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "dueOn": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date"
-          },
-          {
-            "type": "null"
-          }
+          schemaDate,
+          schemaNull
         ]
       },
-      "createdAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "createdAt": schemaDateTime,
       "cancelledAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       }
     },
@@ -3494,31 +2531,18 @@ const schemas: Readonly<Record<string, Schema>> = {
   "Payment": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
       "amount": {
         "type": "number"
       },
-      "receivedOn": {
-        "type": "string",
-        "format": "date"
-      },
+      "receivedOn": schemaDate,
       "note": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "recordedAt": {
-        "type": "string",
-        "format": "date-time"
-      }
+      "recordedAt": schemaDateTime
     },
     "required": [
       "id",
@@ -3531,25 +2555,11 @@ const schemas: Readonly<Record<string, Schema>> = {
   "PracticeRow": {
     "type": "object",
     "properties": {
-      "sessionId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "sessionCreatedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "mode": {
-        "type": "string"
-      },
-      "roundId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "sessionId": schemaUuid,
+      "sessionCreatedAt": schemaDateTime,
+      "mode": schemaString,
+      "roundId": schemaUuid,
+      "membershipId": schemaUuid,
       "attemptCount": {
         "type": "integer"
       },
@@ -3582,12 +2592,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "PracticeFeed": {
     "type": "object",
     "properties": {
-      "enabled": {
-        "type": "boolean"
-      },
-      "truncated": {
-        "type": "boolean"
-      },
+      "enabled": schemaBoolean,
+      "truncated": schemaBoolean,
       "rows": {
         "type": "array",
         "items": {
@@ -3604,13 +2610,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "DashboardStudentName": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentName": {
-        "type": "string"
-      }
+      "membershipId": schemaUuid,
+      "studentName": schemaString
     },
     "required": [
       "membershipId",
@@ -3620,13 +2621,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "DashboardDebt": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "name": {
-        "type": "string"
-      },
+      "membershipId": schemaUuid,
+      "name": schemaString,
       "amount": {
         "type": "number"
       }
@@ -3640,10 +2636,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "DashboardDebts": {
     "type": "object",
     "properties": {
-      "day": {
-        "type": "string",
-        "format": "date"
-      },
+      "day": schemaDate,
       "total": {
         "type": "integer",
         "format": "int64"
@@ -3664,19 +2657,10 @@ const schemas: Readonly<Record<string, Schema>> = {
   "MemberRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "email": {
-        "type": "string"
-      },
-      "role": {
-        "type": "string"
-      },
-      "isActive": {
-        "type": "boolean"
-      }
+      "id": schemaUuid,
+      "email": schemaString,
+      "role": schemaString,
+      "isActive": schemaBoolean
     },
     "required": [
       "id",
@@ -3688,17 +2672,9 @@ const schemas: Readonly<Record<string, Schema>> = {
   "InvitationRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "email": {
-        "type": "string"
-      },
-      "expiresAt": {
-        "type": "string",
-        "format": "date-time"
-      }
+      "id": schemaUuid,
+      "email": schemaString,
+      "expiresAt": schemaDateTime
     },
     "required": [
       "id",
@@ -3730,9 +2706,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "RecordingSourceView": {
     "type": "object",
     "properties": {
-      "url": {
-        "type": "string"
-      }
+      "url": schemaString
     },
     "required": [
       "url"
@@ -3741,55 +2715,27 @@ const schemas: Readonly<Record<string, Schema>> = {
   "FeedbackNativeWork": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "assignedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "deadlineAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "title": schemaString,
+      "assignedAt": schemaDateTime,
+      "deadlineAt": schemaDateTime,
       "submittedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "teacherFeedback": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -3856,20 +2802,10 @@ const schemas: Readonly<Record<string, Schema>> = {
   "FeedbackInput": {
     "type": "object",
     "properties": {
-      "generatedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "studentName": {
-        "type": "string"
-      },
-      "programName": {
-        "type": "string"
-      },
+      "generatedAt": schemaDateTime,
+      "membershipId": schemaUuid,
+      "studentName": schemaString,
+      "programName": schemaString,
       "data": {
         "$ref": "#/components/schemas/FeedbackReportData"
       }
@@ -3885,20 +2821,10 @@ const schemas: Readonly<Record<string, Schema>> = {
   "FeedbackDraftView": {
     "type": "object",
     "properties": {
-      "title": {
-        "type": "string"
-      },
-      "body": {
-        "type": "string"
-      },
-      "revision": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "updatedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "title": schemaString,
+      "body": schemaString,
+      "revision": schemaInt32,
+      "updatedAt": schemaDateTime,
       "snapshot": {
         "$ref": "#/components/schemas/FeedbackInput"
       }
@@ -3922,9 +2848,7 @@ const schemas: Readonly<Record<string, Schema>> = {
           {
             "$ref": "#/components/schemas/FeedbackDraftView"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       }
     },
@@ -3944,12 +2868,8 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "nextCursor": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -3963,22 +2883,12 @@ const schemas: Readonly<Record<string, Schema>> = {
     "properties": {
       "folderId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
-      "isFile": {
-        "type": "boolean"
-      },
-      "count": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "isFile": schemaBoolean,
+      "count": schemaInt32,
       "usedBytes": {
         "type": "integer",
         "format": "int64"
@@ -4002,12 +2912,8 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "nextCursor": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "totals": {
@@ -4026,10 +2932,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "MixedLibraryResult": {
     "type": "object",
     "properties": {
-      "mixedVersion": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "mixedVersion": schemaInt32,
       "items": {
         "type": "array",
         "items": {
@@ -4044,18 +2947,12 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "order": {
         "type": "array",
-        "items": {
-          "type": "string"
-        }
+        "items": schemaString
       },
       "nextCursor": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "totals": {
@@ -4064,10 +2961,7 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/MaterialFolderTotal"
         }
       },
-      "taskCount": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "taskCount": schemaInt32
     },
     "required": [
       "mixedVersion",
@@ -4082,29 +2976,12 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryImportedAttempt": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "assignmentId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "scorePercent": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "completedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "durationSeconds": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "isLate": {
-        "type": "boolean"
-      }
+      "id": schemaUuid,
+      "assignmentId": schemaUuid,
+      "scorePercent": schemaInt32,
+      "completedAt": schemaDateTime,
+      "durationSeconds": schemaInt32,
+      "isLate": schemaBoolean
     },
     "required": [
       "id",
@@ -4118,46 +2995,22 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryImportedDetails": {
     "type": "object",
     "properties": {
-      "homeworkId": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "url": {
-        "type": "string"
-      },
-      "assignedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "deadlineAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "homeworkId": schemaString,
+      "taskNumber": schemaInt32,
+      "url": schemaString,
+      "assignedAt": schemaDateTime,
+      "deadlineAt": schemaDateTime,
       "submittedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
-      "status": {
-        "type": "string"
-      },
+      "status": schemaString,
       "legacyLessonId": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -4175,38 +3028,19 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryImportedRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "programId": schemaUuid,
       "source": {
         "type": "string",
         "const": "imported"
       },
-      "title": {
-        "type": "string"
-      },
-      "date": {
-        "type": "string",
-        "format": "date"
-      },
+      "title": schemaString,
+      "date": schemaDate,
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "details": {
@@ -4240,18 +3074,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/HistoryImportedRow"
         }
       },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "page": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "pageSize": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "total": schemaInt32,
+      "page": schemaInt32,
+      "pageSize": schemaInt32
     },
     "required": [
       "items",
@@ -4263,61 +3088,33 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryTestsDetails": {
     "type": "object",
     "properties": {
-      "testId": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "testId": schemaString,
+      "taskNumber": schemaInt32,
       "correctCount": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "totalCount": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "startedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "finishedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
-      "durationSeconds": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "durationSeconds": schemaInt32
     },
     "required": [
       "testId",
@@ -4332,46 +3129,25 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryTestsRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "programId": schemaUuid,
       "source": {
         "type": "string",
         "const": "tests"
       },
-      "title": {
-        "type": "string"
-      },
-      "date": {
-        "type": "string",
-        "format": "date"
-      },
+      "title": schemaString,
+      "date": schemaDate,
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "details": {
         "$ref": "#/components/schemas/HistoryTestsDetails"
       },
-      "attempts": {
-        "type": "null"
-      }
+      "attempts": schemaNull
     },
     "required": [
       "id",
@@ -4394,18 +3170,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/HistoryTestsRow"
         }
       },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "page": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "pageSize": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "total": schemaInt32,
+      "page": schemaInt32,
+      "pageSize": schemaInt32
     },
     "required": [
       "items",
@@ -4417,33 +3184,13 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryLiveTestsDetails": {
     "type": "object",
     "properties": {
-      "testId": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "correctCount": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "totalCount": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "startedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "finishedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "durationSeconds": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "testId": schemaString,
+      "taskNumber": schemaInt32,
+      "correctCount": schemaInt32,
+      "totalCount": schemaInt32,
+      "startedAt": schemaDateTime,
+      "finishedAt": schemaDateTime,
+      "durationSeconds": schemaInt32
     },
     "required": [
       "testId",
@@ -4458,46 +3205,25 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryLiveTestsRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "programId": schemaUuid,
       "source": {
         "type": "string",
         "const": "liveTests"
       },
-      "title": {
-        "type": "string"
-      },
-      "date": {
-        "type": "string",
-        "format": "date"
-      },
+      "title": schemaString,
+      "date": schemaDate,
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "details": {
         "$ref": "#/components/schemas/HistoryLiveTestsDetails"
       },
-      "attempts": {
-        "type": "null"
-      }
+      "attempts": schemaNull
     },
     "required": [
       "id",
@@ -4520,18 +3246,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/HistoryLiveTestsRow"
         }
       },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "page": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "pageSize": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "total": schemaInt32,
+      "page": schemaInt32,
+      "pageSize": schemaInt32
     },
     "required": [
       "items",
@@ -4543,43 +3260,22 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryMocksDetails": {
     "type": "object",
     "properties": {
-      "mockId": {
-        "type": "string"
-      },
+      "mockId": schemaString,
       "score": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
-      "primaryScore": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "maxPrimaryScore": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "primaryScore": schemaInt32,
+      "maxPrimaryScore": schemaInt32,
       "gradeMark": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
-      "durationSeconds": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "durationSeconds": schemaInt32
     },
     "required": [
       "mockId",
@@ -4593,46 +3289,25 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryMocksRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "programId": schemaUuid,
       "source": {
         "type": "string",
         "const": "mocks"
       },
-      "title": {
-        "type": "string"
-      },
-      "date": {
-        "type": "string",
-        "format": "date"
-      },
+      "title": schemaString,
+      "date": schemaDate,
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "details": {
         "$ref": "#/components/schemas/HistoryMocksDetails"
       },
-      "attempts": {
-        "type": "null"
-      }
+      "attempts": schemaNull
     },
     "required": [
       "id",
@@ -4655,18 +3330,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/HistoryMocksRow"
         }
       },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "page": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "pageSize": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "total": schemaInt32,
+      "page": schemaInt32,
+      "pageSize": schemaInt32
     },
     "required": [
       "items",
@@ -4678,39 +3344,20 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryMockTasksDetails": {
     "type": "object",
     "properties": {
-      "mockId": {
-        "type": "string"
-      },
-      "taskNumber": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "isCorrect": {
-        "type": "boolean"
-      },
-      "answered": {
-        "type": "boolean"
-      },
+      "mockId": schemaString,
+      "taskNumber": schemaInt32,
+      "isCorrect": schemaBoolean,
+      "answered": schemaBoolean,
       "earnedPoints": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "maxPoints": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       }
     },
@@ -4726,38 +3373,20 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryMockTasksRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "programId": schemaUuid,
       "source": {
         "type": "string",
         "const": "mockTasks"
       },
-      "title": {
-        "type": "string"
-      },
-      "date": {
-        "type": "string",
-        "format": "date"
-      },
-      "scorePercent": {
-        "type": "null"
-      },
+      "title": schemaString,
+      "date": schemaDate,
+      "scorePercent": schemaNull,
       "details": {
         "$ref": "#/components/schemas/HistoryMockTasksDetails"
       },
-      "attempts": {
-        "type": "null"
-      }
+      "attempts": schemaNull
     },
     "required": [
       "id",
@@ -4780,18 +3409,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/HistoryMockTasksRow"
         }
       },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "page": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "pageSize": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "total": schemaInt32,
+      "page": schemaInt32,
+      "pageSize": schemaInt32
     },
     "required": [
       "items",
@@ -4803,84 +3423,44 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryMockSessionsDetails": {
     "type": "object",
     "properties": {
-      "mockId": {
-        "type": "string"
-      },
-      "startedAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "deadlineAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "mockId": schemaString,
+      "startedAt": schemaDateTime,
+      "deadlineAt": schemaDateTime,
       "submittedAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
-      "status": {
-        "type": "string"
-      },
+      "status": schemaString,
       "primaryScore": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "maxPrimaryScore": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "score": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "gradeMark": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "durationSeconds": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       }
     },
@@ -4900,46 +3480,25 @@ const schemas: Readonly<Record<string, Schema>> = {
   "HistoryMockSessionsRow": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
+      "membershipId": schemaUuid,
+      "programId": schemaUuid,
       "source": {
         "type": "string",
         "const": "mockSessions"
       },
-      "title": {
-        "type": "string"
-      },
-      "date": {
-        "type": "string",
-        "format": "date"
-      },
+      "title": schemaString,
+      "date": schemaDate,
       "scorePercent": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
       "details": {
         "$ref": "#/components/schemas/HistoryMockSessionsDetails"
       },
-      "attempts": {
-        "type": "null"
-      }
+      "attempts": schemaNull
     },
     "required": [
       "id",
@@ -4962,18 +3521,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           "$ref": "#/components/schemas/HistoryMockSessionsRow"
         }
       },
-      "total": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "page": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "pageSize": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "total": schemaInt32,
+      "page": schemaInt32,
+      "pageSize": schemaInt32
     },
     "required": [
       "items",
@@ -4985,10 +3535,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonParticipantRequest": {
     "type": "object",
     "properties": {
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "membershipId": schemaUuid,
       "durationMinutes": {
         "type": "integer",
         "format": "int32",
@@ -4997,27 +3544,17 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "taskNumbers": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "topicComment": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "attendanceStatus": {
-        "type": "string"
-      }
+      "attendanceStatus": schemaString
     },
     "required": [
       "membershipId",
@@ -5028,14 +3565,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonWriteRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "lessonAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "requestId": schemaUuid,
+      "lessonAt": schemaDateTime,
       "participants": {
         "type": "array",
         "items": {
@@ -5046,44 +3577,26 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "individualClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "groupClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "title": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "description": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -5097,17 +3610,9 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonWriteResponse": {
     "type": "object",
     "properties": {
-      "lessonId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "legacyLessonId": {
-        "type": "string"
-      },
-      "participantCount": {
-        "type": "integer",
-        "format": "int32"
-      }
+      "lessonId": schemaUuid,
+      "legacyLessonId": schemaString,
+      "participantCount": schemaInt32
     },
     "required": [
       "lessonId",
@@ -5122,10 +3627,7 @@ const schemas: Readonly<Record<string, Schema>> = {
         "type": "string",
         "pattern": "^[0-9a-fA-F]{64}$"
       },
-      "lessonAt": {
-        "type": "string",
-        "format": "date-time"
-      },
+      "lessonAt": schemaDateTime,
       "participants": {
         "type": "array",
         "items": {
@@ -5163,19 +3665,13 @@ const schemas: Readonly<Record<string, Schema>> = {
               "negative"
             ]
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "feedback": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -5187,14 +3683,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "CreateNativeTaskRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "programId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "programId": schemaUuid,
       "title": {
         "type": "string",
         "description": "1–200 characters after trimming."
@@ -5213,9 +3703,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "minItems": 1,
             "maxItems": 50
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "policy": {
@@ -5223,9 +3711,13 @@ const schemas: Readonly<Record<string, Schema>> = {
           {
             "$ref": "#/components/schemas/StructuredHomeworkPolicy"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
+        ]
+      },
+      "supersedesTaskId": {
+        "anyOf": [
+          schemaUuid,
+          schemaNull
         ]
       }
     },
@@ -5239,20 +3731,11 @@ const schemas: Readonly<Record<string, Schema>> = {
   "AssignNativeTaskRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "taskId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "taskId": schemaUuid,
       "membershipIds": {
         "type": "array",
-        "items": {
-          "type": "string",
-          "format": "uuid"
-        },
+        "items": schemaUuid,
         "minItems": 1
       },
       "deadlineHours": {
@@ -5266,35 +3749,20 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "groupClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "individualClassId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "lessonId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "rubricVersion": {
@@ -5305,21 +3773,14 @@ const schemas: Readonly<Record<string, Schema>> = {
             "minimum": 1,
             "maximum": 100
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ],
         "description": "Optional immutable numeric rubric version. Omit for manual homework."
       },
       "deadlineAt": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date-time"
-          },
-          {
-            "type": "null"
-          }
+          schemaDateTime,
+          schemaNull
         ]
       },
       "variantMode": {
@@ -5341,22 +3802,12 @@ const schemas: Readonly<Record<string, Schema>> = {
   "SubmitNativeAnswerRequest": {
     "type": "object",
     "properties": {
-      "submissionId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "assignmentId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "submissionId": schemaUuid,
+      "assignmentId": schemaUuid,
       "answer": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ],
         "description": "1–10000 trimmed characters unless a verified attachment is selected."
       },
@@ -5365,14 +3816,9 @@ const schemas: Readonly<Record<string, Schema>> = {
           {
             "type": "array",
             "maxItems": 1,
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
+            "items": schemaUuid
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ],
         "description": "Optional exact staged attachment ID. Omit for text-only submission."
       }
@@ -5385,14 +3831,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "GradeNativeAnswerRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "assignmentId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "assignmentId": schemaUuid,
       "scorePercent": {
         "type": "integer",
         "format": "int32",
@@ -5401,23 +3841,14 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "feedback": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "evaluationId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ],
         "description": "Optional ready evaluation of this exact submission and pinned rubric, paired with decision."
       },
@@ -5430,9 +3861,7 @@ const schemas: Readonly<Record<string, Schema>> = {
               "overridden"
             ]
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ],
         "description": "Explicit teacher review decision. Accepted requires the suggested numeric score; overridden applies the teacher chosen score. Omit both optional fields for ordinary manual grading."
       }
@@ -5446,14 +3875,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "NativeSubmissionReceipt": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "submittedAt": {
-        "type": "string",
-        "format": "date-time"
-      }
+      "id": schemaUuid,
+      "submittedAt": schemaDateTime
     },
     "required": [
       "id",
@@ -5463,10 +3886,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "NativeGradeReceipt": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
       "scorePercent": {
         "type": "integer",
         "format": "int32",
@@ -5475,18 +3895,11 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "teacherFeedback": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
-      "gradedAt": {
-        "type": "string",
-        "format": "date-time"
-      }
+      "gradedAt": schemaDateTime
     },
     "required": [
       "id",
@@ -5500,92 +3913,56 @@ const schemas: Readonly<Record<string, Schema>> = {
     "properties": {
       "grade": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "groupId": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "targetScore": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "targetGrade": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "initialScore": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "initialPrimaryScore": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "initialGrade": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "parentName": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "notes": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       }
     },
@@ -5595,22 +3972,16 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherEditStudentRequest": {
     "type": "object",
     "properties": {
-      "studentName": {
-        "type": "string"
-      },
+      "studentName": schemaString,
       "profile": {
         "anyOf": [
           {
             "$ref": "#/components/schemas/TeacherStudentProfile"
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
-      "expectedStudentName": {
-        "type": "string"
-      },
+      "expectedStudentName": schemaString,
       "expectedProfile": {
         "$ref": "#/components/schemas/TeacherStudentProfile"
       }
@@ -5630,17 +4001,11 @@ const schemas: Readonly<Record<string, Schema>> = {
         "format": "int32",
         "minimum": 1
       },
-      "title": {
-        "type": "string"
-      },
+      "title": schemaString,
       "description": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "durationMinutes": {
@@ -5650,9 +4015,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "format": "int32",
             "description": "15 to 240 minutes in increments of five."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "priceAmount": {
@@ -5661,29 +4024,19 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "number",
             "description": "Nonnegative currency amount with at most two fractional digits."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "priceCurrency": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "priceBasis": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "allowLessonChat": {
@@ -5700,9 +4053,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "string",
             "description": "Omit or pass null to retain the selected cover."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       }
     },
@@ -5720,17 +4071,11 @@ const schemas: Readonly<Record<string, Schema>> = {
         "format": "int32",
         "minimum": 1
       },
-      "title": {
-        "type": "string"
-      },
+      "title": schemaString,
       "description": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "durationMinutes": {
@@ -5740,9 +4085,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "format": "int32",
             "description": "15 to 240 minutes in increments of five."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "priceAmount": {
@@ -5751,29 +4094,19 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "number",
             "description": "Nonnegative currency amount with at most two fractional digits."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "priceCurrency": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "priceBasis": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "allowLessonChat": {
@@ -5790,24 +4123,17 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "string",
             "description": "Omit or pass null to retain the selected cover."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "memberIds": {
         "anyOf": [
           {
             "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            },
+            "items": schemaUuid,
             "description": "Omit or pass null to retain current students; supplying a list replaces the editable membership list."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
       "capacity": {
@@ -5831,14 +4157,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherScheduleRuleCreateRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "classId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "classId": schemaUuid,
       "classKind": {
         "type": "string",
         "enum": [
@@ -5920,9 +4240,7 @@ const schemas: Readonly<Record<string, Schema>> = {
         "type": "string",
         "description": "A valid IANA zone; all active slots in the class must use one zone."
       },
-      "isActive": {
-        "type": "boolean"
-      }
+      "isActive": schemaBoolean
     },
     "required": [
       "expectedRevision",
@@ -5949,27 +4267,13 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherPeriodCandidate": {
     "type": "object",
     "properties": {
-      "ruleId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "lessonAt": {
-        "type": "string",
-        "format": "date-time"
-      },
-      "durationMinutes": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "timeZoneId": {
-        "type": "string"
-      },
+      "ruleId": schemaUuid,
+      "lessonAt": schemaDateTime,
+      "durationMinutes": schemaInt32,
+      "timeZoneId": schemaString,
       "existingLessonIds": {
         "type": "array",
-        "items": {
-          "type": "string",
-          "format": "uuid"
-        }
+        "items": schemaUuid
       }
     },
     "required": [
@@ -5984,10 +4288,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherPeriodPreviewRequest": {
     "type": "object",
     "properties": {
-      "classId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "classId": schemaUuid,
       "classKind": {
         "type": "string",
         "enum": [
@@ -5995,14 +4296,8 @@ const schemas: Readonly<Record<string, Schema>> = {
           "group"
         ]
       },
-      "from": {
-        "type": "string",
-        "format": "date"
-      },
-      "to": {
-        "type": "string",
-        "format": "date"
-      },
+      "from": schemaDate,
+      "to": schemaDate,
       "count": {
         "anyOf": [
           {
@@ -6011,9 +4306,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "minimum": 1,
             "maximum": 31
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       }
     },
@@ -6027,10 +4320,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherPeriodPlanRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
       "period": {
         "$ref": "#/components/schemas/TeacherPeriodPreviewRequest"
       },
@@ -6053,10 +4343,7 @@ const schemas: Readonly<Record<string, Schema>> = {
     "properties": {
       "createdLessonIds": {
         "type": "array",
-        "items": {
-          "type": "string",
-          "format": "uuid"
-        }
+        "items": schemaUuid
       },
       "skippedCount": {
         "type": "integer",
@@ -6075,74 +4362,37 @@ const schemas: Readonly<Record<string, Schema>> = {
     "properties": {
       "ruleId": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "uuid"
-          },
-          {
-            "type": "null"
-          }
+          schemaUuid,
+          schemaNull
         ]
       },
       "expectedRevision": {
         "anyOf": [
-          {
-            "type": "integer",
-            "format": "int32"
-          },
-          {
-            "type": "null"
-          }
+          schemaInt32,
+          schemaNull
         ]
       },
-      "remove": {
-        "type": "boolean"
-      },
-      "repeatWeekly": {
-        "type": "boolean"
-      },
-      "daysMask": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "startMinute": {
-        "type": "integer",
-        "format": "int32"
-      },
-      "durationMinutes": {
-        "type": "integer",
-        "format": "int32"
-      },
+      "remove": schemaBoolean,
+      "repeatWeekly": schemaBoolean,
+      "daysMask": schemaInt32,
+      "startMinute": schemaInt32,
+      "durationMinutes": schemaInt32,
       "timeZoneId": {
         "anyOf": [
-          {
-            "type": "string"
-          },
-          {
-            "type": "null"
-          }
+          schemaString,
+          schemaNull
         ]
       },
       "startsOn": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date"
-          },
-          {
-            "type": "null"
-          }
+          schemaDate,
+          schemaNull
         ]
       },
       "endsOn": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date"
-          },
-          {
-            "type": "null"
-          }
+          schemaDate,
+          schemaNull
         ]
       }
     },
@@ -6152,14 +4402,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherScheduleApplyRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "classId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "classId": schemaUuid,
       "classKind": {
         "type": "string",
         "enum": [
@@ -6195,10 +4439,7 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "createdLessonIds": {
         "type": "array",
-        "items": {
-          "type": "string",
-          "format": "uuid"
-        }
+        "items": schemaUuid
       },
       "skippedCount": {
         "type": "integer",
@@ -6215,14 +4456,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherClassTopicCreateRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "classId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "classId": schemaUuid,
       "classKind": {
         "type": "string",
         "enum": [
@@ -6240,9 +4475,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "type": "string",
             "description": "At most 2000 characters after trimming."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       }
     },
@@ -6256,10 +4489,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherTopicMoveRequest": {
     "type": "object",
     "properties": {
-      "topicId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "topicId": schemaUuid,
       "direction": {
         "type": "string",
         "enum": [
@@ -6269,10 +4499,7 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "expectedOrder": {
         "type": "array",
-        "items": {
-          "type": "string",
-          "format": "uuid"
-        },
+        "items": schemaUuid,
         "minItems": 1,
         "maxItems": 200,
         "description": "Distinct topic IDs in the full order last read for this class."
@@ -6287,13 +4514,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherTopicCompletionRequest": {
     "type": "object",
     "properties": {
-      "topicId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "completed": {
-        "type": "boolean"
-      },
+      "topicId": schemaUuid,
+      "completed": schemaBoolean,
       "expectedRevision": {
         "type": "integer",
         "format": "int32",
@@ -6310,10 +4532,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonTopicRequest": {
     "type": "object",
     "properties": {
-      "lessonId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "lessonId": schemaUuid,
       "expectedRevision": {
         "type": "integer",
         "format": "int32",
@@ -6322,10 +4541,7 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "topicIds": {
         "type": "array",
-        "items": {
-          "type": "string",
-          "format": "uuid"
-        },
+        "items": schemaUuid,
         "maxItems": 50,
         "description": "Distinct topic IDs belonging to the same saved class as the lesson. Empty explicitly removes all links."
       }
@@ -6340,10 +4556,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "CreateLibraryFolderRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
       "title": {
         "type": "string",
         "description": "1–100 characters after trimming."
@@ -6357,10 +4570,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "RenameLibraryFolderRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
       "expectedRevision": {
         "type": "integer",
         "format": "int32",
@@ -6380,10 +4590,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "MoveMaterialRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
       "expectedRevision": {
         "type": "integer",
         "format": "int32",
@@ -6396,9 +4603,7 @@ const schemas: Readonly<Record<string, Schema>> = {
             "format": "uuid",
             "description": "Destination folder. Explicit null puts the material in Without folder."
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       }
     },
@@ -6412,10 +4617,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "LibraryFolderReceipt": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "id": schemaUuid,
       "revision": {
         "type": "integer",
         "format": "int32",
@@ -6430,10 +4632,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "MaterialMoveReceipt": {
     "type": "object",
     "properties": {
-      "materialId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "materialId": schemaUuid,
       "revision": {
         "type": "integer",
         "format": "int32",
@@ -6448,14 +4647,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "AttachExistingClassMaterialRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "classId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "classId": schemaUuid,
       "classKind": {
         "type": "string",
         "enum": [
@@ -6463,10 +4656,7 @@ const schemas: Readonly<Record<string, Schema>> = {
           "group"
         ]
       },
-      "materialId": {
-        "type": "string",
-        "format": "uuid"
-      }
+      "materialId": schemaUuid
     },
     "required": [
       "requestId",
@@ -6479,18 +4669,9 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherLessonMaterialWriteRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "lessonId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "materialId": {
-        "type": "string",
-        "format": "uuid"
-      }
+      "requestId": schemaUuid,
+      "lessonId": schemaUuid,
+      "materialId": schemaUuid
     },
     "required": [
       "requestId",
@@ -6501,18 +4682,9 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherTopicMaterialRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "topicId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "materialId": {
-        "type": "string",
-        "format": "uuid"
-      }
+      "requestId": schemaUuid,
+      "topicId": schemaUuid,
+      "materialId": schemaUuid
     },
     "required": [
       "requestId",
@@ -6523,10 +4695,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "SaveFeedbackRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
       "expectedRevision": {
         "type": "integer",
         "format": "int32",
@@ -6559,14 +4728,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "TeacherTopicTaskRequest": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "topicId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "topicId": schemaUuid,
       "taskId": {
         "type": "string",
         "format": "uuid",
@@ -6583,14 +4746,8 @@ const schemas: Readonly<Record<string, Schema>> = {
   "CreateInvoice": {
     "type": "object",
     "properties": {
-      "requestId": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "membershipId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "requestId": schemaUuid,
+      "membershipId": schemaUuid,
       "description": {
         "type": "string",
         "description": "The server trims the description and requires 1–160 characters without control characters."
@@ -6603,13 +4760,8 @@ const schemas: Readonly<Record<string, Schema>> = {
       },
       "dueOn": {
         "anyOf": [
-          {
-            "type": "string",
-            "format": "date"
-          },
-          {
-            "type": "null"
-          }
+          schemaDate,
+          schemaNull
         ]
       }
     },
@@ -6623,20 +4775,10 @@ const schemas: Readonly<Record<string, Schema>> = {
   "ClassAnnouncementView": {
     "type": "object",
     "properties": {
-      "id": {
-        "type": "string",
-        "format": "uuid"
-      },
-      "title": {
-        "type": "string"
-      },
-      "body": {
-        "type": "string"
-      },
-      "publishedAt": {
-        "type": "string",
-        "format": "date-time"
-      }
+      "id": schemaUuid,
+      "title": schemaString,
+      "body": schemaString,
+      "publishedAt": schemaDateTime
     },
     "required": [
       "id",
@@ -6648,10 +4790,7 @@ const schemas: Readonly<Record<string, Schema>> = {
   "StructuredHomeworkPin": {
     "type": "object",
     "properties": {
-      "taskId": {
-        "type": "string",
-        "format": "uuid"
-      },
+      "taskId": schemaUuid,
       "revision": {
         "type": "integer",
         "format": "int32",
@@ -6681,17 +4820,11 @@ const schemas: Readonly<Record<string, Schema>> = {
             "minimum": 1,
             "maximum": 1440
           },
-          {
-            "type": "null"
-          }
+          schemaNull
         ]
       },
-      "allowLate": {
-        "type": "boolean"
-      },
-      "allowResubmission": {
-        "type": "boolean"
-      },
+      "allowLate": schemaBoolean,
+      "allowResubmission": schemaBoolean,
       "reveal": {
         "type": "string",
         "enum": [

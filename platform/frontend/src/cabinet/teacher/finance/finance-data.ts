@@ -6,6 +6,50 @@ export type FinanceData={students?:TeacherStudentView[];lessons?:TeacherLessonVi
 export type Period='week'|'month'|'year'|'all';
 export type FinanceState={tab:'analytics'|'transactions'|'wallets';period:Period;date:string;weekDate:string;chartYear:string;from:string;to:string;historyFrom:string;historyTo:string;error?:string};
 export type Ledger={query:string;status:string;membership:string;selected:string};
+export type FinanceContext={membership?:string;status?:string;classId?:string;classKind?:'individual'|'group';lessonId?:string};
+export type FinanceScope={kind:'global'|'member'|'group'|'lesson'|'invalid';label:string;memberIds:string[];membershipId:string;tariff?:number};
+/** A route intent is only a hint: check currently readable records and membership links.
+ * Do not turn a missing/archived/stale target into a wider scope. Invoices have no class ID. */
+export function resolveFinanceScope(data:FinanceData,context:FinanceContext|undefined):FinanceScope{
+ const students=data.students??[],all=students.map(x=>x.membershipId),invalid:FinanceScope={kind:'invalid',label:'Контекст недоступен',memberIds:[],membershipId:''};
+ if(!context?.membership&&!context?.classId&&!context?.classKind&&!context?.lessonId)return {kind:'global',label:'Все ученики',memberIds:all,membershipId:''};
+ if(Boolean(context.classId)!==Boolean(context.classKind))return invalid;
+ let ids=all,kind:FinanceScope['kind']='member',label='',tariff:number|undefined;
+ if(context.classId){
+  if(context.classKind==='individual'){
+   const row=data.classes?.find(c=>c.id===context.classId&&!c.isArchived);
+   if(!row?.studentMembershipId||!all.includes(row.studentMembershipId))return invalid;
+   ids=[row.studentMembershipId];label=row.title;
+   if(row.priceCurrency==='RUB'&&row.priceBasis==='lesson'&&typeof row.priceAmount==='number'&&row.priceAmount>0&&Number.isFinite(row.priceAmount))tariff=row.priceAmount;
+  }else if(context.classKind==='group'){
+   const row=data.groups?.find(c=>c.id===context.classId&&!c.isArchived);
+   if(!row)return invalid;
+   ids=row.members.filter(m=>m.isApproved&&all.includes(m.membershipId)).map(m=>m.membershipId);kind='group';label='Участники группы: '+row.title;
+  }else return invalid;
+ }
+ if(context.lessonId){
+  const lesson=data.lessons?.find(l=>l.id===context.lessonId);
+  if(!lesson||context.classId&&(context.classKind==='individual'?lesson.individualClassId!==context.classId:lesson.groupClassId!==context.classId))return invalid;
+  const participantIds=lesson.participants.map(x=>x.membershipId);ids=ids.filter(id=>participantIds.includes(id));kind='lesson';label='Участники занятия'+(lesson.title?': '+lesson.title:'');
+ }
+ if(context.membership){
+  const student=students.find(x=>x.membershipId===context.membership);
+  if(!student||!ids.includes(student.membershipId))return invalid;
+  ids=[student.membershipId];kind='member';label=student.studentName+(student.programName?' · '+student.programName:'');
+ }
+ if(context.classKind==='individual'&&!context.membership){
+  const student=students.find(x=>x.membershipId===ids[0]);
+  if(!student)return invalid;
+  kind='member';label=student.studentName+(student.programName?' · '+student.programName:'');
+ }
+ return {kind,label,memberIds:[...new Set(ids)],membershipId:kind==='member'?ids[0]??'':'',...(tariff!==undefined?{tariff}:{})};
+}
+export function financeScopeData(data:FinanceData,scope:FinanceScope):FinanceData{
+ if(scope.kind==='global')return data;const ids=new Set(scope.memberIds);
+ return {...data,students:data.students?.filter(s=>ids.has(s.membershipId)),invoices:data.invoices?.filter(i=>ids.has(i.membershipId)),subscriptions:data.subscriptions?.filter(s=>ids.has(s.membershipId))};
+}
+export const financePeriodRange=(period:Period,date:string)=>financeRange(period,date) as {from:string;to:string;label:string};
+
 type PaymentData={complete:boolean;rows:{day:string;amountCents:number}[]};
 export type Stats={lessons:TeacherLessonView[];done:TeacherLessonView[];future:TeacherLessonView[];minutes:number;totalMinutes:number;groupCount:number;groupMinutes:number;students:number;active:number;groups:number;income:number|null;payments:PaymentData;debtor:{name:string;cents:number}|undefined;receivable:number};
 export const currency=(n:number|null)=>n===null?'—':new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:2}).format(n);

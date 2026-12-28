@@ -65,7 +65,7 @@ export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=fal
   {error&&<p role="alert" className="th-error">{error}</p>}
   <section className="th-quick-actions" data-tas-surface aria-label="Быстрые действия">
    {quick('Создать ДЗ','Назначить ученику','homework',{kind:'add-homework'},'add-homework')}
-   {quick('Отметить урок','Посещаемость и запись','report',selected?{kind:'lesson',id:selected.id,day}:null,'mark-lesson')}
+   {quick('Отметить урок',selected?selected.name+' · '+selected.time:'Посещаемость и запись','report',selected?{kind:'lesson',id:selected.id,day}:null,'mark-lesson')}
    {quick('Запланировать урок','Выбрать ученика и время','calendar',{kind:'add-lesson',day},'add-lesson')}
    {quick('Создать класс','Индивидуальный или групповой','classes',canCreateClass?{kind:'create-class'}:null,'create-class')}
   </section>
@@ -75,7 +75,7 @@ export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=fal
     <header className="th-panel-head"><div><h2>{day===today?'Уроки сегодня':formatDay(day)} {lessons.status==='ready'&&count(rows.length,'Уроков')}</h2></div><div className="tas-home-day-nav"><IconButton icon="left" label="Предыдущий день" onClick={()=>reader.moveDay(-1)}/><IconButton icon="right" label="Следующий день" onClick={()=>reader.moveDay(1)}/>{day!==today&&<Button onClick={reader.setToday}>Сегодня</Button>}</div></header>
     <ReadState section={lessons} retry={retry}>{items=>items.length?<ul className="tas-home-timeline">{items.map(row=><li key={row.id} data-selected={selected?.id===row.id}><div className="tas-home-lesson-row" role={selected?.id===row.id?'region':undefined} aria-label={selected?.id===row.id?'Выбранное занятие':undefined}>
      <button type="button" className="tas-home-select" aria-pressed={selected?.id===row.id} data-home-select={row.id} onClick={()=>setSelection({day,id:row.id})}><TimeRange row={row}/><span className="th-avatar" aria-hidden="true">{row.participantCount>1?<Icon name="students" kind="nav"/>:initials(row.name)}</span><span className="th-lesson-label"><strong id={lessonLabelId(row)}>{row.name}</strong>{(row.durationMinutes>0||row.participantCount>1)&&<small>{[row.durationMinutes>0?row.durationMinutes+' мин':'',row.participantCount>1?'Ученики: '+row.participantCount:''].filter(Boolean).join(' · ')}</small>}</span></button>
-     {classButton(row)}
+     <div className="th-row-actions">{classButton(row)}<button type="button" className="th-link" onClick={()=>void invoke({kind:'lesson-homework',id:row.id,day})} aria-label="ДЗ занятия" aria-describedby={lessonLabelId(row)}>ДЗ</button></div>
     </div></li>)}</ul>:<div className="th-empty"><strong>Свободный день</strong><p className="th-message">На этот день занятий пока нет.</p></div>}</ReadState>
    </section>
    {payments&&<section data-tas-surface className="th-panel th-payments" aria-label="Кто должен оплатить"><header className="th-panel-head"><h2>Кто должен оплатить {payments.status==='ready'&&count(payments.value?.total??0,'Абонементов к продлению')}</h2></header>

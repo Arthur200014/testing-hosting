@@ -154,7 +154,7 @@ async function teacherPass(page){
  report.push('Home: authenticated teacher name, actual due-package class and real class creation dialog (no write)');
 
  await goto(page,'homework');
- await page.getByRole('tab',{name:'Шаблоны',exact:true}).click();
+ await page.getByRole('tab',{name:'Наборы',exact:true}).click();
  await goto(page,'home');
  const line=home(page).getByRole('region',{name:'Работы на проверку'}).getByRole('listitem').filter({hasText:reviewTitle});
  await line.getByRole('button',{name:'Проверить',exact:true}).click();
@@ -206,7 +206,7 @@ async function teacherPass(page){
  await page.locator('[data-tas-react-lesson-journal]').getByRole('heading',{name:teacherRows.north.className,exact:true}).waitFor();
  const beforeEdit=n(r=>r.path.startsWith('teacher/lessons')&&r.method!=='GET');
  await page.locator('[data-lj-correct]').click();
- const savedEditor=page.getByRole('dialog',{name:'Исправить занятие'});
+ const savedEditor=page.getByRole('dialog',{name:'Занятие + ДЗ'});
  await savedEditor.waitFor();await assertTheme(savedEditor,teacherTheme);
  assert.ok((await savedEditor.getByLabel('Дата и время',{exact:true}).inputValue()).startsWith(fixture.tomorrow+'T14:30'),'journal must edit the selected saved lesson');
  await chooseSelect(savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}), 'Absent');
@@ -216,6 +216,7 @@ async function teacherPass(page){
  const correctionPath='teacher/lessons/'+teacherRows.north.nextLessonId+'/correct';
  await page.locator('[data-lj-correct]').click();
  await chooseSelect(savedEditor.getByRole('combobox',{name:'Посещаемость',exact:true}), 'Present');
+ await savedEditor.getByText('Индивидуальные параметры',{exact:true}).click();
  const duration=savedEditor.getByRole('spinbutton',{name:'Продолжительность, мин',exact:true});
  await duration.fill('0');
  assert.equal(await duration.evaluate(el=>el.validity.rangeUnderflow),true);
@@ -367,12 +368,13 @@ async function libraryAssignPass(page){
  // Direct class action, without preselected task: starts on task step, not recipient.
  await goto(page,'overview');await page.getByRole('button',{name:'Открыть: '+teacherRows.north.className,exact:true}).click();
  await page.getByRole('navigation',{name:'Разделы класса',exact:true}).getByRole('button',{name:'Задания',exact:true}).click();
- await page.getByRole('button',{name:'Назначить ДЗ ↗',exact:true}).click();compose=page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
- await compose.getByRole('heading',{name:'2. Задание',exact:true}).waitFor();await compose.getByLabel('Название задания').fill('Новый черновик класса');
- await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);
- await compose.getByRole('button',{name:'Далее: задание',exact:true}).click();assert.equal(await compose.getByLabel('Название задания').inputValue(),'Новый черновик класса');
+ await page.getByRole('button',{name:'Назначить ДЗ ↗',exact:true}).click();
+ await page.getByRole('tab',{name:'Наборы',exact:true}).waitFor();await page.locator('.tse-context-banner').getByText(teacherRows.north.className,{exact:true}).waitFor();
+ await page.locator('.tse-catalog-history:is(details)>summary').click();await page.locator('.tse-catalog-history').getByRole('button',{name:'Назначить',exact:true}).click();
+ compose=page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});await compose.getByRole('heading',{name:'3. Срок и проверка',exact:true}).waitFor();
+ await compose.getByRole('button',{name:'Назад',exact:true}).click();await compose.getByRole('button',{name:'Назад',exact:true}).click();assert.equal(await selectValue(compose.getByLabel('Получатель',{exact:true})),classId);
  await compose.getByRole('button',{name:'Закрыть',exact:true}).click();await compose.waitFor({state:'hidden'});assert.equal(writes().length,2);
- report.push('Library: template review starts with exact class/lesson recipient, one scoped POST each, cancels zero; class-only intent starts task step and preserves draft while stepping, discards on close without a prompt');
+ report.push('Library: template review starts with exact class/lesson recipient, one scoped POST each, cancels zero; class-only intent opens ready sets and preserves exact recipient when issuing a template.');
 }
 async function classCatalogPass(){
  const isolated=await makeIntegrationFixture({classStatistics:true,legacyPupil:true});let context;

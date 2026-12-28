@@ -16,6 +16,7 @@ internal sealed class ReactCabinetAssets
     private const int PracticeCap = 170_000;
     private const int HomeworkCap = 240_000;
     private const int HomeworkCssCap = 55_000;
+    private const int TeacherHomeworkCssCap = 75_000;
     private static readonly Regex StudioSuffix = new(@"\A[A-Za-z0-9_-]{8}\.mjs\z", RegexOptions.CultureInvariant);
     private static readonly Regex HomeworkCssSuffix = new(@"\A[A-Za-z0-9_-]{8}\.css\z", RegexOptions.CultureInvariant);
     // Fixed official PDF.js 6.2.108 artifacts. No general extra module permission.
@@ -121,7 +122,7 @@ internal sealed class ReactCabinetAssets
                 {
                     if (file.Kind != "homework-css") return null;
                     type = "text/css";
-                    cap = HomeworkCssCap;
+                    cap = file.FileName == manifest.Roles.Teacher.HomeworkStylesheet ? TeacherHomeworkCssCap : HomeworkCssCap;
                 }
                 else switch ((file.FileName, file.Kind))
                 {

@@ -79,7 +79,7 @@ async function buildRole(role,config,homeworkEnabled) {
       // These small shared Practice helpers are reused by the homework route.
       // Anchor them in the teacher entry (one React runtime and no uncontrolled
       // shared Rollup chunk). The exact named exports are schema5-only.
-      if(homeworkEnabled&&role==='teacher'&&id===join(root,config.source))return {code:code+"\nexport {createPracticeApi,practiceVariantErrorMessage} from './shared/practice/practice-api';\nexport {PracticeMath} from './shared/practice/math';\nexport {practiceTextBoundary} from './shared/practice/practice-text';\n",map:null};
+      if(homeworkEnabled&&role==='teacher'&&id===join(root,config.source))return {code:code+"\nexport {createPracticeApi,practiceVariantErrorMessage} from './shared/practice/practice-api';\nexport {PracticeMath} from './shared/practice/math';\nexport {practiceTextBoundary} from './shared/practice/practice-text';\nexport {groupPracticeNumbers,practiceTaxonomyOptions} from './shared/practice/practice-presets';\n",map:null};
       return null;
     },generateBundle(){
       for(const moduleId of this.getModuleIds()){
@@ -158,7 +158,7 @@ async function buildRole(role,config,homeworkEnabled) {
       ensure(bytes.equals(await readFile(join(fontRoot,stem+'.woff2'))),'Font differs from vetted bytes: '+stem);
       fonts.add(stem);kind='font';
     }
-    ensure(bytes.length>0&&bytes.length<=limits[kind],'Asset exceeds bound: '+fileName);
+    ensure(bytes.length>0&&bytes.length<=(kind==='homework-css'&&role==='teacher'?75_000:limits[kind]),'Asset exceeds bound: '+fileName);
     files.push({fileName,kind,content:bytes});
   }
   ensure(exactly(fonts,new Set(approvedFonts)),'Incomplete B14 font closure: '+role);

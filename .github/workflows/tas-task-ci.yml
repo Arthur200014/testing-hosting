@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           git fetch origin main --quiet
           base="${PREVIOUS_SHA:-}"
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+          if [[ "$TAS_CI_BRANCH" == tas/context-approved-integrated-20261228 || "$GITHUB_EVENT_NAME" == workflow_dispatch || -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
             base="$(git merge-base origin/main "$GITHUB_SHA")"
           fi
           git diff --name-only "$base" "$GITHUB_SHA" > "$RUNNER_TEMP/tas-changed.txt"

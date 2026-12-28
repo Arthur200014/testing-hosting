@@ -1,12 +1,13 @@
+import {resolveTeacherContext} from './teacher-context';
 import {TasSelect} from '../shared/TasSelect';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {FormEvent,ReactNode} from 'react';
-import type {NativeAssignmentView,TeacherClassView,TeacherGroupClassView,TeacherLessonMaterialView,TeacherLessonView,TeacherMaterialView,TeacherStudentView} from '../../../../contracts/teacher-read.generated';
+import type {NativeTaskView,NativeAssignmentView,TeacherClassView,TeacherGroupClassView,TeacherLessonMaterialView,TeacherLessonView,TeacherMaterialView,TeacherStudentView} from '../../../../contracts/teacher-read.generated';
 import {StudioModuleGate} from '../shared/StudioModuleGate';
 const loadHomework=()=>import('./homework/homework-route');
 import {createTeacherHomeworkController} from './homework/homework-data';
 import type {HomeworkLessonScope,HomeworkRouteIntent,Intent} from './homework/homework-data';
-import {TeacherLessonJournal} from './lessons/lesson-journal';
+import {TeacherLessonJournal,type LessonIssueDraft} from './lessons/lesson-journal';
 import {createTeacherLessonJournalController} from './lessons/lesson-journal-data';
 import type {JournalRecord,LessonNavigation} from './lessons/lesson-journal-data';
 import type {AtlasBoardEngine} from './integration-atlas';
@@ -56,10 +57,7 @@ function journalRecord(s:TeacherSnapshot,chosen:Selection,lesson:TeacherLessonVi
 }
 
 export async function openWorkshopHomework(intent:Intent,host:TeacherCabinetController){
-  if(intent.kind==='open'){
-    await host.showFeature({kind:'homework',action:'detail',key:intent.key,memberId:intent.memberId,structured:intent.structured,readonly:intent.readonly},'homework');
-  }else await host.showFeature({kind:'homework',action:'create',key:intent.key,recipientId:intent.recipientId,
-    recipientKind:intent.recipientKind,templateId:intent.templateId},'homework');
+  await host.openHomework(intent);
 }
 export function hasWorkshopHomework(id:string,membershipId:string,host:TeacherCabinetController){
   const s=host.getSnapshot();
@@ -69,7 +67,7 @@ export function hasWorkshopHomework(id:string,membershipId:string,host:TeacherCa
   return list<NativeAssignmentView>(s.data.nativeAssignments).some(row=>row.id===id&&row.membershipId===membershipId);
 }
 function useHomework(host:TeacherCabinetController,scope:string,restricted:boolean,lesson?:HomeworkLessonScope){
-  const owned=useMemo(()=>createTeacherHomeworkController({scopeId:lesson?scope+':'+lesson.lessonId:scope,restricted,lesson,
+  const owned=useMemo(()=>createTeacherHomeworkController({scopeId:lesson?scope+':'+lesson.lessonId:scope,restricted,lesson,...{canAssignPupils:host.getSnapshot().scope?.role==='owner'},
     request:async path=>{ensureScope(host,scope);const value=await host.featureRequest(path);ensureScope(host,scope);return value;},
     assistantRequest:async(path,options)=>{ensureScope(host,scope);const value=await host.authorizedRequest<unknown>(path,options);ensureScope(host,scope);return value;},
     bankTransport:{request:async(path,opts)=>{ensureScope(host,scope);const value=await host.authorizedRequest<unknown>(path,{method:opts.body===undefined?'GET':'POST',...opts});ensureScope(host,scope);return value;},readAsset:async(asset,signal)=>{ensureScope(host,scope);const value=await host.readPracticeAsset(asset,signal);ensureScope(host,scope);return value;}},
@@ -90,7 +88,7 @@ function Homework({snapshot,host}:{snapshot:TeacherSnapshot;host:TeacherCabinetC
       recipientKind:feature.recipientKind,templateId:feature.templateId};
     return undefined;
   },[feature]);
-  return <StudioModuleGate load={loadHomework} label="домашние задания" render={({TeacherHomeworkRoute})=><TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard} templateOnly={snapshot.routeId==='library'} onTemplateDone={saved=>void host.finishLibraryTemplate(saved)}/>}/>;
+  return <StudioModuleGate load={loadHomework} label="домашние задания" render={({TeacherHomeworkRoute})=><TeacherHomeworkRoute controller={owned} intent={intent} {...{context:snapshot.context??null}} registerLeaveGuard={host.registerLeaveGuard} templateOnly={snapshot.routeId==='library'} onTemplateDone={saved=>void host.finishLibraryTemplate(saved)}/>}/>;
 }
 function LessonHomework({record,host,scope,restricted,template}:{record:JournalRecord;host:TeacherCabinetController;scope:string;restricted:boolean;template?:Selection['homeworkTemplate']}){
   const members=record.lesson.participants.map(x=>x.membershipId).sort().join(':');
@@ -100,7 +98,8 @@ function LessonHomework({record,host,scope,restricted,template}:{record:JournalR
   }),[record.lesson.id,members,record.context.classId,record.context.classKind,record.context.canEditResults,record.context.isArchived]);
   const owned=useHomework(host,scope,restricted,sc);
   const intent=useMemo<Intent|undefined>(()=>template&&sc.writable&&sc.classId&&sc.classKind?{kind:'compose',key:template.key,recipientId:sc.classId,recipientKind:sc.classKind,templateId:template.id}:undefined,[template,sc]);
-  return <StudioModuleGate load={loadHomework} label="домашние задания" render={({TeacherHomeworkRoute})=><TeacherHomeworkRoute controller={owned} intent={intent} registerLeaveGuard={host.registerLeaveGuard}/>}/>;
+  let context=null;try{context=resolveTeacherContext({origin:'lesson',lessonId:record.lesson.id},host.getSnapshot().data,record.lesson);}catch{}
+  return <StudioModuleGate load={loadHomework} label="домашние задания" render={({TeacherHomeworkRoute})=><TeacherHomeworkRoute controller={owned} intent={intent} {...{context}} registerLeaveGuard={host.registerLeaveGuard}/>}/>;
 }
 function LessonMaterials({record,host,scope}:{record:JournalRecord;host:TeacherCabinetController;scope:string}){
  const lessonId=record.lesson.id;
@@ -190,7 +189,14 @@ function Journal({snapshot,host,selection,options}:{snapshot:TeacherSnapshot;hos
   ...(options.renderInteractive ? {interactive:(record:JournalRecord)=>options.renderInteractive?.(record)} : {}),
  }),[host,scope,snapshot.scope?.restricted,options.renderInteractive,selection.homeworkTemplate]);
  const links:('recordings'|'program')[]=selection.target?['recordings','program']:[];
- return <TeacherLessonJournal controller={controller} registerLeaveGuard={host.registerLeaveGuard} onNavigate={onNavigate} sections={sections} linkedSections={links} initialSection={selection.homeworkTemplate?'homework':undefined} renderCallSlot={options.renderCallSlot}/>;
+ return <TeacherLessonJournal controller={controller} registerLeaveGuard={host.registerLeaveGuard} onNavigate={onNavigate} sections={sections} linkedSections={links} initialSection={selection.homeworkTemplate?'homework':selection.initialSection} renderCallSlot={options.renderCallSlot} savedSets={list<NativeTaskView>(snapshot.data.nativeTasks)} onIssueHomework={async(record:JournalRecord,draft:LessonIssueDraft,retry:boolean)=>{
+ ensureScope(host,scope);if(record.lesson.id!==id||!record.context.canEditResults||record.context.isArchived||!record.context.classId||!record.context.classKind)throw Error('Назначение недоступно.');
+ const members=[...new Set(draft.memberIds)].sort();if(!members.length||members.some(m=>!record.lesson.participants.some(p=>p.membershipId===m)))throw Error('Участники изменились.');
+ if(!retry){await Promise.all([host.featureRead('nativeTasks',true),host.featureRead('lessonHomework:'+id,true)]);ensureScope(host,scope);const rows=list<NativeTaskView&{isCurrent?:boolean}>(host.getSnapshot().data.nativeTasks);const task=rows.find(t=>t.id===draft.taskId&&t.structured&&t.isCurrent!==false);if(!task||members.some(m=>record.lesson.participants.find(p=>p.membershipId===m)?.programId!==task.programId))throw Error('Набор или программа больше недоступны. Выберите другой набор в разделе ДЗ.');const existing=list<NativeAssignmentView>(host.getSnapshot().data['lessonHomework:'+id]);if(existing.some(a=>a.taskId===task.id&&members.includes(a.membershipId)&&!a.submittedAt))throw Error('Этот набор уже ожидает сдачи. Повторное назначение не создано.');}
+ const exact=draft.deadlineAtLocal?new Date(draft.deadlineAtLocal).toISOString():undefined;
+ await host.authorizedMutation('lessonIssue:'+id+':'+draft.key,'homework/native/context-assignments',()=>({taskId:draft.taskId,membershipIds:members,lessonId:id,...record.context.classKind==='group'?{groupClassId:record.context.classId}:{individualClassId:record.context.classId},...exact?{deadlineAt:exact}:{deadlineHours:draft.deadlineHours},variantMode:'same'}));
+ ensureScope(host,scope);host.invalidate(['nativeAssignments','lessonHomework:'+id]);
+ }} contextAction={(record,route)=>host.navigateWithContext(route,{origin:'lesson',lessonId:record.lesson.id,...record.context.classId&&record.context.classKind?{classId:record.context.classId,classKind:record.context.classKind}:{}}).then(()=>{})}/>;
 }
 
 export function workshopPresenters(options:WorkshopOptions={}) {

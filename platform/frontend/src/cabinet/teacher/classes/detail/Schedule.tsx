@@ -363,9 +363,10 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
    </details>:null}
    </div>
   </section>
-  {onAssign||onRepresentatives?<section className="tcd-panel tcP tcd-quick tcQ" data-tas-surface="" aria-label="Быстрые действия">
+  {onAssign||onRepresentatives||allow&&navigation.schedule?<section className="tcd-panel tcP tcd-quick tcQ" data-tas-surface="" aria-label="Быстрые действия">
    <h3>Быстрые действия</h3>
    <ul className="tcd-list tcL">
+    {allow&&!item.archived&&navigation.schedule&&item.target?<QuickAction icon="calendar" tone="lesson" label="Разовое занятие" onClick={()=>{if(form.discard())navigation.schedule?.({classId:item.target!.id,classKind:item.target!.kind,repeatWeekly:false});}}/>:null}
     {onAssign?<QuickAction icon="homework" tone="review" label="Назначить ДЗ" onClick={onAssign}/>:null}
     {onRepresentatives?<QuickAction icon="students" tone="results" label="Представители" onClick={onRepresentatives}/>:null}
    </ul>

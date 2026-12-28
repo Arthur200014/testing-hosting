@@ -1,3 +1,4 @@
+import {contextKey} from './teacher/teacher-context';
 import {mountTeacherCabinet as mountRole, type MountTeacherOptions} from './teacher/mount';
 import {atlasPresenters, AtlasTeacherTools} from './teacher/integration-atlas';
 import {dimensionFeatures, renderDimensionAppearance, wrapDimensionAppearance} from './teacher/integration-dimension';
@@ -31,8 +32,8 @@ export function mountTeacherCabinet(root:HTMLElement,options:TeacherEntryOptions
   return mountRole(root,{...options,formula17,
     mountShell:atlas.mountShell,authEntry:atlas.authEntry,
     features:{...atlas.features,...dimension,...workshop,
-      practice:(snapshot,host)=><StudioModuleGate key={host.scopeKey()} label="Практику" load={loadPractice} render={({PracticeRoute})=><PracticeRoute role="teacher" accountScope={snapshot.scope?"teacher/"+snapshot.scope.workspaceId+"/"+snapshot.scope.teacherId:undefined} transport={{request:(path,opts)=>host.authorizedRequest(path,{method:opts.body===undefined?'GET':'POST',...opts}),readAsset:host.readPracticeAsset}} importPackage={snapshot.scope?.role==='owner'&&location.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'?host.practiceImportPackage:undefined}/>}/>,
-      studio:(snapshot,host)=><StudioModuleGate key={snapshot.account?.accountId} load={loadStudio} render={({TeacherStudioRoute})=><TeacherStudioRoute host={host}/>}/>,
+      practice:(snapshot,host)=><StudioModuleGate key={host.scopeKey()} label="Практику" load={loadPractice} render={({PracticeRoute})=><PracticeRoute {...{context:snapshot.context??null,contextScope:host.scopeKey()+':'+contextKey(snapshot.context)}} role="teacher" accountScope={snapshot.scope?"teacher/"+snapshot.scope.workspaceId+"/"+snapshot.scope.teacherId:undefined} transport={{request:(path,opts)=>host.authorizedRequest(path,{method:opts.body===undefined?'GET':'POST',...opts}),readAsset:host.readPracticeAsset}} importPackage={snapshot.scope?.role==='owner'&&location.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'?host.practiceImportPackage:undefined}/>}/>,
+      studio:(snapshot,host)=><StudioModuleGate key={snapshot.account?.accountId} load={loadStudio} render={({TeacherStudioRoute})=><TeacherStudioRoute {...{context:snapshot.context??null}} host={host}/>}/>,
       formula17:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактив недоступен.</p>,
       libraryInteractives:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактивы недоступны.</p>,
     },

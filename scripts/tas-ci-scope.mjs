@@ -8,11 +8,12 @@ export function selectScopes(paths, branch, forced = 'auto') {
   const files = [...new Set(paths.map(x => x.trim()).filter(Boolean))];
   const task = /^tas\/(P\d{2}-\d{2})$/.exec(branch)?.[1] ?? '';
   const includes = re => files.some(path => re.test(path));
-  const backend = files.some(path => (path.startsWith('platform/') && !path.startsWith('platform/board-prototype/')) || path === 'compose.yaml');
+  const modelParity = 'tests/tas/sa04/generate-model-parity.py';
+  const backend = files.some(path => (path.startsWith('platform/') && !path.startsWith('platform/board-prototype/')) || path === 'compose.yaml' || path === modelParity);
   const shared = includes(/^shared\/interactive\/v1\//);
   const web = includes(/^web\//);
   const taskCode = includes(/^(EGA\/|OGA\/|scripts\/(?!tas-ci-scope(?:\.test)?\.mjs$))/);
-  const taskTests = includes(/^tests\/tas\//);
+  const taskTests = files.some(path => path.startsWith('tests/tas/') && path !== modelParity);
   const result = {
     run_backend: backend || forced === 'backend',
     run_shared: shared || forced === 'shared',

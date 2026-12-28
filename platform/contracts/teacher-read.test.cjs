@@ -639,3 +639,24 @@ test('additive structured native homework contract preserves pins, policy and ex
   await assert.rejects(client.createHomeworkTask({...input,items:[{...pin,maxPoints:11}]}),TypeError);
   assert.equal(observed.length,2);
 });
+
+test('saved structured template version contract projects predecessor and current/edit rights', async()=>{
+  const prior='11111111-2222-3333-4444-555555555555';
+  const pin={taskId:id,revision:1,maxPoints:2},policy={allowLate:true,allowResubmission:false,reveal:'afterGrading'};
+  const task={id,programId:id,title:'Revised set',prompt:'Practice',createdAt:'2026-01-01T10:00:00Z',
+    structured:true,items:[pin],policy,supersedesTaskId:prior,isCurrent:true,canEdit:true};
+  let receipt=task,calls=[];
+  const client=new TasWriteClient({origin:'https://test.invalid',getToken:()=> 'synthetic',fetch:async(url,request)=>{
+    calls.push(JSON.parse(request.body));return Response.json(receipt,{status:201});
+  }});
+  const input={requestId:id,programId:id,title:task.title,prompt:task.prompt,items:[pin],policy,supersedesTaskId:prior};
+  assert.deepEqual(await client.createHomeworkTask(input),task);
+  assert.deepEqual(calls[0],input);
+  await assert.rejects(client.createHomeworkTask({...input,supersedesTaskId:'wrong'}),TypeError);
+  const {supersedesTaskId,...copy}=input;
+  receipt={...task,supersedesTaskId:null};
+  await client.createHomeworkTask(copy);
+  assert.ok(!Object.hasOwn(calls[1],'supersedesTaskId'));
+  receipt={...task,isCurrent:'true'};
+  await assert.rejects(client.createHomeworkTask(input),TasContractError);
+});
