@@ -1,0 +1,105 @@
+name: TAS Practice and Homework UX acceptance
+on:
+  push:
+    branches: ['tas/practice-homework-ux-integrated-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tas-practice-homework-ux-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  student-contract-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Student isolated client contract browser (synthetic mock, not real E2E)
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        working-directory: platform/frontend
+        run: node src/cabinet/student/native-homework-browser.mjs
+  real-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - name: Validate targeted test syntax
+        run: |
+          node --check platform/frontend/native-homework-real-e2e.mjs
+          node --check platform/frontend/practice-homework-ux-audit.mjs
+          bash -n platform/scripts/native-homework-qa-runner.sh
+      - name: Build exact React candidate
+        run: |
+          npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+          npm --prefix platform/frontend run typecheck
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/native-homework-prior-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          test "$(find "$RUNNER_TEMP/native-homework-prior-dist" -maxdepth 1 -type f | wc -l)" = 13
+          for file in "$RUNNER_TEMP/native-homework-prior-dist"/*; do
+            cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
+          done
+          node -e 'const fs=require("fs"); const p=process.argv[1];const m=JSON.parse(fs.readFileSync("platform/frontend/react-cabinets-dist/react-cabinets.manifest.json")); const required=m.files.filter(x=>/^(teacher|student)-/.test(x.fileName)).map(x=>x.fileName); for(const n of required)if(!fs.existsSync(p+"/"+n))throw Error("Uncommitted role asset "+n);' "$RUNNER_TEMP/native-homework-prior-dist"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Verify server schema5 asset admission against exact candidate
+        id: schema5
+        continue-on-error: true
+        run: dotnet run --project platform/frontend/studio-assets-admission/StudioAssetsAdmission.csproj -- platform/frontend/react-cabinets-dist platform
+      - name: Materialize reviewed pinned Impeccable detector
+        id: impeccable
+        continue-on-error: true
+        run: |
+          skill="$(bash .ai/skills/fetch-design-skill.sh impeccable)"
+          test -s "$skill/SKILL.md"
+          mkdir -p "$RUNNER_TEMP/native-homework-real"
+          "$skill/scripts/impeccable" context > "$RUNNER_TEMP/native-homework-real/impeccable-context.txt"
+          echo "TAS_IMPECCABLE=$skill/scripts/impeccable" >> "$GITHUB_ENV"
+      - name: Install Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Practice both-role cabinet fixtures with filter interactions
+        id: practice
+        continue-on-error: true
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          TAS_PRACTICE_UX_SCREENSHOTS: ${{ runner.temp }}/native-homework-real/practice-fixture
+          TAS_TAXONOMY_SCREENSHOTS: ${{ runner.temp }}/native-homework-real/taxonomy-fixture
+        working-directory: platform/frontend
+        run: |
+          mkdir -p "$TAS_PRACTICE_UX_SCREENSHOTS" "$TAS_TAXONOMY_SCREENSHOTS"
+          node --test --test-concurrency=1 practice-taxonomy-browser.mjs practice-ux-browser.mjs practice-text-boundaries-browser.mjs practice-ordered-table-browser.mjs practice-stimulus-conflict-browser.mjs
+      - name: Real isolated native homework browser and PostgreSQL
+        env:
+          TAS_SCREENSHOT_DIR: ${{ runner.temp }}/native-homework-real
+        run: |
+          test -f platform/frontend/native-homework-design-audit.mjs
+          test -f platform/frontend/native-homework-impeccable-audit.mjs
+          export TAS_NATIVE_HOMEWORK_DESIGN_AUDIT=1
+          bash platform/scripts/native-homework-qa-runner.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-homework-real-e2e-evidence
+          path: ${{ runner.temp }}/native-homework-real/
+          if-no-files-found: warn
+      - name: Enforce independent admission and detector preparation gates
+        if: always()
+        env:
+          ADMISSION_OUTCOME: ${{ steps.schema5.outcome }}
+          IMPECCABLE_OUTCOME: ${{ steps.impeccable.outcome }}
+          PRACTICE_OUTCOME: ${{ steps.practice.outcome }}
+        run: |
+          echo "Schema5 admission: $ADMISSION_OUTCOME; pinned detector preparation: $IMPECCABLE_OUTCOME; Practice fixture: $PRACTICE_OUTCOME"
+          [[ "$ADMISSION_OUTCOME" == success && "$IMPECCABLE_OUTCOME" == success && "$PRACTICE_OUTCOME" == success ]]

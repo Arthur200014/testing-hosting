@@ -4,7 +4,8 @@ import {mkdir,readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {registerPupil} from '../test-fixtures/student-password.mjs';
-import {chooseSelect} from './select-browser-helpers.mjs';
+import {chooseSelect,selectValue} from './select-browser-helpers.mjs';
+import {auditPracticeUx} from './practice-homework-ux-audit.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const api=process.env.TAS_REAL_API;
 assert.equal(api,'http://127.0.0.1:18081');
@@ -204,7 +205,7 @@ async function assertSelectionSurface(page){
 async function audit(page,label,root,themes=false){
  if(audits){try{await audits.auditHomeworkScreen(page,{label,artifactDir:output,root});if(themes)await audits.auditHomeworkThemes(page,{label,artifactDir:output,root});}catch(e){failures.push('design '+label);console.error('FAIL design '+label+': '+e.message);}}
  await page.screenshot({path:output+'/'+label+'.png'});
- if(impeccable&&['teacher-queue','student-player'].includes(label))try{await impeccable.auditHomeworkImpeccable(page,{label,artifactDir:output});}catch(e){failures.push('Impeccable '+label);console.error('FAIL Impeccable '+label+': '+e.message);}
+ if(impeccable&&['teacher-queue','teacher-builder','student-player'].includes(label))try{await impeccable.auditHomeworkImpeccable(page,{label,artifactDir:output});}catch(e){failures.push('Impeccable '+label);console.error('FAIL Impeccable '+label+': '+e.message);}
 }
 try{
  await phase('legacy unstructured compatibility',async()=>{
@@ -220,6 +221,25 @@ try{
  const t=await tab('teacher');await loginTeacher(t.page,north);
  await go(t.page,'homework');
  await audit(t.page,'teacher-queue','[data-tas-react-shell]',true);
+ if(audits){
+  await go(t.page,'practice');await auditPracticeUx(t.page,'teacher',output);await go(t.page,'homework');
+  const dialog=t.page.getByRole('dialog',{name:'Назначить ДЗ',exact:true});
+  await audits.auditHomeworkThemes(t.page,{label:'teacher-builder',artifactDir:output,root:'[data-tas-native-bank-builder]',
+   open:async()=>{
+    await t.page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
+    await dialog.waitFor();
+    await chooseSelect(dialog.getByLabel('Получатель',{exact:true}),alice.membershipId);
+    await dialog.getByRole('button',{name:'Далее: задание',exact:true}).click();
+    const bank=dialog.locator('[data-tas-native-bank-builder]');
+    await bank.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
+    await chooseSelect(bank.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+    await chooseSelect(bank.getByLabel('Номер',{exact:true}),'6');
+    await bank.locator('[data-tas-bank-task="'+p6.taskId+'"]').getByRole('button',{name:'Добавить',exact:true}).click();
+    await bank.locator('[data-tas-selected-pins] article').waitFor();
+   },close:async()=>{await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();await dialog.waitFor({state:'hidden'});}
+  });
+ }
+
  await t.page.getByRole('button',{name:'Назначить ДЗ',exact:true}).click();
  const compose=t.page.getByRole('dialog',{name:'Назначить ДЗ'});
  await compose.waitFor();
@@ -232,13 +252,39 @@ try{
  await assertSelectionSurface(t.page);
  await audit(t.page,'teacher-builder','[data-tas-native-bank-builder]');
  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+ await chooseSelect(builder.getByLabel('Номер',{exact:true}),'6');
+ await builder.locator('[data-tas-bank-task="'+p6.taskId+'"]').waitFor();
+ const filters=builder.locator('.tdz-native-filter-disclosure');
+ assert.equal(await filters.getAttribute('open'),null,'advanced homework filters collapsed initially');
+ await filters.locator('summary').click();
+ await chooseSelect(filters.getByLabel('Банк',{exact:true}),'qa-partial-bank');
+ await builder.getByText('По этим фильтрам задач нет.',{exact:true}).waitFor();
+ await filters.getByRole('button',{name:'Сбросить фильтры',exact:true}).click();
+ await builder.locator('[data-tas-bank-task="'+p6.taskId+'"]').waitFor();
+ await chooseSelect(filters.getByLabel('Сложность',{exact:true}),'easy');
+ await filters.locator('summary').click();
+ assert.equal(await filters.getAttribute('open'),null);
  for(const [number,pin] of [[6,p6],[7,p7],[8,p8]]){
   await chooseSelect(builder.getByLabel('Номер',{exact:true}),String(number));
   await builder.locator('[data-tas-bank-task="'+pin.taskId+'"]').getByRole('button',{name:'Добавить',exact:true}).click();
  }
  const title='QA native bank homework';
  await compose.getByRole('button',{name:'Далее: срок',exact:true}).click();
+ const extras=compose.locator('.tdz-compose-extras');
+ assert.equal(await extras.getAttribute('open'),null,'advanced deadline settings collapsed initially');
+ await extras.locator('summary').click();
+ assert.ok(await extras.getByLabel('Таймер, минут (необязательно)').isVisible());
+ await extras.locator('summary').click();
+ await compose.getByRole('button',{name:'Назад',exact:true}).click();
+ assert.equal(await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).getAttribute('aria-pressed'),'true');
+ assert.equal(await builder.locator('[data-tas-selected-pins] article').count(),3,'going back keeps selected task pins');
+ assert.equal(await selectValue(builder.getByLabel('Номер',{exact:true})),'8','going back keeps number');
+ await filters.locator('summary').click();
+ assert.equal(await selectValue(filters.getByLabel('Сложность',{exact:true})),'easy','going back keeps advanced filters');
+ await filters.locator('summary').click();
+ await compose.getByRole('button',{name:'Далее: срок',exact:true}).click();
  await chooseSelect(compose.getByLabel('Когда показать решения',{exact:true}),'afterSubmission');
+ console.log('PASS homework filters/reset, pinned basket and advanced mode survive step navigation');
  await audit(t.page,'teacher-settings','dialog[open]');
  const [assigned]=await Promise.all([t.page.waitForResponse(r=>r.request().method()==='POST'&&/homework\/native\/(?:context-)?assignments$/.test(r.url())),
   compose.getByRole('button',{name:'Создать и назначить',exact:true}).click()]);assert.ok(assigned.ok());
@@ -267,7 +313,9 @@ try{
  console.log('PASS teacher bank assignment, two-tenant and peer IDOR, private solution/check denied');
 
  // Edit actual answer and drawing, wait for persisted API state, and reload.
- const s=await tab('student');const browserToken=await loginStudent(s.page,alice);await go(s.page,'works');
+ const s=await tab('student');const browserToken=await loginStudent(s.page,alice);
+ if(audits){await go(s.page,'practice');await auditPracticeUx(s.page,'student',output);}
+ await go(s.page,'works');
  const cardById=s.page.locator('[data-testid="native-homework-card"][data-assignment-id="'+id+'"]');
  await cardById.getByTestId('native-homework-open').click();
  const player=s.page.getByTestId('native-homework-workspace');await player.waitFor();
