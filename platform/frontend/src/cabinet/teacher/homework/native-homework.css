@@ -119,7 +119,7 @@ dialog.tas-dz-drawer.tas-dz-drawer--wide:not(:has(.tdz-compose-bank)){inline-siz
 .tdz-native-filter-count{font-size:.78rem;line-height:1;min-width:1.55ch;text-align:center;padding:4px 5px;border-radius:var(--tas-radius-control);color:var(--tas-primary-ink);background:var(--tas-primary)}
 .tas-dz-drawer .tdz-compose-bank .tdz-native-exam--locked .tas-select .tas-select-trigger{border-color:transparent;background:transparent;color:var(--tas-muted);opacity:1;padding-inline:5px;font-size:.86rem}
 .tdz-native-exam--locked .tas-select-trigger svg{display:none}
-[data-tas-appearance] dialog :is(.tdz-native-results,.tdz-native-selection)[data-tas-surface]{background:var(--tas-surface);border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);box-shadow:none}
+[data-tas-appearance][data-theme-id] dialog :is(.tdz-native-results,.tdz-native-selection){background-color:var(--tas-surface);background-image:none;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);box-shadow:none}
 .tdz-native-results>article:first-child{border-top:0}
 .tdz-native-results article{padding-block:12px;gap:8px}
 dialog.tas-dz-drawer:has(.tdz-compose-bank[data-dz-step="2"])>.tas-dz-drawer-body{padding:12px 18px;scroll-padding-bottom:76px}
