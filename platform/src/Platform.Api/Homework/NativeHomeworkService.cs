@@ -85,13 +85,14 @@ public sealed partial class NativeHomeworkService
             return (404, null);
         if(request.SupersedesTaskId is Guid predecessor)
         {
+            if(principal is null)return (400,new {code="template_revision_invalid"});
             // Serialize revisions of one immutable predecessor. The unique
             // predecessor index is a second, database-level fork guard.
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"SELECT 1 FROM platform.\"NativeHomeworkTasks\" WHERE \"WorkspaceId\"={workspace} AND \"Id\"={predecessor} AND \"ProgramId\"={request.ProgramId} FOR UPDATE",ct);
             var prior=await db.NativeHomeworkTasks.AsNoTracking().SingleOrDefaultAsync(t=>t.WorkspaceId==workspace&&t.Id==predecessor&&
                 t.ProgramId==request.ProgramId&&t.StructuredSpec!=null,ct);
-            if(prior is null||principal!.FindFirstValue("workspace_role")!="owner"&&
+            if(prior is null||principal.FindFirstValue("workspace_role")!="owner"&&
                 !await TeacherNativeTaskOwnership.Active(principal,db).AnyAsync(o=>o.TaskId==predecessor&&o.ProgramId==request.ProgramId,ct))
                 return (404,null);
             if(await db.NativeHomeworkTasks.AsNoTracking().AnyAsync(t=>t.WorkspaceId==workspace&&t.SupersedesTaskId==predecessor,ct))

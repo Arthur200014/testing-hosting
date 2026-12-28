@@ -670,6 +670,18 @@ try{
  assert.deepEqual(nextWork.items.map(x=>({taskId:x.taskId,revision:x.revision,maxPoints:x.maxPoints})),replacementPins);
  const copy=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),supersedesTaskId:null},201);
  assert.notEqual(copy.id,revision.id);assert.equal(copy.supersedesTaskId,null);assert.equal(copy.isCurrent,true);assert.deepEqual(copy.items,replacementPins);
+ // Owner can reuse the same saved set for several independent pupils in
+ // one all-or-nothing transaction (without fabricating a group/class ID).
+ const direct={requestId:randomUUID(),taskId:copy.id,membershipIds:[alice.membershipId,bob.membershipId],deadlineHours:24,variantMode:'same'};
+ const directIds=await call(teacher,north.token,direct,201);
+ assert.equal(directIds.length,2);
+ assert.deepEqual((await call(teacher,north.token,direct,200)).slice().sort(),directIds.slice().sort());
+ const directRows=(await call(teacher,north.token)).filter(a=>directIds.includes(a.id));
+ assert.equal(directRows.length,2);assert.ok(directRows.every(a=>a.taskId===copy.id&&a.lessonId==null&&a.groupClassId==null&&a.individualClassId==null));
+ const beforeForeign=(await call(teacher,north.token)).length;
+ await call(teacher,north.token,{...direct,requestId:randomUUID(),membershipIds:[alice.membershipId,outsider.membershipId]},404);
+ assert.equal((await call(teacher,north.token)).length,beforeForeign,'foreign direct batch rolls back all recipients');
+
  const stale=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID()},409);assert.equal(stale.code,'template_superseded');
  const raceRequests=['QA race left','QA race right'].map(title=>({...revisedRequest,requestId:randomUUID(),title,supersedesTaskId:revision.id}));
  const race=await Promise.all(raceRequests.map(body=>call(tasks,north.token,body,[201,409])));
@@ -680,6 +692,14 @@ try{
  assert.equal(visible.filter(t=>t.supersedesTaskId===revision.id).length,1);
  assert.equal(visible.find(t=>t.id===revision.id).isCurrent,false);assert.equal(visible.find(t=>t.id===copy.id).isCurrent,true);
  assert.equal((await call(tasks,north.token,originalRequest,200)).isCurrent,false,'initial create replay returns current metadata even after edit');
+ // A second valid program in the same workspace is still the wrong predecessor scope.
+ const otherProgramId=randomUUID();
+ runSql(`INSERT INTO platform."Programs" ("Id","WorkspaceId","Code","DisplayName","IsActive","CreatedAt")
+ SELECT '${otherProgramId}',"Id",'QA-OTHER-PROGRAM','QA другое направление',true,now()
+ FROM platform."Workspaces" WHERE "Slug"='tas-homework-qa-north';`);
+ const invalidProgram=await call(tasks,north.token,{...revisedRequest,requestId:randomUUID(),programId:otherProgramId,supersedesTaskId:copy.id},404);
+ assert.ok(!invalidProgram?.id);
+
  const crossBank=await call('teacher/practice/tasks?'+new URLSearchParams({exam:'ОГЭ',subject:'Математика',number:'6'}),south.token);
  const crossPin=crossBank.items[0];assert.ok(crossPin);
  await call(tasks,south.token,{...revisedRequest,requestId:randomUUID(),programId:south.program.id,items:[{taskId:crossPin.id,revision:crossPin.revision}],supersedesTaskId:copy.id},404);
@@ -751,6 +771,15 @@ try{
  const ownNext=await call(tasks,scoped,{...staffTemplateBody,requestId:randomUUID(),title:'QA restricted owner set revised',supersedesTaskId:own.id},201);
  assert.equal(ownNext.supersedesTaskId,own.id);assert.equal(ownNext.canEdit,true);
  const ownerRows=await call(tasks,north.token);assert.equal(ownerRows.find(t=>t.id===own.id).isCurrent,false);
+ // Owner can supersede an actual staff-owned version, without leaking a
+ // private successor ID to staff who can still see their old task.
+ const privateNext=await call(tasks,north.token,{...staffTemplateBody,requestId:randomUUID(),title:'QA private owner revision',supersedesTaskId:ownNext.id},201);
+ const staffRows=await call(tasks,scoped);const staffOld=staffRows.find(t=>t.id===ownNext.id);
+ assert.ok(staffOld);assert.equal(staffOld.canEdit,false);assert.equal(staffOld.isCurrent,true);
+ assert.ok(!staffRows.some(t=>t.id===privateNext.id));assert.doesNotMatch(JSON.stringify(staffRows),new RegExp(privateNext.id,'i'));
+ assert.equal((await call(tasks,north.token)).find(t=>t.id===ownNext.id).isCurrent,false);
+ await call(tasks,scoped,{...staffTemplateBody,requestId:randomUUID(),supersedesTaskId:ownNext.id},409);
+
  await call(teacher+'/'+id+'/review-item',scoped,body,200);
  const durable=await tWork(id,owner);assert.equal(durable.items[0].result.feedback,'QA granted teacher');
  await call(grants+'/'+grant+'/revoke',owner,{},204);
