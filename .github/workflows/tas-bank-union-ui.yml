@@ -1,7 +1,7 @@
 name: TAS multi-bank UX and invisible scrollbar acceptance
 on:
   push:
-    branches: ['tas/bank-union-scrollbars-20261228']
+    branches: ['tas/bank-union-scrollbars-20261228', 'tas/practice-entry-recovery-20261228']
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,7 +35,7 @@ jobs:
           TAS_PRACTICE_UX_SCREENSHOTS: ${{ runner.temp }}/tas-bank-union/practice-ux
         run: |
           mkdir -p "$TAS_BROWSER_ARTIFACTS"
-          node --test --test-concurrency=1 tas-bank-union-browser.mjs practice-ux-browser.mjs saved-sets-shell-browser.mjs invisible-scrollbars-browser.mjs
+          node --test --test-concurrency=1 tas-practice-entry-acceptance.mjs tas-bank-union-browser.mjs practice-ux-browser.mjs saved-sets-shell-browser.mjs invisible-scrollbars-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

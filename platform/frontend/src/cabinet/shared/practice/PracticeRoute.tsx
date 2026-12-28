@@ -230,16 +230,21 @@ function PracticeImportPanel({send,onImported}:{send:PackageImport;onImported:()
    {message&&<p role="status" style={quiet}>{message}</p>}
   </div></details></Panel>;
 }
-// Keep only the explicit track override in this session's in-memory UI; no account or credential is persisted.
+// Contextual overrides live in memory only. An explicit global teacher choice
+// may survive reload within this browser tab, scoped to the current workspace/account.
 const choices=new Map<string,string>();
 function PracticeEntry({api,catalog,role,accountScope,context,contextScope}:{api:PracticeApi;catalog:Catalog;role:PracticeRole;accountScope?:string;context?:PracticeContext|null;contextScope?:string}){
  const scopeKey=contextScope??accountScope;
  const choiceKey=scopeKey?JSON.stringify([role,scopeKey,practiceContextScope(context)]):'';
  const inherited=resolvePracticeTrack(catalog,context);
- const [selected,setSelected]=useState(()=>choiceKey?choices.get(choiceKey)??'':'');
+ const globalKey=role==='teacher'&&!context&&accountScope?'tas.practice.track:'+accountScope:'';
+ const [selected,setSelected]=useState(()=>{if(choiceKey&&choices.has(choiceKey))return choices.get(choiceKey)!;try{return globalKey?sessionStorage.getItem(globalKey)??'':''}catch{return '';}});
  const [editing,setEditing]=useState(false),[pending,setPending]=useState<string|null>(null),[dirty,setDirty]=useState(false);
  const chosen=catalog.tracks.find(t=>trackKey(t)===selected);
- const track=chosen??inherited;
+ // The global teacher browser is not a class or assignment context: restore
+ // its immediately usable default, without guessing a learner's programme.
+ const globalDefault=role==='teacher'&&!context?(catalog.tracks.find(t=>t.exam==='ЕГЭ (профильный уровень)'&&t.subject==='Математика')??catalog.tracks[0]):undefined;
+ const track=chosen??inherited??globalDefault;
  const isInherited=!!context&&!!track&&!!inherited&&sameTrack(track,inherited)&&!selected;
  function choose(value:string){
   if(!catalog.tracks.some(t=>trackKey(t)===value))return;
@@ -250,12 +255,13 @@ function PracticeEntry({api,catalog,role,accountScope,context,contextScope}:{api
  function commit(value:string){
   setSelected(value);setPending(null);setEditing(false);setDirty(false);
   if(choiceKey){choices.delete(choiceKey);choices.set(choiceKey,value);if(choices.size>64)choices.delete(choices.keys().next().value!);}
+  if(globalKey)try{sessionStorage.setItem(globalKey,value)}catch{/* storage may be unavailable */}
  }
  const controls=<Select label="Предмет и экзамен" value={track?trackKey(track):''} onChange={choose} options={[{value:'',label:'Выберите предмет и экзамен'},...catalog.tracks.map(t=>({value:trackKey(t),label:title(t)}))]}/>;
  return <><div className="practice-header"><h1>Практика</h1>{catalog.tracks.length>0&&<div className="practice-track">{isInherited&&!editing?<div data-practice-context style={{...row,justifyContent:'flex-end'}}><span style={{color:'var(--tas-ink)',fontWeight:600}}>{title(track!)}</span><Btn onClick={()=>setEditing(true)}>Изменить</Btn></div>:controls}</div>}</div>
  {context?.label&&track&&<p data-practice-origin style={quiet}>{context.label}</p>}
  {pending!==null&&<Panel aria-label="Смена экзамена"><p>Текущий подбор или тренировка будут закрыты при смене экзамена.</p><div style={row}><Btn onClick={()=>setPending(null)}>Остаться</Btn><Btn primary onClick={()=>commit(pending)}>Сменить экзамен</Btn></div></Panel>}
- {track?<Ready memoryKey={choiceKey?choiceKey+'|'+trackKey(track):''} accountScope={accountScope} key={trackKey(track)} api={api} catalog={catalog} track={track} role={role} context={inherited&&sameTrack(track,inherited)?context:undefined} onDirty={setDirty}/>:catalog.tracks.length?<Empty>Выберите экзамен, чтобы открыть его задания.</Empty>:<EmptyPractice role={role} accountScope={accountScope}/>}</>
+ {track?<Ready memoryKey={choiceKey?choiceKey+'|'+trackKey(track):''} accountScope={accountScope} key={trackKey(track)} api={api} catalog={catalog} track={track} role={role} context={inherited&&sameTrack(track,inherited)?context:undefined} onDirty={setDirty}/>:catalog.tracks.length?<Panel aria-label="Выбор экзамена" data-practice-entry style={{maxWidth:720}}><p style={quiet}>Выберите экзамен, чтобы открыть его задания.</p><div style={row}>{catalog.tracks.map(t=><Btn key={trackKey(t)} onClick={()=>choose(trackKey(t))}>{title(t)}</Btn>)}</div></Panel>:<EmptyPractice role={role} accountScope={accountScope}/>}</>
 }
 export function PracticeRoute({role,transport,importPackage,accountScope,context,contextScope}:{accountScope?:string;contextScope?:string;context?:PracticeContext|null;role:PracticeRole;transport:PracticeTransport;importPackage?:PackageImport}){
  const latest=useRef(transport);latest.current=transport;const api=useMemo(()=>createPracticeApi({request:(p,o)=>latest.current.request(p,o),readAsset:(a,s)=>latest.current.readAsset(a,s)}),[]);
