@@ -103,6 +103,6 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
    {withLesson&&!lessonError&&lessons&&member&&!availableLessons.length&&<p>Для этого ученика нет доступных занятий в выбранном классе.</p>}
   </fieldset>
   {error&&<ErrorState>{error}</ErrorState>}
-  <footer><Button variant="primary" type="submit" disabled={busy||!valid&&!locked}>{busy?'Назначаем…':locked?'Повторить назначение':'Назначить урок'}</Button></footer>
+  <footer><Button variant="primary" type="submit" disabled={busy||!valid&&!locked} pending={busy} pendingLabel="Назначаем…">{locked?'Повторить назначение':'Назначить урок'}</Button></footer>
  </form>;
 }

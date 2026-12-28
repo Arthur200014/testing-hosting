@@ -34,7 +34,7 @@ function StudentList({api,open}:{api:StudentStudioApi;open:(id:string)=>void}){
   return ()=>controller.abort();
  },[api,offset,reload]);
  return <>
-  {state.phase==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
+  {state.phase==='loading'&&<LoadingState variant="cards">Загружаем уроки…</LoadingState>}
   {state.phase==='error'&&<ErrorState>{state.message} <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>}
   {state.phase==='ready'&&<section data-tas-surface className="tas-studio-panel" aria-label="Назначенные уроки">
    <h2>Назначенные уроки</h2>
@@ -57,7 +57,7 @@ function ConfirmSubmission({busy,onConfirm,onClose}:{busy:boolean;onConfirm:()=>
  return <dialog ref={ref} aria-labelledby={label} className="tas-lib-dialog tas-studio-dialog" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
   <header><FormHeading icon="homework" title="Сдать урок?" id={label}/><IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose}/></header>
   <p>После сдачи ответы сохранятся, изменить их уже нельзя.</p>
-  <footer><Button disabled={busy} onClick={onClose}>Отмена</Button><Button variant="primary" disabled={busy} onClick={onConfirm}>{busy?'Сохраняем…':'Подтвердить сдачу'}</Button></footer>
+  <footer><Button disabled={busy} onClick={onClose}>Отмена</Button><Button variant="primary" disabled={busy} onClick={onConfirm} pending={busy} pendingLabel="Сохраняем…">{'Подтвердить сдачу'}</Button></footer>
  </dialog>;
 }
 

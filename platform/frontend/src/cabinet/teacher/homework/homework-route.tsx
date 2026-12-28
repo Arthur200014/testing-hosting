@@ -5,7 +5,7 @@ import {FormHeading,FormChoices} from '../../shared/FormPresentation';
 import {TeacherHomeworkAttachment} from './TeacherHomeworkAttachment';
 import {NumericReviewPanel,NumericRubricChoice,NumericRubricEditor} from './numeric-review-ui';
 import {reviewFeedback,type GradeReviewContext,type NumericReviewApi} from './numeric-review-api';
-import {noticeReadState} from '../../shared/ReadState';
+import {LoadingState,noticeReadState} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
 import {useReadReveal} from '../../shared/ReadState';
 import {DateReadout} from '../../shared/DateReadout';
@@ -269,7 +269,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
       <button type="button" onClick={()=>beginAdmin('native-bulk')}>Назначить встроенное ДЗ ученикам</button>
       <button type="button" onClick={()=>beginAdmin('external-bulk')}>Назначить внешнее ДЗ ученикам</button></div></details>}
     {notice&&<p role="status" className="tdz-msg" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}
-    {status==='loading'&&<p role="status" className="tdz-msg" data-tas-read-state="loading">Загружаем задания…</p>}
+    {status==='loading'&&<LoadingState variant="list" rows={4}>Загружаем задания…</LoadingState>}
     {status==='error'&&<p role="alert" className="tdz-msg" data-tas-read-state="error">Не удалось загрузить задания. <button type="button" onClick={()=>void controller.refresh()}>Повторить</button></p>}
     {status==='ready'&&checklist&&<>
       <section ref={panelRef} id="tas-dz-current-stage" className="tas-dz-stage" data-stage={stage} aria-labelledby="tas-dz-stage-title">

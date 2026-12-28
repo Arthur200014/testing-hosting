@@ -1,7 +1,16 @@
 import {useLayoutEffect,useRef,type ReactNode,type RefObject} from 'react';
 import {revealReadContent} from './motion';
 type Props={children:ReactNode;className?:string};
-export function LoadingState({children,className}:Props){return <p role="status" data-tas-read-state="loading" className={className}>{children}</p>;}
+export type LoadingVariant='compact'|'list'|'cards'|'grid'|'chart';
+// A cold read owns only the space of the pending content. Shape stays visible
+// from the first paint, pulse waits briefly, and readiness never waits for it.
+export function LoadingState({children,className,variant='compact',rows}:Props&{variant?:LoadingVariant;rows?:number}){
+ if(variant==='compact')return <p role="status" data-tas-read-state="loading" className={className}>{children}</p>;
+ const count=Math.max(1,Math.min(variant==='grid'?42:6,rows??(variant==='grid'?21:variant==='chart'?1:3)));
+ return <div role="status" data-tas-read-state="loading" data-tas-read-variant={variant} className={'tas-read-placeholder'+(className?' '+className:'')}>
+  <span className="tas-read-status">{children}</span><div className="tas-read-shapes" aria-hidden="true">{Array.from({length:count},(_,i)=><span className="tas-read-shape" key={i}/>)}</div>
+ </div>;
+}
 export function ErrorState({children,className}:Props){return <div role="alert" data-tas-read-state="error" className={className}>{children}</div>;}
 // Reveal only a real pending-read completion, never theme/typing/repeated ready
 // refreshes or the live video/board host.

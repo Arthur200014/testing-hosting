@@ -82,10 +82,12 @@ try{
    await page.getByLabel('Повторите пароль').fill('synthetic-only-password');
    const old=await callCount();
    await page.getByRole('button',{name:'Создать аккаунт',exact:true}).click();
+   const pendingSignup=page.getByRole('button',{name:'Создаём аккаунт…',exact:true});await pendingSignup.waitFor();assert(await pendingSignup.isDisabled());
    await page.getByText('Демонстрация: возврат к форме входа').waitFor();
    assert((await callCount())>old);await pause();
    await page.getByLabel('Пароль',{exact:true}).fill('synthetic-only-password');
    await page.getByRole('button',{name:'Войти',exact:true}).click();
+   const pendingLogin=page.getByRole('button',{name:'Входим…',exact:true});await pendingLogin.waitFor();assert(await pendingLogin.isDisabled());
    const select=page.getByRole('combobox',{name:'Выберите кабинет'});await select.waitFor();await pause();
    assert.equal(await page.locator('select[name=workspace]').evaluate(e=>getComputedStyle(e).pointerEvents),'none');
    await page.waitForFunction(()=>!document.querySelector('form')?.getAnimations().length);
@@ -109,18 +111,18 @@ try{
   });
   await scenario(width,'student-entry',async({page,pause,rise,callCount})=>{
    await page.goto(base+'/auth?role=student');await page.getByRole('button',{name:'Принять приглашение',exact:true}).waitFor();await pause();
-   assert.equal(await callCount(),0);
+   const cold=await page.evaluate(()=>window.motionSamples);assert(cold.length>0&&cold.every(x=>x.frames[0].opacity===.82&&x.frames.every(f=>!f.transform)),'cold read must settle opacity only');
    await page.getByRole('button',{name:'Принять приглашение',exact:true}).click();await page.getByRole('heading',{name:'Регистрация ученика'}).waitFor();await rise('H1');await rise('FORM');await pause();
    await page.getByRole('button',{name:'У меня уже есть аккаунт'}).click();await page.getByRole('heading',{name:'Вход ученика'}).waitFor();await pause();
    await page.getByRole('button',{name:'Создать аккаунт'}).click();await page.getByRole('heading',{name:'Регистрация ученика'}).waitFor();await pause();
    await page.getByLabel('Имя ученика').fill('Демо');await page.getByLabel('Логин',{exact:true}).fill('sample.student');await page.getByLabel('Пароль',{exact:true}).fill('synthetic-only-password');
-   const n=await callCount();await page.getByRole('button',{name:'Зарегистрироваться',exact:true}).click();await page.getByRole('heading',{name:'Вход подтверждён'}).waitFor();
+   const n=await callCount();await page.getByRole('button',{name:'Зарегистрироваться',exact:true}).click();const pending=page.getByRole('button',{name:'Создаём аккаунт…',exact:true});await pending.waitFor();assert(await pending.isDisabled());await page.getByRole('heading',{name:'Вход подтверждён'}).waitFor();
    assert((await callCount())>n,'async pupil completion did not animate');await pause();
   });
   await scenario(width,'representative-entry',async({page,pause,rise,callCount})=>{
    await page.goto(base+'/auth?role=representative');await page.getByRole('button',{name:'Открыть доступ',exact:true}).waitFor();await pause();
    await page.getByLabel('Код приглашения').fill('b'.repeat(64));const n=await callCount();
-   await page.getByRole('button',{name:'Открыть доступ',exact:true}).click();
+   await page.getByRole('button',{name:'Открыть доступ',exact:true}).click();const pending=page.getByRole('button',{name:'Проверяем приглашение…',exact:true});await pending.waitFor();assert(await pending.isDisabled());
    await page.getByText('Пробное занятие',{exact:true}).waitFor();
    assert((await callCount())>n);await rise('H1');await pause();
    const next=await callCount();await page.getByRole('button',{name:'Выйти',exact:true}).click();

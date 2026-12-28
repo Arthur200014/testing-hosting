@@ -15,6 +15,28 @@ function admit(root:Element,key:string,revision:Revision){
 type EndReason='settled'|'interrupted'|'disabled';
 type Stop=(reason:EndReason)=>void;
 type Start=(node:Element,done:()=>void,previous:Revision|undefined)=>Stop;
+// IntersectionObserver arrives after the first paint. Start a currently
+// visible animation in the layout effect, intersecting the actual scrolling
+// clip chain; otherwise preserve observer-based admission when it is revealed.
+function visibleNow(anchor:Element,win:Window){
+ if(!anchor.isConnected||anchor.closest('[hidden],[inert]')||win.getComputedStyle(anchor).visibility!=='visible')return false;
+ const r=anchor.getBoundingClientRect();if(!r.width||!r.height)return false;
+ const viewport=anchor.ownerDocument.documentElement;
+ let left=Math.max(0,r.left),top=Math.max(0,r.top),right=Math.min(viewport.clientWidth||win.innerWidth,r.right),bottom=Math.min(viewport.clientHeight||win.innerHeight,r.bottom);
+ for(let parent=anchor.parentElement;parent&&parent!==viewport;parent=parent.parentElement){
+  const style=win.getComputedStyle(parent);
+  if(style.contentVisibility==='hidden'||style.clipPath!=='none'||style.clip!=='auto')return false;
+  if(style.display==='contents')continue;
+  const paint=/\b(paint|strict|content)\b/.test(style.contain),x=paint||style.overflowX!=='visible',y=paint||style.overflowY!=='visible';
+  if(!x&&!y)continue;
+  const box=parent.getBoundingClientRect(),sx=parent instanceof HTMLElement&&parent.offsetWidth?box.width/parent.offsetWidth:1,sy=parent instanceof HTMLElement&&parent.offsetHeight?box.height/parent.offsetHeight:1;
+  const l=box.left+parent.clientLeft*sx,t=box.top+parent.clientTop*sy;
+  if(x){left=Math.max(left,l);right=Math.min(right,l+parent.clientWidth*sx);}
+  if(y){top=Math.max(top,t);bottom=Math.min(bottom,t+parent.clientHeight*sy);}
+  if(right<=left||bottom<=top)return false;
+ }
+ return right>left&&bottom>top;
+}
 function useDataMotion<T extends Element>(key:string|undefined,revision:Revision,enabled:boolean,start:Start){
  const ref=useRef<T>(null),latest=useRef(start);latest.current=start;
  useLayoutEffect(()=>{
@@ -24,29 +46,37 @@ function useDataMotion<T extends Element>(key:string|undefined,revision:Revision
   const win=node.ownerDocument.defaultView;if(!win)return;
   const reduced=win.matchMedia('(prefers-reduced-motion: reduce)');let scope=root.getAttribute('data-tas-data-scope');
   const allowed=()=>root.getAttribute('data-appearance-bound')!=='false'&&root.getAttribute('data-tas-data-scope')===scope&&(root.getAttribute('data-ui-motion-effective')??root.getAttribute('data-motion-effective'))==='on'&&!reduced.matches&&!node.ownerDocument.hidden;
-  let observer:IntersectionObserver|undefined,mutation:MutationObserver|undefined,stop:Stop|undefined,finished=false,reason:EndReason='settled';
-  function detach(){observer?.disconnect();mutation?.disconnect();reduced.removeEventListener('change',check);node!.ownerDocument.removeEventListener('visibilitychange',check);win!.removeEventListener('beforeprint',disable);}
+  let observer:IntersectionObserver|undefined,mutation:MutationObserver|undefined,visibilityMutation:MutationObserver|undefined,resize:ResizeObserver|undefined,stop:Stop|undefined,finished=false,reason:EndReason='settled';
+  function detachPending(){observer?.disconnect();visibilityMutation?.disconnect();resize?.disconnect();node!.ownerDocument.removeEventListener('scroll',checkVisible,true);win!.removeEventListener('resize',checkVisible);}
+  function detach(){detachPending();mutation?.disconnect();reduced.removeEventListener('change',check);node!.ownerDocument.removeEventListener('visibilitychange',check);win!.removeEventListener('beforeprint',disable);}
   function finish(why:EndReason='settled'){if(finished)return;finished=true;reason=why;stop?.(why);detach();node!.removeAttribute('data-motion-running');}
   function disable(){finish('disabled');}
   function check(){if(!allowed())disable();}
-  function begin(){
-   observer?.disconnect();if(finished)return;
+  function begin(animate=true){
+   detachPending();if(finished)return;
    if(root!.getAttribute('data-tas-data-scope')!==scope){disable();return;}
    const {changed,previous}=admit(root!,key!,revision);
-   if(!changed||!allowed()||(revision===0&&(previous===undefined||previous==='missing'))){disable();return;}
+   if(!changed||!animate||!allowed()||(revision===0&&(previous===undefined||previous==='missing'))){disable();return;}
    node!.setAttribute('data-motion-running','true');mutation=new MutationObserver(check);mutation.observe(root!,{attributes:true,attributeFilter:['data-motion-effective','data-ui-motion-effective','data-tas-data-scope','data-appearance-bound']});reduced.addEventListener('change',check);node!.ownerDocument.addEventListener('visibilitychange',check);win!.addEventListener('beforeprint',disable);
    try{stop=latest.current(node!,()=>finish(),previous);if(finished)stop(reason);}catch{disable();}
   }
   // Closed/hidden panes never animate off-screen. A later view with unchanged
   // data does not replay; when disabled while visible, the final data is shown.
   const anchor=node instanceof SVGElement?node.ownerSVGElement??node:node.getAttribute('data-tas-data-motion')==='fill'?node.parentElement??node:node;
+  function checkVisible(){if(!finished&&visibleNow(anchor,win!))begin();}
   function watch(){
-   // IntersectionObserver accounts for every internal scrolling/clipping
-   // ancestor, not just the viewport rectangle. Don't spend the first reveal
-   // on a bar hidden below a fixed panel or inside a closed drawer.
-   if(typeof IntersectionObserver!=='undefined'){observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting&&e.intersectionRatio>=.35))begin();},{threshold:[0,.35]});observer.observe(anchor);}
-   else{const rect=anchor.getBoundingClientRect();if(rect.width>0&&rect.height>0&&rect.bottom>0&&rect.right>0&&rect.top<win!.innerHeight&&rect.left<win!.innerWidth)begin();else disable();}
+   if(visibleNow(anchor,win!)){begin();return;}
+   // Hidden tab panels can stay mounted. Attribute and size changes are
+   // delivered before paint; scrolling is caught in the capture phase. A
+   // late intersection is still admitted but remains static, never resetting
+   // an already painted final value merely to run an animation.
+   visibilityMutation=new MutationObserver(checkVisible);
+   for(let p:Element|null=anchor;p;p=p.parentElement)if(p.hasAttribute('hidden')||p.hasAttribute('inert'))visibilityMutation.observe(p,{attributes:true,attributeFilter:['hidden','inert']});
+   if(typeof ResizeObserver!=='undefined'){resize=new ResizeObserver(checkVisible);resize.observe(anchor);}
+   node!.ownerDocument.addEventListener('scroll',checkVisible,true);win!.addEventListener('resize',checkVisible);
+   if(typeof IntersectionObserver!=='undefined'){observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting&&e.intersectionRatio>0)&&!anchor.closest('[hidden],[inert]')&&win!.getComputedStyle(anchor).visibility==='visible')begin(false);},{threshold:0});observer.observe(anchor);}
   }
+
   // Initial route data can arrive in the same commit as appearance binding.
   // Don't consume its one admission while that transient owner is unbound.
   if(root.getAttribute('data-appearance-bound')==='false'){
@@ -61,7 +91,7 @@ function useDataMotion<T extends Element>(key:string|undefined,revision:Revision
 const easing='cubic-bezier(.32,.08,.28,.96)',dataDuration=900;
 function animate(node:Element,frames:Keyframe[],duration:number,done:()=>void,onInterrupt?:(progress:number)=>void):Stop{
  if(typeof node.animate!=='function'){done();return()=>{};}
- const animation=node.animate(frames,{duration,easing});
+ const animation=node.animate(frames,{duration,easing,fill:'backwards'});
  animation.onfinish=done;return why=>{if(why==='interrupted')onInterrupt?.(animation.effect?.getComputedTiming().progress??1);animation.onfinish=null;animation.cancel();};
 }
 export function DataLine({motionKey,dataRevision,...props}:SVGProps<SVGPolylineElement>&{motionKey?:string;dataRevision:string}){

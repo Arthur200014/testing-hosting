@@ -3,7 +3,7 @@ import {localZone} from '../../shared/local-time';
 import {BackButton} from '../../shared/BackButton';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import {TeacherHomeworkAttachment,type TeacherHomeworkAttachmentTransport} from '../homework/TeacherHomeworkAttachment';
-import {noticeReadState} from '../../shared/ReadState';
+import {LoadingState,noticeReadState} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {TasSelect} from '../../shared/TasSelect';
@@ -33,7 +33,7 @@ export function TeacherStudentsRoute(p:Props){
  useSectionMotion(studentPage,rosterRef);useSectionMotion(groupPage,groupsRef);
  const fire=async(a:StudentAction)=>{setNotice('');try{await p.onAction(a);}catch{setNotice('Не удалось открыть выбранное действие.');}};
  const find=(text:string)=>{setQuery(text);setStudentPage(1);setGroupPage(1);};
- if(status!=='ready')return <section ref={tabRef} data-tas-react-students className="tas-stu-route"><ChapterTitle icon="students" tone="lesson">Ученики</ChapterTitle>{status==='loading'?<p role="status" data-tas-read-state="loading">Загружаем учеников…</p>:<div role="alert">Список учеников недоступен. <button type="button" onClick={()=>void fire({kind:'retry'})}>Повторить</button></div>}</section>;
+ if(status!=='ready')return <section ref={tabRef} data-tas-react-students className="tas-stu-route"><ChapterTitle icon="students" tone="lesson">Ученики</ChapterTitle>{status==='loading'?<LoadingState variant="cards">Загружаем учеников…</LoadingState>:<div role="alert">Список учеников недоступен. <button type="button" onClick={()=>void fire({kind:'retry'})}>Повторить</button></div>}</section>;
  const selected=card&&data.students?.find(s=>s.membershipId===card.membershipId);
  if(card)return <section ref={tabRef} data-tas-react-students data-tas-nested-page={'pupil:'+card.membershipId+':'+card.tab} className="tas-stu-route">{notice&&<p role="status" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}{selected?<StudentCard key={selected.membershipId} {...p} card={{...card,restricted}} student={selected} fire={fire}/>:<><h1>Ученик больше недоступен</h1><BackButton label="К списку учеников" onBack={()=>void fire({kind:'close'})}/></>}</section>;
  const model=roster(data,query,false,studentPage,groupPage);

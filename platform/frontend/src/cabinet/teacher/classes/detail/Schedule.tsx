@@ -1,3 +1,4 @@
+import {Button} from '../../../shared/Button';
 import {useLayoutEffect,useId,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {ScheduleDateField,ScheduleTimeField} from '../../../shared/ScheduleDateTime';
@@ -350,7 +351,7 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
      {!hasBlank?<button type="button" className="tcd-text tcTx" onClick={addRow} disabled={busy||uncertain}>+ Ещё время</button>:null}
      {removed.length>0?<p>Уже созданные занятия сохранятся.</p>:null}
      {writer.error?<p role="alert">{writer.error}</p>:null}
-     <button type="submit" className="tas-class-primary tcB" disabled={busy||!changed.length&&!removed.length&&!uncertain}>{busy?'Сохраняем…':'Сохранить'}</button>
+     <Button variant="native" type="submit" className="tas-class-primary tcB" disabled={busy||!changed.length&&!removed.length&&!uncertain} pending={busy} pendingLabel="Сохраняем…">{'Сохранить'}</Button>
     </form>
    </section>:null}
    {note?<p role="status">{note}</p>:null}
