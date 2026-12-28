@@ -1,0 +1,158 @@
+using System.IO.Compression;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.Practice;
+
+// Only the existing primary-site workspace owner can submit a reviewed recovery
+// bundle. A normal practice import token cannot authorize metadata repair.
+internal static class PracticeOwnerBankMetadataEndpoints
+{
+    internal const int MaxZipBytes=8*1024*1024;
+    private const int MaxExpanded=16*1024*1024;
+    private const int MaxEntries=256;
+    private const string Header="X-Practice-Plan";
+    internal static string PlanBinding(string archiveDigest)=>PracticeEndpoints.Digest("tas-bank-metadata-plan-v1:"+archiveDigest);
+    internal static void Map(WebApplication app)
+    {
+        var owner=app.MapGroup("/api/v1/teacher/practice/bank-metadata")
+            .RequireAuthorization("workspace-owner").WithMetadata(RestrictedAccessPilot.Covered)
+            .AddEndpointFilter(async(c,next)=>{
+                var h=c.HttpContext.Response.Headers;h.CacheControl="no-store";
+                h["X-Content-Type-Options"]="nosniff";h["Cross-Origin-Resource-Policy"]="same-origin";
+                return await next(c);
+            });
+        owner.MapPost("/plan",Plan).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
+        owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
+    }
+    private static IResult Error(int status,string code)=>Results.Json(new{code},statusCode:status);
+    internal static bool Actor(ClaimsPrincipal p,out Guid workspace,out Guid member)
+    {
+        member=Guid.Empty;
+        return Guid.TryParse(p.FindFirstValue("workspace_id"),out workspace)&&workspace!=Guid.Empty&&
+            Guid.TryParse(p.FindFirstValue("membership_id"),out member)&&member!=Guid.Empty&&
+            p.FindFirstValue("role")=="teacher"&&p.FindFirstValue("workspace_role")=="owner";
+    }
+    internal static bool ExactOrigin(HttpRequest r)=>r.Query.Count==0&&r.Headers.Origin.Count==1&&
+        r.Headers.Origin[0]==PracticeOwnerImportEndpoints.PrimarySite&&
+        (!r.Headers.TryGetValue("Sec-Fetch-Site",out var site)||site.Count==1&&site[0]=="same-origin");
+    private static async Task<bool> CurrentOwner(ClaimsPrincipal p,PlatformDbContext db,IAuthorizationService authorization,
+        TimeProvider clock,CancellationToken ct)
+    {
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        var allowed=await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock,"workspace-owner");
+        if(allowed)await tx.CommitAsync(ct);
+        return allowed;
+    }
+    internal static async Task<PracticeBankMetadataBackfill.Loaded> LoadZipAsync(byte[] bytes,string dir,CancellationToken ct)
+    {
+        if(bytes.Length is <=0 or >MaxZipBytes)throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
+        using var buffer=new MemoryStream(bytes,writable:false);
+        using var zip=new ZipArchive(buffer,ZipArchiveMode.Read,false);
+        if(zip.Entries.Count is <3 or >MaxEntries)throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_ENTRIES");
+        var names=new HashSet<string>(StringComparer.Ordinal);long expanded=0;
+        foreach(var entry in zip.Entries)
+        {
+            ct.ThrowIfCancellationRequested();
+            var name=entry.FullName;var manifest=name=="manifest.json";
+            if(!names.Add(name)||!manifest&&!Regex.IsMatch(name,@"\A(?:evidence/[0-9a-f]{64}\.json|captures/[0-9a-f]{64}\.(?:png|jpg|pdf|json))\z"))
+                throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
+            var mode=(entry.ExternalAttributes>>16)&0xf000;
+            if((mode!=0&&mode!=0x8000)||(entry.ExternalAttributes&0x410)!=0)
+                throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
+            long cap=manifest?4*1024*1024L:name.StartsWith("evidence/",StringComparison.Ordinal)?64*1024L:8*1024*1024L;
+            if(entry.Length is <=0||entry.Length>cap||entry.CompressedLength<0||entry.CompressedLength>bytes.Length||
+                (expanded+=entry.Length)>MaxExpanded)throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
+            var path=Path.Combine(dir,name);Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await using var input=entry.Open();
+            await using var output=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None,
+                32768,FileOptions.Asynchronous|FileOptions.SequentialScan);
+            await PracticeOwnerImportEndpoints.CopyBounded(input,output,entry.Length,ct);
+            if(output.Length!=entry.Length)throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
+        }
+        if(!names.Contains("manifest.json"))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
+        var loaded=await PracticeBankMetadataBackfill.LoadAsync(Path.Combine(dir,"manifest.json"),ct);
+        if(loaded.Manifest.Entries.Length>25)throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
+        var used=new HashSet<string>(StringComparer.Ordinal){"manifest.json"};
+        foreach(var row in loaded.Manifest.Entries)
+            foreach(var m in row.Memberships)
+            {
+                if(m.EvidenceFile!="evidence/"+m.EvidenceSha256+".json")
+                    throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
+                used.Add(m.EvidenceFile);
+            }
+        foreach(var evidence in loaded.Evidence.Values.SelectMany(x=>x))
+        {
+            if(evidence.CaptureFile!="captures/"+evidence.CaptureSha256+Path.GetExtension(evidence.CaptureFile))
+                throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
+            used.Add(evidence.CaptureFile);
+        }
+        if(!names.SetEquals(used))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
+        return loaded;
+    }
+    private static Task<IResult> Plan(HttpContext http,ClaimsPrincipal p,PlatformDbContext db,IConfiguration cfg,IWebHostEnvironment env,
+        IAuthorizationService authorization,TimeProvider clock,PracticeImportPlanSigner signer,CancellationToken ct)
+        =>Run(http,p,db,cfg,env,authorization,clock,signer,false,ct);
+    private static Task<IResult> Apply(HttpContext http,ClaimsPrincipal p,PlatformDbContext db,IConfiguration cfg,IWebHostEnvironment env,
+        IAuthorizationService authorization,TimeProvider clock,PracticeImportPlanSigner signer,CancellationToken ct)
+        =>Run(http,p,db,cfg,env,authorization,clock,signer,true,ct);
+    private static async Task<IResult> Run(HttpContext http,ClaimsPrincipal p,PlatformDbContext db,IConfiguration cfg,IWebHostEnvironment env,
+        IAuthorizationService authorization,TimeProvider clock,PracticeImportPlanSigner signer,bool apply,CancellationToken aborted)
+    {
+        if(!Actor(p,out var workspace,out var owner)||!ExactOrigin(http.Request)||
+            !PracticeOwnerImportEndpoints.PrimaryBinding(cfg,env,workspace))return Results.Forbid();
+        if(apply&&(!http.Request.Headers.TryGetValue(Header,out var tokens)||tokens.Count!=1||tokens[0] is not {Length:>0 and <=220}))
+            return Error(400,"PRACTICE_BANK_METADATA_PLAN_REQUIRED");
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(aborted);timeout.CancelAfter(TimeSpan.FromMinutes(2));var ct=timeout.Token;
+        try
+        {
+            if(!await CurrentOwner(p,db,authorization,clock,ct))return Results.Forbid();
+            if(!(await db.Database.GetAppliedMigrationsAsync(ct)).Contains("20261227030000_PracticeOrderedTableAnswers"))
+                return Error(409,"PRACTICE_BANK_METADATA_MIGRATION");
+            if(http.Request.ContentLength is >MaxZipBytes)return Error(413,"PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
+            if(!string.Equals(http.Request.ContentType,"application/zip",StringComparison.OrdinalIgnoreCase))
+                return Error(400,"PRACTICE_BANK_METADATA_ARCHIVE_TYPE");
+            using var body=new MemoryStream();
+            await PracticeOwnerImportEndpoints.CopyBounded(http.Request.Body,body,MaxZipBytes,ct);
+            var bytes=body.ToArray();var digest=Convert.ToHexStringLower(SHA256.HashData(bytes));
+            string? expected=null;
+            if(apply&&!signer.Verify(http.Request.Headers[Header][0],workspace,owner,PlanBinding(digest),clock.GetUtcNow(),out expected))
+                return Error(409,"PRACTICE_BANK_METADATA_PLAN_MISMATCH");
+            var dir=Directory.CreateTempSubdirectory("tas-bank-metadata-");
+            try
+            {
+                var loaded=await LoadZipAsync(bytes,dir.FullName,ct);
+                if(loaded.Manifest.WorkspaceId!=workspace)return Results.Forbid();
+                if(apply&&loaded.Digest!=expected)return Error(409,"PRACTICE_BANK_METADATA_PLAN_MISMATCH");
+                var result=await PracticeBankMetadataBackfill.ExecuteAsync(db,loaded,apply,ct,
+                    apply?token=>HttpWriteAuthorization.TeacherAsync(p,db,authorization,token,clock,"workspace-owner"):null);
+                if(apply)return Results.Ok(new{archiveSha256=digest,manifestSha256=loaded.Digest,result});
+                var now=clock.GetUtcNow();
+                if(JsonSerializer.SerializeToUtf8Bytes(result).Length>500_000)return Error(413,"PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
+                return Results.Ok(new{archiveSha256=digest,manifestSha256=loaded.Digest,result,
+                    plan=signer.Create(workspace,owner,PlanBinding(digest),loaded.Digest,now),
+                    expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds)});
+            }
+            finally{dir.Delete(true);}
+        }
+        catch(PracticeImportRejected error)
+        {
+            if(error.Message=="PRACTICE_BANK_METADATA_OWNER_REVOKED")return Results.Forbid();
+            return Error(error.Message switch {
+                "PRACTICE_BANK_METADATA_STALE" or "PRACTICE_BANK_METADATA_SNAPSHOT_CONFLICT" or "PRACTICE_BANK_METADATA_BANK_LABEL_CONFLICT" =>409,
+                "PRACTICE_BANK_METADATA_ARCHIVE_SIZE" or "PRACTICE_ARCHIVE_SIZE"=>413,_=>400},error.Message);
+        }
+        catch(BadHttpRequestException e) when(e.StatusCode==413){return Error(413,"PRACTICE_BANK_METADATA_ARCHIVE_SIZE");}
+        catch(JsonException){return Error(400,"PRACTICE_BANK_METADATA_ARCHIVE_INVALID");}
+        catch(InvalidDataException){return Error(400,"PRACTICE_BANK_METADATA_ARCHIVE_INVALID");}
+        catch(IOException) when(!aborted.IsCancellationRequested){return Error(400,"PRACTICE_BANK_METADATA_ARCHIVE_INVALID");}
+        catch(OperationCanceledException) when(!aborted.IsCancellationRequested){return Error(503,"PRACTICE_BANK_METADATA_UNAVAILABLE");}
+    }
+}

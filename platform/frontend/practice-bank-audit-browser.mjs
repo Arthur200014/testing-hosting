@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {build} from 'esbuild';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
+const workspace='00000000-0000-4000-8000-000000000001';
+const complete=JSON.stringify({kind:'complete',audit:'practiceBankAudit',workspaceId:workspace,exam:'',rows:2});
+const data=JSON.stringify({kind:'summary',audit:'bankProvenance',unknownTasks:0})+'\n'+JSON.stringify({kind:'summary',audit:'ogeGroupIntegrity',groups:0})+'\n'+complete+'\n';
+const bundled=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+import React from 'react';import {createRoot} from 'react-dom/client';import {PracticeRoute} from './src/cabinet/shared/practice/PracticeRoute';import {readPracticeAuditResponse} from './src/cabinet/teacher/practice-audit-export';
+const mode=new URLSearchParams(location.search).get('mode')||'owner';const owner=mode==='owner'||mode==='foreign'||mode==='truncated'||mode==='wrong-count';
+const transport={request:async()=>({tracks:[],banks:[],topics:[],difficulties:[],variantCollections:[],skillCategories:[]}),readAsset:async()=>{throw Error('not used')}};
+createRoot(document.getElementById('root')).render(<PracticeRoute role={mode==='student'?'student':'teacher'} transport={transport} importPackage={owner?async()=>{throw Error('no import')}:undefined} auditExport={owner?async signal=>readPracticeAuditResponse(await fetch('/fixture-audit?mode='+mode,{signal,method:'GET'}),${JSON.stringify(workspace)},signal):undefined}/>);
+`},bundle:true,format:'iife',jsx:'automatic',write:false,logLevel:'silent',outdir:'fixture'});
+const js=bundled.outputFiles.find(f=>f.path.endsWith('.js')).text,css=bundled.outputFiles.find(f=>f.path.endsWith('.css'))?.text??'';
+const server=createServer((req,res)=>{if(req.url==='/fixture.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(js);}else if(req.url==='/fixture.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css);}else if(req.url.startsWith('/fixture-audit')){res.writeHead(200,{'Content-Type':'application/x-ndjson'});res.end(req.url.includes('foreign')?data.replace(workspace,'00000000-0000-4000-8000-000000000099'):req.url.includes('truncated')?data.replace(complete+'\n',''):req.url.includes('wrong-count')?data.replace('"rows":2','"rows":3'):data);}else{res.writeHead(200,{'Content-Type':'text/html;charset=utf-8'});res.end('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:12px;--tas-line:#ddd;--tas-ink:#111;--tas-muted:#444;--tas-accent:#285493;--tas-surface:#fff;--tas-primary:#2c487a;--tas-primary-ink:#fff;--tas-font:16px sans-serif}*{box-sizing:border-box}</style><link rel="stylesheet" href="/fixture.css"><div id="root"></div><script src="/fixture.js"></script>');}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true});const origin='http://127.0.0.1:'+server.address().port;
+try{for(const width of [320,1440]){const p=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce',acceptDownloads:true}),writes=[],errors=[];p.on('request',req=>{if(req.method()!=='GET')writes.push(req.method())});p.on('pageerror',err=>errors.push(String(err)));let downloads=0;p.on('download',()=>downloads++);
+ await p.goto(origin+'/?mode=owner');await p.getByText('Импорт материалов',{exact:true}).click();const [download]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'Скачать аудит источников'}).click()]);assert.equal(download.suggestedFilename(),'tas-bank-provenance-audit.jsonl');assert.equal(await readFile(await download.path(),'utf8'),data);await p.getByText('Аудит источников скачан. Банк не изменён.',{exact:true}).waitFor();
+ for(const mode of ['foreign','truncated','wrong-count']){await p.goto(origin+'/?mode='+mode);await p.getByText('Импорт материалов',{exact:true}).click();await p.getByRole('button',{name:'Скачать аудит источников'}).click();await p.getByText('Аудит источников не подтверждён.',{exact:true}).waitFor();assert.equal(downloads,1);}
+ for(const mode of ['teacher','student']){await p.goto(origin+'/?mode='+mode);await p.locator('[data-practice-role]').waitFor();assert.equal(await p.getByText('Импорт материалов',{exact:true}).count(),0);assert.equal(await p.getByRole('button',{name:'Скачать аудит источников'}).count(),0);}
+ assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await p.close();console.log('PASS',width,'exact owner JSONL download, wrong workspace/truncation denied, teacher/student hidden, no writes');}}
+finally{await browser.close();await new Promise(r=>server.close(r));}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {poolRepeatedLiterals} from './react-cabinets-build.mjs';
+import {assertSingleReactRuntime,poolRepeatedLiterals} from './react-cabinets-build.mjs';
 const literal='Одинаковая длинная строка с 🐈';
 const q=JSON.stringify(literal);
 const specifier='data:text/javascript,export default 7';
@@ -21,4 +21,13 @@ test('direct eval is a fail-closed skip, small literals remain untouched',async(
 test('module import/export names and original raw escape values remain exact',async()=>{
  const code=`import value from '${specifier}';export {value};export const rows=[${q},${q},${q},'long\\u0020string with escaped contents','long string with escaped contents','long string with escaped contents'];`;
  const pooled=await poolRepeatedLiterals(code);assert.ok(pooled.includes(`import value from '${specifier}'`));assert.deepEqual((await run(code)).rows,(await run(pooled)).rows);
+});
+
+test('React graph admits one package identity and rejects a recursive node_modules alias before rendering',()=>{
+ const root='/workspace/platform/frontend/node_modules';
+ const clean=[root+'/react/index.js',root+'/react/cjs/react.production.min.js',root+'/react-dom/client.js',root+'/react-dom/cjs/react-dom.production.min.js','\0'+root+'/react/index.js?commonjs-es-import'];
+ assert.doesNotThrow(()=>assertSingleReactRuntime(clean,'teacher'));
+ assert.throws(()=>assertSingleReactRuntime([...clean,root+'/node_modules/react/index.js'],'teacher'),/Expected one react package identity.*found 2/);
+ assert.throws(()=>assertSingleReactRuntime([...clean,root+'/other/node_modules/react-dom/client.js'],'student'),/Expected one react-dom package identity.*found 2/);
+ assert.throws(()=>assertSingleReactRuntime(clean.filter(id=>!id.includes('/react-dom/')),'student'),/Expected one react-dom package identity.*found 0/);
 });

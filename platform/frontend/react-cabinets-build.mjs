@@ -52,6 +52,23 @@ const sorted=items=>[...items].sort();
 const exactly=(a,b)=>a.size===b.size&&[...a].every(x=>b.has(x));
 const row=(fileName,bytes)=>({fileName,bytes:bytes.length,sha256:sha256(bytes)});
 
+// Rollup identities are lexical paths, not realpaths. With preserveSymlinks an
+// accidental nested node_modules link may load the same React package twice;
+// ReactDOM then installs a dispatcher in a different runtime than app hooks.
+// Reject that graph before rendering/minification even when both files have
+// identical bytes. Keep the existing resolver and asset limits unchanged.
+export function assertSingleReactRuntime(moduleIds,role){
+  const roots={react:new Set(),'react-dom':new Set()};
+  for(const id of moduleIds){
+    if(id.startsWith('\0'))continue;
+    const match=id.split('?')[0].match(/^(.*[\\/]node_modules[\\/](react|react-dom))[\\/]/);
+    if(match)roots[match[2]].add(match[1]);
+  }
+  for(const [name,paths] of Object.entries(roots))
+    ensure(paths.size===1,'Expected one '+name+' package identity in '+role+' cabinet graph; found '+paths.size);
+}
+
+
 
 // Pool repeated, already-minified string *expressions* in a single ES module.
 // This is an optional size optimization, not property mangling. Only read-only
@@ -140,6 +157,8 @@ async function buildRole(role,config,homeworkEnabled) {
       // shared Rollup chunk). The exact named exports are schema5-only.
       if(homeworkEnabled&&role==='teacher'&&id===join(root,config.source))return {code:code+"\nexport {createPracticeApi,practiceVariantErrorMessage} from './shared/practice/practice-api';\nexport {PracticeMath} from './shared/practice/math';\nexport {practiceTextBoundary} from './shared/practice/practice-text';\nexport {BankChoices,useBankTopics} from './shared/practice/BankChoices';\nexport {groupPracticeNumbers,practiceTaxonomyOptions} from './shared/practice/practice-presets';\n",map:null};
       return null;
+    },buildEnd(error){
+      if(!error)assertSingleReactRuntime(this.getModuleIds(),role);
     },generateBundle(){
       for(const moduleId of this.getModuleIds()){
         if(moduleId.startsWith('\0'))continue;

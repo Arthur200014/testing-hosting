@@ -105,10 +105,10 @@ public sealed partial class TeacherSessionTests
             await AddTask(north.WorkspaceId,c,"QA-C",exam,subject,15,"Неравенства","Показательные","Сложный","QA Course C","3",["fixture-fipi"]);
             await AddTask(north.WorkspaceId,d,"QA-D","ОГЭ","Математика QA",8,"Числа","Вычисления","Базовый","QA manual","",["fixture-fipi"],kind:"manual");
             await AddTask(north.WorkspaceId,profilePin,"QA-profile-source",profileExam,math,6,"Уравнения","Линейные","Базовый","QA profile source","4",["fixture-fipi"],latest:2);
-            await AddTask(north.WorkspaceId,profileOther,"QA-profile-other",profileExam,math,6,"Уравнения","Рациональные","Средний","QA profile other","5",["fixture-real"]);
+            await AddTask(north.WorkspaceId,profileOther,"QA-profile-other",profileExam,math,6,"Уравнения","Рациональные","Средний","QA profile other","0.5",["fixture-real"]);
             await AddTask(north.WorkspaceId,yashSix,"QA-yash-six",yashExam,math,6,"Математическое ожидание","Случайные величины","Базовый","QA Yashchenko six","3",["fixture-real"]);
             await AddTask(north.WorkspaceId,yashTwenty,"QA-yash-twenty",yashExam,math,20,"Числа и их свойства","Делимость","Базовый","QA Yashchenko twenty","",["fixture-real"],kind:"manual");
-            await AddTask(north.WorkspaceId,basePin,"QA-base-six",baseExam,math,6,"Вычисления","Числа","Базовый","QA base track","7",["fixture-fipi"]);
+            await AddTask(north.WorkspaceId,basePin,"QA-base-six",baseExam,math,6,"Вычисления","Числа","Базовый","QA base track","−0,5",["fixture-fipi"]);
             // Same immutable task may have a reviewed additional classification;
             // the numberless source union must return it only once.
             await Sql("""INSERT INTO platform."PracticeTaskClassifications"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic) VALUES(@w,@id,2,@exam,@subject,7,'Уравнения','Линейные')""",("w",north.WorkspaceId),("id",profilePin),("exam",yashExam),("subject",math));
@@ -306,7 +306,13 @@ public sealed partial class TeacherSessionTests
                 (ruExact,"елка йод",false),(ruExact,"ёлкайод",false),(ruExact,"ёлка  йод",false),
                 (ruExact,"ёлки йод",false),(ruExact,"ёлка йод.",false),
                 (firstTopic,"AbC",true),(firstTopic,"abc",false),(ruChoice,"A",true),(ruChoice,"a",false),
-                (ruBoundary,new string('я',1000),true)}){
+                (ruBoundary,new string('я',1000),true),
+                // Decimal punctuation alone is equivalent for exact scalar answers.
+                (basePin,"−0,5",true),(basePin," -0.5 ",true),(basePin,"-0,50",false),
+                (basePin,"-0,5,0",false),(basePin,"-0.5.0",false),(basePin,"-0, 5",false),
+                (basePin,"-0.5,0",false),(basePin,"-5e-1",false),(basePin,"-1/2",false),
+                (profileOther,"0,5",true),(profileOther,"0.5",true),(profileOther,"0,50",false),
+                (profileOther,"+0,5",false),(profileOther,"0,5 м",false),(profileOther,".5",false)}){
                 using var checkedReply=await client.PostAsJsonAsync(path+"/tasks/"+id+"/check",new{revision=1,answer},ct);
                 checkedReply.EnsureSuccessStatusCode();var checkedJson=await checkedReply.Content.ReadFromJsonAsync<JsonElement>(ct);
                 Assert.Equal(correct,checkedJson.GetProperty("correct").GetBoolean());
