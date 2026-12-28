@@ -37,7 +37,18 @@ async function scenario(spec,width,delay,fail=false,reduce='no-preference'){
   if(spec.role==='teacher'){await Promise.race([shell.waitFor(),retry.first().waitFor().catch(()=>{})]);if(await retry.first().isVisible())await retry.first().click();}
   await shell.waitFor();await page.evaluate(()=>{window.readMain=document.querySelector('.tas-cab-main');window.readMenu=document.querySelector('.tas-cab-sidebar');});
   if(spec.route!==(spec.role==='teacher'?'home':'works')){
-   const nav=page.locator(`[data-cabinet-nav=${spec.route}]`);if(!await nav.isVisible())await page.getByRole('button',{name:'Открыть меню',exact:true}).click();await nav.click();
+   // CSS may keep the closing menu visible for its transition while the
+   // React shell already marks it inert. Navigate from its actual open state.
+   const nav=page.locator(`[data-cabinet-nav=${spec.route}]`);
+   if(width<=900){
+    const menu=page.locator('.tas-cab-menu');
+    await menu.waitFor();
+    if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();
+    await page.locator('[data-tas-react-shell][data-menu-open=true]').waitFor();
+   }
+   await nav.waitFor();
+   assert(await nav.evaluate(el=>!el.closest('[inert],[aria-hidden=true]')),'navigation must be interactive');
+   await nav.click();
   }
   const target=page.locator(spec.target).first(),placeholder=target.locator(`.tas-read-placeholder[data-tas-read-variant=${spec.variant}]`).first(),ready=target.locator(spec.ready).first();
   if(delay){
