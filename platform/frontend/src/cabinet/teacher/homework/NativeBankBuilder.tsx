@@ -16,14 +16,15 @@ function Asset({api,task,block}:{api:PracticeApi;task:Pick<Task,'id'|'revision'>
 export function HomeworkStatement({api,task}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'statement'|'choices'>}){
  return <div className="tdz-native-statement">{task.statement.map((b,i)=>b.type==='math'?<PracticeMath key={i} latex={b.latex} display={b.display}/>:b.type==='text'?<span key={i}>{practiceTextBoundary(task.statement[i-1],b)}{b.text}</span>:<Asset key={i} api={api} task={task} block={b}/>)}{task.choices.length>0&&<ol>{task.choices.map((c,i)=><li key={i}>{c}</li>)}</ol>}</div>;
 }
-type Props={transport:PracticeTransport;items:Task[];onChange:(items:Task[],points?:Record<string,number>)=>void;programName?:string;points:Record<string,number>;onPoints:(points:Record<string,number>)=>void};
-export function NativeBankBuilder({transport,items,onChange,programName,points,onPoints}:Props){
+type Props={transport:PracticeTransport;items:Task[];onChange:(items:Task[],points?:Record<string,number>)=>void;programName?:string;points:Record<string,number>;onPoints:(points:Record<string,number>)=>void;onPendingChange?:(pending:boolean)=>void};
+export function NativeBankBuilder({transport,items,onChange,programName,points,onPoints,onPendingChange}:Props){
  const api=useMemo(()=>createPracticeApi(transport),[transport]);
  const [mode,setMode]=useState<'fast'|'advanced'>('fast'),[catalog,setCatalog]=useState<Catalog|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(false),[reload,setReload]=useState(0);
  const [quick,setQuick]=useState<Selection[]>([]),[kit,setKit]=useState<Task[]|null>(null),[kitLoading,setKitLoading]=useState(false);
  const [exam,setExam]=useState(items[0]?.exam||''),[number,setNumber]=useState(0),[topic,setTopic]=useState(''),[subtopic,setSubtopic]=useState(''),[difficulty,setDifficulty]=useState(''),[bankId,setBankId]=useState(''),[query,setQuery]=useState(''),[count,setCount]=useState(1),[offset,setOffset]=useState(0),[page,setPage]=useState<Page<Task>|null>(null),[replace,setReplace]=useState<string|null>(null);
  const request=useRef<AbortController|null>(null),kitRequest=useRef<AbortController|null>(null),kitPanel=useRef<HTMLElement|null>(null),kitReturn=useRef<HTMLButtonElement|null>(null),variantPin=useRef<{fingerprint:string;id:string}|null>(null);
  useEffect(()=>()=>{request.current?.abort();kitRequest.current?.abort();},[]);
+ useEffect(()=>{onPendingChange?.(loading||kitLoading);return()=>onPendingChange?.(false);},[loading,kitLoading,onPendingChange]);
  useEffect(()=>{const ac=new AbortController();setError('');void api.catalog(ac.signal).then(value=>{if(ac.signal.aborted)return;setCatalog(value);setExam(prev=>prev||value.tracks.find(t=>t.subject==='Математика'&&exams.includes(t.exam)&&t.exam===(programName?.toLocaleLowerCase('ru').includes('огэ')?'ОГЭ':programName?.toLocaleLowerCase('ru').includes('баз')?'ЕГЭ (базовый уровень)':programName?.toLocaleLowerCase('ru').includes('ященко')?'ЕГЭ (профильный уровень, сборник Ященко 2027)':'ЕГЭ (профильный уровень)'))?.exam||value.tracks.find(t=>t.subject==='Математика'&&exams.includes(t.exam))?.exam||'');}).catch(()=>{if(!ac.signal.aborted)setError('Не удалось загрузить банк задач.');});return()=>ac.abort()},[api,reload,programName]);
  const trackTopics=catalog?.topics.filter(t=>t.exam===exam&&t.subject==='Математика')??[];
  const numbers=[...new Set(trackTopics.map(t=>t.number))].sort((a,b)=>a-b);
@@ -61,7 +62,7 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
  function selectReplacement(unit:Task[]){setKit(null);setQuick([]);setReplace(unit[0].id);setExam(unit[0].exam);resetNumber(unit[0].number);setDifficulty(unit[0].difficulty||'');setTopic(unit[0].topic);setSubtopic(unit[0].subtopic||'');setMode('advanced');}
  return <section data-tas-native-bank-builder className="tdz-native-builder" aria-label="Конструктор из банка задач">
  <div className="tdz-native-top">
-  <div className="tdz-native-modes" role="group" aria-label="Режим конструктора"><button type="button" aria-pressed={mode==='fast'} onClick={()=>setMode('fast')}>Быстрый подбор</button><button type="button" aria-pressed={mode==='advanced'} onClick={()=>setMode('advanced')}>Расширенный конструктор</button></div>
+  <div className="tdz-native-modes" role="group" aria-label="Режим конструктора"><button type="button" aria-pressed={mode==='fast'} disabled={loading||kitLoading} onClick={()=>setMode('fast')}>Быстрый подбор</button><button type="button" aria-pressed={mode==='advanced'} disabled={loading||kitLoading} onClick={()=>setMode('advanced')}>Расширенный конструктор</button></div>
  </div>
  {error&&<p role="alert" className="tdz-msg">{error} <button type="button" onClick={()=>setReload(x=>x+1)}>Обновить банк</button></p>}
  {!catalog?<p role="status">Загружаем банк задач…</p>:<div className="tdz-native-grid"><div className="tdz-native-bank">
