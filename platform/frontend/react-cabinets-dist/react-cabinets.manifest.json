@@ -9,7 +9,7 @@
         "../lesson-video-call.mjs"
       ],
       "studio": "teacher-studio-CAttXudC.mjs",
-      "practice": "teacher-practice-DVA1EvGo.mjs",
+      "practice": "teacher-practice-JYzC9os0.mjs",
       "homework": "teacher-homework-DexWAGl0.mjs",
       "homeworkStylesheet": "teacher-homework-C-SuJS93.css"
     },
@@ -21,7 +21,7 @@
         "../lesson-video-call.mjs"
       ],
       "studio": "student-studio-9mdPLk5A.mjs",
-      "practice": "student-practice-Bib6KLKd.mjs",
+      "practice": "student-practice-ClFTAj-H.mjs",
       "homework": "student-homework-CDeEE02g.mjs",
       "homeworkStylesheet": "student-homework-BKztKRDn.css"
     }
@@ -154,9 +154,9 @@
       "kind": "homework-script"
     },
     {
-      "fileName": "student-practice-Bib6KLKd.mjs",
-      "bytes": 158842,
-      "sha256": "3c70568940c783f5a50bca1605fcbfc11a58af6b433b0c20cdcc73bc301e982d",
+      "fileName": "student-practice-ClFTAj-H.mjs",
+      "bytes": 159396,
+      "sha256": "d9b31b4dd7d1394ba791bdab195ce5e328675227d0e15f43a6de545ccaa6e507",
       "kind": "practice-script"
     },
     {
@@ -167,8 +167,8 @@
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 414026,
-      "sha256": "509b0c4ecd5e556ed7820a09f1ec3826dc107052a85c0a0caa38328816a01b55",
+      "bytes": 414581,
+      "sha256": "d206ff6204d16729a3f0fd2b42b63fd52f64a58611ade28c49a2b4fe4dcf1328",
       "kind": "script"
     },
     {
@@ -190,9 +190,9 @@
       "kind": "homework-script"
     },
     {
-      "fileName": "teacher-practice-DVA1EvGo.mjs",
-      "bytes": 146172,
-      "sha256": "96c490dd20b9af67b5e117f2f1e08eecc6f43793e5f648d41229bee212d50903",
+      "fileName": "teacher-practice-JYzC9os0.mjs",
+      "bytes": 146725,
+      "sha256": "253f8e0fca8f9f46d671c591f095fc2c52ca0cbcaaef77370612a2e94fa77560",
       "kind": "practice-script"
     },
     {
@@ -203,8 +203,8 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 996692,
-      "sha256": "9b2d85c80787b745645e75c960ae34a50c4b28c349f553ec24c7d9557153fabf",
+      "bytes": 997261,
+      "sha256": "aede001adc3e4888f1b947d2e986171e76cb80377247c3832de4ccfedf84531f",
       "kind": "script"
     },
     {

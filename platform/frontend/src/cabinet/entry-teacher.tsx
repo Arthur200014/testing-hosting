@@ -5,6 +5,7 @@ import {dimensionFeatures, renderDimensionAppearance, wrapDimensionAppearance} f
 import {workshopPresenters, openWorkshopHomework, hasWorkshopHomework, type WorkshopOptions} from './teacher/integration-workshop';
 import {createTeacherEngineBridge, TeacherCallSlot, TeacherInteractiveHost, type TeacherEngineBridge} from './teacher/engine-bridge';
 import {StudioModuleGate} from './shared/StudioModuleGate';
+import {PracticeRouteBoundary} from './shared/practice/PracticeRouteBoundary';
 import './teacher-role-entry.css';
 
 const loadPractice=()=>import('./shared/practice/PracticeRoute');
@@ -32,7 +33,7 @@ export function mountTeacherCabinet(root:HTMLElement,options:TeacherEntryOptions
   return mountRole(root,{...options,formula17,
     mountShell:atlas.mountShell,authEntry:atlas.authEntry,
     features:{...atlas.features,...dimension,...workshop,
-      practice:(snapshot,host)=><StudioModuleGate key={host.scopeKey()} label="Практику" load={loadPractice} render={({PracticeRoute})=><PracticeRoute {...{context:snapshot.context??null,contextScope:host.scopeKey()+':'+contextKey(snapshot.context)}} role="teacher" accountScope={snapshot.scope?"teacher/"+snapshot.scope.workspaceId+"/"+snapshot.scope.teacherId:undefined} transport={{request:(path,opts)=>host.authorizedRequest(path,{method:opts.body===undefined?'GET':'POST',...opts}),readAsset:host.readPracticeAsset}} importPackage={snapshot.scope?.role==='owner'&&location.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'?host.practiceImportPackage:undefined}/>}/>,
+      practice:(snapshot,host)=><PracticeRouteBoundary key={host.scopeKey()+':'+contextKey(snapshot.context)}><StudioModuleGate key={host.scopeKey()} label="Практику" load={loadPractice} render={({PracticeRoute})=><PracticeRoute {...{context:snapshot.context??null,contextScope:host.scopeKey()+':'+contextKey(snapshot.context)}} role="teacher" accountScope={snapshot.scope?"teacher/"+snapshot.scope.workspaceId+"/"+snapshot.scope.teacherId:undefined} transport={{request:(path,opts)=>host.authorizedRequest(path,{method:opts.body===undefined?'GET':'POST',...opts}),readAsset:host.readPracticeAsset}} importPackage={snapshot.scope?.role==='owner'&&location.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'?host.practiceImportPackage:undefined}/>}/></PracticeRouteBoundary>,
       studio:(snapshot,host)=><StudioModuleGate key={snapshot.account?.accountId} load={loadStudio} render={({TeacherStudioRoute})=><TeacherStudioRoute {...{context:snapshot.context??null}} host={host}/>}/>,
       formula17:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактив недоступен.</p>,
       libraryInteractives:()=>engine?.interactiveEnabled?<TeacherInteractiveHost bridge={engine}/>:<p role="status">Интерактивы недоступны.</p>,
