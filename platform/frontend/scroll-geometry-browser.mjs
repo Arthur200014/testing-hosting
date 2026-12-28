@@ -30,7 +30,7 @@ async function geometry(name,width,height){
  console.log(JSON.stringify({name,viewportWidth:width,height,...g}));
  assert.ok(g.rect.left>=0&&g.rect.right<=width+1&&g.rect.top>=0&&g.rect.bottom<=height+1,'modal fits');
  assert.ok(g.width[1]<=g.width[0]+1,'no modal horizontal overflow');
- assert.equal(g.scrollbar,'thin');
+ assert.equal(g.scrollbar,'none','TAS hides the scrollbar without changing overflow');
  for(const pair of [g.start,g.end]) for(const r of pair)if(r)assert.ok(r.top>=g.rect.top-1&&r.bottom<=g.rect.bottom+1,'chrome accessible '+name);
  for(const check of g.checks)assert.deepEqual(check,[20,20,'flex']);
  const last=d.locator('input:not([type=hidden]):not([disabled]),textarea:not([disabled]),select:not([disabled])').last();if(await last.count()&&await last.isVisible()){await last.focus();await p.keyboard.press('Tab');if(!await d.evaluate(el=>el.contains(document.activeElement)))await p.keyboard.press('Tab');assert.ok(await d.evaluate(el=>el.contains(document.activeElement))); }

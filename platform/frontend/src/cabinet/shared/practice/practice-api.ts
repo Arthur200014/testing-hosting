@@ -1,4 +1,4 @@
-import {invalid,integer,id,assetId,safeAttachmentName,practiceStimulusConflict,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse,isPracticeRead,isPracticeWrite,type TaskRef,type AssetRef} from './practice-transport';
+import {bankIdLimit,validPracticeBankId,invalid,integer,id,assetId,safeAttachmentName,practiceStimulusConflict,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse,isPracticeRead,isPracticeWrite,type TaskRef,type AssetRef} from './practice-transport';
 export {practiceStimulusConflict,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse,isPracticeRead,isPracticeWrite,type TaskRef,type AssetRef} from './practice-transport';
 import {parseOrderedTableSpec,validateOrderedTable,type OrderedTableSpec,type OrderedTableRows} from './practice-ordered-table';
 
@@ -15,8 +15,8 @@ export function practiceVariantErrorMessage(error:unknown):string{
  const n=conflict.numbers;
  const label=n?' (№ '+(n.every((value,i)=>i===0||value===n[i-1]+1)?n[0]+'–'+n[n.length-1]:n.join(', '))+')':'';
  if(conflict.reason==='ambiguous_selections')return 'Не удалось собрать задания с общим условием'+label+'. Для такого блока выберите по одному заданию каждого нужного номера, не повторяя номер через разные темы.';
- if(conflict.reason==='no_compatible_family')return 'Не найден совместимый набор заданий с общим условием'+label+'. Измените банк, тему или сложность либо оставьте один номер для отдельной тренировки.';
- return 'Не удалось собрать задания с общим условием'+label+'. Проверьте выбранные номера, банк, тему и сложность либо оставьте один номер для отдельной тренировки.';
+ if(conflict.reason==='no_compatible_family')return 'Не найден совместимый набор заданий с общим условием'+label+'. Измените банки, тему или сложность либо оставьте один номер для отдельной тренировки.';
+ return 'Не удалось собрать задания с общим условием'+label+'. Проверьте выбранные номера, банки, тему и сложность либо оставьте один номер для отдельной тренировки.';
 }
 export const practiceAnswerLimit=(kind:Task['answerKind'])=>kind==='manual'?8000:1000;
 export const practiceAnswerForCheck=(kind:Task['answerKind'],answer:string)=>kind==='manual'?answer:answer.trim();
@@ -26,9 +26,9 @@ export type VariantDetail=Variant&{tasks:TaskRef[]};
 export type Skill=Track&{id:string;title:string;category:string;taskCount:number};
 export type SkillDetail=Skill&{theory:Block[];tasks:TaskRef[];practiceTasks:TaskRef[]};
 export type Selection={number:number;topic?:string;subtopic?:string;count:number};
-export type VariantInput=Track&{id:string;title:string;selections:Selection[];bankId?:string;difficulty?:string;minutes?:number};
+export type VariantInput=Track&{id:string;title:string;selections:Selection[];bankId?:string;bankIds?:readonly string[];difficulty?:string;minutes?:number};
 export type Page<T>={items:T[];total:number;offset:number;limit:number};
-export type PracticeQuery=Partial<Track>&{number?:number;topic?:string;subtopic?:string;bankId?:string;difficulty?:string;search?:string;category?:string;collectionId?:string;offset?:number;limit?:number};
+export type PracticeQuery=Partial<Track>&{number?:number;topic?:string;subtopic?:string;bankId?:string;bankIds?:readonly string[];difficulty?:string;search?:string;category?:string;collectionId?:string;offset?:number;limit?:number};
 export type PracticeTransport={request:(path:string,opts:{body?:object;signal?:AbortSignal})=>Promise<unknown>;readAsset:(asset:AssetRef,signal:AbortSignal)=>Promise<Blob>};
 const obj=(x:unknown):Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:(()=>{throw invalid();})();
 const string=(x:unknown,max=300):string=>typeof x==='string'&&x.trim()&&x.length<=max?x:(()=>{throw invalid();})();
@@ -67,7 +67,8 @@ const variantDetail=(x:unknown):VariantDetail=>{const o=obj(x),v=variant(x),task
 const skill=(x:unknown):Skill=>{const o=obj(x);return {...track(x),id:id(o.id),title:string(o.title),category:string(o.category),taskCount:integer(o.taskCount,0,10000)};};
 const skillDetail=(x:unknown):SkillDetail=>{const o=obj(x),s=skill(x),tasks=array(o.tasks,10000,ref);if(s.taskCount!==tasks.length)throw invalid();const practiceTasks=o.practiceTasks===undefined?[]:array(o.practiceTasks,10,ref);if(new Set(practiceTasks.map(t=>t.id)).size!==practiceTasks.length)throw invalid();return {...s,theory:blocks(o.theory),tasks,practiceTasks};};
 const page=<T>(x:unknown,read:(v:unknown)=>T):Page<T>=>{const o=obj(x),limit=integer(o.limit,1,500),offset=integer(o.offset,0,10_000_000),total=integer(o.total,0,10_000_000),items=array(o.items,limit,read);if(items.length>Math.max(0,total-offset))throw invalid();return {items,total,offset,limit};};
-const query=(q:PracticeQuery)=>{const p=new URLSearchParams();for(const [k,v] of Object.entries(q)){if(v!==undefined&&v!=='')p.set(k,String(v));}return p.size?'?'+p.toString():'';};
+function appendBanks(p:URLSearchParams,ids:readonly string[]){if(ids.length>bankIdLimit||ids.some(v=>!validPracticeBankId(v)))throw invalid();for(const id of new Set(ids.map(v=>v.trim()).sort()))p.append('bankIds',id);}
+const query=(q:PracticeQuery)=>{const p=new URLSearchParams();for(const [k,v] of Object.entries(q)){if(k==='bankIds'){if(Array.isArray(v))appendBanks(p,v);else if(v!==undefined)throw invalid();}else if(v!==undefined&&v!=='')p.set(k,String(v));}return p.size?'?'+p.toString():'';};
 export const taskPath=(t:TaskRef)=>'practice/tasks/'+id(t.id)+'?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER);
 // Keep a single cabinet's image reads below the server's four-request
 // concurrency limit; leave capacity for other sessions and ordinary file reads.
@@ -92,19 +93,20 @@ export function createPracticeApi(transport:PracticeTransport){
  const get=(path:string,signal:AbortSignal)=>transport.request(path,{signal});
  const post=(path:string,body:object,signal?:AbortSignal)=>transport.request(path,{body,signal});
  return {
-  catalog:async(signal:AbortSignal)=>parseCatalog(await get('practice/catalog',signal)),
+  catalog:async(signal:AbortSignal,bankIds?:readonly string[])=>parseCatalog(await get('practice/catalog'+query({bankIds}),signal)),
   tasks:async(q:PracticeQuery,signal:AbortSignal)=>page(await get('practice/tasks'+query(q),signal),parseTask),
   // Teacher constructor only. Student transport deliberately does not admit
   // provider/stimulus query keys. Server authorization remains authoritative.
-  linkedFamily:async(anchor:Task,bankId:string|undefined,signal:AbortSignal)=>{
+  linkedFamily:async(anchor:Task,bankFilter:string|readonly string[]|undefined,signal:AbortSignal)=>{
+   const bankId=typeof bankFilter==='string'?bankFilter:undefined,bankIds=Array.isArray(bankFilter)?bankFilter:[],selected=bankId?[bankId]:bankIds;
    const provider=anchor.provider,stimulusId=anchor.stimulusId;
    const safe=(v:string|undefined,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\u0000-\u001f\u007f-\u009f]/.test(v);
    if(anchor.exam!=='ОГЭ'||anchor.subject!=='Математика'||anchor.number<1||anchor.number>5||anchor.stimulusPosition!==anchor.number||!safe(provider,100)||!safe(stimulusId,300)||bankId!==undefined&&!safe(bankId,120))throw invalid();
    const params=new URLSearchParams({exam:'ОГЭ',subject:'Математика',provider:provider!,stimulusId:stimulusId!,offset:'0',limit:'5'});
-   if(bankId)params.set('bankId',bankId);
+   if(bankId)params.set('bankId',bankId);else appendBanks(params,bankIds);
    const result=page(await get('practice/tasks?'+params.toString(),signal),parseTask);
    if(result.total!==5||result.items.length!==5||result.offset!==0||result.limit!==5||new Set(result.items.map(t=>t.id)).size!==5||
-      result.items.some((t,i)=>t.exam!=='ОГЭ'||t.subject!=='Математика'||t.provider!==provider||t.stimulusId!==stimulusId||t.number!==i+1||t.stimulusPosition!==i+1||Boolean(bankId&&!t.banks.some(b=>b.bankId===bankId)))||
+      result.items.some((t,i)=>t.exam!=='ОГЭ'||t.subject!=='Математика'||t.provider!==provider||t.stimulusId!==stimulusId||t.number!==i+1||t.stimulusPosition!==i+1||Boolean(selected.length&&!t.banks.some(b=>selected.includes(b.bankId))))||
       !result.items.some(t=>t.id===anchor.id&&t.revision===anchor.revision))throw invalid();
    return result.items;
   },

@@ -1,0 +1,44 @@
+name: TAS multi-bank UX and invisible scrollbar acceptance
+on:
+  push:
+    branches: ['tas/bank-union-scrollbars-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tas-bank-union-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Validate source, contract and exact release assets
+        run: |
+          npm --prefix platform/frontend run typecheck
+          node --test platform/frontend/practice-contract.test.mjs
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/bank-union-prior-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          for file in "$RUNNER_TEMP/bank-union-prior-dist"/*; do cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"; done
+      - name: Teacher and student bank union, homework, practice and scrolling
+        working-directory: platform/frontend
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          TAS_BROWSER_ARTIFACTS: ${{ runner.temp }}/tas-bank-union
+          TAS_PRACTICE_UX_SCREENSHOTS: ${{ runner.temp }}/tas-bank-union/practice-ux
+        run: |
+          mkdir -p "$TAS_BROWSER_ARTIFACTS"
+          node --test --test-concurrency=1 tas-bank-union-browser.mjs practice-ux-browser.mjs saved-sets-shell-browser.mjs invisible-scrollbars-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bank-union-ui-browser-evidence
+          path: ${{ runner.temp }}/tas-bank-union/
+          if-no-files-found: warn

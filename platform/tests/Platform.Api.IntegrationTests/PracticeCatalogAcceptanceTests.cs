@@ -25,7 +25,7 @@ public sealed partial class TeacherSessionTests
         var connection = new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
         if (connection.Host != "127.0.0.1" || connection.Port != 15432 || connection.Database != "platform_tests" || connection.Username != "platform_tests")
             throw new InvalidOperationException("QA runs on the explicit disposable practice database only.");
-        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(110));
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(170));
         var ct=lifetime.Token;
         await ResetAsync(factory);
         var north = await SeedAsync(factory,"qa-practice-north","qa-practice-north@example.invalid","owner");
@@ -55,6 +55,7 @@ public sealed partial class TeacherSessionTests
         var ruEssay=Guid.Parse("11111111-0000-4000-8000-000000000009");
         var ruBoundary=Guid.Parse("11111111-0000-4000-8000-000000000010");
         var ogeA=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
+        var ogeCombined=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
         var ogeB=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
         var ogeForeign=Enumerable.Range(1,5).Select(_=>Guid.NewGuid()).ToArray();
         var ogeMalformed=Enumerable.Range(1,6).Select(_=>Guid.NewGuid()).ToArray();
@@ -113,6 +114,7 @@ public sealed partial class TeacherSessionTests
             for(var i=1;i<=5;i++){
                 await AddPractical(north.WorkspaceId,ogeA[i-1],"qa-oge-a",i,"Базовый",i<=2?["fixture-fipi","fixture-real"]:["fixture-fipi"]);
                 await AddPractical(north.WorkspaceId,ogeB[i-1],"qa-oge-b",i,i==5?"Сложный":"Средний",i>=3?["fixture-fipi","fixture-real"]:["fixture-fipi"]);
+                await AddPractical(north.WorkspaceId,ogeCombined[i-1],"qa-oge-combined",i,"QA Combined",i%2==0?["fixture-real"]:["fixture-fipi"]);
                 await AddPractical(south.WorkspaceId,ogeForeign[i-1],"qa-oge-foreign",i,"Базовый",["fixture-real"]);
                 await AddPractical(north.WorkspaceId,ogeMalformed[i-1],"qa-oge-malformed",i,"Сложный",["fixture-real"]);
                 await AddPractical(north.WorkspaceId,ogeMixedProviders[i-1],"qa-oge-shared",i,"Средний",["fixture-real"],provider:i<=2?"qa":"qa-alternate");
@@ -175,6 +177,33 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(1,catalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==13).GetProperty("count").GetInt32());
             var list=await Get(client,path+"/tasks"+query);NoSecrets(list);Assert.Equal(3,list.GetProperty("total").GetInt32());Assert.Equal(3,TaskIds(list).Distinct().Count());Assert.Contains(a,TaskIds(list));Assert.Contains(b,TaskIds(list));Assert.Contains(c,TaskIds(list));
             var real=await Get(client,path+"/tasks"+query+"&bankId=fixture-real");Assert.Equal(2,real.GetProperty("total").GetInt32());Assert.Equal(2,TaskIds(real).Distinct().Count());
+            const string both="bankIds=fixture-fipi&bankIds=fixture-real";
+            var combined=await Get(client,path+"/tasks"+query+"&"+both+"&bankIds=fixture-fipi");
+            Assert.Equal(3,combined.GetProperty("total").GetInt32());Assert.Equal(3,TaskIds(combined).Distinct().Count());
+            Assert.Equal(new[]{a,b,c}.Order().ToArray(),TaskIds(combined).Order().ToArray());NoSecrets(combined);
+            Assert.Equal(3,(await Get(client,path+"/tasks"+query+"&bankId=fixture-real&bankIds=%20fixture-fipi%20")).GetProperty("total").GetInt32());
+            Assert.Equal(2,(await Get(client,path+"/tasks"+query+"&bankIds=fixture-real&bankIds=unknown")).GetProperty("total").GetInt32());
+            Assert.Equal(0,(await Get(client,path+"/tasks"+query+"&bankIds=unknown")).GetProperty("total").GetInt32());
+            var beyond=await Get(client,path+"/tasks"+query+"&"+both+"&offset=100&limit=1");
+            Assert.Equal(3,beyond.GetProperty("total").GetInt32());Assert.Empty(TaskIds(beyond));
+            var selected=await Get(client,path+"/tasks"+query+"&"+both+"&difficulty="+Uri.EscapeDataString("Средний")+"&search=QA%20Course%20B");
+            Assert.Equal(b,Assert.Single(TaskIds(selected)));
+            var bankCatalog=await Get(client,path+"/catalog?bankIds=fixture-real");
+            Assert.Equal(5,bankCatalog.GetProperty("tracks").GetArrayLength());Assert.Equal(2,bankCatalog.GetProperty("banks").GetArrayLength());
+            var logTopic=bankCatalog.GetProperty("topics").EnumerateArray().Single(t=>t.GetProperty("number").GetInt32()==15&&t.GetProperty("subtopic").GetString()=="Логарифмы");
+            Assert.Equal(2,logTopic.GetProperty("count").GetInt32());
+            Assert.DoesNotContain(bankCatalog.GetProperty("topics").EnumerateArray(),t=>t.GetProperty("subtopic").GetString()=="Показательные");
+            var unionCatalog=await Get(client,path+"/catalog?"+both+"&bankIds=fixture-real");
+            Assert.Equal(catalog.GetProperty("topics").GetRawText(),unionCatalog.GetProperty("topics").GetRawText());
+            Assert.Empty((await Get(client,path+"/catalog?bankIds=unknown")).GetProperty("topics").EnumerateArray());
+            Assert.Equal(curated,Assert.Single(TaskIds(await Get(client,path+"/variants?"+both+"&collectionId=fixture-collection"))));
+            Assert.Empty(TaskIds(await Get(client,path+"/variants?bankIds=fixture-fipi&collectionId=fixture-collection")));
+            foreach(var bad in new[]{"bankIds=","bankIds=%20","bankIds=fixture-real&bankIds=%0A","bankIds="+new string('x',121),string.Join("&",Enumerable.Repeat("bankIds=fixture-real",51))})
+            {
+                Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+"/tasks?"+bad));
+                Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+"/catalog?"+bad));
+                Assert.Equal(HttpStatusCode.BadRequest,await Status(client,path+"/variants?"+bad));
+            }
             var filtered=await Get(client,path+"/tasks"+query+"&bankId=fixture-real&subtopic="+Uri.EscapeDataString("Логарифмы")+"&difficulty="+Uri.EscapeDataString("Средний"));Assert.Equal(b,Assert.Single(TaskIds(filtered)));
             var p1=await Get(client,path+"/tasks"+query+"&limit=1&offset=0");var p2=await Get(client,path+"/tasks"+query+"&limit=1&offset=1");Assert.NotEqual(Assert.Single(TaskIds(p1)),Assert.Single(TaskIds(p2)));Assert.Equal(3,p1.GetProperty("total").GetInt32());
             var classification=await Get(client,path+"/tasks?exam="+Uri.EscapeDataString(exam)+"&subject="+Uri.EscapeDataString(subject)+"&number=13");Assert.Equal(a,Assert.Single(TaskIds(classification)));
@@ -242,6 +271,44 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,await Status(learnerOther,sbase+"/variants/"+v));Assert.Equal(HttpStatusCode.NotFound,await Status(teacher,tbase+"/variants/"+v));
         var mine=await Get(learner,sbase+"/variants");Assert.Contains(v.ToString(),mine.GetRawText(),StringComparison.OrdinalIgnoreCase);Assert.DoesNotContain(v.ToString(),(await Get(learnerOther,sbase+"/variants")).GetRawText(),StringComparison.OrdinalIgnoreCase);
         using(var response=await learner.PostAsJsonAsync(sbase+"/variants",new{id=Guid.NewGuid(),title="QA Impossible",exam,subject,selections=new[]{new{number=15,topic="Неравенства",subtopic="Логарифмы",count=300}},bankId="fixture-real"},ct))Assert.Contains(response.StatusCode,new[]{HttpStatusCode.BadRequest,HttpStatusCode.Conflict,HttpStatusCode.UnprocessableEntity});
+        // Combined banks supply three distinct tasks from a union; duplicate
+        // memberships and filter order cannot duplicate pins or break retry.
+        foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)})
+        {
+            var combinedId=Guid.NewGuid();
+            var selections=new[]{new{number=15,count=3}};
+            var combined=new{id=combinedId,title="QA combined variant",exam,subject,selections,bankIds=new[]{"fixture-real","fixture-fipi","fixture-real"}};
+            Guid[] combinedPins;
+            using(var reply=await client.PostAsJsonAsync(path+"/variants",combined,ct))
+            {
+                Assert.Equal(HttpStatusCode.Created,reply.StatusCode);
+                var value=await reply.Content.ReadFromJsonAsync<JsonElement>(ct);NoSecrets(value);
+                Assert.Equal(JsonValueKind.Null,value.GetProperty("bankId").ValueKind);
+                combinedPins=value.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray();
+                Assert.Equal(new[]{a,b,c}.Order().ToArray(),combinedPins.Order().ToArray());
+            }
+            using(var reply=await client.PostAsJsonAsync(path+"/variants",new{id=combinedId,title=combined.title,exam,subject,selections,bankIds=new[]{" fixture-fipi ","fixture-real"}},ct))
+            {
+                Assert.Equal(HttpStatusCode.OK,reply.StatusCode);
+                var value=await reply.Content.ReadFromJsonAsync<JsonElement>(ct);
+                Assert.Equal(combinedPins,value.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray());
+            }
+            var detail=await Get(client,path+"/variants/"+combinedId);
+            Assert.Equal(combinedPins,detail.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray());
+            Assert.Equal(combinedId,Assert.Single(TaskIds(await Get(client,path+"/variants?bankIds=fixture-fipi&bankIds=fixture-real&search=QA%20combined%20variant"))));
+            Assert.Empty(TaskIds(await Get(client,path+"/variants?bankIds=unknown&search=QA%20combined%20variant")));
+            var emptyVariantPage=await Get(client,path+"/variants?bankIds=fixture-fipi&bankIds=fixture-real&search=QA%20combined%20variant&offset=2");
+            Assert.Equal(1,emptyVariantPage.GetProperty("total").GetInt32());Assert.Empty(TaskIds(emptyVariantPage));
+            foreach(var invalid in new string?[][]{[null],[""],["bad\nvalue"],Enumerable.Repeat<string?>("fixture-real",51).ToArray()})
+            {
+                using var bad=await client.PostAsJsonAsync(path+"/variants",new{id=Guid.NewGuid(),title="QA bad banks",exam,subject,selections,bankIds=invalid},ct);
+                Assert.Equal(HttpStatusCode.BadRequest,bad.StatusCode);
+            }
+            using(var impossible=await client.PostAsJsonAsync(path+"/variants",new{id=Guid.NewGuid(),title="QA no bank",exam,subject,selections,bankIds=new[]{"unknown"}},ct))
+                Assert.Equal(HttpStatusCode.Conflict,impossible.StatusCode);
+        }
+        Assert.Empty(TaskIds(await Get(learnerOther,sbase+"/variants?bankIds=fixture-fipi&bankIds=fixture-real&search=QA%20combined%20variant")));
+        Assert.Equal(2,(await Get(foreignTeacher,tbase+"/tasks"+query+"&bankIds=fixture-fipi&bankIds=fixture-real")).GetProperty("total").GetInt32());
         // Overlapping broad and specific selections must find a feasible matching rather than depend on random order.
         var overlapId=Guid.NewGuid();var overlap=new{id=overlapId,title="QA Overlap",exam,subject,selections=new[]{new{number=15,topic="Неравенства",subtopic=(string?)null,count=1},new{number=13,topic="Уравнения",subtopic=(string?)"Общий навык",count=1}},bankId="fixture-real"};
         using(var response=await learner.PostAsJsonAsync(sbase+"/variants",overlap,ct)){response.EnsureSuccessStatusCode();var detail=await response.Content.ReadFromJsonAsync<JsonElement>(ct);var pins=detail.GetProperty("tasks").EnumerateArray().ToArray();Assert.Equal(b,pins[0].GetProperty("id").GetGuid());Assert.Equal(a,pins[1].GetProperty("id").GetGuid());}
@@ -270,7 +337,7 @@ public sealed partial class TeacherSessionTests
             Guid[] pins;
             using(var response=await client.PostAsJsonAsync(path+"/variants",input,ct)){
                 response.EnsureSuccessStatusCode();pins=Pins(await response.Content.ReadFromJsonAsync<JsonElement>(ct));
-                Assert.True(pins.SequenceEqual(ogeA)||pins.SequenceEqual(ogeB));
+                Assert.True(pins.SequenceEqual(ogeA)||pins.SequenceEqual(ogeB)||pins.SequenceEqual(ogeCombined));
             }
             using(var response=await client.PostAsJsonAsync(path+"/variants",input,ct)){
                 response.EnsureSuccessStatusCode();Assert.Equal(pins,Pins(await response.Content.ReadFromJsonAsync<JsonElement>(ct)));
@@ -287,6 +354,23 @@ public sealed partial class TeacherSessionTests
             using(var response=await client.PostAsJsonAsync(path+"/variants",new{id=Guid.NewGuid(),title="QA isolated practical task",exam="ОГЭ",subject="Математика",selections=new[]{new{number=1,count=1}},bankId="fixture-real",difficulty="Базовый"},ct)){
                 response.EnsureSuccessStatusCode();Assert.Equal(ogeA[0],Assert.Single(Pins(await response.Content.ReadFromJsonAsync<JsonElement>(ct))));
             }
+        }
+        // All five pins of one exact provider/stimulus are required; banks
+        // may be complementary, but no unrelated family can fill missing members.
+        const string family="/tasks?provider=qa&stimulusId=qa-oge-combined";
+        Assert.Equal(HttpStatusCode.Conflict,await Status(teacher,tbase+family+"&bankId=fixture-fipi"));
+        Assert.Equal(HttpStatusCode.Conflict,await Status(teacher,tbase+family+"&bankIds=fixture-real"));
+        Assert.Equal(HttpStatusCode.Forbidden,await Status(learner,sbase+family+"&bankIds=fixture-real&bankIds=fixture-fipi"));
+        Assert.Equal(ogeCombined,TaskIds(await Get(teacher,tbase+family+"&bankIds=fixture-real&bankIds=fixture-fipi")));
+        Assert.Equal(HttpStatusCode.Conflict,await Status(foreignTeacher,tbase+family+"&bankIds=fixture-real&bankIds=fixture-fipi"));
+        foreach(var (client,path) in new[]{(teacher,tbase),(learner,sbase)})
+        {
+            using var reply=await client.PostAsJsonAsync(path+"/variants",new{id=Guid.NewGuid(),title="QA union OGE",exam="ОГЭ",subject="Математика",selections=practical,difficulty="QA Combined",bankIds=new[]{"fixture-real","fixture-fipi"}},ct);
+            Assert.Equal(HttpStatusCode.Created,reply.StatusCode);
+            var value=await reply.Content.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal(ogeCombined,value.GetProperty("tasks").EnumerateArray().Select(x=>x.GetProperty("id").GetGuid()).ToArray());
+            using var unavailable=await client.PostAsJsonAsync(path+"/variants",new{id=Guid.NewGuid(),title="QA partial bank OGE",exam="ОГЭ",subject="Математика",selections=practical,difficulty="QA Combined",bankIds=new[]{"fixture-real"}},ct);
+            Assert.Equal(HttpStatusCode.Conflict,unavailable.StatusCode);
         }
         // A registered stimulus works for both full and partial selections. A single
         // number remains ordinary practice, but 2+ distinct numbers never mix families.

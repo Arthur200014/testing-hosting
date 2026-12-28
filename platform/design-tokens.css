@@ -33,3 +33,28 @@
   --tas-motion-state: 160ms;
   --tas-motion-dialog: 200ms;
 }
+
+/* The TAS document owns scrollbar appearance, not scrolling behavior. This
+   stylesheet is loaded by the landing page and both cabinet entry points;
+   React route styles, older cabinet chrome and document-level portals inherit
+   the same policy. Override their thin/gutter styling without changing overflow. */
+@media screen {
+  html, html * {
+    scrollbar-width: none !important;
+    scrollbar-gutter: auto !important;
+  }
+  html::-webkit-scrollbar, html *::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+}
+/* Respect explicitly requested OS high-contrast accessibility. */
+@media screen and (forced-colors: active) {
+  html, html * { scrollbar-width: auto !important; }
+  html::-webkit-scrollbar, html *::-webkit-scrollbar {
+    display: initial !important;
+    width: auto !important;
+    height: auto !important;
+  }
+}

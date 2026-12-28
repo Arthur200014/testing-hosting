@@ -66,6 +66,20 @@ test('authorized path allowlist and explicit solution reads, no answer or ledger
  await api.check({id,revision},'2',signal);assert.deepEqual(calls[1].body,{revision,answer:'2'});
  await assert.rejects(api.task({id,revision:2},signal));
 });
+test('bank union preserves repeated bank IDs and rejects scope widening or duplicate other keys',async()=>{
+ const paths=['practice/catalog','practice/tasks','practice/variants'];
+ for(const path of paths){assert.ok(isPracticeRead(path+'?bankIds=qa-a&bankIds=qa-b'));assert.ok(isPracticeRead(path+'?bankId=legacy&bankIds=qa-a'));assert.equal(isPracticeRead(path+'?bankIds='),false);assert.equal(isPracticeRead(path+'?bankIds='+('a'.repeat(121))),false);assert.equal(isPracticeRead(path+'?'+new URLSearchParams(Array.from({length:51},(_,i)=>['bankIds','b'+i]))),false);}
+ for(const path of ['practice/tasks?bankIds=a&role=teacher','practice/tasks?bankIds=a&provider=p','practice/tasks?bankIds=a&number=1&number=2','practice/tasks?bankId=a&bankId=b&bankIds=c','practice/skills?bankIds=a','practice/tasks/'+id+'?bankIds=a'])assert.equal(isPracticeRead(path),false,path);
+ const calls=[],track={exam:'ЕГЭ',subject:'Математика'},catalog={tracks:[track],banks:[],topics:[]};
+ const api=createPracticeApi({request:async(path,opts)=>{calls.push({path,body:opts.body});if(path.startsWith('practice/catalog'))return catalog;if(path.startsWith('practice/tasks?'))return {items:[task],total:1,offset:0,limit:10};if(path.startsWith('practice/variants?'))return {items:[],total:0,offset:0,limit:10};return {id,title:'Смешанный набор',...track,taskCount:1,tasks:[{id,revision}],personal:true,minutes:null};},readAsset:async()=>new Blob()});
+ const signal=new AbortController().signal;
+ await api.catalog(signal,['qa-b','qa-a','qa-a']);await api.tasks({...track,bankIds:['qa-b','qa-a'],number:1,limit:10},signal);await api.variants({...track,bankIds:['qa-a','qa-b'],limit:10},signal);
+ for(const call of calls)assert.deepEqual(new URL(call.path,'https://example.test/').searchParams.getAll('bankIds'),['qa-a','qa-b']);
+ assert.equal(new URL(calls[1].path,'https://example.test/').searchParams.get('number'),'1');
+ await api.createVariant({id,title:'Смешанный набор',...track,selections:[{number:1,count:1}],bankIds:['qa-a','qa-b']},signal);assert.deepEqual(calls.at(-1).body.bankIds,['qa-a','qa-b']);
+ await api.tasks({...track,bankIds:[],limit:10},signal);assert.equal(new URL(calls.at(-1).path,'https://example.test/').searchParams.has('bankIds'),false);
+ const before=calls.length;await assert.rejects(api.tasks({...track,bankIds:['']},signal));assert.equal(calls.length,before);
+});
 test('practice images require raster MIME, byte integrity and expected hash',async()=>{
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR5sAAAAASUVORK5CYII=','base64');
  const digest=createHash('sha256').update(png).digest('hex'),signal=new AbortController().signal;
@@ -119,7 +133,7 @@ test('generic stimulus conflict validates exact status/code, reason and numbers 
  assert.deepEqual(practiceStimulusConflict(409,oge),{code,reason:'ambiguous_selections',numbers:[1,2,3,4,5]});
  assert.deepEqual(practiceStimulusConflict(409,info),{code,reason:'no_compatible_family',numbers:[19,20,21]});
  assert.match(practiceVariantErrorMessage(oge),/№ 1–5.*по одному.*не повторяя номер/);
- assert.match(practiceVariantErrorMessage(info),/№ 19–21.*Измените банк, тему или сложность.*один номер/);
+ assert.match(practiceVariantErrorMessage(info),/№ 19–21.*Измените банки, тему или сложность.*один номер/);
  assert.doesNotMatch(practiceVariantErrorMessage(info),/ОГЭ|1–5|sensitive|no_compatible_family/);
  assert.equal(practiceStimulusConflict(500,oge),undefined);
  assert.equal(practiceStimulusConflict(409,{...oge,code:'other'}),undefined);
@@ -363,6 +377,12 @@ test('teacher exact linked kit fetches only the clicked provider/stimulus and re
  assert.deepEqual(selected.map(t=>t.id),group.map(t=>t.id));assert.equal(reads.length,1);assert.equal(reads[0][1],undefined);
  const url=new URL(reads[0][0],'https://example.test/');assert.equal(url.pathname,'/practice/tasks');assert.equal(url.searchParams.get('provider'),'bank-zadach');assert.equal(url.searchParams.get('stimulusId'),'paper:set-7');assert.equal(url.searchParams.get('bankId'),'official');
  assert.equal(isPracticeRead(reads[0][0]),false); // Student transport cannot call the teacher-only filter.
+ // An exact linked family may span the selected banks, but never a third bank.
+ returned=group.map((t,i)=>i%2?{...t,banks:[{...t.banks[0],bankId:'extra'}]}:t);
+ const mixed=await api.linkedFamily(parseTask(group[2]),['official','extra'],signal);assert.equal(mixed.length,5);
+ const multiUrl=new URL(reads.at(-1)[0],'https://example.test/');assert.deepEqual(multiUrl.searchParams.getAll('bankIds'),['extra','official']);assert.equal(isPracticeRead(reads.at(-1)[0]),false);
+ await assert.rejects(api.linkedFamily(parseTask(group[2]),['official'],signal));
+
  for(const bad of [
   group.slice(0,4),
   [...group.slice(0,4),{...group[4],provider:'foreign'}],
