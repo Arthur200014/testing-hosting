@@ -1,7 +1,7 @@
 name: TAS integrated design and motion
 on:
   push:
-    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228']
+    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228', 'tas/motion-polish-1229']
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,7 +52,7 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
-          node --test --test-concurrency=1 icon-motion-browser.mjs controls-motion-browser.mjs route-motion-browser.mjs motion-contract-browser.mjs data-motion-browser.mjs public-entry-motion-browser.mjs
+          node --test --test-concurrency=1 icon-motion-browser.mjs controls-motion-browser.mjs choice-motion-browser.mjs route-motion-browser.mjs motion-contract-browser.mjs data-motion-browser.mjs public-entry-motion-browser.mjs
       - name: Cabinet entry, layout, drawer, select and read integration
         working-directory: platform/frontend
         env:

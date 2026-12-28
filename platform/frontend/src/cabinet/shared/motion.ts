@@ -6,8 +6,8 @@ type Owner={frame:Element;reduced:MediaQueryList;lastClick:number;serial:number;
 const owners=new WeakMap<Document,Owner>();
 const readAnimations=new WeakSet<Animation>();
 const ease='cubic-bezier(.22,.62,.36,1)';
-export const contentFrames:Keyframe[]=[{opacity:.42,transform:'translateY(12px)'},{opacity:1,transform:'none'}];
-export const contentTiming:KeyframeAnimationOptions={duration:240,easing:ease};
+export const contentFrames:Keyframe[]=[{opacity:.20,transform:'translateY(18px)'},{opacity:1,transform:'none'}];
+export const contentTiming:KeyframeAnimationOptions={duration:460,easing:'cubic-bezier(.22,.45,.36,1)'};
 const protectedContent='dialog,[role=dialog],canvas,iframe,video,audio,[contenteditable=true],[data-tas-motion-skip],.tas-react-lesson-shell,.tas-react-lesson-dialog,.tas-student-video-host,.tas-student-interactive-host,.tas-lesson-video-dock,[data-tas-react-media],.tas-board-workspace,.tas-select-popup,.tas-action-tooltip,.tas-student-live,.tas-cab-skip';
 // Route structure and actual collection groups, not individual labels/fields.
 const listContent='ul:not([role=tablist]),ol,tbody,.ts-grid,.tlib-items,.tbc-grid,.tas-classes-grid,.tas-studio-rows,.tse-catalog-table,.tas-results-history-rows,.tse-topic-list,.tse-bank-list,.tse-selected-work,.tse-basket-scroll,.tse-preview-scroll,[role=rowgroup],[data-tas-motion-list]';
@@ -117,11 +117,11 @@ function animateOwnedContent(owner:Owner,targets:HTMLElement[],read=false){
    for(const child of node.children)if(child instanceof HTMLElement)for(const safe of safeContentTargets(child))visit(safe);
    return;
   }
-  // Only painted groups rise. Delay is bounded to 48ms even in long lists;
+  // Only painted groups rise. Delay is bounded to 72ms even in long lists;
   // backwards fill prevents a visible flash before the short stagger starts.
   const rect=node.getBoundingClientRect(),view=node.ownerDocument.defaultView;
   if(!view||rect.bottom<0||rect.top>view.innerHeight||rect.right<0||rect.left>view.innerWidth||started.length>=18)return;
-  const animation=node.animate(contentFrames,{...contentTiming,delay:Math.min(started.length,3)*16,fill:'backwards'});
+  const animation=node.animate(contentFrames,{...contentTiming,delay:Math.min(started.length,3)*24,fill:'backwards'});
   if(read)readAnimations.add(animation);
   owner.active.set(node,animation);started.push([node,animation]);
   const clear=()=>{if(owner.active.get(node)===animation)owner.active.delete(node);};
