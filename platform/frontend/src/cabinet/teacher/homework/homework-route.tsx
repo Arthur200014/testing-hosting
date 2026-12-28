@@ -355,7 +355,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
 function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   draft:Draft;controller:TeacherHomeworkController;disabled:boolean;busy:boolean;retry:boolean;edit:(delta:Partial<Draft>)=>void;submit:(e:FormEvent)=>void;
 }){
-  const [validation,setValidation]=useState('');
+  const [validation,setValidation]=useState(''),[bankPending,setBankPending]=useState(false);
   const touched=useRef(false),heading=useRef<HTMLHeadingElement>(null);
   const {data}=controller.getSnapshot();
   const options=audiences(data,draft.recipientKind);
@@ -378,9 +378,9 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   useEffect(()=>{if(!touched.current&&!retry){const next=initialStep();if(next>step)setStep(next);}},[data,step,retry]);
   useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:'nearest'});},[step]);
   const change=(delta:Partial<Draft>)=>{touched.current=true;setValidation('');edit(delta);};
-  const goBack=()=>{if(disabled||step===1)return;touched.current=true;setValidation('');setStep(step===3?2:1);};
+  const goBack=()=>{if(disabled||step===1||step===2&&bankPending)return;touched.current=true;setValidation('');setStep(step===3?2:1);};
   const advance=(event:FormEvent)=>{
-    event.preventDefault();if(busy)return;
+    event.preventDefault();if(busy||step===2&&bankPending)return;
     touched.current=true;setValidation('');
     // A locked final retry must use the unchanged fingerprint and let the existing controller
     // resolve partial/unknown writes; it must not be redirected to editable steps.
@@ -421,7 +421,7 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
       </TasSelect></label>
       {draft.mode==='bank'&&controller.bankTransport&&<label><span>Название задания</span><input required maxLength={200} placeholder="Например, повторение № 6–8" value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>}</div>
       {draft.mode==='bank'&&controller.bankTransport?<>
-        <NativeBankBuilder transport={controller.bankTransport} items={draft.bankItems??[]} onChange={(bankItems,bankPoints)=>change({bankItems,...(bankPoints?{bankPoints}:{})})} points={draft.bankPoints??{}} onPoints={bankPoints=>change({bankPoints})} programName={data.programs.find(p=>p.id===recipient?.programId)?.displayName}/>
+        <NativeBankBuilder onPendingChange={setBankPending} transport={controller.bankTransport} items={draft.bankItems??[]} onChange={(bankItems,bankPoints)=>change({bankItems,...(bankPoints?{bankPoints}:{})})} points={draft.bankPoints??{}} onPoints={bankPoints=>change({bankPoints})} programName={data.programs.find(p=>p.id===recipient?.programId)?.displayName}/>
       </>:draft.mode==='new'?<>
         <label><span>Название задания</span><input required maxLength={200} value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>
         {draft.tasks.map((t,i)=><div className="tdz-block" key={i}>
@@ -465,8 +465,8 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
     </fieldset>}
     <div className="tas-dz-form-actions tdz-wizard-actions">
       {step===2&&draft.mode==='bank'&&<button type="button" className="tdz-compose-footer-count" aria-live="polite" onClick={event=>{const target=event.currentTarget.closest('form')?.querySelector<HTMLElement>('[data-tas-selected-pins]');target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});}}>Выбрано: {draft.bankItems?.length??0} ↓</button>}
-      {step>1&&<button type="button" disabled={disabled} onClick={goBack}>Назад</button>}
-      <button type="submit" className="tdz-primary" disabled={busy||step===1&&!correctRecipient||step===2&&draft.mode==='bank'&&!(draft.bankItems?.length)||step===3&&(!correctRecipient||!retry&&draft.mode!=='new'&&draft.mode!=='bank'&&!chosen)}>
+      {step>1&&<button type="button" disabled={disabled||step===2&&bankPending} onClick={goBack}>Назад</button>}
+      <button type="submit" className="tdz-primary" disabled={busy||step===1&&!correctRecipient||step===2&&draft.mode==='bank'&&(bankPending||!(draft.bankItems?.length))||step===3&&(!correctRecipient||!retry&&draft.mode!=='new'&&draft.mode!=='bank'&&!chosen)}>
         {busy?'Отправляем…':retry?'Повторить отправку':step===1?'Далее: задание':step===2?'Далее: срок':draft.mode==='new'||draft.mode==='bank'?'Создать и назначить':'Назначить ДЗ'}
       </button>
     </div>
