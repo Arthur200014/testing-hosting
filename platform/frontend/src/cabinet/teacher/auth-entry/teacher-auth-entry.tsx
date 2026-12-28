@@ -1,3 +1,4 @@
+import {EntryLoading,EntryBusyMark} from '../../shared/EntryLoading';
 import {TasSelect} from '../../shared/TasSelect';
 import {useEntryMotion} from '../../shared/entry-motion';
 import {useEffect,useId,useRef,useState,type FormEvent,type ReactNode} from 'react';
@@ -16,6 +17,7 @@ export type TeacherAuthEntryProps=Readonly<{
   canCommit:()=>boolean;
 }>;
 const field=(data:FormData,key:string)=>String(data.get(key)??'');
+const busyText:Record<Mode,string>={login:'Входим…',signup:'Создаём аккаунт…',claim:'Подключаем кабинет…',invite:'Принимаем приглашение…'};
 const buttonText:Record<Mode,string>={login:'Войти',signup:'Создать аккаунт',claim:'Подключить кабинет',invite:'Принять приглашение'};
 function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
   const [mode,setMode]=useState<Mode>('login'),[choices,setChoices]=useState<readonly TeacherWorkspaceChoice[]>([]);
@@ -82,11 +84,11 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
     login:host.formula17?'Кухня формул · №17':'Ваши занятия в одном месте',
     signup:'Создайте аккаунт преподавателя',claim:'Подключение кабинета',invite:'Вход по приглашению',
   };
+  if(host.phase==='restoring')return <EntryLoading headingRef={headingRoot}/>;
   if(host.phase!=='sign-in')return <main ref={headingRoot} {...stepMotion} className="tas-teacher-entry" aria-labelledby={title}>
     <section className="tae-panel" data-tas-surface>
-      <p className="tae-brand">Teacher AI Student</p><h1 id={title}>{host.phase==='restoring'?'Открываем кабинет…':'Не удалось восстановить вход'}</h1>
-      {host.phase==='restoring'?<p role="status" data-tas-read-state="loading">Проверяем текущую сессию.</p>:
-        <><p role="alert">{host.sessionNotice||'Проверьте подключение и повторите попытку.'}</p><button className="tae-primary" onClick={host.onRestoreRetry}>Повторить</button></>}
+      <p className="tae-brand">Teacher AI Student</p><h1 id={title}>Не удалось восстановить вход</h1>
+      <><p role="alert">{host.sessionNotice||'Проверьте подключение и повторите попытку.'}</p><button className="tae-primary" onClick={host.onRestoreRetry}>Повторить</button></>
     </section>
   </main>;
 
@@ -120,7 +122,7 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
       {error&&<p role="alert" ref={stateError} tabIndex={-1} className="tae-notice">{error}</p>}
       {(notice||host.sessionNotice)&&!error&&<p role="status" className="tae-notice">{notice||host.sessionNotice}</p>}
       <form ref={formRef} key={mode} onSubmit={submit} aria-busy={busy}>
-        <fieldset disabled={busy}>{fields}<button type="submit" className="tae-primary">{busy?'Проверяем…':buttonText[mode]}</button></fieldset>
+        <fieldset disabled={busy}>{fields}<button type="submit" className="tae-primary">{busy?<><EntryBusyMark/>{busyText[mode]}</>:buttonText[mode]}</button></fieldset>
       </form>
       <nav className="tae-nav" aria-label="Другие способы входа">
         {mode!=='login'&&<button disabled={busy} onClick={()=>transition('login')}>Вернуться ко входу</button>}

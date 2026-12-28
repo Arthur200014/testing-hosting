@@ -1,3 +1,4 @@
+import {Button} from '../../shared/Button';
 import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 import {Icon} from '../../shared/Icon';
@@ -103,7 +104,7 @@ export function ClassForm({kind:initialKind='individual',data,initialMembershipI
       </fieldset>
       {error?<p className="tas-class-error" role="alert">{error}</p>:null}
       <div className="tas-classes-actions"><button type="button" onClick={close} disabled={busy}>Отмена</button>
-        <button className="tas-class-primary tcB" type="submit" disabled={busy}>{busy?'Сохраняется…':isEdit?'Сохранить':'Создать класс'}</button></div>
+        <Button variant="native" className="tas-class-primary tcB" type="submit" disabled={busy} pending={busy} pendingLabel="Сохраняется…">{isEdit?'Сохранить':'Создать класс'}</Button></div>
     </form>
   </Sheet>;
 }

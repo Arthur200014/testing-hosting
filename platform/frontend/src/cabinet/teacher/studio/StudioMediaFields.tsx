@@ -44,7 +44,7 @@ export function StudioMediaFields({block,onChange,host,onBusy}:{block:StudioMedi
     <label>Файл из библиотеки<TasSelect disabled={busy} value={selected} onChange={event=>setSelected(event.target.value)}><option value="">Выберите файл</option>{page.items.map(row=><option key={row.fileId} value={row.fileId}>{row.title}</option>)}</TasSelect></label>
     {!page.items.length&&<p>На этой странице нет подходящих файлов.</p>}
     <div className="tas-studio-actions">
-     <Button disabled={busy||!selected} onClick={()=>void choose()}>{busy?'Проверяем…':'Подключить'}</Button>
+     <Button disabled={busy||!selected} onClick={()=>void choose()} pending={busy} pendingLabel="Проверяем…">{'Подключить'}</Button>
      <Button disabled={busy||cursors.length===1} onClick={()=>setCursors(old=>old.slice(0,-1))}>Предыдущая</Button>
      <Button disabled={busy||!page.next} onClick={()=>setCursors(old=>[...old,page.next!])}>Следующая</Button>
     </div>

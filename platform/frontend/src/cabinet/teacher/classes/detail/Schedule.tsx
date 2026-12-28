@@ -1,3 +1,4 @@
+import {Button} from '../../../shared/Button';
 import {useLayoutEffect,useId,useRef,useState} from 'react';
 import type {ReactNode} from 'react';
 import {ScheduleDateField,ScheduleTimeField} from '../../../shared/ScheduleDateTime';
@@ -111,7 +112,7 @@ function RuleRow({row,index,disabled,error,onChange,onRemove,removable}:{
    </div>
    <div className="tcd-row tcRw tcd-term tcTr">
     <button className="tcd-repeat tcd-row tcRw" type="button" role="switch" aria-checked={value.weekly} onClick={()=>onChange({weekly:!value.weekly})}>
-     <svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="33" height="19" rx="9.5" stroke="var(--tas-control-border)" fill={value.weekly?'var(--tas-lesson-accent)':'var(--tas-line)'}/><circle cx={value.weekly?24:10} cy="10" r="7" fill={value.weekly?'var(--tas-surface)':'var(--tas-ink)'}/></svg><strong>Повторять еженедельно</strong>
+     <svg width="34" height="20" viewBox="0 0 34 20" aria-hidden="true" focusable="false"><rect x=".5" y=".5" width="33" height="19" rx="9.5" stroke="var(--tas-control-border)" fill={value.weekly?'var(--tas-lesson-accent)':'var(--tas-line)'}/><path data-tas-switch-glint="" d="M6 4h8"/><circle cx={value.weekly?24:10} cy="10" r="7" fill={value.weekly?'var(--tas-surface)':'var(--tas-ink)'}/></svg><strong>Повторять еженедельно</strong>
     </button>
     {value.weekly?<ScheduleDateField label="Повторять до" value={value.until} min={today} max={maxEnd} onChange={until=>onChange({until})} required disabled={disabled}/>:
      <ScheduleDateField label="Дата занятия" value={value.date} min={today} max={maxEnd} onChange={date=>onChange({date})} required disabled={disabled}/>}
@@ -350,7 +351,7 @@ export function ClassSchedule({item,lessons,rules,navigation,transport,allow,rul
      {!hasBlank?<button type="button" className="tcd-text tcTx" onClick={addRow} disabled={busy||uncertain}>+ Ещё время</button>:null}
      {removed.length>0?<p>Уже созданные занятия сохранятся.</p>:null}
      {writer.error?<p role="alert">{writer.error}</p>:null}
-     <button type="submit" className="tas-class-primary tcB" disabled={busy||!changed.length&&!removed.length&&!uncertain}>{busy?'Сохраняем…':'Сохранить'}</button>
+     <Button variant="native" type="submit" className="tas-class-primary tcB" disabled={busy||!changed.length&&!removed.length&&!uncertain} pending={busy} pendingLabel="Сохраняем…">{'Сохранить'}</Button>
     </form>
    </section>:null}
    {note?<p role="status">{note}</p>:null}

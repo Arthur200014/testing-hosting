@@ -22,9 +22,9 @@ function TimeRange({row}:{row:HomeLesson}){
  const [start,end]=row.time.split(/\s*[–—-]\s*/);
  return <span className="tas-home-time"><span>{start}</span>{end&&<><span className="th-sr-separator">–</span><small>{end}</small></>}</span>;
 }
-function ReadState<T>({section,retry,children}:{section:HomeSection<T>;retry:()=>void;children:(value:T)=>ReactNode}){
+function ReadState<T>({section,retry,children,rows=3}:{section:HomeSection<T>;retry:()=>void;children:(value:T)=>ReactNode;rows?:number}){
  const content=useRef<HTMLDivElement>(null);useReadReveal(section.status,content);
- if(section.status==='loading')return <LoadingState className="th-message">Загружаем данные…</LoadingState>;
+ if(section.status==='loading')return <LoadingState variant="list" rows={rows}>Загружаем данные…</LoadingState>;
  if(section.status==='error')return <ErrorState className="th-message">Не удалось загрузить данные. <button type="button" className="th-link" onClick={retry}>Повторить</button></ErrorState>;
  return section.value!==null?<div ref={content} style={{display:'contents'}}>{children(section.value)}</div>:null;
 }
@@ -80,12 +80,12 @@ export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=fal
     </div></li>)}</ul>:<div className="th-empty"><strong>Свободный день</strong><p className="th-message">На этот день занятий пока нет.</p></div>}</ReadState>
    </section>
    {payments&&<section data-tas-surface className="th-panel th-payments" aria-label="Кто должен оплатить"><header className="th-panel-head"><h2>Кто должен оплатить {payments.status==='ready'&&count(payments.value?.total??0,'Абонементов к продлению')}</h2></header>
-    <ReadState section={payments} retry={retry}>{value=><>{value.items.length?<ul className="th-work-list">{value.items.map(row=><li key={row.membershipId}><div className="th-work-label"><strong>{row.name}</strong><small data-home-signal={row.remaining===0?'late':'wait'}>{row.remaining===0?'Абонемент исчерпан':'Осталось 1 занятие'}</small></div>{row.classId&&row.classKind?button('Открыть класс',{kind:'class',classId:row.classId,classKind:row.classKind,membershipId:row.membershipId}):<small>Откройте ученика в разделе «Ученики»</small>}</li>)}</ul>:<p className="th-message">Нет подтверждённых абонементов с остатком 0 или 1 занятие.</p>}
+    <ReadState section={payments} retry={retry} rows={2}>{value=><>{value.items.length?<ul className="th-work-list">{value.items.map(row=><li key={row.membershipId}><div className="th-work-label"><strong>{row.name}</strong><small data-home-signal={row.remaining===0?'late':'wait'}>{row.remaining===0?'Абонемент исчерпан':'Осталось 1 занятие'}</small></div>{row.classId&&row.classKind?button('Открыть класс',{kind:'class',classId:row.classId,classKind:row.classKind,membershipId:row.membershipId}):<small>Откройте ученика в разделе «Ученики»</small>}</li>)}</ul>:<p className="th-message">Нет подтверждённых абонементов с остатком 0 или 1 занятие.</p>}
      {value.unknown>0&&<small>Неизвестен остаток: {value.unknown}</small>}{value.total>value.items.length&&<footer><small>Показаны {value.items.length} из {value.total}</small>{button('Все абонементы',{kind:'subscriptions'})}</footer>}</>}</ReadState>
    </section>}
    <section data-tas-surface className="th-panel th-submissions" aria-label="Кто сдал домашку">
     <header className="th-panel-head"><h2>Кто сдал домашку</h2></header>
-    <ReadState section={todayHomework} retry={retry}>{shown=>shown.length?<table className="th-table"><thead><tr><th>Ученик</th><th>Задание</th><th>Дедлайн</th><th>Статус</th></tr></thead><tbody>{shown.map(row=><tr key={row.id} data-home-submission={row.id}>
+    <ReadState section={todayHomework} retry={retry} rows={4}>{shown=>shown.length?<table className="th-table"><thead><tr><th>Ученик</th><th>Задание</th><th>Дедлайн</th><th>Статус</th></tr></thead><tbody>{shown.map(row=><tr key={row.id} data-home-submission={row.id}>
      <td>{row.openable?<button className="th-table-open" type="button" disabled={busy} aria-label={'Открыть работу '+row.name+': '+row.title} onClick={()=>void invoke(assignmentAction(row))}><span className="th-avatar" data-home-signal={row.submitted?'ok':row.overdue?'late':'wait'} aria-hidden="true">{initials(row.name)}</span><span><strong>{row.name}</strong>{narrow&&<small className="th-table-mobile-title">{row.title}</small>}</span></button>:<span className="th-table-open"><span className="th-avatar" aria-hidden="true">{initials(row.name)}</span><span><strong>{row.name}</strong>{narrow&&<small className="th-table-mobile-title">{row.title}</small>}</span></span>}</td><td>{row.title}</td><td>{formatDate(row.deadline)}</td><td><span className="tas-home-status" data-phase={row.submitted?'complete':row.overdue?'late':'pending'}>{assignmentStatus(row)}</span></td>
     </tr>)}</tbody></table>:<p className="th-message">Нет домашних заданий у учеников, с которыми сегодня уроки.</p>}</ReadState>
    </section>

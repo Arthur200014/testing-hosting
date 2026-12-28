@@ -208,7 +208,7 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 @keyframes tas-read-marker {from{opacity:.64}to{opacity:1}}
 @keyframes tas-read-message {from{opacity:.48}to{opacity:1}}
 
-.tas-data-number{position:relative;display:inline-block;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}.tas-data-number-visual{display:flex;align-items:center;justify-content:flex-end;position:absolute;inset:0;visibility:hidden;overflow:clip;pointer-events:none;white-space:nowrap}.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:0}.tas-data-number[data-motion-running]>.tas-data-number-visual{visibility:visible}.tas-data-reel{display:inline-block;height:1em;height:1lh;overflow:hidden;vertical-align:baseline;line-height:inherit}.tas-data-reel-strip{display:block}.tas-data-reel-strip>span{display:block;height:1em;height:1lh}.tas-data-progress{position:relative;display:block;width:100%;height:var(--tas-progress-height,8px)}.tas-data-progress>progress{position:absolute;inset:0;width:100%;height:100%;opacity:0}.tas-data-progress-track{display:block;width:100%;height:100%;border-radius:999px;overflow:hidden;background:var(--tas-line)}.tas-data-progress-track>i{height:100%;display:block;background:var(--tas-progress-fill,var(--tas-accent));border-radius:inherit}
+.tas-data-number{position:relative;display:inline-block;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}.tas-data-number-visual{display:flex;align-items:center;justify-content:flex-end;position:absolute;inset:0;visibility:hidden;overflow:clip;pointer-events:none;white-space:nowrap}.tas-data-number[data-motion-running]:has(>.tas-data-number-visual:not(:empty))>.tas-data-number-final{opacity:0}.tas-data-number[data-motion-running]>.tas-data-number-visual{visibility:visible}.tas-data-progress{position:relative;display:block;width:100%;height:var(--tas-progress-height,8px)}.tas-data-progress>progress{position:absolute;inset:0;width:100%;height:100%;opacity:0}.tas-data-progress-track{display:block;width:100%;height:100%;border-radius:999px;overflow:hidden;background:var(--tas-line)}.tas-data-progress-track>i{height:100%;display:block;background:var(--tas-progress-fill,var(--tas-accent));border-radius:inherit}
 @media (prefers-reduced-motion:reduce){.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1}.tas-data-number[data-motion-running]>.tas-data-number-visual{display:none}}
 @media print{.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1!important}.tas-data-number-visual{display:none!important}.tas-data-progress>progress{opacity:1}.tas-data-progress-track{display:none}}
 
@@ -598,19 +598,32 @@ html:has([data-tas-appearance] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dia
  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :where(.tas-cab-frame,dialog,.tas-select-popup) :where(button,a[href],summary,[role=tab]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
    transition-property:background-color,border-color,color,box-shadow;transition-duration:var(--tas-motion-fast,120ms);transition-timing-function:var(--tas-motion-ease,cubic-bezier(.22,1,.36,1));
  }
- :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
-   transition:background-color var(--tas-motion-fast,120ms) ease-out,border-color var(--tas-motion-fast,120ms) ease-out;
- }
- :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *))::before{
-   transition:opacity var(--tas-motion-fast,120ms) ease-out,transform var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1));
- }
- :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :is(button[role=switch],label:has(>input[role=switch]))>svg rect{transition:fill var(--tas-motion-state,160ms) ease-out}
- :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :is(button[role=switch],label:has(>input[role=switch]))>svg circle{transition:cx var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1)),fill var(--tas-motion-state,160ms) ease-out,transform var(--tas-motion-fast,120ms) ease-out}
  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :is(button[role=switch],label:has(>input[role=switch])):active>svg circle{transform:scale(.87,1)}
 }
 @media(forced-colors:active){
  [data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input)){appearance:auto;accent-color:auto}
  [data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input))::before{content:none}
+}
+
+/* A short reflected-light sweep confirms state, reversing on rapid input. No
+   animation while idle, no delayed values, no reduced-motion/forced-color sweep. */
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input:is([type=checkbox],[type=radio]):not([role=switch],.tas-form-choice input),.tas-form-choice input+span,button[aria-pressed]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+ background-image:linear-gradient(112deg,transparent 42%,color-mix(in srgb,var(--tas-control-ring) 36%,transparent) 50%,transparent 58%);background-size:250% 100%;background-repeat:no-repeat;background-position:100% center;
+}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input:is([type=checkbox],[type=radio]):is(:checked,:indeterminate):not([role=switch],.tas-form-choice input),.tas-form-choice input:checked+span,button[aria-pressed=true]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){background-position:0% center}
+[data-tas-appearance] :is(button[role=switch],label:has(>input[role=switch]))>svg [data-tas-switch-glint]{fill:none;stroke:var(--tas-control-ring);stroke-width:1;stroke-linecap:round;opacity:.22;pointer-events:none;transform:translateX(0)}
+[data-tas-appearance] :is(button[role=switch][aria-checked=true],label:has(>input[role=switch]:checked))>svg [data-tas-switch-glint]{opacity:.64;transform:translateX(14px)}
+@media(prefers-reduced-motion:no-preference) and (forced-colors:none){
+ [data-tas-appearance][data-theme-id]:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input:is([type=checkbox],[type=radio]):not([role=switch],.tas-form-choice input),.tas-form-choice input+span,button[aria-pressed]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){transition:background-position 400ms ease-in-out,background-color 320ms ease-out,border-color 160ms ease-out,color 160ms ease-out,box-shadow 160ms ease-out}
+ [data-tas-appearance][data-theme-id]:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) :where(.tas-cab-frame,dialog,.tas-select-popup) input:is([type=checkbox],[type=radio]):not([role=switch],.tas-form-choice input):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *))::before{transition:opacity 160ms ease-out,transform 360ms var(--tas-motion-ease,cubic-bezier(.22,1,.36,1))}
+ [data-tas-appearance][data-theme-id]:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) .tas-form-choice input+span::before{transition:background-color 320ms ease-out,border-color 160ms ease-out,box-shadow 320ms ease-out,transform 120ms ease-out}
+ [data-tas-appearance][data-theme-id]:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) :is(button[role=switch],label:has(>input[role=switch]))>svg rect{transition:fill 320ms ease-out,stroke 160ms ease-out}
+ [data-tas-appearance][data-theme-id]:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) :is(button[role=switch],label:has(>input[role=switch]))>svg circle{transition:cx 360ms var(--tas-motion-ease,cubic-bezier(.22,1,.36,1)),fill 320ms ease-out,transform 120ms ease-out}
+ [data-tas-appearance][data-theme-id]:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) :is(button[role=switch],label:has(>input[role=switch]))>svg [data-tas-switch-glint]{transition:transform 360ms ease-in-out,opacity 160ms ease-out}
+}
+@media(forced-colors:active){
+ [data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input:is([type=checkbox],[type=radio]):not([role=switch],.tas-form-choice input),.tas-form-choice input+span,button[aria-pressed]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){background-image:none}
+ [data-tas-appearance] :is(button[role=switch],label:has(>input[role=switch]))>svg [data-tas-switch-glint]{display:none}
 }
 
 /* One shared selected accent for semantic tabs. No layout or hit-target changes. */
@@ -778,3 +791,79 @@ html:has([data-tas-appearance] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dia
 @media(max-width:900px){
  [data-tas-appearance][data-theme-id] .tas-saved-set-workspace[data-manual-preview][data-phone-pane=bank] .tse-mobile-basket{display:none}
 }
+
+/* A real cold read has the geometry of the content it is replacing. Keep the
+   route/header and controls painted; a skeleton is not a fake result. Static
+   first frame, local pulse after 150ms only, no delay/exit overlay on ready. */
+[data-tas-appearance] .tas-read-placeholder[data-tas-read-state=loading]{display:grid;align-content:start;gap:8px;min-width:0;width:100%;margin:0;padding:0;border:0;background:none;color:var(--tas-muted)}
+[data-tas-appearance] .tas-read-placeholder[data-tas-read-state=loading]::before{content:none;animation:none}
+.tas-read-status{font-size:.875rem;line-height:1.45;color:var(--tas-muted)}
+.tas-read-shapes{display:grid;gap:8px;min-width:0;--tas-skel-ink:color-mix(in srgb,var(--tas-muted) 24%,transparent);--tas-skel-surface:var(--tas-surface-soft,var(--tas-dialog))}
+.tas-read-shape{position:relative;display:block;min-width:0;min-height:var(--tas-skel-row,56px);border:1px solid var(--tas-line);border-radius:var(--tas-radius-control,12px);background:var(--tas-skel-surface);overflow:hidden}
+.tas-read-shape::before,.tas-read-shape::after{content:"";position:absolute;display:block;inset-inline-start:14px;block-size:8px;border-radius:4px;background:var(--tas-skel-ink)}
+.tas-read-shape::before{inset-block-start:17px;inline-size:42%}.tas-read-shape::after{inset-block-start:32px;inline-size:25%}
+.tas-read-shape:nth-child(even)::before{inline-size:34%}.tas-read-shape:nth-child(even)::after{inline-size:53%}
+[data-tas-read-variant=cards] .tas-read-shapes{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+[data-tas-read-variant=cards] .tas-read-shape{min-height:var(--tas-skel-card,164px);border-radius:var(--tas-radius-card,16px)}
+[data-tas-read-variant=cards] .tas-read-shape::before{inset:14px 14px auto;inline-size:auto;block-size:48%;border-radius:9px}
+[data-tas-read-variant=cards] .tas-read-shape::after{inset-block-start:auto;inset-block-end:23px;inline-size:58%}
+[data-tas-read-variant=chart] .tas-read-shape{block-size:clamp(170px,28vh,290px);background:repeating-linear-gradient(to top,transparent 0 calc(25% - 1px),var(--tas-line) calc(25% - 1px) 25%),var(--tas-skel-surface)}
+[data-tas-read-variant=chart] .tas-read-shape::before{inline-size:24%;inset-block-start:14px}
+[data-tas-read-variant=chart] .tas-read-shape::after{content:none}
+[data-tas-read-variant=grid] .tas-read-shapes{grid-template-columns:repeat(7,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);block-size:clamp(220px,54vh,520px);gap:5px}
+[data-tas-read-variant=grid] .tas-read-shape{min-height:0;border-radius:8px}
+[data-tas-read-variant=grid] .tas-read-shape::before{inset:8px auto auto 8px;inline-size:35%;block-size:6px}
+[data-tas-read-variant=grid] .tas-read-shape::after{content:none}
+[data-tas-react-calendar-day] [data-tas-read-variant=grid] .tas-read-shapes{grid-template-columns:minmax(0,1fr)}
+[data-tas-react-calendar-day] [data-tas-read-variant=grid] .tas-read-shape::before{inline-size:45px}
+.tas-board-index .tas-read-shapes{--tas-skel-card:220px}.th-panel .tas-read-shapes{--tas-skel-row:48px}
+@media(max-width:980px){[data-tas-read-variant=cards] .tas-read-shapes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){[data-tas-read-variant=cards] .tas-read-shapes{grid-template-columns:minmax(0,1fr)}[data-tas-read-variant=cards] .tas-read-shape{min-height:136px}}
+@media(prefers-reduced-motion:no-preference){[data-tas-appearance][data-ui-motion-effective=on] .tas-read-shapes{animation:tas-read-pulse 1.4s ease-in-out 150ms 3 alternate both}}
+@keyframes tas-read-pulse{from{opacity:1}to{opacity:.68}}
+/* One anonymous startup surface shared by HTML and React. No account data or
+   inferred progress before the actual session response. */
+.tas-entry-loading-screen{box-sizing:border-box;min-height:100dvh;display:grid;place-items:center;padding:clamp(14px,5vw,56px);background:var(--tas-canvas,#101a28);color:var(--tas-ink,#f4f8fc);font:16px/1.5 system-ui,sans-serif}
+.tas-entry-boot-panel,
+html:has(meta[name="tas-react-teacher"][content="1"]):not([data-tas-react-role]) #sessionStartup:not([hidden]) > .tas-entry-boot-panel,
+html:has(meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartup:not([hidden]).tas-entry-boot-panel{box-sizing:border-box;display:grid;align-content:center;justify-items:stretch;place-items:initial;gap:18px;width:min(100%,520px);min-height:280px;margin:0;padding:clamp(18px,4vw,36px);border:1px solid var(--tas-line,#52616f);border-radius:24px;background:var(--tas-surface,#18222c);box-shadow:none;color:var(--tas-ink,#f4f8fc);text-align:left}
+html:has(meta[name="tas-react-teacher"][content="1"]):not([data-tas-react-role]) #sessionStartup:not([hidden]),
+html:has(meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) body:has(#sessionStartup:not([hidden])) > main{box-sizing:border-box;min-height:100dvh;padding:clamp(14px,5vw,56px);margin:0;display:grid;place-items:center;max-width:none}
+.tas-entry-boot-panel .tas-entry-boot-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14px;color:var(--tas-accent,#b4d9f0);margin:0}
+.tas-entry-boot-panel .tas-entry-boot-glyph{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;color:var(--tas-primary-ink,#152f43);background:var(--tas-primary,#e8f4ff);font-weight:750;font-size:19px}
+.tas-entry-boot-panel .tas-entry-boot-status,
+html:has(meta[name="tas-react-teacher"][content="1"],meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartupStatus.tas-entry-boot-status{display:flex;align-items:center;gap:10px;color:var(--tas-ink,#f4f8fc);margin:0;text-align:left;font:600 16px/1.5 system-ui,sans-serif}
+.tas-entry-boot-skeleton{display:grid;gap:12px}
+.tas-entry-boot-skeleton span{height:44px;background:var(--tas-field,#24323e);border-radius:12px;display:block}
+.tas-entry-boot-skeleton span:last-child{width:62%;height:12px}
+#sessionStartup:has(#sessionStartupRetry:not([hidden])) .tas-entry-boot-skeleton{display:none}
+.tas-entry-busy-mark{display:inline-block;width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;box-sizing:border-box;margin-inline-end:8px;opacity:.85}
+@media(prefers-reduced-motion:no-preference){[data-tas-appearance][data-ui-motion-effective=on] .tas-entry-busy-mark{animation:tas-entry-busy-spin .9s linear infinite}}
+@keyframes tas-entry-busy-spin{to{transform:rotate(360deg)}}
+@media(forced-colors:active){.tas-entry-boot-skeleton span{border:1px solid GrayText}}
+/* The anonymous pupil form occupies the same central column as its startup
+   placeholder. Tall registration content remains naturally scrollable. */
+[data-appearance-bound=false] > .tas-student-view.tas-student-entry{box-sizing:border-box;width:min(100%,632px);min-height:100dvh;align-content:center;justify-items:center;margin:0 auto;padding:clamp(14px,5vw,56px)}
+[data-appearance-bound=false] > .tas-student-view.tas-student-entry > .tas-student-entry-card{width:min(100%,520px);box-sizing:border-box}
+@media(prefers-reduced-motion:no-preference){[data-appearance-bound=false] .tas-entry-busy-mark{animation:tas-entry-busy-spin .9s linear infinite}}
+/* The pre-account legacy style sheet defines light variables; only the
+   server-admitted React boot inherits the same known neutral mirror palette. */
+html:has(meta[name="tas-react-teacher"][content="1"],meta[name="tas-react-student"][content="1"]):not([data-tas-react-role]) #sessionStartup{
+ --tas-surface:#18222c;--tas-field:#24323e;--tas-ink:#f4f8fc;--tas-accent:#b4d9f0;--tas-primary:#e8f4ff;--tas-primary-ink:#152f43;--tas-line:#99B2C63D;
+}
+html[data-tas-react-role="student"] body.student-cabinet:has(#tas-react-cabinet-root [data-appearance-bound=false]){padding:0;margin:0}
+html[data-tas-react-role="student"] .tas-entry-loading-screen{max-width:none;margin:0}
+
+/* A real in-flight action owns its local feedback; the two labels reserve the
+   same box, preserve the native submit guard and never claim fake progress. */
+.tas-pending-labels{display:inline-grid;place-items:center;min-width:0;max-width:100%;vertical-align:middle}
+.tas-pending-labels>span{grid-area:1/1;min-width:0;overflow-wrap:anywhere;white-space:normal}
+.tas-pending-labels>[aria-hidden=true]{visibility:hidden}
+.tas-pending-work{display:inline-flex;align-items:center;justify-content:center;gap:.45em}
+.tas-pending-work::before{content:"";flex:none;width:.9em;height:.9em;box-sizing:border-box;border:1.6px solid currentColor;border-inline-end-color:transparent;border-radius:50%}
+[data-tas-pending=true]:disabled{cursor:progress;opacity:.85}
+@media(prefers-reduced-motion:no-preference){:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) [data-tas-pending=true] .tas-pending-work::before{animation:tas-write-pending .8s linear infinite}}
+@keyframes tas-write-pending{to{transform:rotate(1turn)}}
+/* Class and student cards carry a name and a button, not a media preview. */
+:is(.tas-classes,.tas-stu-route) [data-tas-read-variant=cards] .tas-read-shape::before{inset:23px auto auto 18px;inline-size:48%;block-size:16px}
+:is(.tas-classes,.tas-stu-route) [data-tas-read-variant=cards] .tas-read-shape::after{inset-inline-start:18px;inset-block-end:19px;inline-size:42%;block-size:32px}

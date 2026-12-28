@@ -37,7 +37,10 @@ export function useEntryMotion(stage:string,busy=false){
   const permitted=elapsed<=800||intent.current.request;
   intent.current={at:-Infinity,request:false};
   const root=headingRoot.current,view=root?.ownerDocument.defaultView;
-  if(!root||!view||view.matchMedia('(prefers-reduced-motion: reduce)').matches||root.ownerDocument.hidden||!permitted)return;
+  // Cold read completion gets only a short opacity settle. It is not a
+  // pointer action and must never move a focused control or hide content.
+  const cold=before.stage==='loading'||before.stage==='restoring';
+  if(!root||!view||view.matchMedia('(prefers-reduced-motion: reduce)').matches||root.ownerDocument.hidden||(!permitted&&!cold))return;
   // Animate only newly presented parts, not the card, navigation or page.
   // The semantic controls have their final layout and focus now. Typing,
   // pointer-down, closing, and route switches cancel the visual treatment.
@@ -45,8 +48,8 @@ export function useEntryMotion(stage:string,busy=false){
   const content=root.querySelector<HTMLElement>('form,.tas-representative-info,[data-tas-read-state]');
   for(const node of [heading,content]){
    if(!node||typeof node.animate!=='function')continue;
-   const animation=node.animate([{opacity:.7,transform:'translateY(12px)'},{opacity:1,transform:'translateY(0)'}],{
-    duration:220,easing:'cubic-bezier(.23,1,.32,1)'
+   const animation=node.animate(permitted?[{opacity:.7,transform:'translateY(12px)'},{opacity:1,transform:'translateY(0)'}]:[{opacity:.82},{opacity:1}],{
+    duration:permitted?220:180,easing:'cubic-bezier(.23,1,.32,1)'
    });
    running.current.push(animation);
    animation.finished.then(()=>{running.current=running.current.filter(a=>a!==animation);},()=>{running.current=running.current.filter(a=>a!==animation);});

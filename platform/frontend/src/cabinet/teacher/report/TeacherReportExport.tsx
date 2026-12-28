@@ -19,5 +19,5 @@ export function TeacherReportExport({membershipId,read}:{membershipId:string;rea
   }catch(caught){if(!control.signal.aborted){const status=(caught as {status?:number})?.status;setError(status===413?'Отчёт слишком большой для выгрузки.':status===403||status===404?'Отчёт больше недоступен.':'Не удалось выгрузить отчёт. Повторите попытку.');}}
   finally{if(controller.current===control){controller.current=null;if(!control.signal.aborted)setBusy(false);}}
  }
- return <div style={{display:'grid',gap:6,minWidth:0}}><Button disabled={busy} onClick={()=>void download()}>{busy?'Готовим CSV…':'Скачать CSV'}</Button>{error&&<small role="alert">{error}</small>}</div>;
+ return <div style={{display:'grid',gap:6,minWidth:0}}><Button disabled={busy} onClick={()=>void download()} pending={busy} pendingLabel="Готовим CSV…">{'Скачать CSV'}</Button>{error&&<small role="alert">{error}</small>}</div>;
 }

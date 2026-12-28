@@ -12,7 +12,7 @@ await p.addInitScript(()=>{
  window.samples=[];const original=Element.prototype.animate;
  Element.prototype.animate=function(frames,options){
   const animation=original.call(this,frames,options);
-  if(Array.isArray(frames)&&frames[0]?.opacity===.42&&!this.hasAttribute("data-tas-selection-indicator")){
+  if(Array.isArray(frames)&&frames[0]?.opacity===.70&&frames[0]?.transform==='translateY(30px)'){
    const el=this,wallStart=performance.now(),duration=Number(animation.effect.getComputedTiming().duration);
    const record={class:el.className,route:el.closest('[data-tas-react-shell]')?.getAttribute('data-cabinet-route'),start:document.timeline.currentTime??wallStart,duration,points:[],unsafe:el.matches('main,dialog,canvas,iframe,video,audio')||!!el.querySelector('dialog,canvas,iframe,video,audio,.tas-student-video-host')};
    Object.defineProperty(record,'element',{value:el});
@@ -21,12 +21,13 @@ await p.addInitScript(()=>{
    window.samples.push(record);
    // Probe the actual computed browser effect at two deterministic timeline
    // positions, then reset it to its original start and leave it playing.
-   // Slow CI runners can miss the first display frame of a 240ms tween.
+   // Slow CI runners can miss the first display frame of a 640ms tween.
    const read=t=>{animation.currentTime=t;const css=getComputedStyle(el);return {t,opacity:Number(css.opacity),y:css.transform==='none'?0:new DOMMatrix(css.transform).m42};};
    const delay=Number(animation.effect.getComputedTiming().delay);record.delay=delay;
    record.points.push(read(0),read(delay+duration*.35));
+   record.speed=[0,.25,.5,.75,1].map(f=>read(delay+duration*f).y);
    animation.currentTime=0;
-   const sample=()=>{record.points.push({t:performance.now()-wallStart,opacity:Number(getComputedStyle(el).opacity)});if(performance.now()-wallStart<300&&el.isConnected&&animation.playState!=='idle')requestAnimationFrame(sample);};
+   const sample=()=>{record.points.push({t:performance.now()-wallStart,opacity:Number(getComputedStyle(el).opacity)});if(performance.now()-wallStart<750&&el.isConnected&&animation.playState!=='idle')requestAnimationFrame(sample);};
    requestAnimationFrame(sample);
   }
   return animation;
@@ -38,11 +39,12 @@ async function samples(label){
  await p.waitForFunction(()=>window.samples.length>0&&window.samples.every(r=>r.done)&&window.samples.some(r=>r.element.isConnected)&&window.samples.filter(r=>r.element.isConnected).every(r=>Math.abs(Number(getComputedStyle(r.element).opacity)-1)<.01));
  const rows=await p.evaluate(()=>window.samples.map(r=>({...r,connected:r.element.isConnected,final:Number(getComputedStyle(r.element).opacity),finalY:getComputedStyle(r.element).transform==='none'?0:new DOMMatrix(getComputedStyle(r.element).transform).m42})));
  assert(rows.length>=1,label+' actual animation missing');assert(rows.every(r=>!r.unsafe),'engine / main / modal animated');
- const live=rows.filter(r=>r.connected&&r.duration>=120&&r.duration<=300&&r.points.length>=2&&r.points[0].opacity<.6&&r.points[0].y>=10&&r.points[0].y<=14&&r.delay>=0&&r.delay<=48);
+ const live=rows.filter(r=>r.connected&&r.duration===640&&r.points.length>=2&&r.points[0].opacity>=.69&&r.points[0].opacity<=.71&&r.points[0].y>=29.9&&r.points[0].y<=30.1&&r.delay>=0&&r.delay<=72);
  assert(live.length>0,label+' no perceivable first-frame contrast delta');
- assert(live.some(r=>r.points.some(a=>a.t>30&&a.t<230&&a.opacity>.54&&a.opacity<.97&&a.y>0&&a.y<12)),label+' no interpolated upward mid-frame');
+ assert(live.some(r=>r.points.some(a=>a.t>150&&a.t<330&&a.opacity>.85&&a.opacity<.90&&a.y>0&&a.y<30)),label+' no interpolated upward mid-frame');
+ assert(live.every(r=>{const deltas=r.speed.slice(1).map((y,i)=>r.speed[i]-y);return deltas.every((x,i)=>x>0&&(i===0||x<deltas[i-1]));}),label+' velocity must decrease continuously');
  assert(live.every(r=>Math.abs(r.final-1)<.01&&Math.abs(r.finalY)<.01),label+' final opacity not 1');
- console.log('PASS',label,live.map(r=>({class:r.class,start:Math.min(...r.points.map(a=>a.opacity)),mid:r.points.find(a=>a.t>=90&&a.t<=180),end:r.final})));
+ console.log('PASS',label,live.map(r=>({class:r.class,start:Math.min(...r.points.map(a=>a.opacity)),mid:r.points.find(a=>a.t>=180&&a.t<=320),end:r.final,quarterY:r.speed})));
  return live;
 }
 try{
@@ -52,7 +54,9 @@ try{
  assert(home.some(x=>String(x.class).includes('tas-home-hero')||String(x.class).includes('tas-home-agenda-grid')||String(x.class).includes('th-panel')),'only heading animated');assert(home.length>=2,'not simultaneous content groups');
  assert(Math.max(...home.map(x=>x.start))-Math.min(...home.map(x=>x.start))<50&&home.some(x=>x.delay>0),'bounded group stagger missing');
  await clear();await nav('overview').click();await p.getByRole('heading',{name:'Мои классы'}).waitFor();await samples('classes content');
- await clear();await nav('homework').click();await p.getByRole('tab',{name:'Назначено',exact:true}).click();await p.waitForTimeout(300);await clear();await p.getByRole('tab',{name:'Наборы',exact:true}).click();await samples('nested homework');
+ await clear();await nav('homework').click();await p.getByRole('tab',{name:'Наборы',exact:true}).click();await p.locator('.tse-catalog-tools').waitFor();
+ await p.getByRole('tab',{name:'Назначено',exact:true}).click();await p.locator('.tas-dz-stage').waitFor();await p.waitForFunction(()=>!Array.from(document.querySelectorAll('[data-tas-read-state=loading]')).some(e=>e.getClientRects().length));
+ await clear();await p.getByRole('tab',{name:'Наборы',exact:true}).click();await p.locator('.tse-catalog-tools').waitFor();await samples('nested homework warm content');
  await clear();await nav('home').press('Enter');await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
  await p.emulateMedia({reducedMotion:'reduce'});await clear();await nav('overview').click();await p.getByRole('heading',{name:'Мои классы'}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
  await p.emulateMedia({reducedMotion:'no-preference'});await p.getByRole('button',{name:'Оформление',exact:true}).click();const dialog=p.getByRole('dialog',{name:'Оформление'});await dialog.waitFor();

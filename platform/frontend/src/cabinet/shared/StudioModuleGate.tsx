@@ -14,5 +14,5 @@ export function StudioModuleGate<T>({load,render,label='Studio'}:{label?:string;
  },[load]);
  if(state.status==='ready')return <div ref={content} style={{display:'contents'}}>{render(state.value)}</div>;
  if(state.status==='failed')return <ErrorState>Не удалось открыть {label}. <button type="button" onClick={()=>location.reload()}>Обновить страницу</button></ErrorState>;
- return <LoadingState>Открываем {label}…</LoadingState>;
+ return <LoadingState variant="list" rows={3}>Открываем {label}…</LoadingState>;
 }

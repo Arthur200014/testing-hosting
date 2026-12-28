@@ -1,4 +1,4 @@
-import {noticeReadState} from '../../shared/ReadState';
+import {LoadingState,noticeReadState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import {ActionIcon} from "../../action-icon";
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type MutableRefObject} from 'react';
@@ -101,7 +101,7 @@ function ClassesPage({data,status,policy,commands,navigation={},onRefresh,onRetr
     </header>
     {choice&&<p role="status" className="tcl-notice">{choice.keys.length?'У занятия несколько возможных классов. Выберите нужный.':'Занятие не связано с сохранённым классом. Выберите класс из списка.'} {choice.keys.length>0&&<button type="button" onClick={choice.onClear}>Все классы</button>}</p>}
     {notice?<p role="status" className="tcl-notice" data-tas-read-state={noticeReadState(notice)}>{notice}</p>:null}
-    {status==='loading'?<p className="tas-classes-state" role="status" data-tas-surface="" data-tas-read-state="loading">Загружаем классы…</p>:null}
+    {status==='loading'?<LoadingState variant="cards">Загружаем классы…</LoadingState>:null}
     {status==='error'?<div className="tas-classes-state" role="alert" data-tas-surface="" data-tas-read-state="error">Не удалось загрузить классы.
       <button type="button" onClick={()=>onRetry?onRetry():void Promise.resolve().then(onRefresh).catch(()=>{})}>Повторить</button>
     </div>:null}

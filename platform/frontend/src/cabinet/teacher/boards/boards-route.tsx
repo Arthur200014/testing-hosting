@@ -5,7 +5,7 @@ import {FormHeading} from '../../shared/FormPresentation';
 import {Button,IconButton} from '../../shared/Button';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {useSectionMotion} from '../../shared/motion';
-import {useReadReveal} from '../../shared/ReadState';
+import {LoadingState,useReadReveal} from '../../shared/ReadState';
 import {RouteSearch} from '../route-search';
 import {boardPage,cleanBoardTitle,getBoardEntries,maxBoardTitle,type BoardEntry} from './boards-model';
 import './boards.css';
@@ -72,7 +72,7 @@ function BoardCreate({host,onCancel,onCreated}:{host:TeacherBoardsHost;onCancel:
    <label htmlFor={fieldId}>Название доски</label>
    <input ref={input} id={fieldId} value={name} onChange={e=>setName(e.currentTarget.value)} maxLength={maxBoardTitle} readOnly={busy||!!retry} aria-describedby={error?errorId:undefined} required/>
    {error&&<p id={errorId} role="alert">{error}</p>}
-   <footer><Button onClick={cancel} disabled={busy}>Отмена</Button><Button variant="primary" type="submit" disabled={busy||!cleanBoardTitle(name)}>{busy?'Создаём…':retry?'Повторить':'Создать'}</Button></footer>
+   <footer><Button onClick={cancel} disabled={busy}>Отмена</Button><Button variant="primary" type="submit" disabled={busy||!cleanBoardTitle(name)} pending={busy} pendingLabel="Создаём…">{retry?'Повторить':'Создать'}</Button></footer>
   </form>
  </dialog>;
 }
@@ -126,7 +126,7 @@ function ScopedBoards({host}:{host:TeacherBoardsHost}){
   </header>
   {!!entries.length&&<RouteSearch className="tbc-search" aria-label="Поиск доски" value={query} placeholder="Название доски" onChange={event=>filter(event.target.value)}/>}
   {host.status==='error'&&<div className="tbc-message" role="alert" data-tas-read-state="error">Не удалось загрузить список досок. <Button onClick={()=>void reload()}>Повторить</Button></div>}
-  {host.status==='loading'&&!entries.length&&<p className="tbc-message" role="status" data-tas-read-state="loading">Загружаем доски…</p>}
+  {host.status==='loading'&&!entries.length&&<LoadingState variant="cards">Загружаем доски…</LoadingState>}
   {openingError&&<p className="tbc-message" role="alert">{openingError}</p>}
   {host.status==='ready'&&!entries.length&&<p className="tbc-message">Здесь будут доски, которые вы создадите для себя.</p>}
   {!!entries.length&&!paging.total&&<p className="tbc-message" role="status">Таких досок нет.</p>}

@@ -1,3 +1,4 @@
+import {LoadingState} from '../../shared/ReadState';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import {DataNumber} from '../../shared/data-motion';
 import {TasSelect} from '../../shared/TasSelect';
@@ -96,7 +97,7 @@ function ResultsPage({data,status,readClient,policy,navigation=defaultNav,initia
   <header className="tr-hero"><div><ChapterTitle icon="results" tone="results">Результаты</ChapterTitle></div>
     {workspace&&member&&navigation.pupilReport?<button type="button" className="tr-primary" onClick={()=>navigation.pupilReport?.(member.membershipId)}>Отчёт ученика ↗</button>:null}
   </header>
-  {status==='loading'?<p className="tr-empty" role="status" data-tas-read-state="loading">Загружаем список учеников…</p>:null}
+  {status==='loading'?<LoadingState variant="list">Загружаем список учеников…</LoadingState>:null}
   {status==='error'?<div className="tr-empty" role="alert" data-tas-read-state="error">Не удалось загрузить список учеников. {onRetryRoster?<button type="button" onClick={onRetryRoster}>Повторить</button>:null}</div>:null}
   {invalid?<p role="alert">Выбранный класс или ученик больше недоступен. <button type="button" onClick={()=>{setClassId('');changePupil('');setFiltersOpen(true)}}>Сбросить контекст</button></p>:null}
   {ready&&!workspace&&!invalid?<section className="tas-results-panel" data-tas-surface="" aria-label="Доступные ученики">

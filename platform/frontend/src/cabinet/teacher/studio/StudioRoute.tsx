@@ -68,7 +68,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
     <section aria-label="Предметные примеры"><Button aria-label="Урок с параметром" onClick={()=>onNew('parameter')}>Урок с параметром</Button></section>
    </div>}
   </header>
-  {state.status==='loading'&&<LoadingState>Загружаем уроки…</LoadingState>}
+  {state.status==='loading'&&<LoadingState variant="cards">Загружаем уроки…</LoadingState>}
   {state.status==='error'&&<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
   {state.status==='ready'&&<section data-tas-surface aria-label="Ваши уроки" className="tas-studio-panel">
    <h2>Ваши уроки</h2>
