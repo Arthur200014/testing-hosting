@@ -189,19 +189,30 @@ const impeccable=process.env.TAS_NATIVE_HOMEWORK_DESIGN_AUDIT==='1'?await import
 async function assertSelectionSurface(page){
  const panel=page.locator('.tdz-native-selection');await panel.waitFor();
  const samples=await page.locator('.tdz-native-selection,.tdz-native-results,[data-tas-linked-kit-preview] article').evaluateAll(nodes=>nodes.map(el=>{
-  const style=getComputedStyle(el),color=style.backgroundColor,image=style.backgroundImage;
-  const probe=document.createElement('span');probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';
-  el.append(probe);
-  try{probe.style.backgroundColor='var(--tas-surface)';return {tag:el.tagName,kind:el.className,color,image,expected:getComputedStyle(probe).backgroundColor};}
+  const style=getComputedStyle(el),color=style.backgroundColor,kind=el.className;
+  // Rows deliberately have no nested card fill. Follow the *effective* surface
+  // through only the result-panel ancestry and reject any intervening texture.
+  const boundary=el.closest('.tdz-native-results,.tdz-native-selection');
+  const images=[];let surface=el,actual=color;
+  while(surface){
+   const current=getComputedStyle(surface);images.push(current.backgroundImage);actual=current.backgroundColor;
+   if(actual!=='rgba(0, 0, 0, 0)'&&actual!=='transparent')break;
+   if(surface===boundary){surface=null;break;}
+   surface=surface.parentElement;
+  }
+  const probe=document.createElement('span');probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';el.append(probe);
+  try{probe.style.backgroundColor='var(--tas-surface)';return {tag:el.tagName,kind,color,actual,images,withinPanel:!!surface&&!!boundary&&(surface===el||surface===boundary||boundary.contains(surface)),expected:getComputedStyle(probe).backgroundColor};}
   finally{probe.remove();}
  }));
  assert.ok(samples.length>=2,'selection and results surfaces must be present');
  assert.equal(samples.find(s=>s.kind.includes('tdz-native-selection'))?.tag,'SECTION','native selection is not global legacy ASIDE');
  for(const sample of samples){
-  assert.equal(sample.image,'none','native task/selection must not inherit decorative gradient: '+sample.kind);
-  assert.equal(sample.color,sample.expected,'native task/selection must use actual theme surface: '+sample.kind);
+  assert.ok(sample.withinPanel,'native task/selection must have a solid surface within result panel');
+  assert.ok(sample.images.every(image=>image==='none'),'native task/selection must not inherit decorative gradient: '+sample.kind+' '+sample.images.join('|'));
+  assert.equal(sample.actual,sample.expected,'effective native task/selection must use actual theme surface: '+sample.kind);
+  if(sample.kind.includes('tdz-native-results')||sample.kind.includes('tdz-native-selection'))assert.equal(sample.color,sample.expected,'panel must own opaque surface');
  }
- console.log('PASS homework selection and result surfaces flat, actual theme surface, no legacy gradient');
+ console.log('PASS homework selection and result surfaces flat, effective theme surface, no legacy gradient');
 }
 async function audit(page,label,root,themes=false){
  if(audits){try{await audits.auditHomeworkScreen(page,{label,artifactDir:output,root});if(themes)await audits.auditHomeworkThemes(page,{label,artifactDir:output,root});}catch(e){failures.push('design '+label);console.error('FAIL design '+label+': '+e.message);}}
