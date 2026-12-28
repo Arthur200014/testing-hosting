@@ -21,6 +21,7 @@ jobs:
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - name: Type check and verify exact admitted assets
+        id: admitted
         run: |
           npm --prefix platform/frontend run typecheck
           node --test platform/frontend/react-cabinets-literals.test.mjs
@@ -54,18 +55,21 @@ jobs:
         run: |
           node --test --test-concurrency=1 icon-motion-browser.mjs controls-motion-browser.mjs choice-motion-browser.mjs pending-button-browser.mjs route-motion-browser.mjs motion-contract-browser.mjs data-motion-browser.mjs data-motion-first-paint-browser.mjs public-entry-motion-browser.mjs
       - name: Cabinet entry, layout, drawer, select and read integration
+        if: ${{ !cancelled() && steps.admitted.outcome == 'success' }}
         working-directory: platform/frontend
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
           node --test --test-concurrency=1 react-integration-browser.mjs form-drawer-browser.mjs overlay-motion-browser.mjs dialog-focus-browser.mjs tas-select-browser.mjs controls-theme-browser.mjs motion-routes-loading-browser.mjs read-skeleton-browser.mjs nested-skeleton-browser.mjs nested-loading-browser.mjs perceptible-motion-browser.mjs icon-actions-browser.mjs entry-motion-verified-browser.mjs entry-loading-browser.mjs appearance-drawer-interaction-browser.mjs controls-link-press-browser.mjs constructor-redesign-browser.mjs data-motion-real-browser.mjs
       - name: Real topographic background, themes and appearance preferences
+        if: ${{ !cancelled() && steps.admitted.outcome == 'success' }}
         working-directory: platform/frontend
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
           TAS_TEST_SYNTHETIC_GL: "1"
         run: node appearance-browser.mjs
       - name: Existing learning and results workflows
+        if: ${{ !cancelled() && steps.admitted.outcome == 'success' }}
         working-directory: platform/frontend
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
