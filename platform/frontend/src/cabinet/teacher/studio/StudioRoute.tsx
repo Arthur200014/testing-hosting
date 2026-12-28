@@ -29,10 +29,10 @@ type Selected={kind:'new';draft:Draft}|{kind:'saved';id:string};
 const moscowDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const id=()=>crypto.randomUUID();
 
-function StudioDialog({title,children,onClose,busy=false}:{title:string;children:ReactNode;onClose:()=>void;busy?:boolean}){
+function StudioDialog({title,children,onClose,busy=false,drawer=false}:{title:string;children:ReactNode;onClose:()=>void;busy?:boolean;drawer?:boolean}){
  const ref=useRef<HTMLDialogElement>(null),label=useId();
  useNativeDialog(ref);
- return <dialog ref={ref} aria-labelledby={label} className="tas-lib-dialog tas-studio-dialog tas-scroll-region" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
+ return <dialog ref={ref} aria-labelledby={label} data-tas-form-drawer={drawer?"":undefined} className="tas-lib-dialog tas-studio-dialog tas-scroll-region" onCancel={e=>{e.preventDefault();if(!busy)onClose();}}>
   <header><FormHeading icon="classes" title={title} id={label}/><IconButton icon="close" label="Закрыть" disabled={busy} onClick={onClose}/></header>
   {children}
  </dialog>;
@@ -267,10 +267,10 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
   {modal==='history'&&latest>0&&<StudioDialog title="Назначения и результаты" onClose={()=>setModal(null)}>
    <StudioHistory host={host} studioLessonId={saved.id}/>
   </StudioDialog>}
-  {modal==='assign'&&latest>0&&<StudioDialog title="Назначить урок ученику" busy={assignBusy} onClose={()=>setModal(null)}>
+  {modal==='assign'&&latest>0&&<StudioDialog drawer title="Назначить урок ученику" busy={assignBusy} onClose={()=>setModal(null)}>
    <StudioAssign host={host} context={context} studioLessonId={saved.id} latestVersion={latest} onBusy={setAssignBusy} onAssigned={version=>{setAssignBusy(false);setModal(null);setNotice('Урок назначен. Версия '+version+'.');setError('');}}/>
   </StudioDialog>}
-  {modal==='shared'&&latest>0&&<StudioDialog title="Совместный урок Studio" busy={sharedBusy} onClose={()=>setModal(null)}>
+  {modal==='shared'&&latest>0&&<StudioDialog drawer title="Совместный урок Studio" busy={sharedBusy} onClose={()=>setModal(null)}>
    <StudioSharedTeacherLauncher host={host} context={context} studioLessonId={saved.id} latestVersion={latest} onBusy={setSharedBusy}/>
   </StudioDialog>}
   {modal&&typeof modal==='object'&&'removePage' in modal&&<StudioDialog title="Удалить страницу?" onClose={()=>setModal(null)}>
@@ -310,6 +310,6 @@ export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController
   {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)} query={catalogueQuery} page={cataloguePage} onQuery={value=>{setCatalogueQuery(value);setCataloguePage(0);}} onPage={setCataloguePage}/>:selected.kind==='new'?
    <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back} context={context}/>:
    <OpenStudioDraft key={selected.id} api={api} lessonId={selected.id} host={host} onBack={back} context={context}/>}
-  {generation&&!room&&!selected&&<StudioDialog title="Создание по шаблону" busy={generationBusy} onClose={()=>setGeneration(false)}><StudioGenerationDialog host={host} onBusy={setGenerationBusy} onOpen={id=>{setGeneration(false);setSelected({kind:'saved',id});}}/></StudioDialog>}
+  {generation&&!room&&!selected&&<StudioDialog drawer title="Создание по шаблону" busy={generationBusy} onClose={()=>setGeneration(false)}><StudioGenerationDialog host={host} onBusy={setGenerationBusy} onOpen={id=>{setGeneration(false);setSelected({kind:'saved',id});}}/></StudioDialog>}
  </div>;
 }

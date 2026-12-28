@@ -41,12 +41,37 @@ export async function verifyDesignMotion({teacher, student, loginStudent, browse
       return {present:!!node,animated:node?.getAnimations().some(a=>a.playState==='running')||false};
     },{selector,target});
   };
+  // The actual layout must move from beyond the right edge, not just fade or
+  // scale in. Sample the live browser animation without relying on wall time.
+  const assertRightSlide=async(selector,target)=>{
+    const m=await teacher.evaluate(({selector,target})=>{
+      const button=document.querySelector(selector);
+      button.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerType:'mouse'}));
+      button.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1}));
+      const node=document.querySelector(target), a=node.getAnimations().find(x=>x.effect.getKeyframes().some(k=>k.right));
+      if(!a)return null;
+      const duration=a.effect.getTiming().duration;
+      const points=[0,duration*.3,duration-1].map(t=>{
+        a.currentTime=t;
+        const rect=node.getBoundingClientRect();
+        return {x:rect.x,width:rect.width,right:rect.right,transform:getComputedStyle(node).transform,scroll:document.documentElement.scrollWidth};
+      });
+      a.finish();
+      const rect=node.getBoundingClientRect();
+      return {points,final:{x:rect.x,width:rect.width,right:rect.right},viewport:innerWidth};
+    },{selector,target});
+    assert.ok(m,'right position animation exists');
+    const [start,mid,end]=m.points;
+    assert.ok(start.x>=m.viewport-1 && start.x>mid.x && mid.x>end.x && Math.abs(end.x-m.final.x)<2,JSON.stringify(m));
+    assert.ok(m.points.every(p=>Math.abs(p.width-m.final.width)<1&&p.transform==='none'&&p.scroll<=m.viewport+1),JSON.stringify(m));
+    assert.ok(m.final.x>=0&&m.final.right<=m.viewport,JSON.stringify(m));
+  };
   const assertClosed=async(selector,trigger)=>{
     assert.equal(await teacher.locator(selector).count(),0);
     assert.ok(await teacher.locator(trigger).evaluate(el=>el===document.activeElement),'focus returns to opener');
     assert.equal(await teacher.locator('#app > aside').evaluate(el=>el.inert),false);
   };
-  assert.deepEqual(await openByPointer(opener,modal),{present:true,animated:true});
+  await assertRightSlide(opener,modal);
   await teacher.keyboard.press('Escape');
   await assertClosed(modal,opener);
   // Immediate repeated opens/closes must leave exactly one dialog or none.
@@ -88,7 +113,7 @@ export async function verifyDesignMotion({teacher, student, loginStudent, browse
   await teacher.keyboard.press('Escape');
   await assertClosed(drawer,calendarTrigger);
   await teacher.setViewportSize({width:390,height:844});
-  await teacher.locator(calendarTrigger).click();
+  await assertRightSlide(calendarTrigger,drawer);
   await teacher.locator(drawer).waitFor();
   await teacher.locator(drawer).evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
   const rect=await teacher.locator(drawer).boundingBox();

@@ -1,0 +1,61 @@
+name: TAS right form drawer acceptance
+on:
+  push:
+    branches: ['tas/right-form-drawers-20261228']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tas-form-drawer-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Validate source and exact release assets
+        run: |
+          npm --prefix platform/frontend run typecheck
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/form-drawer-prior-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          # Check the committed manifest and every tracked asset. The builder
+          # materializes vetted font/PDF assets which are intentionally not tracked.
+          python3 - "$RUNNER_TEMP/form-drawer-prior-dist" platform/frontend/react-cabinets-dist <<'PYVERIFY'
+          import hashlib, json, pathlib, sys
+          prior, built = map(pathlib.Path, sys.argv[1:])
+          manifest_name = "react-cabinets.manifest.json"
+          manifest_bytes = (built / manifest_name).read_bytes()
+          assert (prior / manifest_name).read_bytes() == manifest_bytes, "Manifest differs from checkout"
+          manifest = json.loads(manifest_bytes)
+          entries = {item["fileName"]: item for item in manifest["files"]}
+          assert len(entries) == len(manifest["files"]), "Repeated manifest entry"
+          allowed_generated = {"font", "notice", "pdf-reader", "pdf-worker", "pdf-license"}
+          expected = set(entries) | {manifest_name}
+          required_tracked = {name for name, item in entries.items() if item["kind"] not in allowed_generated} | {manifest_name}
+          previous = {p.name for p in prior.iterdir()}
+          actual = {p.name for p in built.iterdir()}
+          assert actual == expected, f"Generated closure differs: {sorted(actual ^ expected)}"
+          assert required_tracked <= previous <= expected, f"Missing tracked assets: {sorted(required_tracked - previous)}; stale assets: {sorted(previous - expected)}"
+          for name, item in entries.items():
+              p = built / name
+              assert p.is_file() and not p.is_symlink(), f"Invalid generated asset: {name}"
+              content = p.read_bytes()
+              assert len(content) == item["bytes"] and hashlib.sha256(content).hexdigest() == item["sha256"], f"Wrong manifest hash/size: {name}"
+          for name in previous:
+              p, q = prior / name, built / name
+              assert p.is_file() and not p.is_symlink() and p.read_bytes() == q.read_bytes(), f"Tracked asset differs: {name}"
+          print(f"Verified {len(previous)} checked-in assets and full {len(actual)}-file generated closure.")
+          PYVERIFY
+      - name: Form drawer browser regressions, synthetic data only
+        working-directory: platform/frontend
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node --test --test-concurrency=1 form-drawer-browser.mjs overlay-motion-browser.mjs dialog-focus-browser.mjs controls-theme-browser.mjs tas-practice-entry-acceptance.mjs

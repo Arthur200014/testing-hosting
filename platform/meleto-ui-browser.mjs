@@ -358,12 +358,17 @@ try {
   await page.locator('[data-open-class]').first().click();
   await page.locator('[data-back-classes]').click();
 
+  const learningBackground = await page.evaluate(()=>['.top','aside .brand','#content'].map(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return [r.x,r.y,r.width];}));
   await page.locator('[data-open-learning]').click();
   await page.locator('.learning-modal').waitFor();
   // Geometry is a settled-state assertion; interruption is covered separately in design-motion-browser.
   await page.locator('.learning-modal').evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
   const modal = await page.locator('.learning-modal').boundingBox();
-  assert.ok(modal.width > 620 && modal.width < 645, 'reference modal should be ~632px wide');
+  assert.ok(modal.width >= 559 && modal.width <= 561, 'right drawer should preserve a compact 560px width');
+  assert.ok(Math.abs(modal.x+modal.width-1336)<=1&&Math.abs(modal.y-12)<=1&&Math.abs(modal.height-902)<=1, 'form overlays at the right edge with 12px gutter and viewport-contained height');
+  assert.notEqual(await page.locator('.learning-modal').getAttribute('data-tas-form-drawer'),null);
+  const learningAfter = await page.evaluate(()=>['.top','aside .brand','#content'].map(selector=>{const r=document.querySelector(selector).getBoundingClientRect();return [r.x,r.y,r.width];}));
+  assert.deepEqual(learningAfter,learningBackground,'opening the drawer must not move or resize the background');
   await page.screenshot({ path: output + '/02_learning_type.png' });
   await page.locator('.modal-close').click();
   await page.locator('.learning-modal').waitFor({ state: 'detached' });

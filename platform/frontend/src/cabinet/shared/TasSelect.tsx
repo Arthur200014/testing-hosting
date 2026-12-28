@@ -1,7 +1,7 @@
 import {Children, isValidElement, forwardRef, useCallback, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import type {ReactNode, SelectHTMLAttributes, KeyboardEvent, ReactElement, CSSProperties} from 'react';
 import {createPortal} from 'react-dom';
-import {visualMotionAllowed} from './visual-motion';
+import {finishFormDrawerEntrance,visualMotionAllowed} from './visual-motion';
 import './tas-select.css';
 
 type Choice={value:string;label:string;disabled:boolean};
@@ -87,7 +87,7 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
  const show=(initial=current)=>{
    if(disabled||unavailable()||options.length===0)return;
    const node=trigger.current;if(!node)return;
-   cancelExit();setQuery('');setActive(options.find(x=>x.value===initial&&!x.disabled)?.value??options.find(x=>!x.disabled)?.value??'');
+   finishFormDrawerEntrance(node);cancelExit();setQuery('');setActive(options.find(x=>x.value===initial&&!x.disabled)?.value??options.find(x=>!x.disabled)?.value??'');
    setPortal(node.closest('dialog[open]') as HTMLElement|null??node.closest('[data-tas-appearance]') as HTMLElement|null??node.ownerDocument.body);
    setOpen(true);
  };

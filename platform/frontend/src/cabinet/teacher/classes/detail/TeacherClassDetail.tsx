@@ -205,7 +205,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    onClose={()=>setOpened(null)} onSaved={result=>updated(result,'Класс обновлён.')}/>:null}
   {opened?.kind==='invite'&&canInvite?<InviteSheet item={item} data={data} commands={commands!} membershipId={opened.membershipId}
     onClose={()=>setOpened(null)} onChanged={()=>refresh([group?'groups':'classes'],onRefresh)}/>:null}
-  {opened?.kind==='archive'&&managed?<Sheet title={item.archived?'Восстановить класс?':'Переместить класс в архив?'} busy={writer.busy} onClose={()=>setOpened(null)}>
+  {opened?.kind==='archive'&&managed?<Sheet drawer={false} title={item.archived?'Восстановить класс?':'Переместить класс в архив?'} busy={writer.busy} onClose={()=>setOpened(null)}>
    <p>Ученик, занятия и история не удаляются.</p>{writer.error?<p role="alert">{writer.error}</p>:null}
    <button type="button" disabled={writer.busy} className="tas-class-primary tcB" onClick={()=>void writer.run(
      ()=>commands!.archive(target,!item.archived),result=>updated(result,item.archived?'Класс восстановлен.':'Класс перемещён в архив.'))}>
@@ -213,7 +213,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
    </button>
   </Sheet>:null}
   {opened?.kind==='approve'&&group&&editable&&item.members.some(m=>m.membershipId===opened.membershipId&&!m.approved)?
-   <Sheet title="Подтвердить участника?" busy={writer.busy} onClose={()=>setOpened(null)}>
+   <Sheet drawer={false} title="Подтвердить участника?" busy={writer.busy} onClose={()=>setOpened(null)}>
     <p>{names.get(opened.membershipId)}</p>{writer.error?<p role="alert">{writer.error}</p>:null}
     <button type="button" className="tas-class-primary tcB" disabled={writer.busy} onClick={()=>void writer.run(
      ()=>commands!.approve(target,opened.membershipId),result=>updated(result,'Участник подтверждён.'))}>Подтвердить</button>

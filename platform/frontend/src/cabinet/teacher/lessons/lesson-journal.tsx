@@ -42,7 +42,7 @@ function EditorSheet({title,close,busy,children,correction=false}:{title:string;
   const node=useRef<HTMLDialogElement>(null);
   const titleId=useId();
   useNativeDialog(node);
-  return <dialog ref={node} className={"tas-lj-dialog"+(correction?" tas-lj-correction-workspace":"")} aria-labelledby={titleId} aria-busy={busy}
+  return <dialog ref={node} data-tas-form-drawer="" className={"tas-lj-dialog"+(correction?" tas-lj-correction-workspace":"")} aria-labelledby={titleId} aria-busy={busy}
      onCancel={event=>{event.preventDefault();close();}}>
     <header><FormHeading icon="calendar" title={title} id={titleId}/><button type="button" aria-label="Закрыть" onClick={close} disabled={busy}>×</button></header>
     <div className="tas-lj-dialog-content">{children}</div>

@@ -148,19 +148,21 @@ export function AppearanceControl({className=''}:{className?:string}) {
     node.inert=true;node.setAttribute('aria-hidden','true');setOpen(false);
     if(control.current&&!control.current.disabled)control.current.focus({preventScroll:true});
   };
-  const close=()=>{if(dialog.current?.open)dialog.current.close();finishClose();};
+  const close=()=>{const node=dialog.current;if(node?.open){if(node.closest('[data-tas-appearance]')?.getAttribute('data-tas-motion-input')!=='pointer')node.dataset.tasDrawerMotion='';node.close();}finishClose();};
   useEffect(()=>{
     if(!accountBound&&dialog.current?.open)close();
   },[accountBound]);
   const handleOpen=()=>{
     if(!accountBound||!dialog.current||dialog.current.open)return;
     dialog.current.inert=false;dialog.current.removeAttribute('aria-hidden');
+    dialog.current.dataset.tasDrawerMotion=dialog.current.closest("[data-tas-appearance]")?.getAttribute("data-tas-motion-input")==="pointer"?"slide":"";
     dialog.current.showModal();
+    dialog.current.style.setProperty("--tas-form-drawer-travel",dialog.current.offsetWidth+"px");
     setOpen(true);
   };
   return <>
     <button className={`tas-appearance-control ${className}`} type="button" aria-label="Оформление" aria-haspopup="dialog" aria-controls={dialogId} aria-expanded={open} onClick={handleOpen} disabled={!accountBound} title="Оформление"><Icon name="appearance" kind="nav"/><span>Оформление</span></button>
-    <dialog ref={dialog} id={dialogId} className="tas-appearance-dialog" aria-labelledby={titleId} aria-hidden={!open||undefined}
+    <dialog ref={dialog} id={dialogId} data-tas-form-drawer="" className="tas-appearance-dialog" aria-labelledby={titleId} aria-hidden={!open||undefined}
       onCancel={event=>{event.preventDefault();close();}} onClose={finishClose}>
       <div className="tas-appearance-header"><FormHeading icon="appearance" title="Оформление" id={titleId}/>
        <button className="tas-appearance-close" type="button" aria-label="Закрыть" onClick={close}>×</button></div>
