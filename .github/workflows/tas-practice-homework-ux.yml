@@ -91,8 +91,49 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-homework-real-e2e-evidence
-          path: ${{ runner.temp }}/native-homework-real/
+          name: practice-fixture-screenshots
+          path: ${{ runner.temp }}/native-homework-real/practice-fixture/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: taxonomy-fixture-screenshots
+          path: ${{ runner.temp }}/native-homework-real/taxonomy-fixture/
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: practice-real-e2e-evidence
+          path: |
+            ${{ runner.temp }}/native-homework-real/teacher-practice-*
+            ${{ runner.temp }}/native-homework-real/student-practice-*
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: homework-builder-real-e2e-evidence
+          path: |
+            ${{ runner.temp }}/native-homework-real/teacher-builder-*
+            ${{ runner.temp }}/native-homework-real/teacher-builder.png
+            ${{ runner.temp }}/native-homework-real/teacher-settings*
+            ${{ runner.temp }}/native-homework-real/teacher-exact-kit*
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: homework-queue-review-real-e2e-evidence
+          path: |
+            ${{ runner.temp }}/native-homework-real/teacher-queue*
+            ${{ runner.temp }}/native-homework-real/teacher-review*
+            ${{ runner.temp }}/native-homework-real/impeccable-context.txt
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: homework-student-real-e2e-evidence
+          path: |
+            ${{ runner.temp }}/native-homework-real/student-player*
+            ${{ runner.temp }}/native-homework-real/student-result*
           if-no-files-found: warn
       - name: Enforce independent admission and detector preparation gates
         if: always()

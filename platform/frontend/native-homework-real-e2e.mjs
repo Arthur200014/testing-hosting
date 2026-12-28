@@ -5,7 +5,7 @@ import {createRequire} from 'node:module';
 import {execFileSync} from 'node:child_process';
 import {registerPupil} from '../test-fixtures/student-password.mjs';
 import {chooseSelect,selectValue} from './select-browser-helpers.mjs';
-import {auditPracticeUx} from './practice-homework-ux-audit.mjs';
+import {auditPracticeUx,assertHomeworkDensity} from './practice-homework-ux-audit.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const api=process.env.TAS_REAL_API;
 assert.equal(api,'http://127.0.0.1:18081');
@@ -188,19 +188,20 @@ const audits=process.env.TAS_NATIVE_HOMEWORK_DESIGN_AUDIT==='1'?await import('./
 const impeccable=process.env.TAS_NATIVE_HOMEWORK_DESIGN_AUDIT==='1'?await import('./native-homework-impeccable-audit.mjs'):null;
 async function assertSelectionSurface(page){
  const panel=page.locator('.tdz-native-selection');await panel.waitFor();
- const sample=await panel.evaluate(el=>{
+ const samples=await page.locator('.tdz-native-selection,.tdz-native-results,[data-tas-linked-kit-preview] article').evaluateAll(nodes=>nodes.map(el=>{
   const style=getComputedStyle(el),color=style.backgroundColor,image=style.backgroundImage;
   const probe=document.createElement('span');probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';
   el.append(probe);
-  try{
-   probe.style.backgroundColor='var(--tas-surface)';const expected=getComputedStyle(probe).backgroundColor;
-   return {tag:el.tagName,color,image,expected};
-  }finally{probe.remove();}
- });
- assert.equal(sample.image,'none','native selection must not inherit fixed legacy sidebar gradient');
- assert.equal(sample.tag,'SECTION','homework selection is not global legacy ASIDE');
- assert.equal(sample.color,sample.expected,'native selection background must use actual theme surface');
- console.log('PASS homework selection uses scoped theme surface without legacy sidebar gradient');
+  try{probe.style.backgroundColor='var(--tas-surface)';return {tag:el.tagName,kind:el.className,color,image,expected:getComputedStyle(probe).backgroundColor};}
+  finally{probe.remove();}
+ }));
+ assert.ok(samples.length>=2,'selection and results surfaces must be present');
+ assert.equal(samples.find(s=>s.kind.includes('tdz-native-selection'))?.tag,'SECTION','native selection is not global legacy ASIDE');
+ for(const sample of samples){
+  assert.equal(sample.image,'none','native task/selection must not inherit decorative gradient: '+sample.kind);
+  assert.equal(sample.color,sample.expected,'native task/selection must use actual theme surface: '+sample.kind);
+ }
+ console.log('PASS homework selection and result surfaces flat, actual theme surface, no legacy gradient');
 }
 async function audit(page,label,root,themes=false){
  if(audits){try{await audits.auditHomeworkScreen(page,{label,artifactDir:output,root});if(themes)await audits.auditHomeworkThemes(page,{label,artifactDir:output,root});}catch(e){failures.push('design '+label);console.error('FAIL design '+label+': '+e.message);}}
@@ -250,7 +251,6 @@ try{
  await builder.waitFor();
  await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
  await assertSelectionSurface(t.page);
- await audit(t.page,'teacher-builder','[data-tas-native-bank-builder]');
  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
  await chooseSelect(builder.getByLabel('Номер',{exact:true}),'6');
  await builder.locator('[data-tas-bank-task="'+p6.taskId+'"]').waitFor();
@@ -268,6 +268,8 @@ try{
   await chooseSelect(builder.getByLabel('Номер',{exact:true}),String(number));
   await builder.locator('[data-tas-bank-task="'+pin.taskId+'"]').getByRole('button',{name:'Добавить',exact:true}).click();
  }
+ if(audits)await assertHomeworkDensity(t.page,compose,builder,output);
+ await audit(t.page,'teacher-builder','[data-tas-native-bank-builder]');
  const title='QA native bank homework';
  await compose.getByRole('button',{name:'Далее: срок',exact:true}).click();
  const extras=compose.locator('.tdz-compose-extras');

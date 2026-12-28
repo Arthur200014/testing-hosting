@@ -93,3 +93,41 @@ export async function auditPracticeUx(page,role,output){
  console.log('PASS practice '+role+': real filters/reset/search, nested popover Escape + focus, 6 viewports, 12 themes');
 }
 
+
+export async function assertHomeworkDensity(page,compose,builder,output){
+ const original=page.viewportSize(),body=compose.locator('.tas-dz-drawer-body'),condition=builder.locator('[data-tas-bank-task] .tdz-native-statement').first(),footer=compose.locator('.tdz-wizard-actions'),measurements=[];
+ await condition.waitFor();
+ for(const width of [1440,2048,390,320]){
+  await page.setViewportSize({width,height:width>=1440?1000:844});
+  await body.evaluate(el=>{el.scrollTop=0;});
+  await settle(page);
+  const a=await body.boundingBox(),b=await condition.boundingBox(),f=await footer.boundingBox();
+  assert.ok(a&&b&&f);
+  const filter=builder.locator('.tdz-native-filter-disclosure summary');
+  const box=await filter.boundingBox();assert.ok(box);
+  const controls=await builder.locator('.tdz-native-filters').evaluate(el=>[...el.querySelectorAll('button.tas-select-trigger,input:not([type=hidden]),summary')].filter(n=>n.getClientRects().length&&n.getBoundingClientRect().width>0).map(n=>({label:n.getAttribute('aria-label')||n.textContent,height:n.getBoundingClientRect().height})));
+  assert.ok(controls.length>=4);
+  assert.ok(controls.every(c=>c.height>=43.5),'native builder toolbar touch targets '+JSON.stringify(controls));
+  assert.ok(box.height<=50,'filter trigger wrapped into a tall row at '+width);
+  if(width>=1440)assert.ok(b.y-a.y<=350,'first task condition is '+(b.y-a.y)+'px after drawer body, budget 350');
+  if(width===390)assert.ok(b.y<=570,'mobile first condition begins at '+b.y+'px, budget 570');
+  assert.ok(f.y+f.height<=page.viewportSize().height+1,'sticky footer remains inside viewport');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'homework outer document overflow');
+  if(width===390){
+   await page.screenshot({path:join(output,'teacher-builder-390-density.png'),animations:'disabled'});
+   await compose.getByRole('button',{name:/^Выбрано:/}).click();
+   await settle(page);
+   const pin=await builder.locator('[data-tas-selected-pins] h3').boundingBox(),after=await footer.boundingBox();
+   assert.ok(pin&&after&&pin.y>=a.y-2&&pin.y+pin.height<=after.y+2,'basket jump exposes heading above sticky footer');
+   await page.screenshot({path:join(output,'teacher-builder-390-basket-jump.png'),animations:'disabled'});
+   await body.evaluate(el=>{el.scrollTop=0;});
+  }
+  measurements.push({width,firstAbsolute:b.y,firstAfterBody:b.y-a.y,footer:f,filterHeight:box.height,controls});
+  await page.screenshot({path:join(output,'teacher-builder-'+width+'-density.png'),animations:'disabled'});
+ }
+ if(original)await page.setViewportSize(original);
+ await body.evaluate(el=>{el.scrollTop=0;});
+ await writeFile(join(output,'teacher-builder-density.json'),JSON.stringify(measurements,null,2));
+ console.log('PASS homework native builder density, compact filter, sticky footer & mobile basket jump',JSON.stringify(measurements.map(x=>({width:x.width,firstAfterBody:x.firstAfterBody,firstAbsolute:x.firstAbsolute,filterHeight:x.filterHeight}))));
+}
+
