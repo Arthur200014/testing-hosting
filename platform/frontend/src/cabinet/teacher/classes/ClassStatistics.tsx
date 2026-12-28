@@ -62,7 +62,7 @@ function StatMeter({value,label,note,motionKey}:{value:Meter;label:string;note?:
  const caption=note??value.label;
  return <span className="tcs-meter" data-stat-metric={label}>
   <span>{label}</span><strong aria-label={value.value==='—'?'Нет данных':undefined}>{value.value}</strong>
-  {value.value!=='—'?<span className="tcs-track" aria-hidden="true"><DataFill amount={value.width} motionKey={motionKey}/></span>:null}
+  {value.value!=='—'?<span className="tcs-track" aria-hidden="true"><DataFill fullTrack amount={value.width} motionKey={motionKey}/></span>:null}
   {caption?<small>{caption}</small>:null}
  </span>;
 }

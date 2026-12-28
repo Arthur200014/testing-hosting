@@ -567,7 +567,7 @@ html:has([data-tas-appearance] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dia
    border-color:var(--tas-control-hover-edge);
  }
 }
-[data-tas-appearance] :where(.tas-cab-frame,dialog) :where(button,summary):active:not(:disabled):not([aria-disabled=true]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+[data-tas-appearance] :where(.tas-cab-frame,dialog) :where(button,summary,a[href]):active:not(:disabled):not([aria-disabled=true]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
  box-shadow:inset 0 2px 6px var(--tas-control-press-edge),inset 0 0 0 1px var(--tas-control-hover-edge);
 }
 /* A native checkbox/radio still participates in FormData, labels, required,

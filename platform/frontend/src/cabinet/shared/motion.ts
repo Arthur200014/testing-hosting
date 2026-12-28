@@ -6,9 +6,12 @@ type Owner={frame:Element;reduced:MediaQueryList;lastClick:number;serial:number;
 const owners=new WeakMap<Document,Owner>();
 const readAnimations=new WeakSet<Animation>();
 const ease='cubic-bezier(.22,.62,.36,1)';
-export const contentFrames:Keyframe[]=[{opacity:.42},{opacity:1}];
+export const contentFrames:Keyframe[]=[{opacity:.42,transform:'translateY(12px)'},{opacity:1,transform:'none'}];
 export const contentTiming:KeyframeAnimationOptions={duration:240,easing:ease};
-const protectedContent='dialog,[role=dialog],canvas,iframe,video,audio,[contenteditable=true],[data-tas-motion-skip],.tas-react-lesson-shell,.tas-react-lesson-dialog,.tas-student-video-host,.tas-student-interactive-host,.tas-lesson-video-dock,[data-tas-react-media],.tas-board-workspace,.tas-select-popup,.tas-action-tooltip';
+const protectedContent='dialog,[role=dialog],canvas,iframe,video,audio,[contenteditable=true],[data-tas-motion-skip],.tas-react-lesson-shell,.tas-react-lesson-dialog,.tas-student-video-host,.tas-student-interactive-host,.tas-lesson-video-dock,[data-tas-react-media],.tas-board-workspace,.tas-select-popup,.tas-action-tooltip,.tas-student-live,.tas-cab-skip';
+// Route structure and actual collection groups, not individual labels/fields.
+const listContent='ul:not([role=tablist]),ol,tbody,.ts-grid,.tlib-items,.tbc-grid,.tas-classes-grid,.tas-studio-rows,.tse-catalog-table,.tas-results-history-rows,.tse-topic-list,.tse-bank-list,.tse-selected-work,.tse-basket-scroll,.tse-preview-scroll,[role=rowgroup],[data-tas-motion-list]';
+const groupContent='.tas-home-route,.tas-home-agenda-grid,.tas-classes,.tcl-lanes,.tas-classes-lane,.tas-stu-route,.tlib-body,.tlib-cols,.tlib-catalog,.tdz-panel,.tas-dz-stage,.tse-catalog,.tas-student-view,.practice-route,.practice-content,.practice-tab-panel,.practice-bank,.practice-context-main,.tas-fin-route,.tas-results,.tas-report-route,.tas-account-route,.tas-day-route,.tas-period-route,.tas-saved-set-workspace,.tse-layout,.tse-work,.tse-basket,.tse-manual';
 const visible=(node:HTMLElement)=>node.isConnected&&node.getClientRects().length>0&&!node.closest('[hidden],[inert]');
 /** Animate visible document groups together, never the main, shell, or an
  * ancestor of an engine surface, native dialog, or fixed floating control. */
@@ -19,7 +22,7 @@ export function safeContentTargets(scope:HTMLElement,route=false):HTMLElement[]{
   const hasBox=node.getClientRects().length>0;
   const transparent=!hasBox&&node.ownerDocument.defaultView?.getComputedStyle(node).display==='contents';
   if(!hasBox&&!transparent)return;
-  if(transparent||node.matches('.tas-cab-main,.tas-cab-scroll,.tas-cab-content,[data-tas-react-shell],[data-tas-route-outlet],.tas-student-cabinet-route')||node.querySelector(protectedContent)){
+  if(transparent||node.matches('.tas-cab-main,.tas-cab-scroll,.tas-cab-content,[data-tas-react-shell],[data-tas-route-outlet],.tas-student-cabinet-route')||node.matches(listContent)||node.matches(groupContent)||node.querySelector(protectedContent)){
    for(const child of node.children)if(child instanceof HTMLElement)visit(child);
   }else if(typeof node.animate==='function')result.push(node);
  };
@@ -57,19 +60,30 @@ export function useMotionOwner(ref:RefObject<HTMLElement>){
   doc.addEventListener('keydown',key,true);
   doc.addEventListener('visibilitychange',visibility);
   owner.reduced.addEventListener('change',preference);
+  // Observe only genuine newly inserted list items after a trusted pointer
+  // choice. Reorders, background polling, typing and existing rows do not replay.
+  const arrivals=new MutationObserver(records=>{
+   if(!allowed(owner)||owner.input!=='pointer'||view.performance.now()-owner.lastClick>750)return;
+   const removed=new Set(records.flatMap(record=>Array.from(record.removedNodes)));
+   const targets:HTMLElement[]=[];
+   for(const record of records)if(record.target instanceof HTMLElement&&record.target.matches(listContent))
+    for(const child of record.addedNodes)if(child instanceof HTMLElement&&!removed.has(child))targets.push(...safeContentTargets(child));
+   if(targets.length)animateOwnedContent(owner,targets);
+  });
+  arrivals.observe(node,{subtree:true,childList:true});
   const observer=new MutationObserver(preference);
   observer.observe(frame,{attributes:true,attributeFilter:['data-ui-motion-effective','data-motion-effective','data-motion']});
-  return ()=>{reset();observer.disconnect();owner.reduced.removeEventListener('change',preference);
+  return ()=>{reset();arrivals.disconnect();observer.disconnect();owner.reduced.removeEventListener('change',preference);
    doc.removeEventListener('pointerdown',down,true);view.removeEventListener('popstate',key);
    frame.removeAttribute('data-tas-motion-input');doc.removeEventListener('click',click,true);doc.removeEventListener('keydown',key,true);doc.removeEventListener('visibilitychange',visibility);
    if(owners.get(doc)===owner)owners.delete(doc);
   };
  },[ref]);
 }
-export type SectionMotionOptions=Readonly<{kind?:'heading'|'panel'|'route'}>;
+export type SectionMotionOptions=Readonly<{kind?:'heading'|'panel'|'route';enterOnMount?:boolean}>;
 
 export function useSectionMotion(key:string|number,ref:RefObject<HTMLElement>,options:SectionMotionOptions={}){
- const previous=useRef(key),seen=useRef(0);
+ const previous=useRef<string|number|undefined>(options.enterOnMount?undefined:key),seen=useRef(0);
  useLayoutEffect(()=>{
   const scope=ref.current,view=scope?.ownerDocument.defaultView;
   const owner=scope&&owners.get(scope.ownerDocument);
@@ -79,7 +93,7 @@ export function useSectionMotion(key:string|number,ref:RefObject<HTMLElement>,op
    view.performance.now()-owner.lastClick>750)return;
   seen.current=owner.serial;
   const heading=options.kind==='heading',route=options.kind==='route';
-  if(route&&['boards','lesson','interactives','formula17'].includes(String(key)))return;
+  if(route&&['lesson','interactives','formula17'].includes(String(key)))return;
   const title=heading?(scope.matches('h1,h2,h3')?scope:
    [...scope.querySelectorAll<HTMLElement>('h1'),...scope.querySelectorAll<HTMLElement>('h2,h3')].find(visible)):null;
   const targets=heading?(title?safeContentTargets(title):[]):safeContentTargets(scope,route);
@@ -103,7 +117,11 @@ function animateOwnedContent(owner:Owner,targets:HTMLElement[],read=false){
    for(const child of node.children)if(child instanceof HTMLElement)for(const safe of safeContentTargets(child))visit(safe);
    return;
   }
-  const animation=node.animate(contentFrames,contentTiming);
+  // Only painted groups rise. Delay is bounded to 48ms even in long lists;
+  // backwards fill prevents a visible flash before the short stagger starts.
+  const rect=node.getBoundingClientRect(),view=node.ownerDocument.defaultView;
+  if(!view||rect.bottom<0||rect.top>view.innerHeight||rect.right<0||rect.left>view.innerWidth||started.length>=18)return;
+  const animation=node.animate(contentFrames,{...contentTiming,delay:Math.min(started.length,3)*16,fill:'backwards'});
   if(read)readAnimations.add(animation);
   owner.active.set(node,animation);started.push([node,animation]);
   const clear=()=>{if(owner.active.get(node)===animation)owner.active.delete(node);};
@@ -116,10 +134,12 @@ function animateOwnedContent(owner:Owner,targets:HTMLElement[],read=false){
 /** Network completion can occur long after the pointer gesture. Route and
  * read transitions use the same cancellation owner; no stale read animations
  * after keyboard input, navigation away, visibility or preference changes. */
-export function revealReadContent(scope:HTMLElement){
+export function revealReadContent(scope:HTMLElement,seen?:{current:number}){
  const owner=owners.get(scope.ownerDocument);
- if(!owner||!allowed(owner)||owner.input==='keyboard')return;
- return animateOwnedContent(owner,safeContentTargets(scope),true);
+ if(!owner||!allowed(owner)||owner.input==='keyboard'||seen?.current===owner.serial)return;
+ const targets=safeContentTargets(scope);if(!targets.length)return;
+ if(seen)seen.current=owner.serial;
+ return animateOwnedContent(owner,targets,true);
 }
 
 /** The active indicator remains inside its actual trigger; small bounded

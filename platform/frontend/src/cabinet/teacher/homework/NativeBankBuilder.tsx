@@ -4,6 +4,7 @@ import {PracticeMath} from '../../shared/practice/math';
 import {BankChoices,useBankTopics} from '../../shared/practice/BankChoices';
 import {practiceTextBoundary} from '../../shared/practice/practice-text';
 import {TasSelect} from '../../shared/TasSelect';
+import {DataNumber} from '../../shared/data-motion';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {validateBankItems,bankUnits,editBankUnit,isLinkedBankTask} from './homework-data';
 import './native-homework.css';
@@ -148,7 +149,7 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
  </article>}):<p>По этим фильтрам задач нет.</p>}
  </div>
  {page&&!kit&&!preview&&<nav aria-label="Страницы банка"><span aria-live="polite">{page.total?offset+1:0}–{Math.min(offset+8,page.total)} / {page.total}</span><div><button type="button" disabled={kitLoading||!offset} onClick={()=>changePage(Math.max(0,offset-8))}>Назад</button><button type="button" disabled={kitLoading||offset+8>=page.total} onClick={()=>changePage(offset+8)}>Далее</button></div></nav>}</div>}
- </div><section tabIndex={-1} className="tdz-native-selection" data-tas-selected-pins aria-label="Выбранные задачи"><div className="tdz-native-selection-head"><h3>Выбранные задачи</h3><span aria-live="polite">{items.length} задач · {totalPoints} баллов</span></div><div className="tdz-native-selected-list" tabIndex={0} role="region" aria-label="Состав домашнего задания">
+ </div><section tabIndex={-1} className="tdz-native-selection" data-tas-selected-pins aria-label="Выбранные задачи"><div className="tdz-native-selection-head"><h3>Выбранные задачи</h3><span aria-live="polite"><DataNumber value={items.length} motionKey={summaryPrefix+':count'}/> задач · <DataNumber value={totalPoints} motionKey={summaryPrefix+':points'}/> баллов</span></div><div className="tdz-native-selected-list" tabIndex={0} role="region" aria-label="Состав домашнего задания">
  {replace&&<p className="tdz-native-replace">Выберите замену <button type="button" onClick={()=>setReplace(null)}>Отмена</button></p>}
  {!items.length&&<p className="tdz-native-selection-empty">Здесь будут задания, которые вы добавите из банка.</p>}
  {units.map((unit,i)=><article key={unit[0].id}><header><span className="tdz-native-unit-index">{i+1}</span><strong>{unit.length>1?'№ 1–5 · '+unit[0].topic+(unit[0].subtopic?' · '+unit[0].subtopic:''):'№ '+unit[0].number+' · '+unit[0].topic}<span className="tdz-native-unit-source" title={unit[0].sourceId}>{shortSource(unit[0].sourceId)}</span></strong><span className="tdz-native-unit-points">{unit.reduce((sum,t)=>sum+(points[t.id]??1),0)} б.</span></header>

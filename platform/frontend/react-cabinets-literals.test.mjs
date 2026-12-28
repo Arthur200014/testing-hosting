@@ -1,0 +1,24 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {poolRepeatedLiterals} from './react-cabinets-build.mjs';
+const literal='Одинаковая длинная строка с 🐈';
+const q=JSON.stringify(literal);
+const specifier='data:text/javascript,export default 7';
+const run=code=>import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+test('only safe string expression contexts are pooled; Unicode and ES module semantics survive',async()=>{
+ const code=`/*! legal notice */\n"use strict";\nexport const vals=[];const $T0='collision';function collect(x){vals.push(x);return x;}\nexport async function go(){"nested directive";const x=collect(${q}),y=collect(${q}),z=collect(${q});return {result:[${q},${q},${q}],a:${q},b:${q},c:${q},x,y,z,collision:$T0,${q}:8,mod:[(await import('${specifier}')).default,(await import('${specifier}')).default,(await import('${specifier}')).default]};}`;
+ const pooled=await poolRepeatedLiterals(code);assert.ok(Buffer.byteLength(pooled)<Buffer.byteLength(code));
+ assert.equal(pooled,await poolRepeatedLiterals(code),'deterministic bytes');
+ assert.ok(pooled.startsWith('/*! legal notice */\n"use strict";'));assert.ok(pooled.includes('"nested directive";'));
+ assert.equal(pooled.split(`import('${specifier}')`).length-1,3,'dynamic import literal unchanged');
+ assert.ok(pooled.includes(q+':8'),'object property key unchanged');assert.ok(pooled.includes("const $T0='collision'"));
+ const a=await run(code),b=await run(pooled);assert.deepEqual(await a.go(),await b.go());assert.deepEqual(a.vals,b.vals);
+});
+test('direct eval is a fail-closed skip, small literals remain untouched',async()=>{
+ const unsafe=`const a=[${q},${q},${q}];eval('a');export {a};`;assert.equal(await poolRepeatedLiterals(unsafe),unsafe);
+ const tiny=`export const a=['hello','hello','hello'];`;assert.equal(await poolRepeatedLiterals(tiny),tiny);
+});
+test('module import/export names and original raw escape values remain exact',async()=>{
+ const code=`import value from '${specifier}';export {value};export const rows=[${q},${q},${q},'long\\u0020string with escaped contents','long string with escaped contents','long string with escaped contents'];`;
+ const pooled=await poolRepeatedLiterals(code);assert.ok(pooled.includes(`import value from '${specifier}'`));assert.deepEqual((await run(code)).rows,(await run(pooled)).rows);
+});

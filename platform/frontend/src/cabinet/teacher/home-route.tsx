@@ -1,9 +1,9 @@
 import {localZone} from '../shared/local-time';
 import {DataNumber} from '../shared/data-motion';
-import {LoadingState,ErrorState} from '../shared/ReadState';
+import {LoadingState,ErrorState,useReadReveal} from '../shared/ReadState';
 import {Button,IconButton} from '../shared/Button';
 import {Icon,type IconName} from '../shared/Icon';
-import {useEffect,useState,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {ReactNode} from 'react';
 import type {TeacherHomeAction,TeacherHomeReader,HomeSection,HomeAssignment,HomeLesson} from './home-data';
 import {lessonPhaseAt} from './lessons/lesson-journal-data';
@@ -23,9 +23,10 @@ function TimeRange({row}:{row:HomeLesson}){
  return <span className="tas-home-time"><span>{start}</span>{end&&<><span className="th-sr-separator">–</span><small>{end}</small></>}</span>;
 }
 function ReadState<T>({section,retry,children}:{section:HomeSection<T>;retry:()=>void;children:(value:T)=>ReactNode}){
+ const content=useRef<HTMLDivElement>(null);useReadReveal(section.status,content);
  if(section.status==='loading')return <LoadingState className="th-message">Загружаем данные…</LoadingState>;
  if(section.status==='error')return <ErrorState className="th-message">Не удалось загрузить данные. <button type="button" className="th-link" onClick={retry}>Повторить</button></ErrorState>;
- return section.value!==null?children(section.value):null;
+ return section.value!==null?<div ref={content} style={{display:'contents'}}>{children(section.value)}</div>:null;
 }
 type Props={reader:TeacherHomeReader;teacherName?:string;onAction:(action:TeacherHomeAction)=>void|Promise<void>;canCreateClass?:boolean};
 export function TeacherHomeRoute({reader,teacherName,onAction,canCreateClass=false}:Props){
