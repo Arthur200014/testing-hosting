@@ -355,7 +355,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
 function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   draft:Draft;controller:TeacherHomeworkController;disabled:boolean;busy:boolean;retry:boolean;edit:(delta:Partial<Draft>)=>void;submit:(e:FormEvent)=>void;
 }){
-  const [validation,setValidation]=useState('');
+  const [validation,setValidation]=useState(''),[bankPending,setBankPending]=useState(false);
   const touched=useRef(false),heading=useRef<HTMLHeadingElement>(null);
   const {data}=controller.getSnapshot();
   const options=audiences(data,draft.recipientKind);
@@ -378,9 +378,9 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   useEffect(()=>{if(!touched.current&&!retry){const next=initialStep();if(next>step)setStep(next);}},[data,step,retry]);
   useEffect(()=>{heading.current?.focus({preventScroll:true});heading.current?.scrollIntoView({block:'nearest'});},[step]);
   const change=(delta:Partial<Draft>)=>{touched.current=true;setValidation('');edit(delta);};
-  const goBack=()=>{if(disabled||step===1)return;touched.current=true;setValidation('');setStep(step===3?2:1);};
+  const goBack=()=>{if(disabled||step===1||step===2&&bankPending)return;touched.current=true;setValidation('');setStep(step===3?2:1);};
   const advance=(event:FormEvent)=>{
-    event.preventDefault();if(busy)return;
+    event.preventDefault();if(busy||step===2&&bankPending)return;
     touched.current=true;setValidation('');
     // A locked final retry must use the unchanged fingerprint and let the existing controller
     // resolve partial/unknown writes; it must not be redirected to editable steps.
@@ -397,12 +397,12 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
   const stepNames=['Получатели','Задание','Срок и проверка'],progressNames=['Кому','Задание','Срок'];
   const memberNames=recipient?.memberIds.map(id=>data.students.find(p=>p.membershipId===id)?.studentName??'Ученик')??[];
   const taskTitle=draft.mode==='new'||draft.mode==='bank'?draft.title.trim():chosen?.label;
-  return <form className="tas-dz-form" onSubmit={advance}>
+  return <form className={"tas-dz-form tdz-compose"+(draft.mode==='bank'?' tdz-compose-bank':'')} data-dz-step={step} onSubmit={advance}>
     <ol className="tdz-steps" role="list" aria-label="Шаги назначения">{progressNames.map((name,i)=><li key={name} aria-current={step===i+1?'step':undefined}>{step===i+1?<strong>{i+1}. {name}</strong>:i+1+'. '+name}</li>)}</ol>
     <h3 className="tdz-sr-only" ref={heading} tabIndex={-1}>{step}. {stepNames[step-1]}</h3>
     {validation&&<p role="alert" className="tdz-msg">{validation}</p>}
     {step===1&&<fieldset disabled={disabled}>
-      <legend className="tdz-sr-only">Для кого</legend>
+      <legend className="tdz-sr-only">Для кого</legend><p className="tdz-compose-caption">Кому назначить домашнюю работу?</p>
       {scoped?<>{scopedPupils.map(pupil=><label key={pupil.membershipId} className="tdz-scope"><input type="checkbox" checked={(draft.lessonMemberIds??[]).includes(pupil.membershipId)}
         onChange={event=>change({lessonMemberIds:event.currentTarget.checked?[...(draft.lessonMemberIds??[]),pupil.membershipId]:(draft.lessonMemberIds??[]).filter(id=>id!==pupil.membershipId)})}/>{pupil.studentName}</label>)}
         {!scopedPupils.length&&<p>Нет доступных участников занятия.</p>}
@@ -414,13 +414,14 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
         <option value="">Выберите получателя</option>{options.map(r=><option key={r.id} value={r.id} disabled={r.disabled}>{r.label}{r.reason?' · '+r.reason:''}</option>)}
       </TasSelect></label></>}
     </fieldset>}
-    {step===2&&<fieldset disabled={disabled}>
+    {step>=2&&<fieldset className="tdz-compose-content" hidden={step!==2} disabled={disabled||step!==2}>
       <legend className="tdz-sr-only">Содержание</legend>
-      <label><span>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:'',rubricVersion:null})}>
+      <div className="tdz-compose-content-head"><label><span className={draft.mode==='bank'?'tdz-sr-only':undefined}>Источник задания</span><TasSelect value={draft.mode} onChange={e=>change({mode:e.currentTarget.value as Draft['mode'],selectedId:'',rubricVersion:null})}>
         {controller.bankTransport&&<option value="bank">Из банка задач</option>}<option value="new">Новое задание</option><option value="template">Из шаблона</option>{!scoped&&!controller.restricted&&<option value="external">Из внешнего каталога</option>}
       </TasSelect></label>
-      {draft.mode==='bank'&&controller.bankTransport?<><label><span>Название задания</span><input required maxLength={200} value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>
-        <NativeBankBuilder transport={controller.bankTransport} items={draft.bankItems??[]} onChange={(bankItems,bankPoints)=>change({bankItems,...(bankPoints?{bankPoints}:{})})} points={draft.bankPoints??{}} onPoints={bankPoints=>change({bankPoints})} programName={data.programs.find(p=>p.id===recipient?.programId)?.displayName}/>
+      {draft.mode==='bank'&&controller.bankTransport&&<label><span className="tdz-sr-only">Название задания</span><input required maxLength={200} placeholder="Название задания" value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>}</div>
+      {draft.mode==='bank'&&controller.bankTransport?<>
+        <NativeBankBuilder onPendingChange={setBankPending} transport={controller.bankTransport} items={draft.bankItems??[]} onChange={(bankItems,bankPoints)=>change({bankItems,...(bankPoints?{bankPoints}:{})})} points={draft.bankPoints??{}} onPoints={bankPoints=>change({bankPoints})} programName={data.programs.find(p=>p.id===recipient?.programId)?.displayName}/>
       </>:draft.mode==='new'?<>
         <label><span>Название задания</span><input required maxLength={200} value={draft.title} onChange={e=>change({title:e.currentTarget.value})}/></label>
         {draft.tasks.map((t,i)=><div className="tdz-block" key={i}>
@@ -437,31 +438,35 @@ function Compose({draft,controller,disabled,busy,retry,edit,submit}:{
         <option value="">Выберите работу</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}
       </TasSelect></label>{!tasks.length&&<p className="tdz-dim">Для этой программы пока нет подходящих работ.</p>}{chosen?.prompt&&<p className={workTextClass}>{chosen.prompt}</p>}</>}
     </fieldset>}
-    {step===3&&<fieldset disabled={disabled}>
-      <legend>Проверьте назначение</legend>
-      <div className="tdz-block" role="group" aria-label="Получатели"><strong>{recipient?.label??'Получатель недоступен'}</strong>
+    {step===3&&<fieldset className="tdz-compose-settings" disabled={disabled}>
+      <legend className="tdz-sr-only">Проверьте назначение</legend>
+      <div className="tdz-compose-review"><div className="tdz-block" role="group" aria-label="Получатели"><strong>{recipient?.label??'Получатель недоступен'}</strong>
         <span>Участников: {recipient?.memberIds.length??0}</span>
         {memberNames.length>3?<details><summary>Список участников</summary><ul>{memberNames.map((name,i)=><li key={recipient!.memberIds[i]}>{name}</li>)}</ul></details>:memberNames.length>0&&!(memberNames.length===1&&memberNames[0]===recipient?.label)&&<p>{memberNames.join(', ')}</p>}
       </div>
       <div className="tdz-block" role="group" aria-label="Задание"><strong>{taskTitle||'Задание недоступно'}</strong><span>{draft.mode==='new'?'Новое задание · условий: '+draft.tasks.length:draft.mode==='bank'?'Из банка задач · '+(draft.bankItems?.length??0)+' заданий · '+(draft.bankItems??[]).reduce((n,t)=>n+(draft.bankPoints?.[t.id]??1),0)+' баллов':draft.mode==='template'?'Из шаблона':'Из внешнего каталога'}</span>
         {draft.mode==='new'?<details><summary>Просмотреть условия</summary>{draft.tasks.map((t,i)=><div key={i}><p className={workTextClass}>{t.prompt}</p>{t.links.filter(x=>x.trim()).map((link,j)=><p key={j} className="tdz-dim">{link}</p>)}</div>)}</details>:chosen?.prompt&&<details><summary>Просмотреть условие</summary><p className={workTextClass}>{chosen.prompt}</p></details>}
       </div>
+      </div>
       {!retry&&!correctRecipient&&<p role="status">Получатель изменился. Вернитесь к первому шагу.</p>}
       {!retry&&draft.mode!=='new'&&draft.mode!=='bank'&&!chosen&&<p role="status">Выберите доступное задание на предыдущем шаге.</p>}
       {draft.mode==='template'&&chosen&&controller.assistant&&<NumericRubricChoice key={chosen.id} api={controller.assistant} taskId={chosen.id} value={draft.rubricVersion} onChange={rubricVersion=>change({rubricVersion})}/>}
-      <div>Срок сдачи<FormChoices label="Срок сдачи" value={draft.deadlineHours} options={deadlines} onChange={deadlineHours=>change({deadlineHours,deadlineAtLocal:undefined})}/></div>
+      <div className="tdz-compose-deadline"><div><strong>Срок сдачи</strong><FormChoices label="Срок сдачи" value={draft.deadlineHours} options={deadlines} onChange={deadlineHours=>change({deadlineHours,deadlineAtLocal:undefined})}/></div>
+      {draft.mode==='bank'&&<label><span>Или точная дата и время</span><input type="datetime-local" value={draft.deadlineAtLocal??''} min={localDate()} onChange={e=>change({deadlineAtLocal:e.currentTarget.value})}/></label>}</div>
       {draft.mode==='bank'&&<>
-      <label><span>Или точная дата и время</span><input type="datetime-local" value={draft.deadlineAtLocal??''} min={localDate()} onChange={e=>change({deadlineAtLocal:e.currentTarget.value})}/></label>
-      <label><span>Таймер, минут (необязательно)</span><input type="number" min={1} max={600} value={draft.policy?.timerMinutes??''} onChange={e=>change({policy:{...defaultPolicy,...draft.policy,timerMinutes:e.currentTarget.value?Number(e.currentTarget.value):undefined}})}/></label>
+      <div className="tdz-compose-policy"><label><span>Когда показать решения</span><TasSelect value={(draft.policy??defaultPolicy).reveal} onChange={e=>change({policy:{...defaultPolicy,...draft.policy,reveal:e.currentTarget.value as typeof defaultPolicy.reveal}})}><option value="afterSubmission">После сдачи</option><option value="afterGrading">После проверки</option><option value="afterDeadline">После срока</option><option value="never">Не показывать</option></TasSelect></label>
+      {(recipient?.memberIds.length??0)>1&&<label><span>Вариант для группы</span><TasSelect value={draft.variantMode??'same'} onChange={e=>change({variantMode:e.currentTarget.value as 'same'|'equivalent'})}><option value="same">Одинаковый для всех</option><option value="equivalent">Персональные равнозначные варианты</option></TasSelect></label>}</div>
+      <details className="tdz-compose-extras"><summary>Дополнительные настройки{draft.policy?.timerMinutes?` · ${draft.policy.timerMinutes} мин`: ''}{(draft.policy??defaultPolicy).allowLate!==defaultPolicy.allowLate?' · срок изменён':''}{(draft.policy??defaultPolicy).allowResubmission!==defaultPolicy.allowResubmission?' · повторная сдача':''}</summary><div>
+      <label><span>Таймер, минут (необязательно)</span><input type="number" min={1} max={600} onInvalid={event=>{const disclosure=event.currentTarget.closest('details');if(disclosure)disclosure.open=true;}} value={draft.policy?.timerMinutes??''} onChange={e=>change({policy:{...defaultPolicy,...draft.policy,timerMinutes:e.currentTarget.value?Number(e.currentTarget.value):undefined}})}/></label>
       <label className="tdz-scope"><input type="checkbox" checked={(draft.policy??defaultPolicy).allowLate} onChange={e=>change({policy:{...defaultPolicy,...draft.policy,allowLate:e.currentTarget.checked}})}/>Разрешить сдачу после срока</label>
       <label className="tdz-scope"><input type="checkbox" checked={(draft.policy??defaultPolicy).allowResubmission} onChange={e=>change({policy:{...defaultPolicy,...draft.policy,allowResubmission:e.currentTarget.checked}})}/>Разрешать повторную сдачу по решению учителя</label>
-      <label><span>Когда показать решения</span><TasSelect value={(draft.policy??defaultPolicy).reveal} onChange={e=>change({policy:{...defaultPolicy,...draft.policy,reveal:e.currentTarget.value as typeof defaultPolicy.reveal}})}><option value="afterSubmission">После сдачи</option><option value="afterGrading">После проверки</option><option value="afterDeadline">После срока</option><option value="never">Не показывать</option></TasSelect></label>
-      {(recipient?.memberIds.length??0)>1&&<label><span>Вариант для группы</span><TasSelect value={draft.variantMode??'same'} onChange={e=>change({variantMode:e.currentTarget.value as 'same'|'equivalent'})}><option value="same">Одинаковый для всех</option><option value="equivalent">Персональные равнозначные варианты</option></TasSelect></label>}
+      </div></details>
       </>}
     </fieldset>}
     <div className="tas-dz-form-actions tdz-wizard-actions">
-      {step>1&&<button type="button" disabled={disabled} onClick={goBack}>Назад</button>}
-      <button type="submit" className="tdz-primary" disabled={busy||step===1&&!correctRecipient||step===3&&(!correctRecipient||!retry&&draft.mode!=='new'&&draft.mode!=='bank'&&!chosen)}>
+      {step===2&&draft.mode==='bank'&&<button type="button" className="tdz-compose-footer-count" aria-live="polite" onClick={event=>{const target=event.currentTarget.closest('form')?.querySelector<HTMLElement>('[data-tas-selected-pins]');target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});}}>Выбрано: {draft.bankItems?.length??0} ↓</button>}
+      {step>1&&<button type="button" disabled={disabled||step===2&&bankPending} onClick={goBack}>Назад</button>}
+      <button type="submit" className="tdz-primary" disabled={busy||step===1&&!correctRecipient||step===2&&draft.mode==='bank'&&(bankPending||!(draft.bankItems?.length))||step===3&&(!correctRecipient||!retry&&draft.mode!=='new'&&draft.mode!=='bank'&&!chosen)}>
         {busy?'Отправляем…':retry?'Повторить отправку':step===1?'Далее: задание':step===2?'Далее: срок':draft.mode==='new'||draft.mode==='bank'?'Создать и назначить':'Назначить ДЗ'}
       </button>
     </div>

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chooseSelect } from './select-browser-helpers.mjs';
 
 export const HOMEWORK_THEME_IDS=Object.freeze(['mirror','copper','pearl','jade','rose','lavender','wine','frost','ocean','sage','sand','graphite']);
-export const HOMEWORK_VIEWPORTS=Object.freeze([{width:320,height:700},{width:375,height:812},{width:390,height:844},{width:768,height:1024},{width:1440,height:900}]);
+export const HOMEWORK_VIEWPORTS=Object.freeze([{width:320,height:700},{width:375,height:812},{width:390,height:844},{width:768,height:1024},{width:1440,height:900},{width:2048,height:1152}]);
 const safeName=s=>String(s).replace(/[^\p{L}\p{N}_.-]+/gu,'-').slice(0,100);
 const asLocator=(page,root)=>typeof root==='string'?page.locator(root):root;
 
@@ -107,7 +107,7 @@ export async function auditHomeworkScreen(page,{label,artifactDir,root}) {
   await evidenceFile(artifactDir,label,results);
  }
  assert.deepEqual(problems,[],label+' responsive/accessibility/motion findings:\n'+problems.join('\n'));
- console.log('PASS homework-design '+label+': 320/375/390/768/1440, scoped controls, keyboard and reduced motion; 44px recommendations in JSON');
+ console.log('PASS homework-design '+label+': 320/375/390/768/1440/2048, scoped controls, keyboard and reduced motion; 44px recommendations in JSON');
  return results;
 }
 const rgb=v=>{
