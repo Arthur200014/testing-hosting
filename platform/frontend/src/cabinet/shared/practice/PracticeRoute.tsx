@@ -172,7 +172,7 @@ type PackageImport=(file:File,plan:string|null,signal:AbortSignal,kind?:'import'
 type AuditExport=(signal:AbortSignal)=>Promise<Blob>;
 type ImportSummary={tasks:number;variants:number;skills:number;assets:number;assetBytes:number;quarantined:number;manual:number;withoutSolutions:number;alreadyCommitted:boolean};
 type ImportAssetBudget={existingBytes:number;newUniqueBytes:number;projectedBytes:number;remainingBytes:number;fits:boolean};
-type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number};
+type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number;insertOnly?:boolean;insertTaskCount?:number|null};
 function importSummary(x:unknown):ImportSummary{
  const o=x as Partial<ImportSummary>|null;if(!o||typeof o!=='object')throw Error('Сервер не подтвердил число материалов.');
  const fields=['tasks','variants','skills','assets','assetBytes','quarantined','manual','withoutSolutions'] as const;
@@ -199,8 +199,11 @@ function readPlan(x:unknown):ImportPlan{
     typeof v.budgetAllowsApply!=='boolean'||typeof v.exactRetry!=='boolean'||
     v.budgetAllowsApply!==(v.exactRetry||digests.summary.assetBytes===0||budget.fits))
    throw Error('Сервер не подтвердил доступный объём хранилища.');
+ if(v.insertOnly!==undefined&&typeof v.insertOnly!=='boolean'||v.insertOnly===true&&(
+   v.insertTaskCount!==(v.exactRetry?0:digests.summary.tasks)||!digests.summary.tasks||digests.summary.variants!==0||digests.summary.skills!==0)||
+   v.insertOnly!==true&&v.insertTaskCount!=null)throw Error('Сервер не подтвердил режим добавления задач.');
  return {...digests,plan:v.plan,expiresAt:v.expiresAt,assetsWritable:v.assetsWritable,assetBudget:budget,
-   budgetAllowsApply:v.budgetAllowsApply,exactRetry:v.exactRetry,maxTotalPracticeAssetBytes:cap};
+   budgetAllowsApply:v.budgetAllowsApply,exactRetry:v.exactRetry,maxTotalPracticeAssetBytes:cap,insertOnly:v.insertOnly,insertTaskCount:v.insertTaskCount};
 }
 function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImported:()=>void;audit?:AuditExport}){
  const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|'audit'|null>(null);
@@ -233,6 +236,7 @@ function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImpor
    <div style={row}><Btn type="button" disabled={!file||busy!==null} onClick={()=>void run(false)}>{busy==='plan'?'Проверяем…':'Проверить пакет'}</Btn>
     {plan&&<Btn type="button" primary disabled={busy!==null||!plan.assetsWritable||!plan.budgetAllowsApply||plan.summary.quarantined!==0||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void run(true)}>{busy==='apply'?'Сохраняем…':'Сохранить проверенный пакет'}</Btn>}</div>
    {plan&&<div role="status" style={layout}><p style={quiet}>Задач: {plan.summary.tasks} · Вариантов: {plan.summary.variants} · Навыков: {plan.summary.skills} · Вложений: {plan.summary.assets}</p>
+    {plan.insertOnly&&<p>Только новые задачи: {plan.insertTaskCount}. Существующие задачи не изменятся.</p>}
     <p style={quiet}>Объём вложений: {plan.summary.assetBytes.toLocaleString('ru-RU')} байт. Карантина: {plan.summary.quarantined}.</p>
     <p style={quiet}>Уже в банке: {plan.assetBudget.existingBytes.toLocaleString('ru-RU')} байт · Новых: {plan.assetBudget.newUniqueBytes.toLocaleString('ru-RU')} байт.</p>
     <p style={quiet}>После сохранения: {plan.assetBudget.projectedBytes.toLocaleString('ru-RU')} из {plan.maxTotalPracticeAssetBytes.toLocaleString('ru-RU')} байт. Останется: {plan.assetBudget.remainingBytes.toLocaleString('ru-RU')} байт.</p>

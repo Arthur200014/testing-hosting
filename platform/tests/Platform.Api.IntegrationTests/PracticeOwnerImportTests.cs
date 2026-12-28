@@ -57,6 +57,43 @@ public sealed class PracticeOwnerImportTests
         finally{temp.Delete(true);}
     }
 
+    [Fact]
+    public async Task OwnerImportInsertOnlyIsExplicitTasksOnlyAndRejectsEmptyOrMixedPackages()
+    {
+        var root=System.Text.Json.Nodes.JsonNode.Parse(EmptyManifest)!;
+        root["tasks"]=System.Text.Json.Nodes.JsonNode.Parse("""
+            [{"sourceId":"qa-new","exam":"ОГЭ","subject":"Математика","number":2,"topic":"QA","subtopic":"QA",
+            "memberships":[{"bankId":"qa","title":"QA"}],"statement":[{"type":"text","text":"QA"}],"answer":{"kind":"exact","accepted":["1"]},
+            "solutions":[{"blocks":[{"type":"text","text":"QA solution"}]}],"stimulusId":"qa-stimulus","position":2}]
+            """);
+        async Task<PracticeImportArchiveLoaded> Load(System.Text.Json.Nodes.JsonNode value)
+        {
+            var temp=Directory.CreateTempSubdirectory("practice-insert-only-");
+            try{return await PracticeOwnerImportEndpoints.LoadZipAsync(Zip(("manifest.json",Encoding.UTF8.GetBytes(value.ToJsonString()),0)),temp.FullName,CancellationToken.None);}
+            finally{temp.Delete(true);}
+        }
+        Assert.Null((await Load(root)).Content.Manifest.InsertOnly);
+        root["insertOnly"]=true;Assert.True((await Load(root)).Content.Manifest.InsertOnly);
+        foreach(var field in new[]{"variants","skills"})
+        {
+            var mixed=root.DeepClone();mixed[field]=new System.Text.Json.Nodes.JsonArray(new System.Text.Json.Nodes.JsonObject());
+            Assert.Equal("PRACTICE_IMPORT_INSERT_ONLY_SHAPE",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(mixed))).Message);
+        }
+        foreach(var quarantine in new[]{"[{}]","{}","123","\"broken\""})
+        {
+            var held=root.DeepClone();held["quarantine"]=System.Text.Json.Nodes.JsonNode.Parse(quarantine);
+            Assert.Equal("PRACTICE_IMPORT_INSERT_ONLY_QUARANTINE",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(held))).Message);
+        }
+        var normalHeld=root.DeepClone();normalHeld["insertOnly"]=false;
+        normalHeld["quarantine"]=System.Text.Json.Nodes.JsonNode.Parse("[{}]");
+        // Ordinary archive imports retain their existing quarantine handling.
+        Assert.Equal("PRACTICE_ARCHIVE_MANIFEST_MISMATCH",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(normalHeld))).Message);
+        var empty=root.DeepClone();empty["tasks"]=new System.Text.Json.Nodes.JsonArray();
+        Assert.Equal("PRACTICE_IMPORT_INSERT_ONLY_SHAPE",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(empty))).Message);
+        root["insertOnly"]="true";
+        Assert.Equal("PRACTICE_IMPORT_INVALID_JSON",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(root))).Message);
+    }
+
     [Theory]
     [InlineData("../manifest.json",0)]
     [InlineData("/manifest.json",0)]

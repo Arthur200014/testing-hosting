@@ -53,6 +53,19 @@ class ConverterTests(unittest.TestCase):
         img=Image.new("RGB",(25,20),(255,255,255)); img.putpixel((3,4),(40,90,120)); img.save(path)
         data=path.read_bytes()
         return {"file":"synthetic.png","mediaType":"image/png","sha256":hashlib.sha256(data).hexdigest(),"bytes":len(data)}
+    def test_insert_only_manifest_never_silently_admits_mixed_or_quarantined_input(self):
+        ordinary=fixture();self.assertNotIn("insertOnly",self.cf(ordinary))
+        exact=fixture();exact["insertOnly"]=True;self.assertIs(self.cf(exact)["insertOnly"],True)
+        for field in ("variants","skills"):
+            mixed=copy.deepcopy(exact);mixed[field]=[{}]
+            with self.assertRaises(convert.Rejected): self.cf(mixed)
+        bad=copy.deepcopy(exact);bad["tasks"]=[]
+        with self.assertRaises(convert.Rejected): self.cf(bad)
+        bad=copy.deepcopy(exact);bad["tasks"][0]["solutions"]=[]
+        with self.assertRaises(convert.Rejected): self.cf(bad)
+        bad=copy.deepcopy(exact);bad["insertOnly"]="true"
+        with self.assertRaises(convert.Rejected): self.cf(bad)
+
     def test_text_attachment_validates_bytes_name_mime_and_order(self):
         task=fixture_task(); task['answer']['accepted']=['2 42']
         data=b"42\r\n-17\t43\n"; (self.assets/'17.txt').write_bytes(data)

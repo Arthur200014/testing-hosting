@@ -57,6 +57,52 @@ public sealed partial class TeacherSessionTests
     }
 
     [PracticeQaLoopbackFact]
+    public async Task PracticeQaImporterInsertOnlyRejectsExistingIdentityAndOccupiedSlotUnderLock()
+    {
+        if(!PracticeQaLoopbackFactAttribute.IsAllowed())throw new InvalidOperationException("Disposable database required.");
+        using var lifetime=new CancellationTokenSource(TimeSpan.FromSeconds(110));var ct=lifetime.Token;
+        await ResetAsync(factory);
+        var north=await SeedAsync(factory,"qa-insert-north","qa-insert-north@example.invalid","owner");
+        var south=await SeedAsync(factory,"qa-insert-south","qa-insert-south@example.invalid","owner");
+        var dir=Directory.CreateTempSubdirectory("tas-qa-insert-only-");
+        try
+        {
+            await using var scope=factory.Services.CreateAsyncScope();
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var store=scope.ServiceProvider.GetRequiredService<IPracticeAssetStore>();
+            async Task<PracticeImportLoaded> Package(string snapshot,string id,int position,bool insertOnly=true)
+            {
+                var t=new PracticeImportTask(id,null,"ОГЭ","Математика",position,"QA","QA",null,null,
+                    [new("qa-bank","QA Bank",null,null)],[new("text","QA task",null,null,null,null)],
+                    new("exact",["1"],null),[new("QA",[new("text","QA solution",null,null,null,null)])],null,"qa-insert-family",position);
+                var m=new PracticeImportManifest(1,new("qa-insert-provider",snapshot),[t],[],[],[],null,null,insertOnly?true:null);
+                var path=Path.Combine(dir.FullName,"manifest.json");await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(m,new JsonSerializerOptions(JsonSerializerDefaults.Web)),ct);
+                return await PracticeImport.LoadAsync(path,ct);
+            }
+            Task<PracticeImportResult> Apply(Guid workspace,PracticeImportLoaded value)=>PracticeImport.ApplyAsync(db,store,workspace,value,0,ct);
+            await Apply(north.WorkspaceId,await Package("anchor","anchor",1,false));
+            var candidate=await Package("new","new-task",2);
+            await Apply(south.WorkspaceId,candidate); // Same source identity in another workspace is allowed.
+            await PracticeImport.RequireInsertOnlyAsync(db,north.WorkspaceId,candidate.Manifest,ct);
+            Assert.False((await Apply(north.WorkspaceId,candidate)).AlreadyCommitted);
+            Assert.True((await Apply(north.WorkspaceId,candidate)).AlreadyCommitted);
+            var existing=await Package("existing","new-task",3);
+            Assert.Equal("PRACTICE_IMPORT_INSERT_ONLY_EXISTING_TASK",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeImport.RequireInsertOnlyAsync(db,north.WorkspaceId,existing.Manifest,ct))).Message);
+            Assert.Equal("PRACTICE_IMPORT_INSERT_ONLY_EXISTING_TASK",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Apply(north.WorkspaceId,existing))).Message);
+            var occupied=await Package("occupied","different-id",2);
+            Assert.Equal("PRACTICE_IMPORT_INSERT_ONLY_OCCUPIED_POSITION",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Apply(north.WorkspaceId,occupied))).Message);
+            var race=await Package("planned","planned-id",3);
+            await PracticeImport.RequireInsertOnlyAsync(db,north.WorkspaceId,race.Manifest,ct);
+            await Apply(north.WorkspaceId,await Package("racing-writer","racing-id",3,false));
+            Assert.Equal("PRACTICE_IMPORT_INSERT_ONLY_OCCUPIED_POSITION",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Apply(north.WorkspaceId,race))).Message);
+            Assert.Equal(3,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."PracticeTasks" WHERE workspace_id={north.WorkspaceId} AND latest_revision=1""").SingleAsync(ct));
+            Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."PracticeTasks" WHERE workspace_id={south.WorkspaceId} AND latest_revision=1""").SingleAsync(ct));
+            Assert.Equal(3,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={north.WorkspaceId} AND provider='qa-insert-provider'""").SingleAsync(ct));
+        }
+        finally{dir.Delete(true);}
+    }
+
+    [PracticeQaLoopbackFact]
     public async Task PracticeQaQualifiedVariantPinsSameWorkspaceTrackAndImmutableLatest()
     {
         if(!PracticeQaLoopbackFactAttribute.IsAllowed()) throw new InvalidOperationException("Explicit disposable database required.");
