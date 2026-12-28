@@ -103,7 +103,7 @@ function OpenStudioDraft({api,lessonId,onBack,host,context}:{api:StudioApi;lesso
  if(state.status==='ready')return <StudioEditor api={api} initial={state.value} host={host} onBack={onBack} context={context}/>;
  return <>
   <BackButton label="К списку уроков" onBack={onBack}/>
-  {state.status==='loading'?<LoadingState>Открываем черновик…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
+  {state.status==='loading'?<LoadingState variant="list" rows={3}>Открываем черновик…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>}
  </>;
 }
 
@@ -127,7 +127,7 @@ function PublishedPreview({api,host,lessonId,number}:{api:StudioApi;host:Teacher
   });
   return ()=>controller.abort();
  },[api,lessonId,number,attempt]);
- if(state.status==='loading')return <LoadingState>Загружаем опубликованную версию…</LoadingState>;
+ if(state.status==='loading')return <LoadingState variant="list" rows={3}>Загружаем опубликованную версию…</LoadingState>;
  if(state.status==='error')return <ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>;
  return <><p>Опубликовано {moscowDate.format(new Date(state.value.publishedAt))}. Эта версия не меняется вместе с черновиком.</p>
   <StudioRenderer document={state.value.document} mode="teacher-preview" readMedia={previewReader(host,state.value.document)}/>

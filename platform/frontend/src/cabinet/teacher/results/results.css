@@ -138,3 +138,4 @@
 
 /* Inherited context is a compact summary at any viewport. */
 .tr-filters[data-context=true][data-collapsible=true] .tr-filter-btn{display:flex;width:100%;align-items:center;justify-content:space-between;text-align:left;background:transparent;border-color:transparent;padding:4px}.tr-filters[data-context=true] .tr-filter-btn small{display:block;color:var(--tas-muted);margin-top:3px}.tr-filters[data-context=true][data-expanded=false] .tas-results-filters{display:none}.tr-filters[data-context=true][data-expanded=true] .tas-results-filters{padding-top:8px}
+.tr-read-chart[data-tas-read-variant=chart]{height:100%;grid-template-rows:auto minmax(0,1fr)}.tas-results-chart-plot .tr-read-chart .tas-read-shape{block-size:100%;min-height:0}

@@ -1,6 +1,6 @@
 import {noticeReadState} from '../../../shared/ReadState';
 import {useSectionMotion} from '../../../shared/motion';
-import {useReadReveal} from '../../../shared/ReadState';
+import {LoadingState,useReadReveal} from '../../../shared/ReadState';
 import {useEffect,useRef,useState} from 'react';
 import {BackButton} from '../../../shared/BackButton';
 import {Icon} from '../../../shared/Icon';
@@ -88,7 +88,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   load:wantHomework&&reads?s=>requested.kind==='group'?reads.listGroupHomework(requested.id,s):reads.listClassHomework(requested.id,s):undefined});
  const tabReads=showTab==='summary'?[rules]:showTab==='materials'?[materials,...(wantLibrary?[library]:[])]:showTab==='program'?[topics,topicMaterials,topicTasks,...(wantLibrary?[library]:[]),...(policy.homework?[templates]:[])]:showTab==='homework'?[hw]:[];
  const firstPending=contextReady&&tabReads.some(r=>r.loading&&!r.data);
- useReadReveal(firstPending?'loading':tabReads.some(r=>r.error&&!r.data)?'error':'ready',tabRef,showTab);
+ useReadReveal(!contextReady?status:firstPending?'loading':tabReads.some(r=>r.error&&!r.data)?'error':'ready',tabRef,showTab);
  function switchTab(next:ClassDetailTab) {
    if(!target||next===showTab||!form.discard())return;
    setOpened(null);setTab(next);navigation.tabChanged?.(target,next);
@@ -104,7 +104,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
  if(!item||!target)return <section ref={tabRef} className="tas-class-detail tcd-detail tcD tcd-root tcR" data-tas-nested-page={classKey(requested)} aria-label="Класс">
   {back}
   <DetailPanel title={status==='loading'?'Открываем класс':'Класс недоступен'}>
-   <p role={status==='error'?'alert':'status'} data-tas-read-state={status==='loading'?'loading':status==='error'?'error':undefined}>{status==='loading'?'Загружаем данные…':status==='error'?'Не удалось получить данные класса.':'Класс не найден или нет доступа.'}</p>
+   {status==='loading'?<LoadingState variant="cards" rows={2}>Загружаем данные…</LoadingState>:<p role={status==='error'?'alert':'status'} data-tas-read-state={status==='error'?'error':undefined}>{status==='error'?'Не удалось получить данные класса.':'Класс не найден или нет доступа.'}</p>}
    {status==='error'&&onRefresh?<button type="button" onClick={()=>refresh(['classes','groups','students','lessons'],onRefresh)}>Повторить</button>:null}
   </DetailPanel>
  </section>;
@@ -175,17 +175,17 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
   {showTab==='summary'?<section className="tcd-overview tcO" aria-label="Обзор класса">
     <ClassSchedule item={item} lessons={ownedLessons} rules={ownedRules} navigation={navigation} transport={transport}
       allow={policy.planning&&!awaitingStudent} rulesStatus={rules.data?'ready':rules.loading?'loading':'unavailable'}
-      rulesNotice={rules.loading||rules.error||!rules.available?<LoadState {...rules}/>:undefined} onRefresh={onRefresh} form={form}
+      rulesNotice={rules.loading||rules.error||!rules.available?<LoadState {...rules} variant="list" rows={2}/>:undefined} onRefresh={onRefresh} form={form}
       onAssign={canAssign?()=>{if(form.discard())navigation.assign?.(target);}:undefined}
       onRepresentatives={canRepresent?()=>{if(form.discard())setOpened({kind:'representatives'});}:undefined} roster={roster}/>
   </section>:null}
   {showTab==='materials'?<>
-    <LoadState {...materials}/>{wantLibrary&&(!library.data||library.error)?<LoadState {...library}/>:null}
+    <LoadState {...materials} variant="cards" rows={3}/>{wantLibrary&&(!library.data||library.error)?<LoadState {...library}/>:null}
     {materials.data?<ClassMaterials item={item} links={materials.data} library={library.data??[]} writable={policy.materials}
       transport={transport} download={navigation.download} onRefresh={onRefresh} form={form}/>:null}
   </>:null}
   {showTab==='program'?<>
-    <LoadState {...topics}/>{wantLibrary&&(!library.data||library.error)?<LoadState {...library}/>:null}
+    <LoadState {...topics} variant="list" rows={3}/>{wantLibrary&&(!library.data||library.error)?<LoadState {...library}/>:null}
     {topicMaterials.loading||topicMaterials.error?<LoadState {...topicMaterials}/>:null}
     {topicTasks.loading||topicTasks.error?<LoadState {...topicTasks}/>:null}
     {templates.error?<LoadState {...templates}/>:null}
@@ -193,7 +193,7 @@ function Detail({data,cached=newEmpty,status,scopeKey,target:requested,policy,re
       library={library.data??[]} templates={templates.data??[]} allowedPrograms={programIds} writable={policy.curriculum} transport={transport}
       navigation={policy.homework?navigation:{...navigation,assign:undefined}} onRefresh={onRefresh} form={form}/>:null}
   </>:null}
-  {showTab==='homework'?<><LoadState {...hw}/>
+  {showTab==='homework'?<><LoadState {...hw} variant="list" rows={4}/>
    {hw.data?<ClassHomework target={target} rows={hw.data.filter(row=>owns(target,row))} names={names} writable={policy.homework&&!item.archived}
     navigation={navigation} transport={transport} form={form} reload={()=>{setRevision(n=>n+1);refresh([(group?'groupHomework:':'classHomework:')+target.id,'nativeAssignments'],onRefresh);}}/>:null}
   </>:null}

@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {makeIntegrationFixture,dimensions} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav,dimensions} from './react-integration-fixture.mjs';
 import {chooseSelect} from './select-browser-helpers.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 // Actual manifest-pinned cabinets, ordinary clicks/scroll and real-time WAAPI.
@@ -34,7 +34,7 @@ async function context(role,width=1440,reducedMotion='no-preference'){
  await page.addInitScript(()=>{window.motionEvents=[];new MutationObserver(records=>{for(const r of records){if(r.attributeName!=='data-motion-running'||r.oldValue!==null)continue;const el=r.target,type=el.getAttribute('data-tas-data-motion');requestAnimationFrame(()=>{const active=type==='count'?el.querySelector('.tas-data-number-visual')?.textContent!==''&&el.hasAttribute('data-motion-running'):el.getAnimations({subtree:true}).some(a=>a.playState==='running');if(active)window.motionEvents.push({type,route:document.querySelector('[data-cabinet-route]')?.getAttribute('data-cabinet-route'),final:el.querySelector('.tas-data-number-final')?.textContent??'',time:performance.now()})});}}).observe(document,{subtree:true,attributes:true,attributeOldValue:true,attributeFilter:['data-motion-running']});});
  await page.goto(fixture.url+role+'.html');const shell=page.locator('[data-tas-react-shell][data-cabinet-role='+role+']');if(role==='teacher'){const retry=page.getByRole('button',{name:'Повторить',exact:true});await shell.or(retry).first().waitFor();if(await retry.isVisible())await retry.click();}await shell.waitFor();return {ctx,page};
 }
-async function nav(page,id){const bar=page.locator('[data-cabinet-nav='+id+']');if(!await bar.isVisible())await page.getByRole('button',{name:'Открыть меню',exact:true}).click();await bar.click();await page.locator('[data-cabinet-route='+id+']').waitFor();}
+async function nav(page,id){await clickCabinetNav(page,id);await page.locator('[data-cabinet-route='+id+']').waitFor();}
 async function seen(page,kind,route,before=0){await page.waitForFunction(({kind,route,before})=>window.motionEvents.slice(before).some(e=>e.type===kind&&e.route===route),{kind,route,before});}
 const count=page=>page.evaluate(()=>window.motionEvents.length);
 const calm=page=>page.waitForTimeout(1150);

@@ -3,7 +3,7 @@ import {chooseSelect,selectValue} from "./select-browser-helpers.mjs";
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
-import {makeIntegrationFixture,teacherRows,invite,pupilPassword,teacherPassword,pupilAssignmentId,reviewTitle,refreshedTitle}
+import {makeIntegrationFixture,clickCabinetNav,teacherRows,invite,pupilPassword,teacherPassword,pupilAssignmentId,reviewTitle,refreshedTitle}
  from './react-integration-fixture.mjs';
 import { checkClassCatalog } from './src/cabinet/teacher/classes/class-statistics-browser.mjs';
 
@@ -33,9 +33,7 @@ const shell=(page,role)=>page.locator('[data-tas-react-shell][data-cabinet-role=
 const home=page=>page.locator('[data-tas-react-teacher-home]');
 const opened=page=>page.locator('dialog[open]');
 async function goto(page,route){
- const row=page.locator('[data-cabinet-nav="'+route+'"]');
- if(!await row.isVisible())await page.getByRole('button',{name:'Открыть меню',exact:true}).click();
- await row.click();
+ await clickCabinetNav(page,route);
  await page.locator('[data-tas-react-shell][data-cabinet-route="'+route+'"]').waitFor();
 }
 async function noOverflow(page,width){
@@ -78,12 +76,17 @@ async function assertShellGeometry(page,role) {
   assert.equal(await mobile.locator('.tas-cab-sidebar').evaluate(node=>node.getBoundingClientRect().top),sidebarTop,role+' mobile header remains stable');
   await pane.evaluate(el=>{el.scrollTop=0;});
   await page.setViewportSize({width:390,height:900});
+  await mobile.locator('.tas-cab-sidebar-body').waitFor({state:'hidden'});
   assert.equal(await mobile.locator('.tas-cab-sidebar-body').isVisible(),false,role+' mobile navigation starts collapsed');
   const menu=mobile.getByRole('button',{name:'Открыть меню',exact:true});await menu.click();
+  await page.locator('[data-tas-react-shell][data-menu-open=true]').waitFor();
+  await mobile.locator('.tas-cab-nav').waitFor();
   assert.ok(await mobile.locator('.tas-cab-nav').isVisible(),role+' menu opens on mobile');
   const icon=await mobile.locator('.tas-cab-nav .tas-cab-icon').first().boundingBox();
   assert.ok(icon&&Math.abs(icon.width-18)<1&&Math.abs(icon.height-18)<1,role+' mobile icon must be 18x18');
   await mobile.getByRole('button',{name:'Свернуть меню',exact:true}).click();
+  await page.locator('[data-tas-react-shell][data-menu-open=false]').waitFor();
+  await mobile.locator('.tas-cab-sidebar-body').waitFor({state:'hidden'});
  }finally{await page.setViewportSize(desktop);}
 }
 async function sensitive(page){

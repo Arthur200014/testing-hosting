@@ -80,7 +80,7 @@ export function StudioAssign({host,studioLessonId,latestVersion,onAssigned,onBus
   }finally{running.current=false;if(alive.current){setBusy(false);onBusy(false);}}
  }
  if(loadError)return <ErrorState>Не удалось загрузить классы. <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>;
- if(!classes)return <LoadingState>Загружаем классы и учеников…</LoadingState>;
+ if(!classes)return <LoadingState variant="list" rows={2}>Загружаем классы и учеников…</LoadingState>;
  if(!classes.length)return <p>Нет классов с доступными учениками. Пригласите ученика в класс.</p>;
  return <form onSubmit={submit}>
   <p>Ученик получит выбранную выпущенную версию. Новые версии урока не заменят её автоматически.</p>

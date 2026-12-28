@@ -1,7 +1,7 @@
 import {localZone} from '../../shared/local-time';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {Button} from '../../shared/Button';
-import {LoadingState,ErrorState} from '../../shared/ReadState';
+import {LoadingState,ErrorState,useReadReveal} from '../../shared/ReadState';
 import type {Reminder,ReminderApi,ReminderPage} from './reminders-api';
 const fmt=new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const dayFmt=new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'numeric',month:'long'});
@@ -36,6 +36,7 @@ export function TeacherReminders({api,open}:{api:ReminderApi;open:(row:Reminder)
   finally{if(write.current===controller){write.current=null;if(alive.current&&!controller.signal.aborted)setReadId(null);}}
  }
  const disabled=busy||readId!==null;
+ const listRef=useRef<HTMLUListElement>(null);useReadReveal(page?'ready':error?'error':'loading',listRef,offset);
  const rows=page?.items??[],newCount=rows.filter(row=>row.readAt===null).length;
  if(page&&!error&&!page.lessonReminders&&!page.overdueInvoiceReminders)return <section data-tas-surface className="tap-panel" aria-label="Напоминания" data-tas-reminders><p>Напоминания выключены. Их можно включить ниже.</p></section>;
  return <section data-tas-surface className="tap-panel tap-reminders" aria-label="Напоминания" data-tas-reminders>
@@ -43,9 +44,9 @@ export function TeacherReminders({api,open}:{api:ReminderApi;open:(row:Reminder)
    <Button disabled={disabled} onClick={()=>void load(offset,true)}>Обновить</Button>
   </header>
   {notice&&<p role="status">{notice}</p>}
-  {error?<ErrorState>{error} <Button disabled={disabled} onClick={()=>void load(offset,true)}>Повторить</Button></ErrorState>:!page?<LoadingState>Проверяем напоминания…</LoadingState>:<>
+  {error?<ErrorState>{error} <Button disabled={disabled} onClick={()=>void load(offset,true)}>Повторить</Button></ErrorState>:!page?<LoadingState variant="list" rows={3}>Проверяем напоминания…</LoadingState>:<>
    {!page.lessonReminders&&!page.overdueInvoiceReminders?<p className="tap-muted">Напоминания выключены. Их можно включить ниже.</p>:rows.length===0?<p className="tap-muted">Сейчас нет актуальных напоминаний.</p>:
-    <ul className="tap-list">{(expanded?rows:rows.slice(0,3)).map(row=><li key={row.id} data-status={row.readAt?'pending':row.kind==='lesson'?'review':'late'}>
+    <ul ref={listRef} className="tap-list">{(expanded?rows:rows.slice(0,3)).map(row=><li key={row.id} data-status={row.readAt?'pending':row.kind==='lesson'?'review':'late'}>
      <div className="tap-reminder-copy"><strong>{row.kind==='lesson'?'Скоро занятие':'Просрочен счёт'}</strong><span>{row.title}</span><small>{row.kind==='lesson'?fmt.format(new Date(row.scheduledAt)):'Срок оплаты: '+dayFmt.format(new Date(row.dueOn+'T12:00:00Z'))} · {row.readAt?'Прочитано':'Новое'}</small></div>
      <div className="tap-actions"><Button disabled={disabled} onClick={()=>void open(row).catch(()=>setNotice('Не удалось открыть источник напоминания.'))}>{row.kind==='lesson'?'К занятию':'К оплатам'}</Button>{!row.readAt&&<Button disabled={disabled} aria-label={'Прочитано: '+row.title} onClick={()=>void mark(row)}>{readId===row.id?'Отмечаем…':'Прочитано'}</Button>}</div>
     </li>)}</ul>}

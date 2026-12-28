@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {makeIntegrationFixture} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav} from './react-integration-fixture.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const f=await makeIntegrationFixture(),b=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const out=process.env.TAS_LOADING_SHOTS;if(out)await mkdir(out,{recursive:true});
@@ -24,10 +24,10 @@ async function scenario(spec,width,delay,fail=false,reduce='no-preference'){
  const ctx=await b.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width,height:width<600?844:900},reducedMotion:reduce,serviceWorkers:'block'});
  const page=await ctx.newPage();page.setDefaultTimeout(7500);page.on('pageerror',e=>errors.push(String(e)));
  await ctx.addCookies([{name:spec.role==='teacher'?'qa_teacher':'qa_student',value:spec.role==='teacher'?'north':'1',url:f.origin}]);
- let unblock,requestSeen=false,onceFailed=false,requestCount=0;
- const gate=new Promise(r=>unblock=r);if(!delay)unblock();
+ let unblock,markHeld,requestSeen=false,onceFailed=false,requestCount=0;
+ const gate=new Promise(r=>unblock=r),held=new Promise(r=>markHeld=r);if(!delay)unblock();
  await page.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!==f.origin)return r.abort();
-  if(r.request().method()==='GET'&&u.pathname.endsWith(spec.path)&&!u.searchParams.get('summary')){requestSeen=true;requestCount++;await gate;if(fail&&!onceFailed){onceFailed=true;return r.fulfill({status:503,json:{title:'Synthetic read error'}});}}
+  if(r.request().method()==='GET'&&u.pathname.endsWith(spec.path)&&!u.searchParams.get('summary')){requestSeen=true;requestCount++;markHeld();await gate;if(fail&&!onceFailed){onceFailed=true;return r.fulfill({status:503,json:{title:'Synthetic read error'}});}}
   if(u.pathname.endsWith('/practice/catalog'))return r.fulfill({json:catalog});
   if(u.pathname.includes('/practice/'))return r.fulfill({json:{items:[],total:0,offset:0,limit:20}});
   return r.continue();});
@@ -37,11 +37,18 @@ async function scenario(spec,width,delay,fail=false,reduce='no-preference'){
   if(spec.role==='teacher'){await Promise.race([shell.waitFor(),retry.first().waitFor().catch(()=>{})]);if(await retry.first().isVisible())await retry.first().click();}
   await shell.waitFor();await page.evaluate(()=>{window.readMain=document.querySelector('.tas-cab-main');window.readMenu=document.querySelector('.tas-cab-sidebar');});
   if(spec.route!==(spec.role==='teacher'?'home':'works')){
-   const nav=page.locator(`[data-cabinet-nav=${spec.route}]`);if(!await nav.isVisible())await page.getByRole('button',{name:'Открыть меню',exact:true}).click();await nav.click();
+   await clickCabinetNav(page,spec.route);
   }
   const target=page.locator(spec.target).first(),placeholder=target.locator(`.tas-read-placeholder[data-tas-read-variant=${spec.variant}]`).first(),ready=target.locator(spec.ready).first();
   if(delay){
-   await placeholder.waitFor();assert.ok(requestSeen,'placeholder precedes actual held request');
+   // React may paint its initial loading state before the test-process
+   // HTTP interceptor has observed the request. Require both while held.
+   await placeholder.waitFor();
+   let requestTimer;
+   try{await Promise.race([held,new Promise((_,reject)=>{requestTimer=setTimeout(()=>reject(new Error('Expected held GET was not intercepted: '+spec.path)),7500);})]);}
+   finally{clearTimeout(requestTimer);}
+   assert(requestSeen&&requestCount>0,'actual read is held');
+   assert(await placeholder.isVisible(),'placeholder remains visible during the actual held read');
    const geo=await placeholder.evaluate(el=>{const shape=el.querySelector('.tas-read-shape'),rect=el.getBoundingClientRect(),r=shape.getBoundingClientRect(),s=getComputedStyle(shape),layer=getComputedStyle(el.querySelector('.tas-read-shapes'));return {w:rect.width,h:rect.height,row:r.height,shapes:el.querySelectorAll('.tas-read-shape').length,fill:s.backgroundColor,animation:layer.animationName,delay:layer.animationDelay,overflow:document.documentElement.scrollWidth>innerWidth+1};});
    assert(geo.w>140&&geo.h>=70&&geo.row>24&&geo.shapes>=1);assert(!geo.overflow);assert.notEqual(geo.fill,'rgba(0, 0, 0, 0)');assert.equal(geo.animation,reduce==='reduce'?'none':'tas-read-pulse');
    if(out&&delay===1500)await page.screenshot({path:join(out,`${spec.role}-${spec.route}-${width}-loading.png`)});
@@ -55,6 +62,7 @@ async function scenario(spec,width,delay,fail=false,reduce='no-preference'){
    if(fail){const alert=target.getByRole('alert').first();await alert.waitFor();await page.waitForFunction(()=>window.readFrames.some(x=>x.error>0));await alert.getByRole('button',{name:'Повторить'}).click();}
   }
   await ready.waitFor();
+  if(fail)assert(requestCount>=2,'retry must issue another actual read');
   if(delay)await page.waitForFunction(()=>window.readFrames.filter(x=>x.pending===0&&x.done>0).length>=2);
   const result=await page.evaluate(()=>{window.readTracking=false;return {same:window.readMain===document.querySelector('.tas-cab-main')&&window.readMenu===document.querySelector('.tas-cab-sidebar'),frames:window.readFrames||[],overflow:document.documentElement.scrollWidth>innerWidth+1};});
   assert(result.same,'shell was remounted');assert(!result.overflow);assert.equal(await placeholder.count(),0,'stale loading indicator after ready');

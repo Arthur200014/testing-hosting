@@ -123,7 +123,7 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
  const templates=cap?[...cap.templates].sort((a,b)=>Number(b.id==='fact-matching')-Number(a.id==='fact-matching')):[];
  return <div data-tas-studio-generation style={{display:'grid',gap:16,minWidth:0}}>
   <p>Локальный конструктор, без внешнего ИИ. По строго заданным шаблонам создаёт редактируемый урок. Ничего не публикуется и не отправляется ученикам автоматически.</p>
-  {!cap&&!capError?<LoadingState>Загружаем доступные шаблоны…</LoadingState>:capError?<ErrorState>{capError} <Button onClick={()=>setCapLoad(n=>n+1)}>Повторить загрузку шаблонов</Button></ErrorState>:cap?.available?
+  {!cap&&!capError?<LoadingState variant="cards" rows={3}>Загружаем доступные шаблоны…</LoadingState>:capError?<ErrorState>{capError} <Button onClick={()=>setCapLoad(n=>n+1)}>Повторить загрузку шаблонов</Button></ErrorState>:cap?.available?
    <form onSubmit={event=>void enqueue(event)} aria-label="Параметры создания урока" noValidate>
     <fieldset disabled={!!busy||!!pending} style={{display:'grid',gap:12,minWidth:0}}>
      <label>Название урока<input required maxLength={140} value={title} onChange={e=>setTitle(e.target.value)}/></label>
@@ -152,7 +152,7 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
   </section>}
   <section data-tas-surface className="tas-studio-panel" aria-label="История создания уроков">
    <div className="tas-studio-actions"><h3>История запросов</h3><Button disabled={!!busy} onClick={()=>setListLoad(n=>n+1)}>Обновить историю</Button></div>
-   {listError?<ErrorState>{listError}</ErrorState>:!page?<LoadingState>Загружаем историю…</LoadingState>:page.items.length?<ul className="tas-studio-rows">{page.items.map(row=><li key={row.id} className="tas-studio-actions"><div><strong>{row.title}</strong><p>{labels[row.state]} · {format.format(new Date(row.createdAt))}</p></div><Button disabled={!!busy} aria-label={'Открыть запрос: '+row.title} onClick={()=>select(row.id)}>Открыть запрос</Button></li>)}</ul>:<p>Запросов создания пока нет.</p>}
+   {listError?<ErrorState>{listError}</ErrorState>:!page?<LoadingState variant="list" rows={3}>Загружаем историю…</LoadingState>:page.items.length?<ul className="tas-studio-rows">{page.items.map(row=><li key={row.id} className="tas-studio-actions"><div><strong>{row.title}</strong><p>{labels[row.state]} · {format.format(new Date(row.createdAt))}</p></div><Button disabled={!!busy} aria-label={'Открыть запрос: '+row.title} onClick={()=>select(row.id)}>Открыть запрос</Button></li>)}</ul>:<p>Запросов создания пока нет.</p>}
    <div className="tas-studio-actions">{offset>0&&<Button disabled={!!busy} onClick={()=>setOffset(n=>Math.max(0,n-20))}>Предыдущие запросы</Button>}{page?.nextOffset!=null&&<Button disabled={!!busy} onClick={()=>setOffset(page.nextOffset!)}>Следующие запросы</Button>}</div>
   </section>
  </div>;

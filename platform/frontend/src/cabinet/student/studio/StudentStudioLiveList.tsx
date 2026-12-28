@@ -33,7 +33,7 @@ export function StudentStudioLiveList({session,open}:{session:StudentSessionAdap
   <div className="tas-studio-actions"><h2>Совместные уроки</h2>
    {state.phase==='ready'&&<IconButton icon="refresh" label="Обновить список комнат" onClick={()=>setReload(n=>n+1)}/>}
   </div>
-  {state.phase==='loading'?<LoadingState>Загружаем совместные уроки…</LoadingState>:
+  {state.phase==='loading'?<LoadingState variant="cards" rows={3}>Загружаем совместные уроки…</LoadingState>:
    state.phase==='error'?<ErrorState>Не удалось загрузить совместные уроки. <Button onClick={()=>setReload(n=>n+1)}>Повторить</Button></ErrorState>:
     state.rooms.length===0?<p>Нет доступных совместных уроков.</p>:
      <ul className="tas-studio-rows">{state.rooms.map((room,index)=><li className="tas-studio-actions" key={room.id}>

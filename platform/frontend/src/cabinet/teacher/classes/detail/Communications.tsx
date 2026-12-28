@@ -17,7 +17,7 @@ export function Announcements({item,reads,transport,form,onClose}:{item:ClassCar
  const rows=new Map((remote.data??[]).map(row=>[row.id,row]));
  for(const [id,value] of changes){if(value)rows.set(id,value);else rows.delete(id);}
  return <Sheet title="Объявления класса" busy={write.busy} onClose={onClose}>
-  <LoadState {...remote}/>
+  <LoadState {...remote} variant="list" rows={3}/>
   {remote.data?<form className="tas-class-detail-form tcF" onChange={()=>form.dirty(true)} onSubmit={event=>{
    event.preventDefault();
    const element=event.currentTarget, values=new FormData(element), title=formValue(values,'title'),body=formValue(values,'body');
@@ -55,7 +55,7 @@ export function Representatives({item,transport,form,onClose}:{item:ClassCard;tr
  for(const [id,value] of changes)rows.set(id,value);
  return <Sheet title="Представители класса" busy={write.busy} onClose={onClose}>
   <p>Ссылка создаётся только для выбранного ученика. Платформа никому её не отправляет.</p>
-  <LoadState {...remote}/>
+  <LoadState {...remote} variant="list" rows={2}/>
   {remote.data&&pupils.length?<form className="tas-class-detail-form tcF" onChange={()=>form.dirty(true)} onSubmit={event=>{
    event.preventDefault();
    const element=event.currentTarget,d=new FormData(element),membershipId=formValue(d,'member'),name=formValue(d,'name');

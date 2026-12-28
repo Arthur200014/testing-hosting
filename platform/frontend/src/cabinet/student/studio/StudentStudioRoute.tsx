@@ -180,7 +180,7 @@ function OpenStudentStudio({api,id,back,registerExitGuard,renderLesson,expectedV
  if(state.phase==='ready')return <StudioAttemptEditor api={api} initial={state.value} back={back} registerExitGuard={registerExitGuard} renderLesson={renderLesson} drafts={drafts}/>;
  return <>
   <BackButton label="К списку уроков" onBack={back}/>
-  {state.phase==='loading'?<LoadingState>Открываем урок…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(n=>n+1)}>Повторить</Button></ErrorState>}
+  {state.phase==='loading'?<LoadingState variant="list" rows={3}>Открываем урок…</LoadingState>:<ErrorState>{state.message} <Button onClick={()=>setAttempt(n=>n+1)}>Повторить</Button></ErrorState>}
  </>;
 }
 export function StudentStudioAttemptRoute({session,assignmentId,back,registerExitGuard,renderLesson,expectedVersion}:{session:StudentSessionAdapter;assignmentId:string;back:()=>void;registerExitGuard:RegisterExitGuard;renderLesson?:RenderLesson;expectedVersion?:number}){

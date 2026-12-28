@@ -1,5 +1,6 @@
 import {useId,useLayoutEffect,useRef,useState} from 'react';
 import type {MouseEvent} from 'react';
+import {LoadingState} from '../../shared/ReadState';
 import {DataLine} from '../../shared/data-motion';
 import {ActionIcon} from '../../action-icon';
 import {formatResultDate,formatResultMonth,thisChartDay} from './model.js';
@@ -99,8 +100,8 @@ export function Chart({points,max,kind,busy=false,error=false,monthly=false,onSe
        style={{left:x(g.day)/width*100+'%',top:y(g.value)/h*100+'%'}} onClick={e=>choose(e,g)}>
        <span aria-hidden="true" data-grouped={g.points.length>1}>{g.points.length>1?g.points.length:null}</span>
      </button>;
-   })}</>:<div className="tr-plot-empty" role={busy?'status':error?'alert':undefined} data-chart-loading={busy||undefined}>
-     {busy?'Загружаем результаты…':error?'Данные этого графика недоступны.':'Нет оценённых работ за этот период.'}
+   })}</>:busy?<LoadingState variant="chart" className="tr-read-chart">Загружаем результаты…</LoadingState>:<div className="tr-plot-empty" role={error?'alert':undefined}>
+     {error?'Данные этого графика недоступны.':'Нет оценённых работ за этот период.'}
    </div>}
    </div>
    {active?<div ref={popover} className="tas-results-chart-choice" id={disclosureId} tabIndex={-1}
