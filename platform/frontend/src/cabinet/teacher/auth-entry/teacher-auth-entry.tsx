@@ -25,7 +25,7 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
   const current=useRef(host);current.current=host;
   const title=useId(),stateError=useRef<HTMLParagraphElement>(null),formRef=useRef<HTMLFormElement>(null);
   const workspaceSelect=useRef<HTMLSelectElement>(null);
-  const {headingRoot,...stepMotion}=useEntryMotion(host.phase==='sign-in'?mode:host.phase);
+  const {headingRoot,...stepMotion}=useEntryMotion(host.phase==='sign-in'?(choices.length?'choose-workspace':mode):host.phase,busy);
   useEffect(()=>{
     active.current=true;
     return ()=>{active.current=false;};

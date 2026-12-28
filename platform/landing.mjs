@@ -11,7 +11,7 @@ for (const button of lessonButtons) {
     }
     lessonDetail.querySelector('strong').textContent = button.dataset.title;
     lessonDetail.querySelector('span').textContent = button.dataset.meta;
-    motion.feedback(lessonDetail);
+    motion.section(lessonDetail,10);
   });
 }
 
@@ -43,7 +43,7 @@ if ('IntersectionObserver' in window && !motion.reduced) {
 for (const disclosure of document.querySelectorAll('.question-list details')) {
   const panel = disclosure.querySelector('p');
   disclosure.addEventListener('toggle', () => {
-    if (disclosure.open) motion.section(panel);
+    if (disclosure.open) motion.section(panel,10);
     else motion.cancel(panel);
   });
 }

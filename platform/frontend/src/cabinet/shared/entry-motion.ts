@@ -1,42 +1,64 @@
 import {useLayoutEffect,useRef,type KeyboardEvent,type MouseEvent,type PointerEvent} from 'react';
 
-/** Authentication entry only: animate a semantic step change caused by an
- * actual pointer click. The form remains mounted according to its original
- * lifecycle, input and focus are never delayed, keyboard/reduced motion snap. */
-export function useEntryMotion(stage:string){
- const headingRoot=useRef<HTMLElement|null>(null),previous=useRef(stage);
- const lastClick=useRef(-Infinity),running=useRef<Animation|null>(null);
- const stop=()=>{running.current?.cancel();running.current=null;};
- const onPointerDownCapture=(_event:PointerEvent<HTMLElement>)=>{stop();lastClick.current=-Infinity;};
- const onKeyDownCapture=(_event:KeyboardEvent<HTMLElement>)=>{stop();lastClick.current=-Infinity;};
+/** Authentication entry only: a semantic step change caused by an explicit
+ * pointer action. Requests can outlive a transition; preserve that intent only
+ * while its busy state is active. The real form is available immediately,
+ * input and focus are never delayed, keyboard/reduced motion snap. */
+export function useEntryMotion(stage:string,busy=false){
+ const headingRoot=useRef<HTMLElement|null>(null),previous=useRef({stage,busy});
+ const intent=useRef({at:-Infinity,request:false}),running=useRef<Animation[]>([]);
+ const markerOwner=useRef<HTMLElement|null>(null);
+ const stop=()=>{for(const animation of running.current)animation.cancel();running.current=[];};
+ const reset=()=>{stop();intent.current={at:-Infinity,request:false};};
+ const mark=(input:'pointer'|'keyboard')=>{
+  // The unbound appearance frame is also the select popup's portal. Never
+  // change its signed-in decoration/motion preference or claim the cabinet.
+  const owner=headingRoot.current?.closest<HTMLElement>('[data-appearance-bound=false]');
+  if(owner){markerOwner.current=owner;owner.dataset.tasEntryInput=input;}
+ };
+ const onPointerDownCapture=(_event:PointerEvent<HTMLElement>)=>{reset();mark('pointer');};
+ const onKeyDownCapture=(_event:KeyboardEvent<HTMLElement>)=>{reset();mark('keyboard');};
  const onClickCapture=(event:MouseEvent<HTMLElement>)=>{
-  stop();
-  lastClick.current=event.nativeEvent.isTrusted&&event.detail>0&&
-   event.target instanceof Element&&event.target.closest('button,a')!==null ? performance.now():-Infinity;
+  reset();
+  const pointer=event.nativeEvent.isTrusted&&event.detail>0&&event.target instanceof Element&&event.target.closest('button,a')!==null;
+  mark(pointer?'pointer':'keyboard');
+  if(pointer)intent.current.at=performance.now();
  };
  useLayoutEffect(()=>{
-  if(previous.current===stage)return;
-  previous.current=stage;stop();
+  const before=previous.current;
+  const elapsed=performance.now()-intent.current.at;
+  if(busy&&elapsed<=800)intent.current.request=true;
+  previous.current={stage,busy};
+  if(before.stage===stage){if(!busy&&before.busy)reset();return;}
+  stop();
+  // Loading is an intermediate request state, not a destination. Do not
+  // consume the action's intent before the actual response arrives.
+  if(stage==='loading'||stage==='restoring')return;
+  const permitted=elapsed<=800||intent.current.request;
+  intent.current={at:-Infinity,request:false};
   const root=headingRoot.current,view=root?.ownerDocument.defaultView;
-  if(!root||!view||view.matchMedia('(prefers-reduced-motion: reduce)').matches||root.ownerDocument.hidden||
-   performance.now()-lastClick.current>800)return;
-  lastClick.current=-Infinity;
-  // Only the heading marks entering a new screen; the editable fields are
-  // immediately interactive and never translated or animated during typing.
+  if(!root||!view||view.matchMedia('(prefers-reduced-motion: reduce)').matches||root.ownerDocument.hidden||!permitted)return;
+  // Animate only newly presented parts, not the card, navigation or page.
+  // The semantic controls have their final layout and focus now. Typing,
+  // pointer-down, closing, and route switches cancel the visual treatment.
   const heading=root.querySelector<HTMLElement>('h1');
-  if(!heading||typeof heading.animate!=='function')return;
-  const animation=heading.animate([{opacity:.55,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{
-   duration:160,easing:'cubic-bezier(.23,1,.32,1)'
-  });
-  running.current=animation;
-  animation.finished.then(()=>{if(running.current===animation)running.current=null;},()=>{if(running.current===animation)running.current=null;});
- },[stage]);
+  const content=root.querySelector<HTMLElement>('form,.tas-representative-info,[data-tas-read-state]');
+  for(const node of [heading,content]){
+   if(!node||typeof node.animate!=='function')continue;
+   const animation=node.animate([{opacity:.7,transform:'translateY(12px)'},{opacity:1,transform:'translateY(0)'}],{
+    duration:220,easing:'cubic-bezier(.23,1,.32,1)'
+   });
+   running.current.push(animation);
+   animation.finished.then(()=>{running.current=running.current.filter(a=>a!==animation);},()=>{running.current=running.current.filter(a=>a!==animation);});
+  }
+ },[stage,busy]);
  useLayoutEffect(()=>{
   const media=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const sync=()=>{if(media.matches)stop();};
-  const hide=()=>{if(document.hidden)stop();};
+  const sync=()=>{if(media.matches)reset();};
+  const hide=()=>{if(document.hidden)reset();};
   media.addEventListener('change',sync);document.addEventListener('visibilitychange',hide);
-  return()=>{media.removeEventListener('change',sync);document.removeEventListener('visibilitychange',hide);stop();};
+  return()=>{media.removeEventListener('change',sync);document.removeEventListener('visibilitychange',hide);
+   if(markerOwner.current)delete markerOwner.current.dataset.tasEntryInput;reset();};
  },[]);
  return {headingRoot,onClickCapture,onKeyDownCapture,onPointerDownCapture};
 }

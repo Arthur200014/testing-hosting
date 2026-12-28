@@ -3,7 +3,7 @@ import {lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {basename,dirname,join,relative,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'vite';
-import {minify} from '@swc/core';
+import {minify,parse} from '@swc/core';
 
 const self=fileURLToPath(import.meta.url), root=dirname(self), platform=resolve(root,'..');
 const output=join(root,'react-cabinets-dist');
@@ -52,6 +52,59 @@ const sorted=items=>[...items].sort();
 const exactly=(a,b)=>a.size===b.size&&[...a].every(x=>b.has(x));
 const row=(fileName,bytes)=>({fileName,bytes:bytes.length,sha256:sha256(bytes)});
 
+
+// Pool repeated, already-minified string *expressions* in a single ES module.
+// This is an optional size optimization, not property mangling. Only read-only
+// lexical constants are added. Byte spans preserve all import/export spelling,
+// object keys, directives, legal comments, and the original source everywhere
+// else. Never alter dynamic-import arguments, direct eval, or arbitrary syntax.
+export async function poolRepeatedLiterals(code){
+  const ast=await parse(code,{syntax:'ecmascript',target:'es2022'});
+  const bytes=Buffer.from(code);const groups=new Map(),identifiers=new Set();let directEval=false;
+  const add=node=>{
+    if(node?.type!=='StringLiteral')return;
+    const from=node.span.start-1,to=node.span.end-1;
+    const raw=bytes.subarray(from,to);
+    if(raw.length<20||raw[0]!==34&&raw[0]!==39||raw[0]!==raw.at(-1))return;
+    const list=groups.get(node.value)||[];list.push({from,to,raw});groups.set(node.value,list);
+  };
+  function visit(node){
+    if(!node||typeof node!=='object')return;
+    if(Array.isArray(node)){for(const child of node)visit(child);return;}
+    switch(node.type){
+      case 'Identifier':identifiers.add(node.value);if(node.value==='eval')directEval=true;break;
+      case 'CallExpression':
+        if(node.callee.type!=='Import'&&!(node.callee.type==='Identifier'&&['eval','require'].includes(node.callee.value)))for(const arg of node.arguments)add(arg.expression);
+        break;
+      case 'KeyValueProperty':add(node.value);break;
+      case 'ArrayExpression':for(const item of node.elements)add(item?.expression);break;
+    }
+    for(const child of Object.values(node))visit(child);
+  }
+  visit(ast);if(directEval)return code;
+  let first=0;while(ast.body[first]?.type==='ExpressionStatement'&&ast.body[first].expression.type==='StringLiteral')first++;
+  const insert=ast.body[first]?.span.start-1;if(!Number.isInteger(insert)||insert<0)return code;
+  let counter=0;const declaration=[],edits=[];
+  for(const list of groups.values()){
+    if(list.length<3)continue;
+    let alias;do{alias='$T'+(counter++).toString(36);}while(identifiers.has(alias)||code.includes(alias));
+    const raw=list.reduce((best,row)=>row.raw.length<best.length?row.raw:best,list[0].raw);
+    const entry=Buffer.concat([Buffer.from(alias+'='),raw]);
+    if(list.reduce((sum,row)=>sum+row.raw.length-alias.length-2,0)<=entry.length+1+8)continue;
+    declaration.push(entry.toString('utf8'));
+    for(const row of list)edits.push({...row,alias:' '+alias+' '});
+  }
+  if(!declaration.length)return code;
+  edits.push({from:insert,to:insert,alias:'const '+declaration.join(',')+';'});
+  edits.sort((a,b)=>a.from-b.from||a.to-b.to);
+  const parts=[];let cursor=0;
+  for(const {from,to,alias} of edits){if(from<cursor)throw new Error('Overlapping literal spans');parts.push(bytes.subarray(cursor,from),Buffer.from(alias));cursor=to;}
+  parts.push(bytes.subarray(cursor));const pooled=Buffer.concat(parts).toString('utf8');
+  // Fail closed on a malformed edit; any future AST change must not ship it.
+  await parse(pooled,{syntax:'ecmascript',target:'es2022'});
+  return Buffer.byteLength(pooled)<bytes.length?pooled:code;
+}
+
 async function buildRole(role,config,homeworkEnabled) {
   const sources=new Set();
   const externals=new Set();
@@ -69,11 +122,11 @@ async function buildRole(role,config,homeworkEnabled) {
             return config.stylesheet;
           }},
       }},
-    plugins:[{name:'tas-compress-js',enforce:'post',renderChunk:{order:'post',async handler(code){
+    plugins:[{name:'tas-compress-js',enforce:'post',renderChunk:{order:'post',async handler(code,chunk){
       // A pinned secondary minification pass keeps the existing asset admission
       // bounds intact; preserve module exports and required legal notices.
       const result=await minify(code,{module:true,ecma:2022,compress:{passes:3},mangle:true,format:{asciiOnly:false,comments:'some'}});
-      return {code:result.code,map:null};
+      return {code:chunk.isEntry?await poolRepeatedLiterals(result.code):result.code,map:null};
     }}},{name:'tas-cabinet-files',enforce:'pre',resolveId(specifier,importer){
       if(!importer||!specifier.startsWith('.'))return null;
       const name=relative(platform,resolve(dirname(importer.split('?')[0]),specifier));

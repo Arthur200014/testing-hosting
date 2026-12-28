@@ -45,7 +45,7 @@ try{
  assert.equal((await calls()).length,2);assert(await page.evaluate(()=>window.cancelled>=1),'rapid A-B-A failed to cancel previous animation');
  await page.getByRole('button',{name:'Second'}).press('Enter');await page.getByRole('heading',{name:'second'}).waitFor();
  assert.equal((await calls()).length,2,'keyboard navigation animated');
- await click('Two');assert.equal((await calls()).length,3);assert.equal((await calls())[2].id,'panel');assert.deepEqual((await calls())[2].frames,[{opacity:.42},{opacity:1}]);
+ await click('Two');assert.equal((await calls()).length,3);assert.equal((await calls())[2].id,'panel');assert.deepEqual((await calls())[2].frames,[{opacity:.42,transform:'translateY(12px)'},{opacity:1,transform:'none'}]);
  await click('Two');await click('Refresh');assert.equal((await calls()).length,3,'same selection or refresh replayed animation');
  await click('Pause');await click('One');assert.equal((await calls()).length,3,'paused UI animated');
  await click('Resume');await page.emulateMedia({reducedMotion:'reduce'});await click('Two');assert.equal((await calls()).length,3,'system reduced motion animated');

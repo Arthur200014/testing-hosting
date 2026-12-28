@@ -22,8 +22,8 @@ function useDataMotion<T extends Element>(key:string|undefined,revision:Revision
   if(!node||!root||!key)return;
   if(!enabled){admit(root,key,revision);return;}
   const win=node.ownerDocument.defaultView;if(!win)return;
-  const reduced=win.matchMedia('(prefers-reduced-motion: reduce)'),scope=root.getAttribute('data-tas-data-scope');
-  const allowed=()=>root.getAttribute('data-tas-data-scope')===scope&&(root.getAttribute('data-ui-motion-effective')??root.getAttribute('data-motion-effective'))==='on'&&!reduced.matches&&!node.ownerDocument.hidden;
+  const reduced=win.matchMedia('(prefers-reduced-motion: reduce)');let scope=root.getAttribute('data-tas-data-scope');
+  const allowed=()=>root.getAttribute('data-appearance-bound')!=='false'&&root.getAttribute('data-tas-data-scope')===scope&&(root.getAttribute('data-ui-motion-effective')??root.getAttribute('data-motion-effective'))==='on'&&!reduced.matches&&!node.ownerDocument.hidden;
   let observer:IntersectionObserver|undefined,mutation:MutationObserver|undefined,stop:Stop|undefined,finished=false,reason:EndReason='settled';
   function detach(){observer?.disconnect();mutation?.disconnect();reduced.removeEventListener('change',check);node!.ownerDocument.removeEventListener('visibilitychange',check);win!.removeEventListener('beforeprint',disable);}
   function finish(why:EndReason='settled'){if(finished)return;finished=true;reason=why;stop?.(why);detach();node!.removeAttribute('data-motion-running');}
@@ -34,14 +34,25 @@ function useDataMotion<T extends Element>(key:string|undefined,revision:Revision
    if(root!.getAttribute('data-tas-data-scope')!==scope){disable();return;}
    const {changed,previous}=admit(root!,key!,revision);
    if(!changed||!allowed()||(revision===0&&(previous===undefined||previous==='missing'))){disable();return;}
-   node!.setAttribute('data-motion-running','true');mutation=new MutationObserver(check);mutation.observe(root!,{attributes:true,attributeFilter:['data-motion-effective','data-ui-motion-effective','data-tas-data-scope']});reduced.addEventListener('change',check);node!.ownerDocument.addEventListener('visibilitychange',check);win!.addEventListener('beforeprint',disable);
+   node!.setAttribute('data-motion-running','true');mutation=new MutationObserver(check);mutation.observe(root!,{attributes:true,attributeFilter:['data-motion-effective','data-ui-motion-effective','data-tas-data-scope','data-appearance-bound']});reduced.addEventListener('change',check);node!.ownerDocument.addEventListener('visibilitychange',check);win!.addEventListener('beforeprint',disable);
    try{stop=latest.current(node!,()=>finish(),previous);if(finished)stop(reason);}catch{disable();}
   }
   // Closed/hidden panes never animate off-screen. A later view with unchanged
   // data does not replay; when disabled while visible, the final data is shown.
-  const anchor=node instanceof SVGElement?node.ownerSVGElement??node:node;
-  const rect=anchor.getBoundingClientRect();const visible=rect.width>0&&rect.height>0&&rect.bottom>0&&rect.right>0&&rect.top<win.innerHeight&&rect.left<win.innerWidth;
-  if(visible)begin();else if(typeof IntersectionObserver!=='undefined'){observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting&&e.intersectionRect.width>0&&e.intersectionRect.height>0))begin();});observer.observe(anchor);}else disable();
+  const anchor=node instanceof SVGElement?node.ownerSVGElement??node:node.getAttribute('data-tas-data-motion')==='fill'?node.parentElement??node:node;
+  function watch(){
+   // IntersectionObserver accounts for every internal scrolling/clipping
+   // ancestor, not just the viewport rectangle. Don't spend the first reveal
+   // on a bar hidden below a fixed panel or inside a closed drawer.
+   if(typeof IntersectionObserver!=='undefined'){observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting&&e.intersectionRatio>=.35))begin();},{threshold:[0,.35]});observer.observe(anchor);}
+   else{const rect=anchor.getBoundingClientRect();if(rect.width>0&&rect.height>0&&rect.bottom>0&&rect.right>0&&rect.top<win!.innerHeight&&rect.left<win!.innerWidth)begin();else disable();}
+  }
+  // Initial route data can arrive in the same commit as appearance binding.
+  // Don't consume its one admission while that transient owner is unbound.
+  if(root.getAttribute('data-appearance-bound')==='false'){
+   mutation=new MutationObserver(()=>{if(root.getAttribute('data-appearance-bound')!=='false'){mutation?.disconnect();scope=root.getAttribute('data-tas-data-scope');watch();}});
+   mutation.observe(root,{attributes:true,attributeFilter:['data-appearance-bound','data-tas-data-scope']});
+  }else watch();
   return ()=>finish('interrupted');
  },[key,revision,enabled]);
  return ref;
@@ -54,10 +65,10 @@ function animate(node:Element,frames:Keyframe[],duration:number,done:()=>void,on
 }
 export function DataLine({motionKey,dataRevision,...props}:SVGProps<SVGPolylineElement>&{motionKey?:string;dataRevision:string}){
  const ref=useDataMotion<SVGPolylineElement>(motionKey,dataRevision,true,(node,done,previous)=>previous===undefined
-  ?animate(node,[{strokeDasharray:'1 1',strokeDashoffset:1},{strokeDasharray:'1 1',strokeDashoffset:0}],320,done)
-  // On refresh, keep the exact new geometry visible: do not redraw a fictitious
-  // route between unrelated points or move the hit targets under the pointer.
-  :animate(node,[{opacity:.45},{opacity:1}],220,done));
+  ?animate(node,[{strokeDasharray:'1 1',strokeDashoffset:1},{strokeDasharray:'1 1',strokeDashoffset:0}],460,done)
+  // Draw the changed, exact geometry; never invent intermediate points or
+  // move hit targets under the pointer. Keep the start of the line visible.
+  :animate(node,[{strokeDasharray:'1 1',strokeDashoffset:.55,opacity:.8},{strokeDasharray:'1 1',strokeDashoffset:0,opacity:1}],360,done));
  return <polyline {...props} ref={ref} pathLength={1} data-tas-data-motion="line"/>;
 }
 export function DataFill({motionKey,amount,axis='x',className,style,fullTrack=false}:{motionKey?:string;amount:number;axis?:'x'|'y';className?:string;style?:CSSProperties;fullTrack?:boolean}){
@@ -101,7 +112,7 @@ function rollDigits(node:HTMLElement,from:string,to:string,up:boolean,done:()=>v
   reel.append(strip);node.append(reel);
   if(typeof strip.animate==='function'){
    const offset=`translateY(${-100*distance/(distance+1)}%)`,zero='translateY(0)';
-   reels.push({index,digits,up,animation:strip.animate([{transform:up?zero:offset},{transform:up?offset:zero}],{duration:320,easing,fill:'both'})});
+   reels.push({index,digits,up,animation:strip.animate([{transform:up?zero:offset},{transform:up?offset:zero}],{duration:chars.length>1?400:320,easing,fill:'both'})});
   }else{reel.textContent=c;}
  });
  if(!reels.length){done();return()=>{node.replaceChildren();};}

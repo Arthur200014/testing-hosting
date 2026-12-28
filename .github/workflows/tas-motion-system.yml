@@ -1,7 +1,7 @@
 name: TAS integrated design and motion
 on:
   push:
-    branches: ['tas/motion-system-20261228']
+    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,7 @@ jobs:
       - name: Type check and verify exact admitted assets
         run: |
           npm --prefix platform/frontend run typecheck
+          node --test platform/frontend/react-cabinets-literals.test.mjs
           mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/previous-cabinets"
           node platform/frontend/react-cabinets-build.mjs
           python3 - "$RUNNER_TEMP/previous-cabinets" platform/frontend/react-cabinets-dist <<'PY'
@@ -57,7 +58,13 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
-          node --test --test-concurrency=1 react-integration-browser.mjs form-drawer-browser.mjs overlay-motion-browser.mjs dialog-focus-browser.mjs tas-select-browser.mjs controls-theme-browser.mjs motion-routes-loading-browser.mjs perceptible-motion-browser.mjs icon-actions-browser.mjs
+          node --test --test-concurrency=1 react-integration-browser.mjs form-drawer-browser.mjs overlay-motion-browser.mjs dialog-focus-browser.mjs tas-select-browser.mjs controls-theme-browser.mjs motion-routes-loading-browser.mjs perceptible-motion-browser.mjs icon-actions-browser.mjs entry-motion-verified-browser.mjs appearance-drawer-interaction-browser.mjs controls-link-press-browser.mjs constructor-redesign-browser.mjs data-motion-real-browser.mjs
+      - name: Real topographic background, themes and appearance preferences
+        working-directory: platform/frontend
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          TAS_TEST_SYNTHETIC_GL: "1"
+        run: node appearance-browser.mjs
       - name: Existing learning and results workflows
         working-directory: platform/frontend
         env:

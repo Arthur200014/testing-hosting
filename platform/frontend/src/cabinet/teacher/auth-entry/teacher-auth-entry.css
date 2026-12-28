@@ -44,3 +44,13 @@
 .tae-panel .tae-nav button{min-width:0;font-size:.88rem;font-weight:600;line-height:1.35}
 .tae-panel .tae-nav button:last-child:nth-child(odd){grid-column:1/-1}
 @media(max-width:480px){.tae-panel .tae-nav{grid-template-columns:minmax(0,1fr)}}
+
+/* The anonymous entry intentionally has no active decorative canvas. Its
+   local, pointer-initiated select still opens as a themed popup rather than
+   jumping; native form ownership and fixed popup position are unchanged. */
+@media(prefers-reduced-motion:no-preference){
+ [data-appearance-bound=false][data-tas-entry-input=pointer] .tas-select-popup[data-visual-state=open]{animation:tas-entry-select-rise 200ms var(--tas-motion-ease,cubic-bezier(.23,1,.32,1)) both}
+ [data-appearance-bound=false][data-tas-entry-input=pointer] .tas-select-popup[data-side=above]{--tas-entry-select-offset:5px}
+ [data-appearance-bound=false][data-tas-entry-input=pointer] .tas-select-popup[data-side=below]{--tas-entry-select-offset:-5px}
+}
+@keyframes tas-entry-select-rise{from{opacity:.55;transform:translateY(var(--tas-entry-select-offset,5px))}to{opacity:1;transform:none}}

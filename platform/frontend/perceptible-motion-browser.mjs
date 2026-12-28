@@ -22,8 +22,9 @@ await p.addInitScript(()=>{
    // Probe the actual computed browser effect at two deterministic timeline
    // positions, then reset it to its original start and leave it playing.
    // Slow CI runners can miss the first display frame of a 240ms tween.
-   const read=t=>{animation.currentTime=t;return Number(getComputedStyle(el).opacity);};
-   record.points.push({t:0,opacity:read(0)},{t:duration*.35,opacity:read(duration*.35)});
+   const read=t=>{animation.currentTime=t;const css=getComputedStyle(el);return {t,opacity:Number(css.opacity),y:css.transform==='none'?0:new DOMMatrix(css.transform).m42};};
+   const delay=Number(animation.effect.getComputedTiming().delay);record.delay=delay;
+   record.points.push(read(0),read(delay+duration*.35));
    animation.currentTime=0;
    const sample=()=>{record.points.push({t:performance.now()-wallStart,opacity:Number(getComputedStyle(el).opacity)});if(performance.now()-wallStart<300&&el.isConnected&&animation.playState!=='idle')requestAnimationFrame(sample);};
    requestAnimationFrame(sample);
@@ -35,12 +36,12 @@ const nav=id=>p.locator('[data-cabinet-nav="'+id+'"]');
 const clear=()=>p.evaluate(()=>{window.samples=[]});
 async function samples(label){
  await p.waitForFunction(()=>window.samples.length>0&&window.samples.every(r=>r.done)&&window.samples.some(r=>r.element.isConnected)&&window.samples.filter(r=>r.element.isConnected).every(r=>Math.abs(Number(getComputedStyle(r.element).opacity)-1)<.01));
- const rows=await p.evaluate(()=>window.samples.map(r=>({...r,connected:r.element.isConnected,final:Number(getComputedStyle(r.element).opacity)})));
+ const rows=await p.evaluate(()=>window.samples.map(r=>({...r,connected:r.element.isConnected,final:Number(getComputedStyle(r.element).opacity),finalY:getComputedStyle(r.element).transform==='none'?0:new DOMMatrix(getComputedStyle(r.element).transform).m42})));
  assert(rows.length>=1,label+' actual animation missing');assert(rows.every(r=>!r.unsafe),'engine / main / modal animated');
- const live=rows.filter(r=>r.connected&&r.duration>=120&&r.duration<=300&&r.points.length>=2&&r.points[0].opacity<.6);
+ const live=rows.filter(r=>r.connected&&r.duration>=120&&r.duration<=300&&r.points.length>=2&&r.points[0].opacity<.6&&r.points[0].y>=10&&r.points[0].y<=14&&r.delay>=0&&r.delay<=48);
  assert(live.length>0,label+' no perceivable first-frame contrast delta');
- assert(live.some(r=>r.points.some(a=>a.t>30&&a.t<230&&a.opacity>.54&&a.opacity<.97)),label+' no interpolated mid-frame');
- assert(live.every(r=>Math.abs(r.final-1)<.01),label+' final opacity not 1');
+ assert(live.some(r=>r.points.some(a=>a.t>30&&a.t<230&&a.opacity>.54&&a.opacity<.97&&a.y>0&&a.y<12)),label+' no interpolated upward mid-frame');
+ assert(live.every(r=>Math.abs(r.final-1)<.01&&Math.abs(r.finalY)<.01),label+' final opacity not 1');
  console.log('PASS',label,live.map(r=>({class:r.class,start:Math.min(...r.points.map(a=>a.opacity)),mid:r.points.find(a=>a.t>=90&&a.t<=180),end:r.final})));
  return live;
 }
@@ -48,8 +49,8 @@ try{
  await p.goto(f.url+'teacher.html');const retry=p.getByText('Повторить',{exact:true});await retry.click();await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();
  await nav('overview').click();await p.getByRole('heading',{name:'Мои классы'}).waitFor();await p.waitForTimeout(300);
  await clear();await nav('home').click();await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();const home=await samples('home content');
- assert(home.some(x=>String(x.class).includes('tas-home-route')||String(x.class).includes('tas-home-agenda-grid')),'only heading animated');assert(home.length>=2,'not simultaneous content groups');
- assert(Math.max(...home.map(x=>x.start))-Math.min(...home.map(x=>x.start))<50,'groups staggered');
+ assert(home.some(x=>String(x.class).includes('tas-home-hero')||String(x.class).includes('tas-home-agenda-grid')||String(x.class).includes('th-panel')),'only heading animated');assert(home.length>=2,'not simultaneous content groups');
+ assert(Math.max(...home.map(x=>x.start))-Math.min(...home.map(x=>x.start))<50&&home.some(x=>x.delay>0),'bounded group stagger missing');
  await clear();await nav('overview').click();await p.getByRole('heading',{name:'Мои классы'}).waitFor();await samples('classes content');
  await clear();await nav('homework').click();await p.getByRole('tab',{name:'Назначено',exact:true}).click();await p.waitForTimeout(300);await clear();await p.getByRole('tab',{name:'Наборы',exact:true}).click();await samples('nested homework');
  await clear();await nav('home').press('Enter');await p.getByRole('heading',{name:/^(?:Доброе утро|Добрый день|Добрый вечер|Доброй ночи)/,level:1}).waitFor();await p.waitForTimeout(300);assert.equal((await p.evaluate(()=>window.samples)).length,0);
