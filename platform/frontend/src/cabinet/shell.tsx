@@ -47,6 +47,12 @@ function nameInitials(displayName:string){
 }
 
 const nestedPage='[data-tas-nested-page]';
+const editorRail='[data-tas-saved-set-workspace]';
+const railKey='tas.cabinet.rail';
+type RailPreference='expanded'|'collapsed'|null;
+function storedRail():RailPreference{
+  try{const value=localStorage.getItem(railKey);return value==='collapsed'||value==='expanded'?value:null;}catch{return null;}
+}
 function useCabinetScroll(route:string){
   const scroller=useRef<HTMLDivElement>(null),body=useRef<HTMLDivElement>(null);
   const positions=useRef(new Map<string,number>()),key=useRef(''),restore=useRef(0);
@@ -92,6 +98,9 @@ function useCabinetScroll(route:string){
 export function CabinetShell({role,displayName,roleLabel,currentRoute,title,items,navigate,signOut,appearance,children}:CabinetShellProps){
   const [expanded,setExpanded]=useState(false);
   const [compact,setCompact]=useState(()=>typeof window!=='undefined'&&window.matchMedia('(max-width:900px)').matches);
+  const [railPreference,setRailPreference]=useState<RailPreference>(storedRail);
+  const [editorCompact,setEditorCompact]=useState(false);
+  const railCollapsed=!compact&&(railPreference==='collapsed'||(railPreference===null&&editorCompact));
   const modalMenu=compact&&expanded;
   const sidebar=useRef<HTMLElement>(null),sidebarBody=useRef<HTMLDivElement>(null),skipLink=useRef<HTMLAnchorElement>(null);
   useEffect(()=>{
@@ -107,6 +116,25 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
   },[modalMenu,compact,expanded]);
   const menuToggle=useRef<HTMLButtonElement>(null),content=useRef<HTMLElement>(null),previousRoute=useRef(currentRoute),focusAfterRoute=useRef(false),id=useId();
   const work=useCabinetScroll(currentRoute);
+  // The homework workspace starts with the existing focus-friendly icon rail,
+  // unless the person has explicitly chosen a desktop rail size. Nested editor
+  // changes do not replace the cabinet shell or its remembered preference.
+  useLayoutEffect(()=>{
+    const source=work.body.current;
+    if(role!=='teacher'||currentRoute!=='homework'||railPreference!==null||!source){setEditorCompact(false);return;}
+    const sync=()=>setEditorCompact(!!source.querySelector(editorRail));
+    sync();
+    const marked=(node:Node)=>node instanceof Element&&(node.matches(editorRail)||!!node.querySelector(editorRail));
+    const observer=new MutationObserver(records=>{if(records.some(r=>[...r.addedNodes,...r.removedNodes].some(marked)))sync();});
+    observer.observe(source,{subtree:true,childList:true});
+    return()=>observer.disconnect();
+  },[role,currentRoute,railPreference,work.body]);
+  const toggleRail=()=>{
+    const next=railCollapsed?'expanded':'collapsed';
+    setRailPreference(next);
+    try{localStorage.setItem(railKey,next);}catch{/* Private storage can be unavailable; in-session preference still works. */}
+  };
+  const railLabel=railCollapsed?'Развернуть боковую панель':'Свернуть боковую панель';
   const navId=id+'-nav',mainId=id+'-main';
   const brandName=role==='teacher'?'Рабочий стол учителя':role==='representative'?'Кабинет родителя':'Кабинет ученика';
   useEffect(()=>{
@@ -128,12 +156,13 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
   };
   const navItem=(item:CabinetNavItem)=>{
     const href=nearbyHref(item.href),current=item.id===currentRoute?'page':undefined;
+    const hint=item.disabled?item.unavailable:railCollapsed?item.label:undefined;
     const label=<><CabinetIcon name={item.icon}/><span>{item.label}</span>{Number.isInteger(item.badge)&&item.badge!>0&&<small>{item.badge}</small>}</>;
     return !item.disabled&&href?
-      <a key={item.id} href={href} data-cabinet-nav={item.id} aria-current={current} onClick={e=>reactNavigation(e,()=>choose(item.id,e.detail===0))}>{label}</a>:
-      <button key={item.id} type="button" data-cabinet-nav={item.id} disabled={item.disabled} title={item.disabled?item.unavailable:undefined} aria-current={current} onClick={e=>choose(item.id,e.detail===0)}>{label}</button>;
+      <a key={item.id} href={href} data-cabinet-nav={item.id} title={hint} aria-current={current} onClick={e=>reactNavigation(e,()=>choose(item.id,e.detail===0))}>{label}</a>:
+      <button key={item.id} type="button" data-cabinet-nav={item.id} disabled={item.disabled} title={hint} aria-current={current} onClick={e=>choose(item.id,e.detail===0)}>{label}</button>;
   };
-  return <div className="tas-cab-frame" data-tas-react-shell data-cabinet-role={role} data-cabinet-route={currentRoute} data-menu-open={modalMenu}
+  return <div className="tas-cab-frame" data-tas-react-shell data-cabinet-role={role} data-cabinet-route={currentRoute} data-menu-open={modalMenu} data-rail-collapsed={railCollapsed}
     onKeyDown={e=>{
       if(!modalMenu||e.defaultPrevented||(e.target as HTMLElement).closest?.('dialog[open]'))return;
       if(e.key==='Escape'){e.preventDefault();closeMenu();return;}
@@ -150,6 +179,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
     <aside ref={sidebar} className="tas-cab-sidebar" data-tas-structural="rail" data-expanded={modalMenu} role={modalMenu?'dialog':undefined} aria-modal={modalMenu||undefined} aria-label={modalMenu?'Основное меню':undefined}>
       <div className="tas-cab-brand-row">
         {items.some(i=>i.id==='home'&&!i.disabled)?<button type="button" className="tas-cab-brand" aria-label="TAS — главная" onClick={e=>choose('home',e.detail===0)}><span className="tas-cab-mark"><CabinetIcon name="learningPath"/></span><span><b>TAS</b><small>{brandName}</small></span></button>:<span className="tas-cab-brand"><span className="tas-cab-mark"><CabinetIcon name="learningPath"/></span><span><b>TAS</b><small>{brandName}</small></span></span>}
+        <button type="button" className="tas-cab-icon-button tas-cab-rail-toggle" data-tas-rail-toggle aria-label={railLabel} title={railLabel} aria-controls={navId} aria-expanded={!railCollapsed} onClick={toggleRail}><Icon name={railCollapsed?'right':'left'} kind="nav"/></button>
         <button type="button" ref={menuToggle} className="tas-cab-menu" aria-label={modalMenu?'Свернуть меню':'Открыть меню'} aria-controls={navId} aria-expanded={modalMenu} onClick={()=>modalMenu?closeMenu():setExpanded(true)}><CabinetIcon name={modalMenu?'close':'menu'}/></button>
       </div>
       <div ref={sidebarBody} id={navId} className="tas-cab-sidebar-body" aria-hidden={compact&&!expanded||undefined}>

@@ -10,8 +10,8 @@
       ],
       "studio": "teacher-studio-CAttXudC.mjs",
       "practice": "teacher-practice-C0w6bTA-.mjs",
-      "homework": "teacher-homework-nzwr-GGX.mjs",
-      "homeworkStylesheet": "teacher-homework-Ra7f398f.css"
+      "homework": "teacher-homework-AhbcbaXZ.mjs",
+      "homeworkStylesheet": "teacher-homework-C-SuJS93.css"
     },
     "student": {
       "script": "student-react.mjs",
@@ -161,14 +161,14 @@
     },
     {
       "fileName": "student-react.css",
-      "bytes": 84560,
-      "sha256": "2cfa67039817dcd66cccb45d2055c6623cfa6090aba4894fea33cc4e2a30ae77",
+      "bytes": 86406,
+      "sha256": "53d7b7f0591b5f9eb90ecc7aa165672797213855571d116af1181a1d05413861",
       "kind": "css"
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 412273,
-      "sha256": "ee4b894709abcef9f42236a7bed684bcd52e022fd7dd4f992bc598df219a0c4b",
+      "bytes": 413603,
+      "sha256": "57a8bbaab4a43ecff021a5cd99971cd29878e7ea3ed1b552aa907963dda906ac",
       "kind": "script"
     },
     {
@@ -178,16 +178,16 @@
       "kind": "studio-script"
     },
     {
-      "fileName": "teacher-homework-Ra7f398f.css",
-      "bytes": 70288,
-      "sha256": "8423026eb9d84f6614f89835fe59ded61507a2da8a98cfdc92956b561ea603da",
-      "kind": "homework-css"
-    },
-    {
-      "fileName": "teacher-homework-nzwr-GGX.mjs",
+      "fileName": "teacher-homework-AhbcbaXZ.mjs",
       "bytes": 134003,
       "sha256": "9831e4fd8733e4b92d60375612e1c237c28474c5f8719cbc625d40f2018704d9",
       "kind": "homework-script"
+    },
+    {
+      "fileName": "teacher-homework-C-SuJS93.css",
+      "bytes": 69495,
+      "sha256": "ce66061cbcdfce0798d2db9a3a64fa414f2d38e50d48db12830af7ef31e2a290",
+      "kind": "homework-css"
     },
     {
       "fileName": "teacher-practice-C0w6bTA-.mjs",
@@ -197,14 +197,14 @@
     },
     {
       "fileName": "teacher-react.css",
-      "bytes": 177874,
-      "sha256": "91e9d71391f65a5a901c77d2daa4e815faeab4b1655883f391710e7834e5ef7d",
+      "bytes": 179700,
+      "sha256": "2c2ab31df54958289b05648054e549a6a0e96256674a23fdad7995d8bdb90f1c",
       "kind": "css"
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 992546,
-      "sha256": "140fabea33a002771dc46d0522997e5f6b9c8dcd955a12c5c4c2d1ada394cc4a",
+      "bytes": 993883,
+      "sha256": "5f001d07febf4984960095dac20ecd45c0598161f6a3e40a46fc892b46c67e07",
       "kind": "script"
     },
     {

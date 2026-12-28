@@ -11,7 +11,7 @@
 .tas-student-pager{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--tas-muted,#a9b8cb);font-size:.9rem;margin:16px 0}.tas-student-pager>div{display:flex;align-items:center;gap:8px}.tas-student-pager button{padding:6px;min-width:44px}.tas-student-history{min-width:0}.tas-student-history>summary{cursor:pointer;min-height:44px;padding-block:12px;font-weight:700;font-size:1.1rem}.tas-student-view :is(button,a,textarea,summary,article):focus-visible{outline:2px solid var(--tas-focus,#aed9ff);outline-offset:3px}.tas-student-notice{padding:10px 14px;border:1px solid var(--tas-line,#415262);border-radius:12px}
 @media(max-width:540px){.tas-student-view{gap:16px}.tas-student-panel{padding:16px;border-radius:20px}.tas-student-metrics{grid-template-columns:repeat(3,minmax(0,auto));gap:9px}.tas-student-metrics dt{font-size:.82rem}.tas-student-metrics dd{font-size:1.5rem}.tas-student-actions>*{flex:1 1 100%}.tas-student-status{align-self:flex-start}.tas-student-priority{padding:12px!important}.tas-student-priority>span:last-child{flex:none;font-size:.81rem}.tas-student-pager{flex-wrap:wrap}}
 
-.tas-cab-frame[data-cabinet-role=student][data-cabinet-route=works] .tas-cab-main{width:min(100%,800px)}
+.tas-cab-frame[data-cabinet-role=student][data-cabinet-route=works] .tas-cab-main{width:min(100%,800px);justify-self:center}
 .tas-student-today .tas-student-copy{max-width:68ch}
 @media(min-width:901px){.tas-student-today .tas-student-trend svg{max-height:215px}}
 

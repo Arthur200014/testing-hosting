@@ -5,8 +5,8 @@ import {visualMotionAllowed} from './shared/visual-motion';
 // native title for keyboard and mouse, never overlays the touch workflow.
 export function installActionTooltips(doc:Document) {
  const win=doc.defaultView!;
- const selector='button.tas-action-icon[title],button.tas-cab-icon-button[aria-label],button[data-call-control][title],button.tas-react-lesson-collapse[title]';
- let target:HTMLButtonElement|null=null, timer=0, hideTimer=0, tip:HTMLDivElement|null=null;
+ const selector='button.tas-action-icon[title],button.tas-cab-icon-button[aria-label],button[data-call-control][title],button.tas-react-lesson-collapse[title], [data-rail-collapsed=true] :is([data-cabinet-nav][title],.tas-appearance-control[title])';
+ let target:HTMLElement|null=null, timer=0, hideTimer=0, tip:HTMLDivElement|null=null;
  let fading:HTMLDivElement|null=null,exitTimer=0,exitObserver:MutationObserver|null=null;
  const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
  const cancel=()=>{win.clearTimeout(timer);win.clearTimeout(hideTimer);};
@@ -24,7 +24,7 @@ export function installActionTooltips(doc:Document) {
   const scope=previous.closest('[data-tas-appearance]');
   if(scope){exitObserver=new MutationObserver(checkFade);exitObserver.observe(scope,{attributes:true,attributeFilter:['data-ui-motion-effective','data-motion-effective']});}
  };
- const pick=(event:Event)=>(event.target instanceof Element?event.target.closest<HTMLButtonElement>(selector):null);
+ const pick=(event:Event)=>(event.target instanceof Element?event.target.closest<HTMLElement>(selector):null);
  const position=()=>{
   if(!target||!tip||!target.isConnected||!target.getClientRects().length){hide(true);return;}
   const r=target.getBoundingClientRect(),t=tip.getBoundingClientRect(),pad=8;
@@ -33,8 +33,8 @@ export function installActionTooltips(doc:Document) {
   const below=r.bottom+6, y=below+t.height<=win.innerHeight-pad?below:Math.max(pad,r.top-t.height-6);
   tip.style.left=x+'px';tip.style.top=y+'px';
  };
- const show=(node:HTMLButtonElement, delay=0)=>{
-  if(node.disabled||node===target&&tip)return;
+ const show=(node:HTMLElement, delay=0)=>{
+  if(node.matches(':disabled')||node===target&&tip)return;
   hide(true);target=node;
   timer=win.setTimeout(()=>{
    if(target!==node||!node.isConnected)return;
