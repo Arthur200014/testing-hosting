@@ -260,6 +260,26 @@ try{
  await compose.getByLabel('Название задания',{exact:true}).fill('QA native bank homework');
  const builder=compose.locator('[data-tas-native-bank-builder]');
  await builder.waitFor();
+ if(audits){
+  // Short-screen quick stress: the entire queue may need inner scrolling, but
+  // the generation control and wizard navigation must remain available together.
+  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+  await t.page.setViewportSize({width:320,height:640});
+  for(const n of [1,6,7,8,9]){
+   await chooseSelect(builder.getByLabel('Номер',{exact:true}),String(n));
+   await builder.getByRole('button',{name:'Добавить номер в подбор',exact:true}).click();
+  }
+  assert.equal(await builder.locator('.tdz-native-quick-list span').count(),9);
+  const generate=builder.locator('.tdz-native-generate'),footer=compose.locator('.tdz-wizard-actions');
+  const g=await generate.boundingBox(),f=await footer.boundingBox();
+  assert.ok(g&&f&&g.y+g.height<=f.y+1&&f.y+f.height<=640,'quick generation and navigation stay inside 320×640');
+  assert.ok(await generate.evaluate(el=>{const b=el.getBoundingClientRect();const hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return hit===el||el.contains(hit);}), 'generation control physically reachable');
+  assert.equal(await builder.locator('.tdz-native-bank-controls').evaluate(el=>getComputedStyle(el).overflowY),'auto');
+  await t.page.screenshot({path:output+'/teacher-builder-quick-stress-320.png',animations:'disabled'});
+  await builder.getByRole('button',{name:'Очистить подбор',exact:true}).click();
+  await t.page.setViewportSize({width:1440,height:900});
+  await chooseSelect(builder.getByLabel('Номер',{exact:true}),'0');
+ }
  await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
  await assertSelectionSurface(t.page);
  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');

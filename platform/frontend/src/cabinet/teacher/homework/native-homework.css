@@ -55,7 +55,14 @@ dialog.tas-dz-drawer.tas-dz-compose-dialog:has(.tdz-compose-bank[data-dz-step="2
 .tdz-native-results-count{color:var(--tas-muted);font-size:.875rem;white-space:nowrap}
 .tdz-native-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,30%);gap:16px;align-items:stretch;min-height:0;flex:1 1 auto}
 .tdz-native-bank{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
-.tdz-native-builder[data-mode="fast"] .tdz-native-bank{overflow:auto;overscroll-behavior:contain}.tdz-native-builder[data-mode="fast"] .tdz-native-bank>*{flex:none}
+.tdz-native-bank-controls{display:contents}
+/* Intrinsic quick dialog has an explicit max viewport budget. Its settings
+   may scroll, but the generation action is never part of that scrollport. */
+.tdz-native-builder[data-mode="fast"] .tdz-native-grid{max-block-size:min(440px,max(180px,calc(100dvh - 310px)));grid-template-rows:minmax(0,1fr)}
+.tdz-native-builder[data-mode="fast"] .tdz-native-bank{overflow:hidden}
+.tdz-native-builder[data-mode="fast"] .tdz-native-bank-controls{display:flex;flex-direction:column;gap:8px;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:2px}
+.tdz-native-builder[data-mode="fast"] .tdz-native-bank-controls>*{flex:none}
+.tdz-native-builder[data-mode="fast"] .tdz-native-generate{flex:none;margin-inline:2px}
 .tdz-native-filters{display:grid;grid-template-columns:minmax(140px,1fr) minmax(86px,.55fr) minmax(115px,1.1fr) minmax(112px,.65fr);align-items:end;gap:8px;flex:none}
 .tdz-native-filters[data-mode="fast"]{grid-template-columns:minmax(140px,1.35fr) minmax(86px,.7fr) minmax(82px,.6fr) minmax(112px,.7fr)}
 .tdz-native-filters[data-mode="fast"]:not(:has(.tdz-native-count)){grid-template-columns:minmax(0,1.5fr) minmax(86px,.7fr) minmax(112px,.8fr)}
@@ -139,6 +146,7 @@ dialog.tas-dz-drawer.tas-dz-compose-dialog:has(.tdz-compose-bank[data-dz-step="2
    in one tap regardless of bank length. The desktop basket remains alongside. */
 @media(max-width:850px){
  .tdz-native-grid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);gap:0}
+ .tdz-native-builder[data-mode="fast"] .tdz-native-grid{max-block-size:max(180px,calc(100dvh - 350px))}
  dialog.tas-dz-compose-dialog .tdz-native-builder[data-mobile-pane="selection"] .tdz-native-bank,dialog.tas-dz-compose-dialog .tdz-native-builder[data-mobile-pane="bank"] .tdz-native-selection,dialog.tas-dz-compose-dialog .tdz-native-builder[data-mobile-pane="selection"] .tdz-native-top{display:none}
  .tdz-compose-count-desktop{display:none}.tdz-compose-count-mobile{display:inline}
 }
@@ -163,7 +171,8 @@ dialog.tas-dz-drawer.tas-dz-compose-dialog:has(.tdz-compose-bank[data-dz-step="2
  .tas-dz-compose-dialog .tdz-compose-footer-count{flex:0 0 auto;padding-inline:4px;font-size:.875rem}
 }
 @media(max-width:360px){
- .tas-dz-compose-dialog .tdz-compose .tdz-compose-content-head label>span:first-child:not(.tas-select),.tas-dz-compose-dialog .tdz-native-filters label>span:first-child:not(.tas-select){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .tdz-native-builder[data-mode="fast"] .tdz-native-grid{max-block-size:max(180px,calc(100dvh - 320px))}
+  .tas-dz-compose-dialog .tdz-compose .tdz-compose-content-head label>span:first-child:not(.tas-select),.tas-dz-compose-dialog .tdz-native-filters label>span:first-child:not(.tas-select){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
  .tas-dz-compose-dialog .tdz-steps{font-size:.82rem;gap:6px}.tas-dz-compose-dialog .tdz-steps li{white-space:nowrap;padding-inline:0}
  .tdz-native-task-summary header>strong{order:1;flex:1 1 100%}
  .tdz-native-top{gap:3px}.tdz-native-modes{gap:4px}
