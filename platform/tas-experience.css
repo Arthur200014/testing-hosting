@@ -867,3 +867,14 @@ html[data-tas-react-role="student"] .tas-entry-loading-screen{max-width:none;mar
 /* Class and student cards carry a name and a button, not a media preview. */
 :is(.tas-classes,.tas-stu-route) [data-tas-read-variant=cards] .tas-read-shape::before{inset:23px auto auto 18px;inline-size:48%;block-size:16px}
 :is(.tas-classes,.tas-stu-route) [data-tas-read-variant=cards] .tas-read-shape::after{inset-inline-start:18px;inset-block-end:19px;inline-size:42%;block-size:32px}
+
+/* Back functional glyphs exposed to the contour map with the palette canvas,
+   not a panel or global scrim. Solid surfaces and selected states stay intact. */
+@media screen and (forced-colors:none){
+[data-tas-appearance][data-background=topography][data-background-active=true] .tas-cab-main :where(.tas-cab-crumb,.tas-chapter-label,.th-kicker,.tas-home-hero h1,.tcl-status,.tcl-head h2,.tas-stu-route>h2,.tcd-title>div>:is(h1,p),.tdz-tabs [role=tab]:not(:hover)>span,.tse-catalog-note,.tse-catalog-history>summary,.tlib-catalog-head>span,.tlib-storage>span,.tr-hint,.tf-placeholder>:is(h2,p),.tap-heading>p,.practice-header>h1,.tas-student-heading .tas-student-muted,.tas-student-view>.tas-student-muted):not([data-tas-surface] *){
+  paint-order:stroke fill;-webkit-text-stroke:3px var(--tas-canvas);text-shadow:0 0 5px var(--tas-canvas)
+}
+[data-tas-appearance][data-background=topography][data-background-active=true] .tas-cab-main :where(.tlib-folder-actions .tas-action-icon,.practice-filter-toggle):not(:hover,[aria-expanded=true],[aria-pressed=true]){
+  background-color:var(--tas-field)
+}
+}

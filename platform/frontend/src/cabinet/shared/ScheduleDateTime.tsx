@@ -6,33 +6,35 @@ import {finishFormDrawerEntrance} from './visual-motion';
 import './tas-select.css';
 import './schedule-date-time.css';
 
-type FieldProps={label:string;value:string;onChange:(value:string)=>void;min?:string;max?:string;required?:boolean;disabled?:boolean};
+type FieldProps={label:string;value:string;onChange:(value:string)=>void;min?:string;max?:string;required?:boolean;disabled?:boolean;monthOnly?:boolean};
 const iso=(date:Date)=>date.toISOString().slice(0,10);
 const date=(day:string)=>new Date(day+'T12:00:00Z');
 const valid=(day:string)=>/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(+date(day))&&iso(date(day))===day;
 const shift=(day:string,delta:number)=>{const d=date(day);d.setUTCDate(d.getUTCDate()+delta);return iso(d);};
 const monthShift=(day:string,delta:number)=>{const d=date(day.slice(0,7)+'-01');d.setUTCMonth(d.getUTCMonth()+delta);return iso(d);};
 const monthFormat=new Intl.DateTimeFormat('ru-RU',{month:'long',year:'numeric',timeZone:'UTC'});
+const monthShort=new Intl.DateTimeFormat('ru-RU',{month:'short',timeZone:'UTC'});
 const displayFormat=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
 const dateFormat=new Intl.DateTimeFormat('ru-RU',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
 const weekday=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
 
-export function ScheduleDateField({label,value,onChange,min,max,required,disabled}:FieldProps){
+export function ScheduleDateField({label,value:raw,onChange,min,max,required,disabled,monthOnly=false}:FieldProps){
+ const value=monthOnly&&raw?raw+"-01":raw;
  const trigger=useRef<HTMLButtonElement>(null),popup=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[active,setActive]=useState(''),[month,setMonth]=useState(''),[portal,setPortal]=useState<HTMLElement|null>(null),[placement,setPlacement]=useState<CSSProperties>({});
  const id=useId(),today=localDay(Date.now());
  const available=(day:string)=>valid(day)&&(!min||day>=min)&&(!max||day<=max);
  const clamp=(day:string)=>min&&day<min?min:max&&day>max?max:day;
- const choose=(day:string)=>{if(!available(day)||trigger.current?.matches(':disabled'))return;onChange(day);close(true);};
+ const choose=(day:string)=>{if(!available(day)||trigger.current?.matches(':disabled'))return;onChange(monthOnly?day.slice(0,7):day);close(true);};
  function close(focus=false){setOpen(false);if(focus)trigger.current?.focus({preventScroll:true});}
  function show(){
   if(disabled||trigger.current?.matches(':disabled'))return;
-  const day=clamp(valid(value)?value:today),node=trigger.current;if(!node)return;finishFormDrawerEntrance(node);node.scrollIntoView({block:'nearest',inline:'nearest'});
+  const day=clamp(valid(value)?value:monthOnly?today.slice(0,7)+'-01':today),node=trigger.current;if(!node)return;finishFormDrawerEntrance(node);node.scrollIntoView({block:'nearest',inline:'nearest'});
   setPortal(node.closest<HTMLElement>('dialog[open]')??node.closest<HTMLElement>('[data-tas-appearance]')??node.ownerDocument.body);
   setActive(day);setMonth(day.slice(0,7)+'-01');setPlacement({visibility:'hidden'});setOpen(true);
  }
  const changeMonth=(delta:number)=>{
-  const target=monthShift(month,delta),day=clamp(target);
+  const target=monthShift(month,delta*(monthOnly?12:1)),day=clamp(target);
   if(day.slice(0,7)!==target.slice(0,7))return;
   setMonth(target);setActive(day);
  };
@@ -54,19 +56,20 @@ export function ScheduleDateField({label,value,onChange,min,max,required,disable
  useLayoutEffect(()=>{if(disabled&&open)close();},[disabled,open]);
  const onKey=(e:KeyboardEvent<HTMLElement>)=>{
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);return;}
-  if(e.key==='Tab'){close(true);return;}
+  if(e.key==='Tab'){if(!monthOnly)close(true);return;}
+  if(monthOnly&&(e.key==='Delete'||e.key==='Backspace')){e.preventDefault();if(!trigger.current?.matches(':disabled')){onChange('');close(true)}return;}
   const offsets:Record<string,number>={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7};
-  if(e.key in offsets){e.preventDefault();move(shift(active,offsets[e.key]));}
-  else if(e.key==='Home'||e.key==='End'){e.preventDefault();const n=(date(active).getUTCDay()+6)%7;move(shift(active,e.key==='Home'?-n:6-n));}
+  if(e.key in offsets){e.preventDefault();move(monthOnly?monthShift(active,Math.abs(offsets[e.key])===7?Math.sign(offsets[e.key])*3:offsets[e.key]):shift(active,offsets[e.key]));}
+  else if(e.key==='Home'||e.key==='End'){e.preventDefault();const n=(date(active).getUTCDay()+6)%7;move(monthOnly?active.slice(0,4)+(e.key==='Home'?'-01-01':'-12-01'):shift(active,e.key==='Home'?-n:6-n));}
   else if(e.key==='PageUp'||e.key==='PageDown'){e.preventDefault();changeMonth((e.key==='PageUp'?-1:1)*(e.shiftKey?12:1));}
  };
- const first=month&&shift(month,-((date(month).getUTCDay()+6)%7));
+ const first=month&&(monthOnly?month.slice(0,4)+'-01-01':shift(month,-((date(month).getUTCDay()+6)%7)));
  const nextMonth=month&&monthShift(month,1);
- return <div className="tsdf tas-select" data-schedule-date-field data-date-value={value}><span className="tsdl">{label}</span>
-  <button type="button" ref={trigger} className="tsdv tas-select-trigger" aria-label={label} aria-describedby={id+"-value"} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?id:undefined} aria-invalid={required&&!available(value)||undefined} disabled={disabled} onClick={()=>open?close(true):show()}><span id={id+"-value"}>{valid(value)?displayFormat.format(date(value)):'Выберите дату'}</span><ActionIcon name="calendar"/></button>
-  {open&&portal&&first&&createPortal(<div ref={popup} id={id} role="dialog" aria-label={label+': выбрать дату'} className="tsdp tas-select-popup" style={placement} onKeyDown={onKey}>
-   <div className="tsdh"><button type="button" aria-label="Предыдущий месяц" disabled={!!min&&month<=min.slice(0,7)+'-01'} onClick={()=>changeMonth(-1)}>‹</button><strong aria-live="polite">{monthFormat.format(date(month))}</strong><button type="button" aria-label="Следующий месяц" disabled={!!max&&nextMonth>max.slice(0,7)+'-01'} onClick={()=>changeMonth(1)}>›</button></div>
-   <div className="tsdg" role="group" aria-label="Дни месяца">{weekday.map(d=><span className="tsdw" key={d}>{d}</span>)}{Array.from({length:42},(_,i)=>{const day=shift(first,i);return <button key={day} type="button" data-schedule-day={day} data-other={day.slice(0,7)!==month.slice(0,7)} aria-label={day} title={dateFormat.format(date(day))} aria-pressed={day===value} aria-current={day===today?'date':undefined} tabIndex={active===day?0:-1} disabled={!available(day)} onFocus={()=>setActive(day)} onClick={()=>choose(day)}>{Number(day.slice(8))}</button>;})}</div>
+ return <div className="tsdf tas-select" data-schedule-date-field data-date-value={raw}><span className="tsdl">{label}</span>
+  <button type="button" ref={trigger} className="tsdv tas-select-trigger" aria-label={label} aria-describedby={id+"-value"} aria-haspopup="dialog" aria-expanded={open} aria-controls={open?id:undefined} aria-invalid={required&&!available(value)||undefined} disabled={disabled} onClick={()=>open?close(true):show()}><span id={id+"-value"}>{valid(value)?(monthOnly?monthFormat:displayFormat).format(date(value)):monthOnly?'Все месяцы':'Выберите дату'}</span><ActionIcon name="calendar"/></button>
+  {open&&portal&&first&&createPortal(<div ref={popup} id={id} role="dialog" aria-label={label+(monthOnly?': выбрать месяц':': выбрать дату')} className="tsdp tas-select-popup" style={placement} onKeyDown={onKey}>
+   <div className="tsdh"><button type="button" aria-label={monthOnly?"Предыдущий год":"Предыдущий месяц"} disabled={!!min&&month<=min.slice(0,7)+'-01'} onClick={()=>changeMonth(-1)}>‹</button><strong aria-live="polite">{monthOnly?month.slice(0,4):monthFormat.format(date(month))}</strong><button type="button" aria-label={monthOnly?"Следующий год":"Следующий месяц"} disabled={!!max&&nextMonth>max.slice(0,7)+'-01'} onClick={()=>changeMonth(1)}>›</button></div>
+   <div className="tsdg" data-month-grid={monthOnly||undefined} role="group" aria-label={monthOnly?"Месяцы года":"Дни месяца"}>{!monthOnly&&weekday.map(d=><span className="tsdw" key={d}>{d}</span>)}{Array.from({length:monthOnly?12:42},(_,i)=>{const day=monthOnly?monthShift(first,i):shift(first,i);return <button key={day} type="button" data-schedule-day={day} data-other={!monthOnly&&day.slice(0,7)!==month.slice(0,7)} aria-label={monthOnly?monthFormat.format(date(day)):day} title={(monthOnly?monthFormat:dateFormat).format(date(day))} aria-pressed={day===value} aria-current={(monthOnly?day.slice(0,7)===today.slice(0,7):day===today)?'date':undefined} tabIndex={active===day?0:-1} disabled={!available(day)} onFocus={()=>setActive(day)} onClick={()=>choose(day)}>{monthOnly?monthShort.format(date(day)):Number(day.slice(8))}</button>;})}</div>{monthOnly&&<button type="button" className="tsd-clear" onClick={()=>{if(!trigger.current?.matches(":disabled")){onChange("");close(true)}}}>Все месяцы</button>}
   </div>,portal)}
  </div>;
 }

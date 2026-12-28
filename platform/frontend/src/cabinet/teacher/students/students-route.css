@@ -40,3 +40,32 @@
 .ts-grid .tas-stu-primary{background:var(--tas-surface-soft);color:var(--tas-ink);border-color:var(--tas-control-border)}
 .ts-context-chip{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:7px 12px;border-radius:var(--tas-radius-control);background:var(--tas-surface-soft);color:var(--tas-ink);font-weight:600;flex-wrap:wrap}
 .ts-context-menu,.ts-context-filters{min-width:0}.ts-context-menu summary,.ts-context-filters summary{min-height:44px;padding:8px 10px;cursor:pointer;color:var(--tas-accent)}.ts-context-menu[open]{display:flex;flex-wrap:wrap;gap:5px}.ts-context-filters[open]>*:not(summary){display:inline-grid;margin-inline:5px}
+
+/* Compact nested pupil workspace: keep all real actions reachable without using the first viewport as a menu. */
+@media(max-width:520px){
+ [data-tas-nested-page^=pupil]{gap:8px;grid-template-columns:44px minmax(0,1fr)}
+ [data-tas-nested-page^=pupil]>*{grid-column:1/-1}
+ [data-tas-nested-page^=pupil]>nav{grid-column:1;align-self:start}
+ [data-tas-nested-page^=pupil]>nav .tas-cab-back{width:44px;height:44px;padding:0;justify-content:center}
+ [data-tas-nested-page^=pupil]>nav .tas-cab-back span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ [data-tas-nested-page^=pupil]>header{display:contents}
+ [data-tas-nested-page^=pupil]>header>div:first-child{grid-column:2;min-width:0;align-self:center}
+ [data-tas-nested-page^=pupil]>header>.ts-controls{grid-column:1/-1;gap:4px;width:100%}
+ [data-tas-nested-page^=pupil]>header>.ts-controls>:nth-child(-n+2){max-width:calc(50% - 2px);min-width:0}
+ [data-tas-nested-page^=pupil] .ts-context-menu[open]{max-width:100%}
+ [data-tas-nested-page^=pupil]>header>.ts-controls{font-size:.875rem;line-height:1.15}
+ [data-tas-nested-page^=pupil]>header button:not(.tas-action-icon),.ts-context-menu summary{padding:6px 4px}
+  .ts-panel:has(>[role=group]){gap:6px;padding:8px}
+ .ts-panel>[role=group]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+ .ts-panel>[role=group]>button{padding:5px 4px;font-size:.875rem;line-height:1.15;min-height:44px}
+ .ts-panel[aria-label]{gap:10px;padding:12px}
+ .ts-panel[aria-label]>.ts-controls:first-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:end}
+ .ts-panel[aria-label]>.ts-controls:first-child>button{padding:5px 6px;font-size:.875rem;line-height:1.15}
+ .ts-panel[aria-label] .tas-select-trigger{padding-inline:6px;gap:4px}
+ .ts-panel[aria-label] .tas-select-current{white-space:normal;line-height:1.15;overflow-wrap:anywhere}
+ .ts-panel[aria-label] .tsdf>.tsdv{font-size:.875rem;min-height:44px;gap:4px}
+ .ts-panel[aria-label] .ts-list li{padding-block:10px}
+}
+/* Localized month control joins the existing filter row on wider screens. */
+@media(min-width:521px){.ts-panel[aria-label]>.ts-controls>.tsdf{width:auto}}
+@media(min-width:521px) and (max-width:850px){.ts-panel>[role=group]{gap:6px}}

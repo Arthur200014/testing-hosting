@@ -13,3 +13,5 @@
 .tsdp .tsdg button[aria-current=date]{border-color:var(--tas-accent);font-weight:700}
 .tsdp .tsdg button[aria-pressed=true]{background:var(--tas-primary,var(--tas-accent));color:var(--tas-primary-ink,var(--tas-ink));font-weight:700}
 @media(hover:hover){.tsdp button:not(:disabled,:focus-visible,[aria-pressed=true]):hover{background:var(--tas-selected)}}
+
+.tsdp .tsdg[data-month-grid]{grid-template-columns:repeat(3,minmax(0,1fr))}.tsdp .tsd-clear{width:100%;margin-top:4px;min-height:44px;border:0;border-radius:12px;background:transparent;color:var(--tas-muted);font:inherit}
