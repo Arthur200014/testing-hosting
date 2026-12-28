@@ -201,7 +201,7 @@ async function assertSelectionSurface(page){
    surface=surface.parentElement;
   }
   const probe=document.createElement('span');probe.style.cssText='position:absolute;visibility:hidden;pointer-events:none';el.append(probe);
-  try{probe.style.backgroundColor='var(--tas-surface)';return {tag:el.tagName,kind,color,actual,images,withinPanel:!!surface&&!!boundary&&(surface===el||surface===boundary||boundary.contains(surface)),expected:getComputedStyle(probe).backgroundColor};}
+  try{probe.style.backgroundColor=boundary?.classList.contains('tdz-native-selection')?'var(--tas-surface-soft)':'var(--tas-surface)';return {tag:el.tagName,kind,color,actual,images,withinPanel:!!surface&&!!boundary&&(surface===el||surface===boundary||boundary.contains(surface)),expected:getComputedStyle(probe).backgroundColor};}
   finally{probe.remove();}
  }));
  assert.ok(samples.length>=2,'selection and results surfaces must be present');
@@ -260,9 +260,41 @@ try{
  await compose.getByLabel('Название задания',{exact:true}).fill('QA native bank homework');
  const builder=compose.locator('[data-tas-native-bank-builder]');
  await builder.waitFor();
+ if(audits){
+  // Short-screen quick stress: the entire queue may need inner scrolling, but
+  // the generation control and wizard navigation must remain available together.
+  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+  await t.page.setViewportSize({width:320,height:640});
+  for(const n of [1,6,7,8,9]){
+   await chooseSelect(builder.getByLabel('Номер',{exact:true}),String(n));
+   await builder.getByRole('button',{name:'Добавить номер в подбор',exact:true}).click();
+  }
+  assert.equal(await builder.locator('.tdz-native-quick-list span').count(),9);
+  const generate=builder.locator('.tdz-native-generate'),footer=compose.locator('.tdz-wizard-actions');
+  const g=await generate.boundingBox(),f=await footer.boundingBox();
+  assert.ok(g&&f&&g.y+g.height<=f.y+1&&f.y+f.height<=640,'quick generation and navigation stay inside 320×640');
+  assert.ok(await generate.evaluate(el=>{const b=el.getBoundingClientRect();const hit=document.elementFromPoint(b.x+b.width/2,b.y+b.height/2);return hit===el||el.contains(hit);}), 'generation control physically reachable');
+  assert.equal(await builder.locator('.tdz-native-bank-controls').evaluate(el=>getComputedStyle(el).overflowY),'auto');
+  await t.page.screenshot({path:output+'/teacher-builder-quick-stress-320.png',animations:'disabled'});
+  await builder.getByRole('button',{name:'Очистить подбор',exact:true}).click();
+  await t.page.setViewportSize({width:1440,height:900});
+  await chooseSelect(builder.getByLabel('Номер',{exact:true}),'0');
+ }
  await builder.getByRole('button',{name:'Расширенный конструктор',exact:true}).click();
  await assertSelectionSurface(t.page);
  await chooseSelect(builder.getByLabel('Экзамен',{exact:true}),'ОГЭ');
+ // Actual paginated OGE bank with linked common conditions: the first screen
+ // never mounts eight massive repeated maps/statements, and the pager is reachable.
+ if(audits){
+  const first=builder.locator('[data-tas-bank-task]').first();await first.waitFor();
+  await t.page.setViewportSize({width:1280,height:720});
+  await t.page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const viewport=await compose.boundingBox(),action=await first.locator('.tdz-native-add').boundingBox(),pager=await builder.locator('.tdz-native-results nav').boundingBox();
+  assert.ok(viewport&&action&&pager&&action.y+action.height<=pager.y,'first OGE add/preview and pager visible at 1280×720');
+  assert.equal(await builder.locator('[data-tas-bank-task] img,[data-tas-bank-task] .tdz-native-statement').count(),0);
+  await t.page.screenshot({path:output+'/teacher-builder-oge-page-1280.png',animations:'disabled'});
+  await t.page.setViewportSize({width:1440,height:900});
+ }
  await chooseSelect(builder.getByLabel('Номер',{exact:true}),'6');
  await builder.locator('[data-tas-bank-task="'+p6.taskId+'"]').waitFor();
  const filters=builder.locator('.tdz-native-filter-disclosure');

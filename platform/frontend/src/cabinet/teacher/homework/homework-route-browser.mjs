@@ -131,7 +131,8 @@ try {
   const assertStep=async(step)=>{assert.equal(await compose.locator('[aria-current=step]').textContent().then(x=>x.startsWith(step+'.')),true);assert.equal(await compose.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);};
   await page.setViewportSize({width:320,height:844});await assertStep(1);assert.equal(await nextTask.isDisabled(),true);
   assert.equal(await compose.getByRole('button',{name:'Создать и назначить',exact:true}).count(),0);
-  await chooseSelect(compose.getByLabel('Тип получателя'), 'group');
+  await compose.getByRole('radiogroup',{name:'Тип получателя'}).getByText('Группа',{exact:true}).click();
+  assert.equal(await compose.getByRole('radio',{name:'Группа',exact:true}).isChecked(),true);
   await chooseSelect(compose.getByLabel('Получатель',{exact:true}), 'g1');
   await nextTask.click();await assertStep(2);assert.equal(await writesCount(),1);
   await page.setViewportSize({width:390,height:844});
