@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useId,useRef,useState,type MouseEvent,type ReactNode} from 'react';
 import './shell.css';
-import {useMotionOwner,useSectionMotion} from './shared/motion';
+import {useMotionOwner,useSectionMotion,useSelectionIndicatorMotion} from './shared/motion';
 
 import {Icon,type CabinetIconName} from './shared/Icon';
 export type {CabinetIconName} from './shared/Icon';
@@ -102,6 +102,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
   const [editorCompact,setEditorCompact]=useState(false);
   const railCollapsed=!compact&&(railPreference==='collapsed'||(railPreference===null&&editorCompact));
   const modalMenu=compact&&expanded;
+  const nav=useRef<HTMLElement>(null);
   const sidebar=useRef<HTMLElement>(null),sidebarBody=useRef<HTMLDivElement>(null),skipLink=useRef<HTMLAnchorElement>(null);
   useEffect(()=>{
     const media=window.matchMedia('(max-width:900px)');
@@ -147,6 +148,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
   // The stable route key reveals safe visible content together, never the main layout.
   useMotionOwner(content);
   useSectionMotion(currentRoute,content,{kind:'route'});
+  useSelectionIndicatorMotion(currentRoute,nav,'y');
   const closeMenu=()=>{setExpanded(false);menuToggle.current?.focus({preventScroll:true});};
   const choose=(target:string,keyboard=false)=>{
     if(modalMenu)closeMenu();else setExpanded(false);
@@ -157,7 +159,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
   const navItem=(item:CabinetNavItem)=>{
     const href=nearbyHref(item.href),current=item.id===currentRoute?'page':undefined;
     const hint=item.disabled?item.unavailable:railCollapsed?item.label:undefined;
-    const label=<><CabinetIcon name={item.icon}/><span>{item.label}</span>{Number.isInteger(item.badge)&&item.badge!>0&&<small>{item.badge}</small>}</>;
+    const label=<><CabinetIcon name={item.icon}/><span>{item.label}</span>{Number.isInteger(item.badge)&&item.badge!>0&&<small>{item.badge}</small>}{current&&<i aria-hidden="true" data-tas-selection-indicator/>}</>;
     return !item.disabled&&href?
       <a key={item.id} href={href} data-cabinet-nav={item.id} title={hint} aria-current={current} onClick={e=>reactNavigation(e,()=>choose(item.id,e.detail===0))}>{label}</a>:
       <button key={item.id} type="button" data-cabinet-nav={item.id} disabled={item.disabled} title={hint} aria-current={current} onClick={e=>choose(item.id,e.detail===0)}>{label}</button>;
@@ -183,7 +185,7 @@ export function CabinetShell({role,displayName,roleLabel,currentRoute,title,item
         <button type="button" ref={menuToggle} className="tas-cab-menu" aria-label={modalMenu?'Свернуть меню':'Открыть меню'} aria-controls={navId} aria-expanded={modalMenu} onClick={()=>modalMenu?closeMenu():setExpanded(true)}><CabinetIcon name={modalMenu?'close':'menu'}/></button>
       </div>
       <div ref={sidebarBody} id={navId} className="tas-cab-sidebar-body" aria-hidden={compact&&!expanded||undefined}>
-        <nav className="tas-cab-nav" aria-label="Основное меню">
+        <nav ref={nav} className="tas-cab-nav" aria-label="Основное меню">
           {role==='teacher'?['Обучение','Финансы','Настройки'].map(group=>{
             const rows=items.filter(item=>navGroup(item.id)===group);
             return rows.length>0?<div key={group} className="tas-cab-nav-group" role="group" aria-label={group}><span aria-hidden="true">{group}</span>{rows.map(navItem)}</div>:null;

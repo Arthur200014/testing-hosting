@@ -239,8 +239,9 @@ async function teacherPass(page){
  assert.notEqual(profileTheme['--tas-ink'],teacherTheme['--tas-ink']);
  await assertTheme(page.getByRole('region',{name:'Профиль преподавателя'}),profileTheme);
  assert.ok(await node.evaluate(el=>el.isConnected&&el.value==='Синтетический черновик'));
- assert.equal(await page.locator('canvas[data-tas-liquid]').count(),1);
- assert.equal(await page.locator('canvas[data-tas-liquid]').getAttribute('data-running'),'false');
+ assert.equal(await page.locator('[data-tas-topography]').count(),1);
+ assert.equal(await page.locator('[data-tas-topography]').getAttribute('data-running'),'false');
+ assert.equal(await page.locator('canvas[data-tas-liquid]').count(),0);
  await page.getByRole('button',{name:'Отменить',exact:true}).click();
  assert.equal(await nameField.inputValue(),teacherRows.north.teacher);
  const beforeName=n(r=>r.method==='PATCH'&&r.path==='teacher/profile');

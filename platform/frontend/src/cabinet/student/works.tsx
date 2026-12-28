@@ -4,7 +4,8 @@ import {HomeworkAttachmentPicker,useHomeworkAttachmentView,attachmentBlocksSubmi
 import {getHomeworkAttachmentController} from './homework-attachments';
 import {attachmentMessage} from '../shared/homework/attachments';
 import {DataNumber} from '../shared/data-motion';
-import {noticeReadState} from '../shared/ReadState';
+import {noticeReadState,useReadReveal} from '../shared/ReadState';
+import {useSectionMotion} from '../shared/motion';
 import {IconButton} from '../shared/Button';
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,lazy,Suspense,type FormEvent,type ReactNode} from 'react';
 import type {StudentSessionAdapter,StudentAssignment,StudentWorks,StudentWork} from './contracts';
@@ -30,7 +31,7 @@ export function StudentRetry({message,onRetry,busy}:{message:string;onRetry:()=>
 export type SubmissionState=Readonly<{kind:'idle'|'sending'|'refresh'|'error';message?:string;locked?:boolean}>;
 function Paged({rows,page,onPage,label,children}:{rows:readonly StudentWork[];page:number;onPage:(page:number)=>void;label:string;children:(row:StudentWork)=>ReactNode}){
  const count=Math.max(1,Math.ceil(rows.length/4)),current=Math.min(count,Math.max(1,page)),start=(current-1)*4;
- const list=useRef<HTMLElement>(null);
+ const list=useRef<HTMLElement>(null);useSectionMotion(current,list);
  function move(next:number,direction:'back'|'next'){onPage(next);requestAnimationFrame(()=>{const root=list.current;const target=root?.querySelector<HTMLButtonElement>(`[data-direction="${direction}"]:not(:disabled)` )||root?.querySelector<HTMLButtonElement>('button[data-direction]:not(:disabled)');target?.focus({preventScroll:true});});}
  return <section ref={list} aria-label={label}>{rows.slice(start,start+4).map(children)}{count>1&&<nav className="tas-student-pager" aria-label={'Страницы: '+label}><span role="status">{start+1}–{Math.min(start+4,rows.length)} из {rows.length}</span><div><button type="button" className="tas-student-secondary" data-direction="back" aria-label="Предыдущая страница" onClick={()=>move(current-1,'back')} disabled={current===1}>‹</button><span>{current} / {count}</span><button type="button" className="tas-student-secondary" data-direction="next" aria-label="Следующая страница" onClick={()=>move(current+1,'next')} disabled={current===count}>›</button></div></nav>}</section>;
 }
@@ -104,15 +105,16 @@ function StudentWorksContent({session,refreshVersion,version,accountId,workspace
    requestAnimationFrame(()=>{const node=document.getElementById('student-work-'+id);node?.scrollIntoView({block:'start'});node?.focus({preventScroll:true});});
  }
  const learningScope={session,version,accountId,workspaceId,refreshVersion:refreshVersion+learningRefresh};
+ const workReadRef=useRef<HTMLElement>(null);useReadReveal(work?'ready':error?'error':'loading',workReadRef);
  const card=(row:StudentWork)=>{
   const prior=writer.get(row.id),source=items?.find(a=>a.id===row.id);
-  if(source?.structured)return <Suspense key={row.id} fallback={<StudentPanel role="status">Загружаем задание…</StudentPanel>}><NativeHomeworkCard session={session} row={row} assignment={source} onOpen={()=>setNativeId(row.id)}/></Suspense>;
+  if(source?.structured)return <Suspense key={row.id} fallback={<StudentPanel role="status"><p data-tas-read-state="loading">Загружаем задание…</p></StudentPanel>}><NativeHomeworkCard session={session} row={row} assignment={source} onOpen={()=>setNativeId(row.id)}/></Suspense>;
   return <WorkCard key={row.id} session={session} row={row} draft={prior?.answer??drafts[row.id]??''} retryIds={prior?prior.attachmentIds??[]:undefined} onDraft={value=>setDrafts(old=>({...old,[row.id]:value}))}
    state={acceptedIds.has(row.id)?{kind:'refresh',locked:true,message:'Ответ отправлен. Список заданий ещё не обновлён.'}:prior&&!prior.accepted?{kind:prior.sending?'sending':'error',locked:true,message:prior.sending?'Отправляем ответ…':'Повторите отправку с тем же ответом и вложением.'}:states[row.id]||{kind:'idle'}}
    refreshBusy={busy} onSubmit={ids=>void submit(row,ids)}/>;
  };
- if(nativeId)return <Suspense fallback={<StudentPanel role="status">Открываем работу…</StudentPanel>}><NativeHomeworkWorkspace key={nativeId} session={session} assignmentId={nativeId} onDirty={markNativeDirty} onBack={()=>{nativeDirty.current=false;setNativeId(null);void refresh();}}/></Suspense>;
- return <section className="tas-student-view tas-student-today" aria-label="Учёба"><header className="tas-student-heading"><div><ChapterTitle icon="learningPath" tone="lesson">Сегодня</ChapterTitle><p className="tas-student-muted">{new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,weekday:'long',day:'numeric',month:'long'}).format(new Date())}</p></div><div className="tas-student-actions"><button type="button" className="tas-student-secondary" onClick={()=>{const target=document.getElementById(studentProgressHeading);target?.scrollIntoView({block:'start'});target?.focus({preventScroll:true});}}>К моему прогрессу</button><IconButton icon="refresh" label={busy?'Обновляем…':'Обновить'} className="tas-student-secondary" onClick={()=>{setLearningRefresh(n=>n+1);void refresh();}} disabled={busy}/></div></header>
+ if(nativeId)return <Suspense fallback={<StudentPanel role="status"><p data-tas-read-state="loading">Открываем работу…</p></StudentPanel>}><NativeHomeworkWorkspace key={nativeId} session={session} assignmentId={nativeId} onDirty={markNativeDirty} onBack={()=>{nativeDirty.current=false;setNativeId(null);void refresh();}}/></Suspense>;
+ return <section ref={workReadRef} className="tas-student-view tas-student-today" aria-label="Учёба"><header className="tas-student-heading"><div><ChapterTitle icon="learningPath" tone="lesson">Сегодня</ChapterTitle><p className="tas-student-muted">{new Intl.DateTimeFormat('ru-RU',{timeZone:localZone,weekday:'long',day:'numeric',month:'long'}).format(new Date())}</p></div><div className="tas-student-actions"><button type="button" className="tas-student-secondary" onClick={()=>{const target=document.getElementById(studentProgressHeading);target?.scrollIntoView({block:'start'});target?.focus({preventScroll:true});}}>К моему прогрессу</button><IconButton icon="refresh" label={busy?'Обновляем…':'Обновить'} className="tas-student-secondary" onClick={()=>{setLearningRefresh(n=>n+1);void refresh();}} disabled={busy}/></div></header>
   <StudentNextLesson {...learningScope}/>
   {notice&&<p role="status" className="tas-student-notice" data-tas-read-state={noticeReadState(notice)}>{notice}</p>}{error&&<StudentRetry message={error} onRetry={()=>void refresh()} busy={busy}/>}
   {!work&&!error&&<StudentPanel role="status"><p data-tas-read-state="loading">Загружаем задания…</p></StudentPanel>}

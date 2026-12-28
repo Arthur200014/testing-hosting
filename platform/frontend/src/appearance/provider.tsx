@@ -3,9 +3,10 @@ import {TasSelect} from '../cabinet/shared/TasSelect';
 import {FormHeading} from '../cabinet/shared/FormPresentation';
 import {Icon} from '../cabinet/shared/Icon';
 import {createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, useId, useState, type ReactNode} from 'react';
-import {DEFAULT_APPEARANCE, getPair, PAIRS, THEMES, type Finish, type FontPairId, type Motion, type ThemeId} from './preferences.js';
+import {DEFAULT_APPEARANCE, getPair, PAIRS, THEMES, type Finish, type FontPairId, type Motion, type ThemeId, type Background} from './preferences.js';
 import {createAppearanceStore, DEFAULT_SNAPSHOT, type AppearanceAdapter} from './store.js';
 import {startLiquid, type LiquidConfig} from './liquid.js';
+import {TopographyBackdrop} from './topography';
 import {installAppearancePortalTheme} from './portal-theme.js';
 import '../assets/fonts/fonts.css';
 import './tokens.css';
@@ -86,7 +87,7 @@ function LiquidBackdrop({ready, config}:{ready:boolean;config:LiquidConfig}) {
   return <span ref={anchor} className="tas-liquid-anchor" aria-hidden="true"/>;
 }
 
-function AppearanceFrame({children, className='', backgroundActive, mirrorPortalTheme}:{children:ReactNode;className?:string;backgroundActive:boolean;mirrorPortalTheme:boolean}) {
+function AppearanceFrame({children, className='', backgroundActive, mirrorPortalTheme, scopeEpoch}:{children:ReactNode;className?:string;backgroundActive:boolean;mirrorPortalTheme:boolean;scopeEpoch:number}) {
   const {appearance:a,accountBound}=useAppearance();
   const frame=useRef<HTMLDivElement>(null);
   useEffect(()=>accountBound&&frame.current?installActionTooltips(frame.current.ownerDocument):undefined,[accountBound]);
@@ -96,29 +97,34 @@ function AppearanceFrame({children, className='', backgroundActive, mirrorPortal
   const reduced=useSyncExternalStore(subscribeReduced,readReduced,readReducedServer);
   const typography=getPair(a.fontPairId,a.themeId);
   // One owner above route outlet. No change event remounts forms or route state.
-  const active=accountBound&&backgroundActive, allowMotion=!reduced&&a.motion!=='paused', enabled=active&&allowMotion;
+  const active=accountBound&&backgroundActive, allowMotion=!reduced&&a.motion!=='paused', enabled=active&&allowMotion&&a.background!=='plain';
   return <div
     ref={frame}
     className={className}
     data-tas-appearance=""
+    data-tas-data-scope={scopeEpoch}
     data-appearance-bound={accountBound?'true':'false'}
     data-theme-id={a.themeId}
     data-font-pair-id={a.fontPairId}
     data-type-heading={typography.heading}
     data-type-body={typography.body}
     data-finish={a.finish}
+    data-background={a.background}
     data-motion={a.motion}
     data-motion-effective={enabled?'on':'off'}
     data-ui-motion-effective={accountBound&&allowMotion?'on':'off'}
     data-background-active={active?'true':'false'}
   >
-    <LiquidBackdrop ready={accountBound} config={{themeId:a.themeId,enabled,active}}/>
+    {a.background==='liquid'&&<LiquidBackdrop ready={accountBound} config={{themeId:a.themeId,enabled,active}}/>}
+    {accountBound&&a.background==='topography'&&<TopographyBackdrop enabled={enabled} active={active}/>}
     {children}
   </div>;
 }
 
 export type AppearanceProviderProps = Readonly<{
   accountId?: string|null;
+  // Only an opaque revision of this identity is emitted to the DOM.
+  scopeIdentity?: string;
   adapter?: AppearanceAdapter;
   children: ReactNode;
   className?: string;
@@ -127,11 +133,14 @@ export type AppearanceProviderProps = Readonly<{
   // Only for the admitted root whose engines mount native dialogs under body.
   mirrorPortalTheme?: boolean;
 }>;
-export function AppearanceProvider({accountId, adapter, className, children, backgroundActive=true, mirrorPortalTheme=false}: AppearanceProviderProps) {
+export function AppearanceProvider({accountId, scopeIdentity, adapter, className, children, backgroundActive=true, mirrorPortalTheme=false}: AppearanceProviderProps) {
   const [store]=useState(createAppearanceStore);
+  const identity=scopeIdentity??accountId??null;
+  const scope=useRef({identity,epoch:0});
+  if(scope.current.identity!==identity)scope.current={identity,epoch:scope.current.epoch+1};
   useLayoutEffect(()=>store.bind(accountId,adapter),[store,accountId,adapter]);
   return <StoreContext.Provider value={store}>
-    <AppearanceFrame className={className} backgroundActive={backgroundActive} mirrorPortalTheme={mirrorPortalTheme}>{children}</AppearanceFrame>
+    <AppearanceFrame scopeEpoch={scope.current.epoch} className={className} backgroundActive={backgroundActive} mirrorPortalTheme={mirrorPortalTheme}>{children}</AppearanceFrame>
   </StoreContext.Provider>;
 }
 
@@ -139,6 +148,8 @@ export function AppearanceControl({className=''}:{className?:string}) {
   const {appearance,accountBound,update}=useAppearance();
   const [open,setOpen]=useState(false);
   const titleId=useId(), dialogId=useId();
+  const selectedTheme=THEMES.find(theme=>theme.id===appearance.themeId)??THEMES[0];
+  const selectedPair=getPair(appearance.fontPairId,appearance.themeId);
   const control=useRef<HTMLButtonElement>(null), dialog=useRef<HTMLDialogElement>(null);
   // The dialog stays mounted for CSS-only visual exit. Restore native
   // semantics/focus now, not after that transition, and ignore stale close
@@ -166,6 +177,10 @@ export function AppearanceControl({className=''}:{className?:string}) {
       onCancel={event=>{event.preventDefault();close();}} onClose={finishClose}>
       <div className="tas-appearance-header"><FormHeading icon="appearance" title="Оформление" id={titleId}/>
        <button className="tas-appearance-close" type="button" aria-label="Закрыть" onClick={close}>×</button></div>
+      <div className="tas-appearance-preview">
+       <span className="tas-appearance-sample" style={{background:selectedTheme.sample}} aria-hidden="true"/>
+       <div><p>Учиться и развиваться</p><span>{selectedPair.titleFont} / {selectedPair.textFont}</span></div>
+      </div>
       <div className="tas-appearance-fields">
        <label>Цветовая тема<TasSelect value={appearance.themeId} onChange={event=>update({themeId:event.target.value as ThemeId})}>
         {THEMES.map(theme=><option key={theme.id} value={theme.id}>{theme.label}</option>)}
@@ -177,8 +192,11 @@ export function AppearanceControl({className=''}:{className?:string}) {
        <label>Отделка<TasSelect value={appearance.finish} onChange={event=>update({finish:event.target.value as Finish})}>
         <option value="glass">Матовое стекло</option><option value="marble">Мрамор</option>
        </TasSelect></label>
-       <label>Фон<TasSelect value={appearance.motion} onChange={event=>update({motion:event.target.value as Motion})}>
-        <option value="system">Как в системе</option><option value="on">Живое зеркало</option><option value="paused">На паузе</option>
+       <label>Фон<TasSelect value={appearance.background} onChange={event=>update({background:event.target.value as Background})}>
+        <option value="topography">Топография</option><option value="liquid">Жидкое зеркало</option><option value="plain">Однотонный</option>
+       </TasSelect></label>
+       <label>Движение<TasSelect value={appearance.motion} onChange={event=>update({motion:event.target.value as Motion})}>
+        <option value="system">Как в системе</option><option value="on">Движение включено</option><option value="paused">На паузе</option>
        </TasSelect></label>
       </div>
       <div className="tas-appearance-footer">

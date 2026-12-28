@@ -25,9 +25,9 @@ export async function checkDimension(page,env){
  await search.fill(className.slice(0,7));
  await btn(page,'Открыть: '+className).waitFor(options);
 
- const background=page.locator('[data-tas-liquid]'), appearance=page.locator('[data-tas-appearance]');
+ const background=page.locator('[data-tas-topography]'), appearance=page.locator('[data-tas-appearance]');
  assert.equal(await background.count(),1);
- await search.evaluate(el=>{window.__tasDimensionEdges={draft:el,canvas:document.querySelector('[data-tas-liquid]')};});
+ await search.evaluate(el=>{window.__tasDimensionEdges={draft:el,canvas:document.querySelector('[data-tas-topography]')};});
  await btn(page,'Оформление').click();
  const look=page.getByRole('dialog',{name:'Оформление',exact:true});
  const themes=look.getByRole('combobox',{name:'Цветовая тема'}),font=look.getByRole('combobox',{name:'Шрифты'});
@@ -48,14 +48,14 @@ export async function checkDimension(page,env){
  assert(loaded,'self-hosted Cyrillic font must resolve, not a local fallback');
  await chooseSelect(look.getByRole('combobox',{name:'Отделка',exact:true}), 'marble');
  assert.equal(await appearance.getAttribute('data-finish'),'marble');
- await chooseSelect(look.getByRole('combobox',{name:'Фон',exact:true}), 'paused');
- await page.waitForSelector('[data-tas-liquid][data-running="false"]');
+ await chooseSelect(look.getByRole('combobox',{name:'Движение',exact:true}), 'paused');
+ await page.waitForSelector('[data-tas-topography][data-running="false"]');
  await btn(look,'Готово').click();
  assert.equal(await search.inputValue(),className.slice(0,7));
- assert.equal(await search.evaluate(el=>window.__tasDimensionEdges.draft===el&&window.__tasDimensionEdges.canvas===document.querySelector('[data-tas-liquid]')),true);
+ assert.equal(await search.evaluate(el=>window.__tasDimensionEdges.draft===el&&window.__tasDimensionEdges.canvas===document.querySelector('[data-tas-topography]')),true);
  await page.emulateMedia({reducedMotion:'reduce'});
  await btn(page,'Оформление').click();
- await chooseSelect(look.getByRole('combobox',{name:'Фон',exact:true}), 'on');
+ await chooseSelect(look.getByRole('combobox',{name:'Движение',exact:true}), 'on');
  await page.waitForSelector('[data-tas-appearance][data-motion-effective="off"]');
  assert.equal(await background.getAttribute('data-running'),'false');
  await btn(look,'Готово').click();

@@ -208,11 +208,11 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 @keyframes tas-read-marker {from{opacity:.64}to{opacity:1}}
 @keyframes tas-read-message {from{opacity:.48}to{opacity:1}}
 
-.tas-data-number{position:relative;display:inline-block;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}.tas-data-number-visual{display:none;position:absolute;inset:0;text-align:end;pointer-events:none}.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:0}.tas-data-number[data-motion-running]>.tas-data-number-visual{display:block}.tas-data-progress{position:relative;display:block;width:100%;height:8px}.tas-data-progress>progress{position:absolute;inset:0;width:100%;height:100%;opacity:0}.tas-data-progress-track{display:block;width:100%;height:100%;border-radius:999px;overflow:hidden;background:var(--tas-line)}.tas-data-progress-track>i{height:100%;display:block;background:var(--tas-accent);border-radius:inherit}
+.tas-data-number{position:relative;display:inline-block;font-variant-numeric:tabular-nums;max-width:100%;overflow-wrap:anywhere}.tas-data-number-visual{display:flex;align-items:center;justify-content:flex-end;position:absolute;inset:0;visibility:hidden;overflow:clip;pointer-events:none;white-space:nowrap}.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:0}.tas-data-number[data-motion-running]>.tas-data-number-visual{visibility:visible}.tas-data-reel{display:inline-block;height:1em;height:1lh;overflow:hidden;vertical-align:baseline;line-height:inherit}.tas-data-reel-strip{display:block}.tas-data-reel-strip>span{display:block;height:1em;height:1lh}.tas-data-progress{position:relative;display:block;width:100%;height:var(--tas-progress-height,8px)}.tas-data-progress>progress{position:absolute;inset:0;width:100%;height:100%;opacity:0}.tas-data-progress-track{display:block;width:100%;height:100%;border-radius:999px;overflow:hidden;background:var(--tas-line)}.tas-data-progress-track>i{height:100%;display:block;background:var(--tas-progress-fill,var(--tas-accent));border-radius:inherit}
 @media (prefers-reduced-motion:reduce){.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1}.tas-data-number[data-motion-running]>.tas-data-number-visual{display:none}}
 @media print{.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1!important}.tas-data-number-visual{display:none!important}.tas-data-progress>progress{opacity:1}.tas-data-progress-track{display:none}}
 
-@media print{[data-tas-data-motion=fill],[data-tas-data-motion=stack]{transform:none!important}[data-tas-data-motion=line]{stroke-dasharray:none!important;stroke-dashoffset:0!important}}
+@media print{[data-tas-data-motion=fill]:not([data-full-track]),[data-tas-data-motion=stack]{transform:none!important}[data-tas-data-motion=line]{stroke-dasharray:none!important;stroke-dashoffset:0!important}}
 
 /* Position the compact filter panel without changing the catalog's layout. */
 .tas-filter-anchor[data-floating=true]{position:relative}
@@ -254,7 +254,7 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
 .tas-dialog-backdrop-exit{position:fixed;inset:0;z-index:9999;background:var(--tas-overlay)}
 @keyframes tas-overlay-enter{from{opacity:.42}to{opacity:1}}
 @keyframes tas-backdrop-enter{from{opacity:.78}to{opacity:1}}
-@keyframes tas-popup-enter{from{opacity:0}to{opacity:1}}
+@keyframes tas-popup-enter{from{opacity:0;transform:var(--tas-popup-start-transform,none)}to{opacity:1;transform:none}}
 @keyframes tas-popup-exit{from{opacity:1}to{opacity:0}}
 
 
@@ -324,4 +324,348 @@ html[data-tas-react-role] #tas-react-cabinet-root[data-tas-cabinet-bootstrap-err
  [data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer][open]{right:var(--tas-form-drawer-gutter);animation:none;transition-duration:var(--cabinet-drawer-duration,0ms)}
  [data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer][data-tas-drawer-motion=slide][open]{right:var(--tas-form-drawer-gutter);animation:none}
  @starting-style{[data-tas-appearance][data-theme-id] .tas-appearance-dialog[data-tas-form-drawer][data-tas-drawer-motion=slide][open]{right:var(--cabinet-drawer-start,var(--tas-form-drawer-gutter))}}
+}
+
+/* In high contrast, expose the native meter rather than a color-only custom track. */
+@media(forced-colors:active){.tas-data-progress>progress{opacity:1!important;forced-color-adjust:auto}.tas-data-progress-track{display:none!important}.tas-data-number[data-motion-running]>.tas-data-number-final{opacity:1!important}.tas-data-number-visual{visibility:hidden!important}}
+
+.tas-usage-progress{--tas-progress-fill:currentColor}
+
+/* Shared cabinet control contract: one source for teacher and student. */
+/* React cabinet field/dialog contract. The 12 appearance palettes remain the
+   source of truth; these semantic pairs are intentionally opaque for text.
+   Layout, native widgets and the route controllers retain their ownership. */
+[data-tas-appearance][data-theme-id] {
+  --tas-control-background:var(--tas-field);
+  --tas-control-foreground:var(--tas-ink);
+  --tas-control-placeholder:var(--tas-muted);
+  --tas-control-ring:var(--tas-focus);
+  --tas-control-invalid:var(--tas-late);
+  --tas-dialog-background:var(--tas-dialog);
+  --tas-dialog-foreground:var(--tas-ink);
+  --tas-choice-background:var(--tas-primary);
+  --tas-choice-foreground:var(--tas-primary-ink);
+}
+/* The appearance frame is the boundary, so legacy/fallback pages, body-level
+   board/media engine portals, file pickers and range/color inputs are untouched. */
+[data-tas-appearance][data-theme-id] :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),select,textarea) {
+  color:var(--tas-control-foreground);
+  background:var(--tas-control-background);
+  border-color:var(--tas-control-border);
+  border-radius:var(--tas-radius-control);
+  font-family:var(--tas-font);
+  box-sizing:border-box;
+}
+[data-tas-appearance][data-theme-id] :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),select) {min-height:var(--tas-target)}
+[data-tas-appearance][data-theme-id] :is(label,legend,label>span) {color:var(--tas-control-foreground)}
+[data-tas-appearance][data-theme-id] label>small {color:var(--tas-control-placeholder)}
+[data-tas-appearance][data-theme-id] :is(input,textarea)::placeholder {color:var(--tas-control-placeholder);opacity:1}
+[data-tas-appearance][data-theme-id] :is(select optgroup,select option) {color:var(--tas-control-foreground);background:var(--tas-control-background)}
+[data-tas-appearance][data-theme-id] :is(input[type=checkbox],input[type=radio]) {accent-color:var(--tas-primary);width:20px;height:20px;min-width:20px;min-height:20px;flex:none;margin:0;padding:0}
+[data-tas-appearance][data-theme-id] :is(input,select,textarea):focus-visible {border-color:var(--tas-control-ring);outline:2px solid var(--tas-control-ring);outline-offset:3px}
+[data-tas-appearance][data-theme-id] :is(input,select,textarea):is([aria-invalid=true],:user-invalid) {border-color:var(--tas-control-invalid);box-shadow:0 0 0 1px var(--tas-control-invalid)}
+[data-tas-appearance][data-theme-id] dialog {color:var(--tas-dialog-foreground);background:var(--tas-dialog-background);border-color:var(--tas-control-border);font-family:var(--tas-font)}
+[data-tas-appearance][data-theme-id] dialog::backdrop {background:var(--tas-overlay)}
+[data-tas-appearance][data-theme-id] dialog :is(button[aria-pressed=true],[role=tab][aria-selected=true]) {color:var(--tas-choice-foreground);background:var(--tas-choice-background);border-color:var(--tas-choice-background)}
+
+/* Cabinet scroll contract. Only named scroll regions are affected: ordinary
+   page flow, board/media engine portals and the PDF canvas remain untouched. */
+[data-tas-appearance][data-theme-id] {
+  --tas-scroll-thumb:color-mix(in srgb,var(--tas-ink) 57%,var(--tas-dialog));
+  --tas-scroll-track:var(--tas-dialog);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-scroll-region,textarea,.tas-cab-nav,.tas-day-scroll,.tas-day-form-scroll,.tas-period-week-scroll,.tas-period-month-scroll,.tas-lj-dialog-content,.tas-dz-drawer-body,.tas-dz-bulk-list,.tas-class-member-picker,.tas-lib-preview,.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet) {
+  scrollbar-width:thin;
+  scrollbar-color:var(--tas-scroll-thumb) var(--tas-scroll-track);
+  scroll-padding-block:12px;
+}
+[data-tas-appearance][data-theme-id] *::-webkit-scrollbar {width:8px;height:8px}
+[data-tas-appearance][data-theme-id] *::-webkit-scrollbar-thumb {background:var(--tas-scroll-thumb);border:1px solid var(--tas-scroll-track);border-radius:8px}
+[data-tas-appearance][data-theme-id] *::-webkit-scrollbar-track {background:var(--tas-scroll-track)}
+
+/* Native modal is the single scroll owner. Sticky chrome preserves the
+   existing native form submission, focus trap and route-specific guards. */
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] {
+  --tas-modal-pad:20px;
+  max-block-size:calc(100dvh - 28px);
+  max-inline-size:calc(100vw - 28px);
+  box-sizing:border-box;
+  padding:0 var(--tas-modal-pad);
+  display:flex;
+  flex-direction:column;
+  gap:14px;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-gutter:stable;
+  scroll-padding-block:84px 86px;
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > * {flex:none;min-inline-size:0}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :is(header,.tas-classes-sheet-heading) {
+  position:sticky;top:0;z-index:5;
+  margin-inline:calc(-1 * var(--tas-modal-pad));
+  padding:14px var(--tas-modal-pad);
+  border-bottom:1px solid var(--tas-line);
+  background:var(--tas-dialog-background);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > :nth-last-child(1 of :not(.tas-action-tooltip)) {padding-bottom:14px}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] > form {margin:0;padding:0;min-block-size:0;grid-auto-rows:max-content;align-content:start}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] :is(form>footer,form>.tas-classes-actions,.tas-classes-actions:last-child) {
+  position:sticky;bottom:0;z-index:4;
+  margin-inline:calc(-1 * var(--tas-modal-pad));
+  padding:12px var(--tas-modal-pad);
+  border-top:1px solid var(--tas-line);
+  background:var(--tas-dialog-background);
+  justify-content:flex-end;
+}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body {scrollbar-gutter:stable;scroll-padding-block:12px 86px}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body :is(.tas-dz-form>button[type=submit],.tas-dz-form>.tas-dz-form-actions:last-child) {
+  position:sticky;bottom:0;z-index:4;
+}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body .tas-dz-form>button[type=submit] {
+  background:var(--tas-primary);box-shadow:0 0 0 8px var(--tas-dialog-background);
+}
+[data-tas-appearance][data-theme-id] .tas-dz-drawer-body .tas-dz-form>.tas-dz-form-actions:last-child {
+  padding:10px 0;border-top:1px solid var(--tas-line);background:var(--tas-dialog-background);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-dz-drawer,.tas-results-sheet) label:has(>input:is([type=checkbox],[type=radio])){
+  display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:10px;min-block-size:44px;text-align:start;overflow-wrap:anywhere;
+}
+[data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-dz-drawer,.tas-results-sheet) label>input:is([type=checkbox],[type=radio]){
+  flex:0 0 20px;width:20px;height:20px;min-width:20px;min-height:20px;padding:0;margin:0;
+}
+@media(max-width:600px){
+  [data-tas-appearance][data-theme-id] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet)[open] {
+    --tas-modal-pad:14px;
+    max-block-size:calc(100dvh - 16px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+    max-inline-size:calc(100vw - 16px);
+    scroll-padding-block:84px 118px;
+  }
+  [data-tas-appearance][data-theme-id] :is(.tas-class-member-picker,.tas-dz-bulk-list) {max-block-size:none;overflow:visible}
+  [data-tas-appearance][data-theme-id] .tas-dz-drawer-body {scroll-padding-block-end:118px}
+}
+
+/* The document's own scrollbar remains visible, but must not be a white
+   track beside a dark cabinet. Keep the two color-scheme families scoped
+   to cabinets only; route scroll regions above use the precise theme. */
+html:has([data-tas-appearance][data-theme-id]) {
+  scrollbar-width:thin;
+  scrollbar-color:#91a5b4 #172736;
+}
+html:has([data-tas-appearance]:is([data-theme-id=copper],[data-theme-id=pearl],[data-theme-id=rose],[data-theme-id=lavender],[data-theme-id=frost],[data-theme-id=sage],[data-theme-id=sand])) {
+  scrollbar-color:#8b9299 #eeeeef;
+}
+/* A native modal makes the background inert. Freeze only the document for
+   these open cabinet dialogs so wheel/touch cannot create a second page scroll. */
+html:has([data-tas-appearance] :is(.tas-class-sheet,.tas-stu-dialog,.tas-lib-dialog,.tas-fin-dialog,.tas-results-sheet,.tas-dz-drawer)[open]) {
+  overflow:hidden;
+}
+
+[data-tas-appearance][data-theme-id] button[data-confirm-danger=true]{color:var(--tas-late);background:var(--tas-late-bg);border-color:var(--tas-late)}
+
+/* Practice is a working reader, not another layer of dashboard cards.
+   Keep the approved canvas and palette, one control boundary, and equal tap geometry. */
+[data-practice-role].practice-route{width:100%;max-width:1240px;min-width:0;box-sizing:border-box;margin-inline:auto;padding:2px 0;gap:12px}
+[data-practice-role] .practice-header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;flex-wrap:wrap}
+[data-practice-role] .practice-header h1{margin:0;font:700 clamp(1.4rem,2vw,1.75rem)/1.17 var(--tas-font-heading,var(--tas-font));letter-spacing:-.025em}
+[data-practice-role] .practice-track{width:min(100%,350px);min-width:0}
+[data-practice-role] .practice-select{min-width:0;flex:1 1 150px}
+[data-practice-role] .practice-select>.tas-select{padding:0;border:0;background:transparent;min-height:0}
+[data-practice-role] .practice-select .tas-select-trigger{min-height:44px;font-size:.95rem}
+[data-practice-role] .practice-tabs{display:flex;flex-wrap:wrap;gap:0 12px;border-bottom:1px solid var(--tas-line);min-width:0}
+[data-practice-role] .practice-tabs>[role=tab]{min-height:44px;min-width:44px;border:0;border-bottom:2px solid transparent;border-radius:0;padding:8px 12px;background:transparent;color:var(--tas-muted);font:500 .97rem/1.3 var(--tas-font);cursor:pointer;box-shadow:none;text-align:center}
+[data-practice-role] .practice-tabs>[role=tab][aria-selected=true]{color:var(--tas-ink);font-weight:700;border-bottom-color:var(--tas-accent);background:transparent}
+[data-practice-role] .practice-tabs>[role=tab]:hover{color:var(--tas-ink);background:var(--tas-surface-soft)}
+[data-practice-role] .practice-tabs>[role=tab]:focus-visible{outline:2px solid var(--tas-focus);outline-offset:-2px}
+[data-practice-role] .practice-tab-panel:focus-visible{outline:2px solid var(--tas-focus);outline-offset:3px;border-radius:6px}
+[data-practice-role] .practice-toolbar,[data-practice-role] .practice-constructor-tools{display:flex;align-items:center;gap:8px;position:relative;min-width:0;flex-wrap:wrap}
+[data-practice-role] .practice-search{display:flex;gap:6px;min-width:0;flex:2 1 245px;align-items:center;margin:0}
+[data-practice-role] .practice-search-field{position:relative;min-width:0;flex:1}
+[data-practice-role] .practice-search-field svg{width:20px;height:20px;position:absolute;inset-inline-start:11px;top:50%;transform:translateY(-50%);color:var(--tas-muted);pointer-events:none}
+[data-tas-appearance][data-theme-id] [data-practice-role] .practice-search-field input,[data-practice-role] .practice-search-field input{width:100%;min-width:0;min-height:44px;box-sizing:border-box;border:1px solid var(--tas-control-border,var(--tas-line));border-radius:var(--tas-radius-control,12px);background:var(--tas-field);color:var(--tas-ink);padding:8px 10px 8px 38px;font:inherit}
+[data-practice-role] .practice-number-select{flex:1 1 220px;max-width:320px}
+[data-practice-role] .practice-filter-anchor{flex:none;min-width:0}
+[data-practice-role] .practice-filter-toggle{min-height:44px;padding:8px 11px;display:inline-flex;align-items:center;gap:6px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control,12px);background:transparent;color:var(--tas-ink);font:600 .94rem/1.3 var(--tas-font);cursor:pointer;box-sizing:border-box;box-shadow:none;white-space:nowrap}
+[data-practice-role] .practice-filter-toggle:hover,[data-practice-role] .practice-filter-toggle[aria-expanded=true]{background:var(--tas-surface-soft);border-color:var(--tas-control-border)}
+[data-practice-role] .practice-filter-toggle svg{width:18px;height:18px;flex:none}
+[data-practice-role] .practice-filter-count{min-width:20px;min-height:20px;display:grid;place-items:center;border-radius:999px;background:var(--tas-primary);color:var(--tas-primary-ink);font:700 .78rem/1 var(--tas-font);padding:3px}
+[data-practice-role] .practice-filter-panel{position:absolute;z-index:25;top:calc(100% + 6px);right:0;width:min(100%,340px);box-sizing:border-box;display:grid;gap:12px;padding:14px;border:1px solid var(--tas-control-border,var(--tas-line));border-radius:var(--tas-radius-control,12px);background:var(--tas-dialog,var(--tas-surface));color:var(--tas-ink);box-shadow:0 12px 32px var(--tas-shadow);overflow-wrap:anywhere}
+[data-practice-role] .practice-filter-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+[data-practice-role] .practice-filter-heading button,[data-practice-role] .practice-filter-done{min-height:44px;border-radius:var(--tas-radius-control,12px);font:600 .9rem var(--tas-font);padding:8px 10px}
+[data-practice-role] .practice-filter-field{display:grid;gap:4px;min-width:0}
+[data-practice-role] .practice-filter-field>span{font-size:.875rem;color:var(--tas-muted)}
+[data-practice-role] .practice-filter-done{background:var(--tas-primary);color:var(--tas-primary-ink)}
+[data-practice-role] .practice-result-count{margin:0;color:var(--tas-muted);font-size:.87rem;font-variant-numeric:tabular-nums;line-height:1.35}
+[data-practice-role] .practice-task-meta{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;min-width:0}
+[data-practice-role] .practice-task-source{margin-inline-start:auto;text-align:end;overflow-wrap:anywhere;min-width:0}
+[data-practice-role] .practice-presets{display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:1;min-width:0}
+[data-practice-role] .practice-constructor-layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start;gap:12px;min-width:0}
+[data-practice-role] .practice-number-row{padding-block-end:8px;border-bottom:1px solid var(--tas-line)}
+[data-practice-role] .practice-number-row:last-child{border-bottom:0;padding-block-end:0}
+@media(max-width:850px){[data-practice-role] .practice-constructor-layout{grid-template-columns:minmax(0,1fr)} }
+@media(max-width:650px){[data-practice-role] .practice-tabs{gap:0 4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ [data-practice-role] .practice-tabs>[role=tab]{padding:6px 3px;font-size:.92rem}
+ [data-practice-role] .practice-search{flex:1 0 100%;width:100%}
+ [data-practice-role] .practice-number-select{flex:1 1 0;max-width:none}
+ [data-practice-role] .practice-header{gap:8px}
+ [data-practice-role] .practice-task-source{margin-inline-start:0;flex-basis:100%;text-align:start}}
+
+/* Contextual Practice bank: topic rail on desktop, stacked on mobile. */
+[data-practice-role] .practice-context-split{display:grid;grid-template-columns:minmax(200px,245px) minmax(0,1fr);gap:16px;align-items:start;min-width:0}
+[data-practice-role] .practice-context-number{display:grid;gap:8px;min-width:0}
+@media(max-width:850px){[data-practice-role] .practice-context-split{grid-template-columns:minmax(0,1fr);gap:12px}[data-practice-role] .practice-context-number{display:flex;flex-wrap:wrap;align-items:center}[data-practice-role] .practice-context-number strong{flex-basis:100%}}
+
+@media(max-width:900px){[data-practice-role] .practice-filter-panel{max-height:min(480px,45dvh);overflow:auto;overscroll-behavior:contain}}
+
+/* Shared interaction system for the working cabinet. Keep real native controls,
+   route-specific labels, values, callbacks and 44px geometry. Layer semantic
+   feedback on top of existing application colors, without covering board/media. */
+[data-tas-appearance][data-theme-id]{
+  --tas-control-hover:var(--tas-field-hover);
+  --tas-control-rest-edge:var(--tas-control-border);
+  --tas-control-hover-edge:color-mix(in srgb,var(--tas-control-ring) 75%,var(--tas-control-border));
+  --tas-control-press-edge:color-mix(in srgb,var(--tas-ink) 25%,transparent);
+  --tas-control-selection:color-mix(in srgb,var(--tas-accent) 15%,var(--tas-field));
+}
+/* An unclassified native action still receives a consistent control radius;
+   specialized compact pills, icon circles and toolbar geometry retain their own rules. */
+[data-tas-appearance] :where(.tas-cab-frame,dialog) :where(button,summary):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+ border-radius:var(--tas-radius-control,12px);
+}
+/* Use the variants wherever existing routes already use Button. Other route
+   variants keep their specific colors; shared states below work on both. */
+[data-tas-appearance] :where(button[data-tas-button]:not(.tas-action-icon)){
+  min-block-size:var(--tas-target,44px);padding:8px 14px;box-sizing:border-box;
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  border:1px solid var(--tas-control-rest-edge);border-radius:var(--tas-radius-control,12px);
+  color:var(--tas-ink);background:var(--tas-field);font:inherit;font-weight:600;cursor:pointer;
+}
+[data-tas-appearance] :where(button[data-tas-button=primary]:not(.tas-action-icon)){background:var(--tas-primary);color:var(--tas-primary-ink);border-color:transparent}
+[data-tas-appearance] :where(button[data-tas-button=ghost]:not(.tas-action-icon)){background:transparent;border-color:transparent}
+[data-tas-appearance] :where(button[data-tas-button=danger]:not(.tas-action-icon)){background:var(--tas-late-bg);color:var(--tas-late);border-color:var(--tas-late)}
+[data-tas-appearance] :where(button[data-tas-button]:disabled){cursor:not-allowed;opacity:.55}
+[data-tas-appearance] :where(.tas-cab-frame,dialog,.tas-select-popup) :where(button,a[href],[role=tab],summary,[role=switch]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)):focus-visible{
+  outline:2px solid var(--tas-focus);outline-offset:3px;
+}
+/* Standard fields show a stronger, separate boundary and an explicit focused
+   surface. No size, font, or box changes on focus; input/caret never animate. */
+[data-tas-appearance][data-theme-id] :is(.tas-cab-frame,dialog,.tas-select-popup) :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),textarea):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+  border-color:var(--tas-control-rest-edge);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-cab-frame,dialog,.tas-select-popup) :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),textarea):focus:not(:disabled):not([readonly]):not(:where([aria-invalid=true],:user-invalid)):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+  background:var(--tas-control-hover);border-color:var(--tas-control-ring);
+}
+[data-tas-appearance][data-theme-id] :is(.tas-cab-frame,dialog,.tas-select-popup) :is(input,textarea):is([aria-invalid=true],:user-invalid){border-color:var(--tas-control-invalid)}
+@media (hover:hover) and (pointer:fine){
+ [data-tas-appearance] :where(button[data-tas-button=secondary]:not(.tas-action-icon),button[data-tas-button=ghost]:not(.tas-action-icon)):hover:not(:disabled){background:var(--tas-control-hover);border-color:var(--tas-control-hover-edge)}
+ [data-tas-appearance] :where(button[data-tas-button=primary]:not(.tas-action-icon)):hover:not(:disabled){background:var(--tas-primary-active)}
+ [data-tas-appearance] :where(.tas-cab-frame,dialog) :where(button:not([aria-disabled=true]),summary):not(:disabled):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)):hover{
+   /* A restrained inset edge works with both already-colored action variants
+      and text-only list actions, without shifting a pointer target. */
+   box-shadow:inset 0 0 0 1px var(--tas-control-hover-edge);
+ }
+ [data-tas-appearance][data-theme-id] :is(.tas-cab-frame,dialog,.tas-select-popup) :is(input:not(:where([type=checkbox],[type=radio],[type=range],[type=color],[type=file],[type=hidden],[type=button],[type=submit],[type=reset],[type=image])),textarea):hover:not(:focus):not(:disabled):not([readonly]):not(:where([aria-invalid=true],:user-invalid)):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+   border-color:var(--tas-control-hover-edge);
+ }
+}
+[data-tas-appearance] :where(.tas-cab-frame,dialog) :where(button,summary):active:not(:disabled):not([aria-disabled=true]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+ box-shadow:inset 0 2px 6px var(--tas-control-press-edge),inset 0 0 0 1px var(--tas-control-hover-edge);
+}
+/* A native checkbox/radio still participates in FormData, labels, required,
+   fieldsets and keyboard. Only the decorative mark changes appearance. Keep
+   invisible radio tiles and SVG schedule switches in their existing owner. */
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+ appearance:none;box-sizing:border-box;display:inline-grid;place-items:center;
+ border:1.5px solid var(--tas-control-border);border-radius:5px;background:var(--tas-field);color:var(--tas-primary-ink);cursor:pointer;
+}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) input[type=radio]:not(:where(.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){border-radius:50%}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *))::before{
+ content:"";width:12px;height:12px;background:currentColor;opacity:0;transform:scale(.72);pointer-events:none;
+}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) input[type=checkbox]:not(:where([role=switch],.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *))::before{clip-path:polygon(15% 47%,37% 68%,86% 16%,100% 31%,37% 94%,0 61%)}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) input[type=radio]:not(:where(.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *))::before{width:9px;height:9px;border-radius:50%}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):is(:checked,:indeterminate):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+ background:var(--tas-primary);border-color:var(--tas-primary);color:var(--tas-primary-ink);
+}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):is(:checked,:indeterminate):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *))::before{opacity:1;transform:scale(1)}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) input[type=checkbox]:indeterminate:not([role=switch])::before{height:2px;clip-path:none;border-radius:1px}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog) :is(input[type=checkbox],input[type=radio]):disabled{cursor:not-allowed;opacity:.55}
+[data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog) .tas-form-choice input[type=radio]{min-width:0;min-height:0;width:1px;height:1px;display:block}
+/* Animate UI-inspired switch: the native role/state drives the two existing
+   SVG track/thumb implementations, no replacement of the schedule control. */
+[data-tas-appearance] :is(button[role=switch],label:has(>input[role=switch]))>svg{flex:none;overflow:visible}
+[data-tas-appearance] :is(button[role=switch],label:has(>input[role=switch]))>svg circle{transform-box:fill-box;transform-origin:center}
+@media(prefers-reduced-motion:no-preference){
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :where(.tas-cab-frame,dialog,.tas-select-popup) :where(button,a[href],summary,[role=tab]):not(:where(.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+   transition-property:background-color,border-color,color,box-shadow;transition-duration:var(--tas-motion-fast,120ms);transition-timing-function:var(--tas-motion-ease,cubic-bezier(.22,1,.36,1));
+ }
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *)){
+   transition:background-color var(--tas-motion-fast,120ms) ease-out,border-color var(--tas-motion-fast,120ms) ease-out;
+ }
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input,.tas-board-workspace *,.tas-react-lesson-shell *,.tas-react-lesson-dialog *,.tas-student-video-host *,.tas-lesson-video-dock *,[data-tas-react-media] *))::before{
+   transition:opacity var(--tas-motion-fast,120ms) ease-out,transform var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1));
+ }
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :is(button[role=switch],label:has(>input[role=switch]))>svg rect{transition:fill var(--tas-motion-state,160ms) ease-out}
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :is(button[role=switch],label:has(>input[role=switch]))>svg circle{transition:cx var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1)),fill var(--tas-motion-state,160ms) ease-out,transform var(--tas-motion-fast,120ms) ease-out}
+ :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))[data-tas-motion-input=pointer] :is(button[role=switch],label:has(>input[role=switch])):active>svg circle{transform:scale(.87,1)}
+}
+@media(forced-colors:active){
+ [data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input)){appearance:auto;accent-color:auto}
+ [data-tas-appearance][data-theme-id] :where(.tas-cab-frame,dialog,.tas-select-popup) :is(input[type=checkbox],input[type=radio]):not(:where([role=switch],.tas-form-choice input))::before{content:none}
+}
+
+/* One shared selected accent for semantic tabs. No layout or hit-target changes. */
+[data-tas-route-tabs]>[role=tab]{position:relative}
+[data-tas-route-tabs]>[role=tab]>[data-tas-selection-indicator]{position:absolute;inset-inline:10px;inset-block-end:3px;block-size:2px;border-radius:2px;background:currentColor;pointer-events:none;opacity:.85}
+/* Real reads use themed, legible feedback. The local marker moves only briefly
+   during an outstanding request; long waits remain calm and readable. */
+[data-tas-appearance] [data-tas-read-state=loading]{background:var(--tas-dialog);border-color:var(--tas-control-border,var(--tas-line));color:var(--tas-ink)}
+[data-tas-appearance] [data-tas-read-state=loading]::before{background:linear-gradient(var(--tas-accent),var(--tas-accent)) 0 0/100% 3px no-repeat,linear-gradient(var(--tas-muted),var(--tas-muted)) 0 7px/72% 3px no-repeat,linear-gradient(var(--tas-muted),var(--tas-muted)) 0 14px/45% 3px no-repeat;opacity:.85}
+@media(prefers-reduced-motion:no-preference){
+ [data-tas-appearance][data-ui-motion-effective=on] [data-tas-read-state=loading]::before,
+ [data-tas-appearance]:not([data-ui-motion-effective])[data-motion-effective=on] [data-tas-read-state=loading]::before{animation:tas-route-read-marker .8s cubic-bezier(.22,.62,.36,1) 3 alternate both}
+}
+@keyframes tas-route-read-marker{0%{opacity:.6;transform:translateX(-2px)}100%{opacity:1;transform:none}}
+
+
+/* One SVG transform per purpose, not one running timeline per icon.
+   Motion belongs to the actionable trigger, never a decorative chapter glyph.
+   Exact geometry, target size, focus ring and accessible names are unchanged. */
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button,a,[role=button]) [data-tas-icon-motion] {
+    transform-box:fill-box;
+    transform-origin:center;
+    transition:transform var(--tas-motion-state,160ms) var(--tas-motion-ease,cubic-bezier(.22,1,.36,1));
+  }
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=right] {transform:translateX(1.7px)}
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=left] {transform:translateX(-1.7px)}
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=down] {transform:translateY(1.6px)}
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=add] {transform:scale(1.18)}
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=copy] {transform:translate(1px,1px)}
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=lid] {transform:translateY(-1.4px) rotate(-5deg)}
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=refresh] {transform:rotate(22deg)}
+  :where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective]))
+    :is(button:not(:disabled),a:not([aria-disabled=true]),[role=button]:not([aria-disabled=true])):hover [data-tas-icon-motion=calendar] {transform:translateY(-1px)}
+}
+
+/* Native upload fields keep the actual picker, with a readable theme edge and
+   a consistent action in the cabinet. No generated replacement or hidden input. */
+[data-tas-appearance][data-theme-id] dialog input[type=file]{
+ color:var(--tas-ink);background:var(--tas-field);border:1px solid var(--tas-control-border);border-radius:var(--tas-radius-control);font:inherit;min-height:44px;max-width:100%;box-sizing:border-box
+}
+[data-tas-appearance][data-theme-id] dialog input[type=file]::file-selector-button{
+ color:var(--tas-primary-ink);background:var(--tas-primary);border:0;border-radius:calc(var(--tas-radius-control) * .65);font:inherit;font-weight:650;padding:7px 10px;margin-inline-end:10px;cursor:pointer
+}
+@media(hover:hover) and (pointer:fine){[data-tas-appearance][data-theme-id] dialog input[type=file]:not(:disabled)::file-selector-button:hover{background:var(--tas-primary-active)}}
+/* The labelled weekly switch owns its full 44px+ hit area. Keep the invisible
+   native switch bounded so it never overlays neighboring drawer content. */
+[data-tas-appearance][data-theme-id] label:has(>input[role=switch])>input[role=switch]{
+ width:20px;height:20px;min-width:20px;min-height:20px;max-width:20px;max-height:20px;
 }

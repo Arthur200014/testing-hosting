@@ -37,3 +37,13 @@ if ('IntersectionObserver' in window && !motion.reduced) {
 
   for (const item of document.querySelectorAll('[data-reveal]')) observer.observe(item);
 }
+
+// Native details keeps keyboard, focus and content semantics. Pointer opening
+// gets one short acknowledgement; closing remains immediately available.
+for (const disclosure of document.querySelectorAll('.question-list details')) {
+  const panel = disclosure.querySelector('p');
+  disclosure.addEventListener('toggle', () => {
+    if (disclosure.open) motion.section(panel);
+    else motion.cancel(panel);
+  });
+}

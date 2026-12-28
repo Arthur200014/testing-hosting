@@ -69,6 +69,7 @@ function HomeworkWorkspace({controller,intent,onBusyChange,registerLeaveGuard,te
   const tabPrefix=useId();
   const panelRef=useRef<HTMLElement>(null);useSectionMotion(scope==='all'?scope+':'+stage:scope,panelRef,{kind:'panel'});useReadReveal(status,panelRef);
   const [pages,setPages]=useState<Record<string,number>>({});
+  useSectionMotion(JSON.stringify(pages),panelRef,{kind:'panel'});
   const [adminExpanded,setAdminExpanded]=useState(false),[mobileFilters,setMobileFilters]=useState(false);
   const mobileFilterId=useId(),floatingFilters=useFloatingFilters(mobileFilters,setMobileFilters,500);
   const [dialog,setDialog]=useState<DialogChoice|null>(null);

@@ -33,19 +33,22 @@ export type ThemeId=typeof THEMES[number]['id']
 
 export type FontPairId = PairChoice;
 export type Motion = 'system' | 'on' | 'paused';
+export type Background = 'topography' | 'liquid' | 'plain';
 export type TeacherAppearance = Readonly<{
   themeId: ThemeId;
   fontPairId: FontPairId;
   finish: Finish;
   motion: Motion;
+  background: Background;
 }>;
-export type SyncedAppearance = Omit<TeacherAppearance, 'motion'>;
+export type SyncedAppearance = Omit<TeacherAppearance, 'motion' | 'background'>;
 
 export const DEFAULT_APPEARANCE: TeacherAppearance = Object.freeze({
   themeId: 'mirror',
   fontPairId: 'auto',
   finish: 'glass',
   motion: 'system',
+  background: 'topography',
 });
 export const getTheme = (id: ThemeId) => THEMES.find(theme => theme.id === id) ?? THEMES[0];
 export const getPair = (pair: FontPairId, theme: ThemeId) => PAIRS.find(p => p.id === (pair === 'auto' ? getTheme(theme).pair : pair)) ?? PAIRS[0];
@@ -57,9 +60,14 @@ export function normalizeAppearance(value: unknown): TeacherAppearance {
     fontPairId: PAIRS.find(pair => pair.id === x.fontPairId)?.id ?? DEFAULT_APPEARANCE.fontPairId,
     finish: x.finish === 'marble' ? 'marble' : DEFAULT_APPEARANCE.finish,
     motion: x.motion === 'paused' || x.motion === 'on' ? x.motion : DEFAULT_APPEARANCE.motion,
+    // Older stored records have no background selector. Respect an explicit
+    // live/paused choice instead of replacing its selected liquid artwork.
+    background: x.background === 'topography' || x.background === 'liquid' || x.background === 'plain'
+      ? x.background : x.background === undefined && (x.motion === 'on' || x.motion === 'paused')
+        ? 'liquid' : DEFAULT_APPEARANCE.background,
   };
 }
 
 export function sameAppearance(a: TeacherAppearance, b: TeacherAppearance) {
-  return a.themeId === b.themeId && a.fontPairId === b.fontPairId && a.finish === b.finish && a.motion === b.motion;
+  return a.themeId === b.themeId && a.fontPairId === b.fontPairId && a.finish === b.finish && a.motion === b.motion && a.background === b.background;
 }
