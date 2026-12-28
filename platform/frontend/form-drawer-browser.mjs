@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {dirname,join} from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 const frontend=process.env.TAS_DRAWER_REPO?join(process.env.TAS_DRAWER_REPO,'platform/frontend'):dirname(fileURLToPath(import.meta.url));
-const {makeIntegrationFixture}=await import(pathToFileURL(join(frontend,'react-integration-fixture.mjs')).href);
+const {makeIntegrationFixture,clickCabinetNav}=await import(pathToFileURL(join(frontend,'react-integration-fixture.mjs')).href);
 const {chooseSelect}=await import(pathToFileURL(join(frontend,'select-browser-helpers.mjs')).href);
 const {chromium}=createRequire(join(frontend,'package.json'))(process.env.TAS_PLAYWRIGHT||'playwright');
 const fixture=await makeIntegrationFixture({classStatistics:true,legacyPupil:true,pdfSamples:[{title:'Synthetic drawer PDF',bytes:Buffer.from('%PDF-1.4\n%%EOF')} ]});
@@ -13,7 +13,7 @@ await ctx.route('**/*',r=>new URL(r.request().url()).origin===fixture.origin?r.c
 const p=await ctx.newPage();p.setDefaultTimeout(7500);const errors=[];p.on('pageerror',e=>errors.push(String(e)));
 const button=(name,root=p)=>root.getByRole('button',{name,exact:true});
 const drawer='dialog[open][data-tas-form-drawer]';
-async function go(id){const n=p.locator('[data-cabinet-nav="'+id+'"]');if(!await n.isVisible())await button('Открыть меню').click();await n.click();}
+async function go(id){await clickCabinetNav(p,id);}
 async function shell(){return p.evaluate(()=>{const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.x,r.y,r.width,r.height]};return {main:rect('.tas-cab-main'),nav:rect('.tas-cab-sidebar'),scroll:document.documentElement.scrollWidth,inner:innerWidth}});}
 async function capture(selector){await p.evaluate(selector=>{window.__drawerQA={rows:[],done:false};let deadline=performance.now()+5000,started=false;function tick(){const e=document.querySelector(selector);if(e){if(!started){started=true;deadline=performance.now()+1600;}const r=e.getBoundingClientRect(),s=getComputedStyle(e);if(r.width&&s.display!=='none')window.__drawerQA.rows.push({x:r.x,w:r.width,right:r.right,t:s.transform,a:s.animationName,open:e.open});}if(performance.now()<deadline)requestAnimationFrame(tick);else window.__drawerQA.done=true;}requestAnimationFrame(tick)},selector);}
 async function rows(){await p.waitForFunction(()=>window.__drawerQA.done);return p.evaluate(()=>window.__drawerQA.rows)}

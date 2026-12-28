@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {makeIntegrationFixture,teacherRows} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav,teacherRows} from './react-integration-fixture.mjs';
 const north=teacherRows.north;
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const b=await chromium.launch({executablePath:process.env.TAS_CHROMIUM,headless:true,args:['--disable-dev-shm-usage']});
@@ -15,7 +15,7 @@ async function scenario(width,reducedMotion){
  return r.continue()});
  await c.addCookies([{name:'qa_teacher',value:'north',url:f.origin,httpOnly:true}]);const p=await c.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));
  const btn=(name,s=p)=>s.getByRole('button',{name,exact:true});
- async function go(id){const nav=p.locator('[data-cabinet-nav="'+id+'"]');if(!await nav.isVisible())await btn('Открыть меню').click();await nav.click();await p.locator('[data-cabinet-route="'+id+'"]').waitFor();}
+ async function go(id){await clickCabinetNav(p,id);await p.locator('[data-cabinet-route="'+id+'"]').waitFor();}
  function hold(match,fail=false){let release;const promise=new Promise(resolve=>release=resolve);gate={match,fail,promise,release,seen:false};return gate;}
  async function cold(g,target,variant,label,ready,fail=false){const placeholder=target.locator(`.tas-read-placeholder[data-tas-read-variant=${variant}]`).first();await placeholder.waitFor().catch(async e=>{console.log("DEBUG",label,g.seen,JSON.stringify(f.requests.slice(-20)),await p.locator("body").innerText(),await p.locator(".tas-read-placeholder").count());await p.screenshot({path:"/tmp/tas-nested-skeleton/debug.png"});throw e});await p.waitForFunction(()=>document.querySelector('.tas-read-placeholder[data-tas-read-variant]')?.getBoundingClientRect().height>40);assert(g.seen,label+' actual held read');const geo=await placeholder.evaluate(el=>({w:el.getBoundingClientRect().width,h:el.getBoundingClientRect().height,num:el.querySelectorAll('.tas-read-shape').length,semantic:el.getAttribute('role'),decorative:el.querySelector('.tas-read-shapes')?.getAttribute('aria-hidden'),animation:getComputedStyle(el.querySelector('.tas-read-shapes')).animationName,overflow:el.scrollWidth>el.clientWidth+1}));assert(geo.w>=140&&geo.h>40&&geo.num>=1);assert.equal(geo.semantic,'status');assert.equal(geo.decorative,'true');assert.equal(geo.animation,reducedMotion==='reduce'?'none':'tas-read-pulse');assert(!geo.overflow);await p.waitForTimeout(200);g.release();if(fail){const alert=target.getByRole('alert').first();await alert.waitFor();await target.getByRole('button',{name:'Повторить',exact:true}).click();}await ready.waitFor();await placeholder.waitFor({state:'hidden'});assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',width,reducedMotion,label,geo.num,variant);}
  try{

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {makeIntegrationFixture} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav} from './react-integration-fixture.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const fixture=await makeIntegrationFixture(),browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM,headless:true,args:['--disable-dev-shm-usage']});
 try {
@@ -11,7 +11,7 @@ try {
   const p=await c.newPage();p.on('pageerror',e=>{throw e});p.setDefaultTimeout(7500);
   await p.goto(fixture.url+'teacher.html');const shell=p.locator('[data-cabinet-role=teacher]'),retry=p.getByRole('button',{name:'Повторить',exact:true});await Promise.race([shell.waitFor(),retry.waitFor().then(()=>retry.click()).catch(()=>{})]);await shell.waitFor();
   for(const id of ['profile','workspaceAccess']){
-   const nav=p.locator('[data-cabinet-nav="'+id+'"]');if(!await nav.isVisible())await p.getByRole('button',{name:'Открыть меню',exact:true}).click();await nav.click();
+   await clickCabinetNav(p,id);
    const a=p.getByRole('link',{name:'Открыть кабинет ученика',exact:true});await a.waitFor();const href=await a.getAttribute('href');assert.ok(href?.includes('student.html'));
    for(const width of [1440,390]){
     await p.setViewportSize({width,height:844});await a.scrollIntoViewIfNeeded();await a.hover();await p.waitForTimeout(170);const before=await a.evaluate(e=>({shadow:getComputedStyle(e).boxShadow,rect:e.getBoundingClientRect().toJSON()}));

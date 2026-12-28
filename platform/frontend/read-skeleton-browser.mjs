@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
 import {join} from 'node:path';
-import {makeIntegrationFixture} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav} from './react-integration-fixture.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const f=await makeIntegrationFixture(),b=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const out=process.env.TAS_LOADING_SHOTS;if(out)await mkdir(out,{recursive:true});
@@ -37,22 +37,7 @@ async function scenario(spec,width,delay,fail=false,reduce='no-preference'){
   if(spec.role==='teacher'){await Promise.race([shell.waitFor(),retry.first().waitFor().catch(()=>{})]);if(await retry.first().isVisible())await retry.first().click();}
   await shell.waitFor();await page.evaluate(()=>{window.readMain=document.querySelector('.tas-cab-main');window.readMenu=document.querySelector('.tas-cab-sidebar');});
   if(spec.route!==(spec.role==='teacher'?'home':'works')){
-   // CSS may keep the closing menu visible for its transition while the
-   // React shell already marks it inert. Navigate from its actual open state.
-   const nav=page.locator(`[data-cabinet-nav=${spec.route}]`);
-   if(width<=900){
-    const menu=page.locator('.tas-cab-menu');
-    await menu.waitFor();
-    if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();
-    await page.locator('[data-tas-react-shell][data-menu-open=true]').waitFor();
-   }
-   await nav.waitFor();
-   assert(await nav.evaluate(el=>!el.closest('[inert],[aria-hidden=true]')),'navigation must be interactive');
-   await nav.click();
-   if(width<=900){
-    await page.locator('[data-tas-react-shell][data-menu-open=false]').waitFor();
-    assert(await shell.locator('.tas-cab-main').evaluate(el=>!el.inert),'cabinet content must be interactive after closing menu');
-   }
+   await clickCabinetNav(page,spec.route);
   }
   const target=page.locator(spec.target).first(),placeholder=target.locator(`.tas-read-placeholder[data-tas-read-variant=${spec.variant}]`).first(),ready=target.locator(spec.ready).first();
   if(delay){

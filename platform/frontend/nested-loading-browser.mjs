@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {makeIntegrationFixture} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav} from './react-integration-fixture.mjs';
 import {chooseSelect,selectValue} from './select-browser-helpers.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const track={exam:'ЕГЭ (профильный уровень)',subject:'Математика'},other={exam:'ОГЭ',subject:'Математика'};
@@ -31,7 +31,7 @@ test('nested solver: delayed/error/retry for teacher and student under normal/re
  await page.goto(fixture.url+role+'.html');
  const shell=page.locator('[data-cabinet-role='+role+']');
  if(role==='teacher'){const retry=page.getByRole('button',{name:'Повторить'}).first();await Promise.race([retry.waitFor().catch(()=>{}),shell.waitFor()]);if(await retry.isVisible())await retry.click();}
- await shell.waitFor();const nav=page.locator('[data-cabinet-nav=practice]');await nav.waitFor({state:'attached'});if(!await nav.isVisible())await page.getByRole('button',{name:'Открыть меню'}).click();await nav.click();
+ await shell.waitFor();await clickCabinetNav(page,'practice');
  const root=page.locator('[data-practice-role='+role+']'),exam=root.getByRole('combobox',{name:'Предмет и экзамен'});
  await exam.waitFor();
  await chooseSelect(exam,JSON.stringify([track.exam,track.subject]));

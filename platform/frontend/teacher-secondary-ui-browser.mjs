@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {makeIntegrationFixture,teacherRows} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav,teacherRows} from './react-integration-fixture.mjs';
 
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const fixture=await makeIntegrationFixture(),errors=[],verified=[];
@@ -14,9 +14,7 @@ const btn=(root,name)=>root.getByRole('button',{name,exact:typeof name==='string
 const heading=(name,root=page)=>root.getByRole('heading',{name,exact:true});
 const dialog=(name)=>page.getByRole('dialog',{name,exact:true});
 async function open(id,ready){
- const nav=page.locator('[data-cabinet-nav="'+id+'"]');
- if(!await nav.isVisible())await btn(page,'Открыть меню').click();
- await nav.click();
+ await clickCabinetNav(page,id);
  await page.locator('[data-cabinet-route="'+id+'"]').waitFor();await heading(ready).first().waitFor();
 }
 async function fit(label,modal=undefined){

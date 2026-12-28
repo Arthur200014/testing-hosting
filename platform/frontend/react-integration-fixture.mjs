@@ -85,6 +85,27 @@ async function requestBody(req){
  return chunks.length?JSON.parse(Buffer.concat(chunks).toString('utf8')):{};
 }
 function receipt(type){return {items:[],total:0,page:0,pageSize:20,...type};}
+/** Ordinary cabinet navigation. CSS visibility may lag mobile menu state during the closing animation. */
+export async function clickCabinetNav(page,route){
+ const selector='[data-cabinet-nav="'+route+'"]';
+ const shell=page.locator('[data-tas-react-shell]'),nav=shell.locator(selector);
+ await shell.waitFor();
+ const compact=await page.evaluate(()=>matchMedia('(max-width:900px)').matches);
+ if(compact){
+  const menu=shell.locator('.tas-cab-menu');await menu.waitFor();
+  if(await menu.getAttribute('aria-expanded')!=='true')await menu.click();
+  await page.locator('[data-tas-react-shell][data-menu-open=true]').waitFor();
+ }
+ await nav.waitFor();
+ await page.waitForFunction(selector=>{const el=document.querySelector('[data-tas-react-shell] '+selector);return el&&!el.closest('[inert],[aria-hidden=true]');},selector);
+ assert(await nav.evaluate(el=>!el.closest('[inert],[aria-hidden=true]')),'cabinet navigation must be interactive');
+ await nav.click();
+ if(compact){
+  await page.locator('[data-tas-react-shell][data-menu-open=false]').waitFor();
+  assert(await shell.locator('.tas-cab-main').evaluate(el=>!el.inert),'cabinet content must be interactive after closing menu');
+ }
+}
+
 export async function makeIntegrationFixture({react=true,legacyPupil=false,classStatistics=false,pdfSamples=[],printedOcr=null,interactiveLibrary=false,unclaimedIndividual=false,homeLegacy=false}={}){
  const manifest=JSON.parse(await readFile(join(dist,'react-cabinets.manifest.json'),'utf8'));
  const files=new Map(manifest.files.map(row=>[row.fileName,row]));

@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {dirname,join} from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 const frontend=dirname(process.env.TAS_REACT_DIST||fileURLToPath(new URL('./react-cabinets-dist',import.meta.url)));
-const {makeIntegrationFixture}=await import(pathToFileURL(join(frontend,'react-integration-fixture.mjs')).href);
+const {makeIntegrationFixture,clickCabinetNav}=await import(pathToFileURL(join(frontend,'react-integration-fixture.mjs')).href);
 const {chromium}=createRequire(join(frontend,'package.json'))(process.env.TAS_PLAYWRIGHT||'playwright');
 const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM,headless:true,args:['--disable-dev-shm-usage']});
 async function exercise(role,width,reducedMotion){
@@ -16,7 +16,7 @@ async function exercise(role,width,reducedMotion){
  try{
   await p.goto(fixture.url+role+'.html');const shell=p.locator('[data-cabinet-role='+role+']'),retry=p.getByRole('button',{name:'Повторить',exact:true});if(role==='teacher')await Promise.race([shell.waitFor(),retry.waitFor().then(()=>retry.click()).catch(()=>{})]);await shell.waitFor();
   let form,label,pendingLabel;
-  if(role==='teacher'){const nav=p.locator('[data-cabinet-nav=overview]');if(!await nav.isVisible())await p.getByRole('button',{name:'Открыть меню',exact:true}).click();await nav.click();await p.getByRole('button',{name:'+ Создать класс',exact:true}).click();form=p.locator('dialog[open] form');await form.waitFor();await form.locator('input[name=title]').fill('Синтетический класс');label='Создать класс';pendingLabel='Сохраняется…';}
+  if(role==='teacher'){await clickCabinetNav(p,'overview');await p.getByRole('button',{name:'+ Создать класс',exact:true}).click();form=p.locator('dialog[open] form');await form.waitFor();await form.locator('input[name=title]').fill('Синтетический класс');label='Создать класс';pendingLabel='Сохраняется…';}
   else{form=p.locator('form[data-assignment]').first();await form.waitFor();await form.locator('textarea').fill('Синтетический ответ');label='Отправить ответ';pendingLabel='Отправляем ответ…';}
   const submit=form.locator('button[type=submit]');assert.equal(await submit.getAttribute('aria-busy'),null);assert(await form.getByRole('button',{name:label,exact:true}).isVisible());await submit.scrollIntoViewIfNeeded();const rest=await submit.boundingBox();
   async function checkBusy(expected){await submit.click();await form.getByRole('button',{name:pendingLabel,exact:true}).waitFor();await p.waitForFunction(()=>!!document.querySelector('[data-tas-pending=true]'));assert.equal(await submit.getAttribute('aria-busy'),'true');assert(await submit.isDisabled());assert.equal(await submit.innerText(),pendingLabel);const box=await submit.boundingBox();assert.equal(box.width,rest.width,'stable width');assert.equal(box.height,rest.height,'stable height');const indicator=await submit.locator('.tas-pending-work').evaluate(el=>({vis:getComputedStyle(el).visibility,animation:getComputedStyle(el,'::before').animationName,hiddenReady:el.previousElementSibling.getAttribute('aria-hidden')}));assert.equal(indicator.vis,'visible');assert.equal(indicator.hiddenReady,'true');assert.equal(indicator.animation,reducedMotion==='reduce'?'none':'tas-write-pending');await form.evaluate(f=>f.requestSubmit());await p.waitForTimeout(140);assert.equal(attempts,expected,'duplicate submission blocked on actual busy');assert(release,'actual POST pending');release();}

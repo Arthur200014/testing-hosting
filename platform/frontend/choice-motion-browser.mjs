@@ -5,7 +5,7 @@ import {pathToFileURL,fileURLToPath} from 'node:url';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 const frontend=dirname(process.env.TAS_REACT_DIST||fileURLToPath(new URL('./react-cabinets-dist',import.meta.url)));
-const {makeIntegrationFixture}=await import(pathToFileURL(join(frontend,'react-integration-fixture.mjs')).href);
+const {makeIntegrationFixture,clickCabinetNav}=await import(pathToFileURL(join(frontend,'react-integration-fixture.mjs')).href);
 const {openOneOff}=await import(pathToFileURL(join(frontend,'saved-set-browser-helpers.mjs')).href);
 const {chromium}=createRequire(join(frontend,'package.json'))(process.env.TAS_PLAYWRIGHT||'playwright');
 const b=await chromium.launch({executablePath:process.env.TAS_CHROMIUM,headless:true,args:['--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -13,7 +13,7 @@ const fixture=await makeIntegrationFixture({classStatistics:true,legacyPupil:tru
 const writes=()=>fixture.requests.filter(r=>['POST','PATCH','PUT','DELETE'].includes(r.method)&&!r.path.includes('session'));
 const wait=(p,ms=200)=>p.waitForTimeout(ms);
 async function session({width=1440,height=900,reducedMotion='no-preference',hasTouch=false}={}){const c=await b.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width,height},reducedMotion,hasTouch,serviceWorkers:'block'});await c.route('**/*',r=>new URL(r.request().url()).origin===fixture.origin?r.continue():r.abort('blockedbyclient'));await c.addCookies([{name:'qa_teacher',value:'north',url:fixture.origin,httpOnly:true}]);const p=await c.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>{throw e});await p.goto(fixture.url+'teacher.html');const shell=p.locator('[data-cabinet-role=teacher]'),retry=p.getByRole('button',{name:'Повторить',exact:true});await Promise.race([shell.waitFor(),retry.waitFor().then(()=>retry.click()).catch(()=>{})]);await shell.waitFor();return {c,p}}
-async function go(p,id){const nav=p.locator('[data-cabinet-nav="'+id+'"]');if(!await nav.isVisible())await p.getByRole('button',{name:'Открыть меню',exact:true}).click();await nav.click();await p.locator('[data-cabinet-route="'+id+'"]').waitFor();await wait(p,330)}
+async function go(p,id){await clickCabinetNav(p,id);await p.locator('[data-cabinet-route="'+id+'"]').waitFor();await wait(p,330)}
 const style=loc=>loc.evaluate(el=>{const s=getComputedStyle(el);return {background:s.backgroundColor,pos:parseFloat(s.backgroundPositionX),image:s.backgroundImage,transition:s.transitionProperty,times:s.transitionDuration,animation:s.animationName,rect:el.getBoundingClientRect().toJSON()}});
 const thumb=el=>el.evaluate(e=>{const s=getComputedStyle(e);return {cx:parseFloat(s.cx),fill:s.fill,times:s.transitionDuration,animation:s.animationName}});
 function duration(s,v){return s.times.split(',').some(t=>Math.abs(parseFloat(t)*1000-v)<1)}
