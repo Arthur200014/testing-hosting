@@ -112,7 +112,7 @@ try {
   await page.frameLocator('dialog[open] iframe').locator('#status[data-board-target="'+boardId+'"]').waitFor();
   await page.getByRole('button',{name:'Назад к доскам',exact:true}).click();
   await page.locator('dialog[open] iframe').waitFor({state:'hidden'});
-  await page.waitForFunction(boardId=>document.activeElement?.getAttribute('data-tas-board-catalog-open')===boardId,boardId);
+  await page.waitForFunction(boardId=>document.activeElement?.getAttribute('data-open-independent-board')===boardId,boardId);
   const created=catalog.getByRole('button',{name:'Открыть доску: Новая личная доска',exact:true});
   assert.equal(await created.locator('time').getAttribute('datetime'),'2026-12-25T10:00:00.000Z');
   assert.equal(await created.evaluate(el=>document.activeElement===el),true);
