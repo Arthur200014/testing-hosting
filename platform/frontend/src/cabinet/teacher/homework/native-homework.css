@@ -102,3 +102,51 @@ dialog.tas-dz-drawer.tas-dz-drawer--wide:not(:has(.tdz-compose-bank)){inline-siz
 .tdz-native-paper:focus-visible{outline:2px solid var(--tas-accent);outline-offset:3px}.tdz-native-table{overflow:auto}.tdz-native-table table{border-collapse:collapse;min-width:100%}.tdz-native-table :is(td,th){border:1px solid var(--tas-line);padding:8px 12px;text-align:left;white-space:pre-wrap}
 
 
+
+/* Density pass against the rendered 1440/390px cabinet, without changing controls' hitboxes. */
+.tdz-native-builder,.tdz-native-bank{gap:8px}
+.tdz-native-top{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.tdz-native-modes{display:flex;align-items:stretch;gap:12px;flex-wrap:nowrap;min-width:0}
+.tas-dz-drawer .tdz-native-modes button{min-height:44px;padding:8px 4px;white-space:nowrap}
+[data-tas-appearance][data-theme-id] dialog .tdz-native-modes button[aria-pressed=true]{color:var(--tas-ink);background:transparent;border-color:transparent;border-bottom-color:var(--tas-accent)}
+.tdz-native-top .tdz-native-results-count{padding:0;white-space:nowrap;margin-inline-start:auto}
+.tdz-native-filters[data-mode="advanced"]{grid-template-columns:minmax(155px,1fr) minmax(88px,.52fr) minmax(120px,1.35fr) minmax(112px,.65fr);gap:8px}
+.tdz-native-filters[data-mode="fast"]{grid-template-columns:minmax(155px,1.45fr) minmax(88px,.75fr) minmax(88px,.65fr) minmax(112px,.75fr);gap:8px;align-items:end}
+.tdz-native-filters[data-mode="fast"]:not(:has(.tdz-native-count)){grid-template-columns:minmax(0,1.5fr) minmax(88px,.7fr) minmax(112px,.8fr)}
+.tdz-native-filters .tdz-native-search,.tas-dz-drawer .tdz-native-filters .tdz-native-count{grid-column:auto}
+.tdz-native-filter-disclosure summary{justify-content:flex-start;gap:5px;padding-inline:8px;white-space:nowrap}
+.tdz-native-filter-disclosure summary::after{margin-inline-start:auto}
+.tdz-native-filter-count{font-size:.78rem;line-height:1;min-width:1.55ch;text-align:center;padding:4px 5px;border-radius:var(--tas-radius-control);color:var(--tas-primary-ink);background:var(--tas-primary)}
+.tas-dz-drawer .tdz-compose-bank .tdz-native-exam--locked .tas-select .tas-select-trigger{border-color:transparent;background:transparent;color:var(--tas-muted);opacity:1;padding-inline:5px;font-size:.86rem}
+.tdz-native-exam--locked .tas-select-trigger svg{display:none}
+[data-tas-appearance] dialog :is(.tdz-native-results,.tdz-native-selection)[data-tas-surface]{background:var(--tas-surface);border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);box-shadow:none}
+.tdz-native-results>article:first-child{border-top:0}
+.tdz-native-results article{padding-block:12px;gap:8px}
+dialog.tas-dz-drawer:has(.tdz-compose-bank[data-dz-step="2"])>.tas-dz-drawer-body{padding:12px 18px;scroll-padding-bottom:76px}
+.tas-dz-drawer .tdz-compose-bank[data-dz-step="2"],.tas-dz-drawer .tdz-compose-bank[data-dz-step="2"] fieldset{gap:8px}
+.tas-dz-drawer .tdz-compose-bank[data-dz-step="2"] .tdz-steps li{padding:3px 0 6px}
+.tdz-compose-bank .tdz-compose-content-head{gap:8px;grid-template-columns:minmax(180px,.8fr) minmax(0,1.6fr)}
+.tdz-compose-bank .tdz-compose-content-head input{font-weight:400}
+.tas-dz-drawer .tdz-compose-bank .tdz-wizard-actions{padding-block:6px}
+@media(max-width:640px){
+ .tdz-native-filters[data-mode="advanced"],.tdz-native-filters[data-mode="fast"],.tdz-native-filters[data-mode="fast"]:not(:has(.tdz-native-count)){grid-template-columns:minmax(0,1.4fr) minmax(106px,1fr);gap:8px}
+ .tdz-native-filter-disclosure[open]{grid-column:1/-1}
+ .tdz-native-modes{gap:6px}
+ .tas-dz-drawer .tdz-native-modes button{font-size:.86rem}
+ .tdz-native-top .tdz-native-results-count{font-size:.77rem}
+}
+@media(max-width:560px){
+ dialog.tas-dz-drawer:has(.tdz-compose-bank[data-dz-step="2"])>.tas-dz-drawer-body{padding:10px 12px}
+ .tdz-compose-bank .tdz-compose-content-head{grid-template-columns:minmax(112px,.9fr) minmax(0,1.2fr);gap:8px}
+ .tas-dz-drawer .tdz-compose-bank .tdz-compose-content-head .tas-select-trigger{padding-inline:8px;gap:4px;font-size:.91rem}
+ .tdz-native-modes{display:flex;grid-template-columns:none}
+ .tas-dz-drawer .tdz-native-modes button{font-size:.83rem;padding-inline:3px}
+ .tdz-native-top .tdz-native-results-count{font-size:.75rem}
+ .tdz-native-results article{padding-block:10px;gap:8px}
+}
+@media(max-width:360px){
+ .tdz-native-top{gap:3px}
+ .tdz-native-modes{gap:2px}
+ .tas-dz-drawer .tdz-native-modes button{font-size:.78rem;padding-inline:2px}
+ .tdz-native-top .tdz-native-results-count{font-size:.71rem}
+}
