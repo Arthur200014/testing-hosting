@@ -32,7 +32,7 @@ internal static class PracticeBankFingerprintAudit
         string Exam,string Subject,int Number,string Topic,string Subtopic,string? FamilyId,string? StimulusId,int? StimulusPosition,
         bool UnknownBank,bool StatementMediaLinksPresent,string FingerprintState,string FingerprintVersion,
         string? StatementExactDigest,string? ReadingCandidateDigest,string? FigureShapeDigest,string? FigureByteRefDigest,
-        int? StatementBlocks,int? StatementMediaBlocks,string AnswerKind,string? PublicAnswerShapeDigest);
+        int? StatementBlocks,int? StatementMediaBlocks,string AnswerKind,string? PublicAnswerShapeDigest,string? MathStructureVersion,string? MathStructureDigest);
 
     // All raw input stays internal to the owner server. Explicit result shape
     // has no private-answer field, no statement text or choice values.
@@ -40,7 +40,7 @@ internal static class PracticeBankFingerprintAudit
     {
         var m=input.Metadata;PracticeAliasFingerprintV1.StatementResult? statement=null;
         PracticeAliasFingerprintV1.PublicAnswerResult? shape=null;
-        var state="ready";
+        var state="ready";string? mathStructure=null;
         if(input.StatementOverBound||input.PublicShapeOverBound)state="over_input_bound";
         else
         {
@@ -49,17 +49,19 @@ internal static class PracticeBankFingerprintAudit
                 if(input.StatementJson is null)throw new FormatException("NO_STATEMENT");
                 using var doc=JsonDocument.Parse(input.StatementJson);
                 statement=PracticeAliasFingerprintV1.Statement(doc.RootElement);
+                if(m.Exam=="ЕГЭ (базовый уровень)"&&m.Subject==PracticeMathBlueprint.Subject&&m.FamilyId is null&&m.StimulusId is null&&m.StimulusPosition is null&&
+                    statement.StatementMediaBlocks==0)mathStructure=PracticeMathStructureV1.Digest(doc.RootElement,m.Number);
                 using var choices=input.PublicChoicesJson is null?null:JsonDocument.Parse(input.PublicChoicesJson);
                 using var spec=input.PublicSpecJson is null?null:JsonDocument.Parse(input.PublicSpecJson);
                 shape=PracticeAliasFingerprintV1.PublicAnswer(input.AnswerKind,choices?.RootElement??default,spec?.RootElement??default);
             }
             catch(Exception e) when(e is FormatException or JsonException or ArgumentException or InvalidOperationException)
-            {state="unsupported_public_shape";statement=null;shape=null;}
+            {state="unsupported_public_shape";statement=null;shape=null;mathStructure=null;}
         }
         return new("taskFingerprint",Name,m.TaskId,m.Provider,m.SourceId,m.Revision,m.ContentDigest,m.SourceUrl,
             m.Exam,m.Subject,m.Number,m.Topic,m.Subtopic,m.FamilyId,m.StimulusId,m.StimulusPosition,m.UnknownBank,m.StatementMediaLinksPresent,
             state,Version,statement?.StatementExactDigest,statement?.ReadingCandidateDigest,statement?.FigureShapeDigest,
-            statement?.FigureByteRefDigest,statement?.StatementBlocks,statement?.StatementMediaBlocks,input.AnswerKind,shape?.PublicAnswerShapeDigest);
+            statement?.FigureByteRefDigest,statement?.StatementBlocks,statement?.StatementMediaBlocks,input.AnswerKind,shape?.PublicAnswerShapeDigest,mathStructure is null?null:PracticeMathStructureV1.Version,mathStructure);
     }
     internal static async Task AuditAsync(NpgsqlConnection connection,Guid workspace,TextWriter output,CancellationToken ct)
     {
