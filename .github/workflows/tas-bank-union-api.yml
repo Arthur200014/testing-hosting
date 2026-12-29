@@ -86,6 +86,8 @@ jobs:
           assert any('AttributionCorpusBatch100StrictClaimsAndBounds' in r.get('testName','') for r in results)
           assert any('HomogeneousAttributionKeepsNoUuidAndExactReviewedMap' in r.get('testName','') for r in results)
           assert any('PowerAttributionExactSourceBlocksAndStrictObservation' in r.get('testName','') for r in results)
+          assert any('DigitsAttributionPreservesLiteralSupplementalAnswerInstructionCount' in r.get('testName','') for r in results)
+          assert any('LegacyDirectNumericAcceptsOnlyExactWrappedNumericCorpus' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           print(f'Passed {len(results)} tests; disposable PostgreSQL HTTP and insert-only suites were not skipped.')
           PYTHON

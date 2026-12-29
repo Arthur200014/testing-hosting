@@ -98,6 +98,71 @@ public sealed class PracticePdfSourceAttributionTests
         await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"qa-homogeneous-badge",Fixture(1,true)));
     }
     [Fact]
+    public async Task DigitsAttributionPreservesLiteralSupplementalAnswerInstructionCount()
+    {
+        var w=Guid.NewGuid();var digest=new string('a',64);
+        var c=PracticeDirectPdfAliasProofTests.Current() with{
+            Exam="ЕГЭ (базовый уровень)",Number=19,Topic="Числа и их свойства",Subtopic="Ограничения на цифры и делимость"};
+        var statement=JsonSerializer.SerializeToElement(new[]{new{type="text",text="Synthetic condition"}},Json);
+        var sd=PracticeAliasFingerprintV1.Statement(statement).StatementExactDigest;
+        (PracticeBankMetadataBackfill.Entry Entry,Dictionary<string,byte[]> Files) Fixture(int? total,bool missingFlag=false,bool wrongScope=false)
+        {
+            var content=wrongScope?c with{Number=18}:c;
+            var old=PracticeHomogeneousPdfProofTests.Evidence(w,digest,1,content,rawChange:r=>{
+                r[0]["explicitAnyValidAnswer"]=true;
+                if(!missingFlag)r[1]["explicitAnyValidAnswer"]=false;
+            });
+            var member=old.Entry.Memberships[0];var e=JsonSerializer.Deserialize<PracticeBankMetadataBackfill.Evidence>(old.Files[member.EvidenceFile],Json)!;
+            var h=e.Homogeneous!;var files=old.Files;
+            var receipt=System.Text.Json.Nodes.JsonNode.Parse(files[h.ReceiptFile])!.AsObject();
+            if(total is int n)receipt["explicitAnyValidAnswer"]=n;
+            var rb=Encoding.UTF8.GetBytes(receipt.ToJsonString());var rh=Hash(rb);var rf="captures/"+rh+".json";
+            files.Remove(h.ReceiptFile);files[rf]=rb;
+            var map=System.Text.Json.Nodes.JsonNode.Parse(files[h.MapFile])!.AsObject();map["receiptSha256"]=rh;
+            var mb=Encoding.UTF8.GetBytes(map.ToJsonString());var mh=Hash(mb);var mf="captures/"+mh+".json";
+            files.Remove(h.MapFile);files[mf]=mb;
+            e=e with{Type="exact-pdf-source-attribution-v1",MatchKind="reviewed-source-attribution-only-v1",ReviewStatus="source-attribution-only-reviewed",
+                Homogeneous=null,Checks=new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.ToDictionary(x=>x,x=>true),
+                Attribution=new(h.OriginalPdfSha256,h.OriginalOrdinal,h.OriginalPdfFile,h.OriginalPdfSha256,h.OriginalOrdinal,h.OriginalExportCount,mf,mh,
+                    h.OriginalPageUrl,Time,content.Exam,content.Subject,content.Number,content.Topic,content.Subtopic,sd,"homogeneous-text-v1",rf,rh)};
+            var eb=JsonSerializer.SerializeToUtf8Bytes(e,Json);var eh=Hash(eb);var ef="evidence/"+eh+".json";
+            files.Remove(member.EvidenceFile);files[ef]=eb;
+            return (old.Entry with{Memberships=[member with{EvidenceFile=ef,EvidenceSha256=eh}]},files);
+        }
+        var good=await PracticeDirectPdfAliasProofTests.Load(w,"qa-digits-supplement",Fixture(1));Assert.Single(good.Evidence);
+        foreach(var invalid in new[]{Fixture(2),Fixture(null),Fixture(1,missingFlag:true),Fixture(1,wrongScope:true)})
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"qa-digits-invalid",invalid));
+    }
+    [Fact]
+    public async Task LegacyDirectNumericAcceptsOnlyExactWrappedNumericCorpus()
+    {
+        var w=Guid.NewGuid();var digest=new string('a',64);
+        (PracticeBankMetadataBackfill.Entry Entry,Dictionary<string,byte[]> Files) Fixture(string rawCondition="Синтетическое число $0{,}25$.",string[]? badges=null,bool figure=false,bool invalidTimestamp=false)
+        {
+            var options=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            const string text="Синтетическое число 0,25.";
+            var statement=JsonSerializer.SerializeToElement(new[]{new{type="text",text}},options);
+            var witness=JsonSerializer.SerializeToUtf8Bytes(new PracticeBankMetadataBackfill.AttributionWitness("tas-attribution-pdf-statement-corpus-v1",SourceSha,1,[new(1,text)]),options);
+            var raw=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{track="ege_math_base",exam="ЕГЭ (базовый уровень)",subject="Математика",number=5,topic="Теория вероятностей",subtopic="QA",
+                sourceUrl="https://bank-zadach.ru/task/"+UUID(1),sourceUuid=UUID(1),thematicUrl=Page,observedOrdinal=1,rawBankBadge="ФИПИ",
+                rawBankBadgeTokens=badges??["ФИПИ"],rawBankBadgeStatus="observed from fully hydrated same card",sourceConditionLatex=rawCondition,
+                sourceFigureAlt=figure?"Synthetic figure":(string?)null,figureBytesVerified=false,selectedBank=(string?)null,expectedPdfSha256=SourceSha,reexportPdfSha256=SourceSha,
+                observedUtc=invalidTimestamp?"2026-12-28T00:00:00Z":Time,observationStartUtc=Time,evidenceStatus="exact verified PDF hash and rendered card condition; requires content match, never ordinal"},options)+"\n");
+            var ch=Hash(raw);var wh=Hash(witness);var pf="pdfs/"+SourceSha+".pdf";var wf="captures/"+wh+".json";var cf="captures/"+ch+".jsonl";
+            var p=new PracticeBankMetadataBackfill.PdfAttributionProof(SourceSha,1,pf,SourceSha,1,1,wf,wh,Page,Time,"ЕГЭ (базовый уровень)","Математика",5,"Теория вероятностей","QA",
+                PracticeAliasFingerprintV1.Statement(statement).StatementExactDigest,"legacy-direct-numeric-v1");
+            var source=Source(1);var id=PracticeImport.StableId(w,Provider,"task",source);
+            var e=new PracticeBankMetadataBackfill.Evidence("exact-pdf-source-attribution-v1",w,id,Provider,source,1,digest,UUID(1),"reviewed-source-attribution-only-v1","ФИПИ",Bank,"https://bank-zadach.ru/task/"+UUID(1),null,"review A","review B",cf,ch,"source-attribution-only-reviewed",
+                Checks:new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.ToDictionary(x=>x,x=>true),EvidencePageUrl:Page,Attribution:p);
+            var eb=JsonSerializer.SerializeToUtf8Bytes(e,Json);var eh=Hash(eb);var ef="evidence/"+eh+".json";
+            return (new(id,Provider,source,1,digest,[new(Bank,"ФИПИ",ef,eh)]),new(){{ef,eb},{cf,raw},{wf,witness},{pf,SourcePdf}});
+        }
+        Assert.Single((await PracticeDirectPdfAliasProofTests.Load(w,"qa-legacy-numeric",Fixture())).Evidence);
+        foreach(var invalid in new[]{Fixture("Синтетическое число 0$25$."),Fixture("Синтетическое число $A$."),Fixture("Синтетическое число $0{,}25$ ."),
+            Fixture(badges:["ФИПИ","Профиматика"]),Fixture(badges:[]),Fixture(figure:true),Fixture(invalidTimestamp:true)})
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"qa-legacy-numeric-invalid",invalid));
+    }
+    [Fact]
     public async Task PowerAttributionExactSourceBlocksAndStrictObservation()
     {
         var w=Guid.NewGuid();var digest=new string('a',64);
