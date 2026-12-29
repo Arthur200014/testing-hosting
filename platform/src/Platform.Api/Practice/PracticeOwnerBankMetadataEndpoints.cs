@@ -30,6 +30,7 @@ internal static class PracticeOwnerBankMetadataEndpoints
                 return await next(c);
             });
         PracticeBankCanonicalIdentity.Map(owner);
+        PracticeMathEgeRegistration.Map(owner);
         owner.MapPost("/typed-proof-export",PracticeOwnerTypedProofExport.Export).WithMetadata(new RequestSizeLimitAttribute(PracticeOwnerTypedProofExport.MaxRequestBytes)).RequireRateLimiting("practice-bank-audit");
         owner.MapPost("/plan",Plan).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
         owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
@@ -101,7 +102,7 @@ internal static class PracticeOwnerBankMetadataEndpoints
             if(evidence.DirectPdfV3 is {} directV3){used.Add(directV3.Original.OriginalPdfFile);if(directV3.CaptureManifest is {} mixed)used.Add(mixed.ReceiptFile);}
             if(evidence.Homogeneous is {} homogeneous){used.Add(homogeneous.OriginalPdfFile);used.Add(homogeneous.MapFile);used.Add(homogeneous.ReceiptFile);}
             else if(evidence.CurrentSource is {} currentSource){used.Add(currentSource.WitnessFile);used.Add(currentSource.ObservationFile);}
-            else if(evidence.Attribution is {} attribution){used.Add(attribution.SourcePdfFile);used.Add(attribution.WitnessFile);if(attribution.ObservationFile is not null)used.Add(attribution.ObservationFile);if(attribution.NativeSelection is {} native)used.Add(native.SvgFile);if(attribution.PreservedSolutionAssets is {} preserved)used.Add(preserved.ShapeFile);if(attribution.MixedInlineSelection is {} mixedInline)used.Add(mixedInline.SelectionFile);if(attribution.NumberedTextSelection is {} numberedText)used.Add(numberedText.SelectionFile);}
+            else if(evidence.Attribution is {} attribution){used.Add(attribution.SourcePdfFile);used.Add(attribution.WitnessFile);if(attribution.ObservationFile is not null)used.Add(attribution.ObservationFile);if(attribution.NativeSelection is {} native)used.Add(native.SvgFile);if(attribution.PreservedSolutionAssets is {} preserved)used.Add(preserved.ShapeFile);if(attribution.MixedInlineSelection is {} mixedInline)used.Add(mixedInline.SelectionFile);if(attribution.NumberedTextSelection is {} numberedText)used.Add(numberedText.SelectionFile);if(attribution.FormulaProseSelection is {} formula)used.Add(formula.SelectionFile);}
             else if(evidence.DirectPdfV3?.CaptureManifest is null&&evidence.CaptureFile.EndsWith(".jsonl",StringComparison.Ordinal))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
         }
         if(!names.SetEquals(used))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");

@@ -449,6 +449,7 @@ internal static class PracticeImport
     // remain valid. Check before any object storage I/O.
     internal static async Task RequireCanonicalBankImportsAsync(PlatformDbContext db,Guid workspace,string provider,PracticeImportManifest m,CancellationToken ct)
     {
+        await PracticeMathEgeRegistration.RequireImportsAsync(db,workspace,provider,m,ct);
         if(!PracticeBankCanonicalIdentity.SourceFamily(provider))return;
         var tasks=m.Tasks.Where(t=>t.Memberships.Any(b=>b.BankId==PracticeBankCanonicalIdentity.Alias)).ToArray();
         var variants=m.Variants.Where(v=>v.BankId==PracticeBankCanonicalIdentity.Alias).ToArray();

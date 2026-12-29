@@ -148,13 +148,15 @@ internal static partial class PracticeBankMetadataBackfill
         RequireOgePreservedSolutionBatch(directProofs,manifest.Entries.Length);
         RequireMixedInlineBatch(directProofs,manifest.Entries.Length);
         RequireNumberedTextBatch(directProofs,manifest.Entries.Length);
+        RequireProfileNativeBatch(directProofs,manifest.Entries.Length);
+        RequireFormulaProseBatch(directProofs,manifest.Entries.Length);
         Need(attribution.Length==0||attribution.Length==manifest.Entries.Length&&attribution.Length==directProofs.Length&&attribution.Length<=100,"ATTRIBUTION_BATCH");
         Need(attribution.Select(x=>(x.Attribution!.SourcePdfSha256,x.Attribution!.SourcePdfOrdinal)).Distinct().Count()==attribution.Length,"ATTRIBUTION_DUPLICATE");
         Need(directProofs.All(IsDirectPdfV3)||directProofs.All(IsDirectPdfV2)||directProofs.All(x=>!IsDirectPdfV2(x)&&!IsDirectPdfV3(x)),"MIXED_PROOF_TYPES");
         Need(directProofs.All(IsMixedDirect)||directProofs.All(x=>!IsMixedDirect(x)),"MIXED_PROOF_TYPES");
         var identityDirect=direct.Where(x=>!HomogeneousAttribution(x[0])).ToArray();
         Need(identityDirect.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==identityDirect.Length,"AMBIGUOUS_ALIAS");
-        var slugProofs=direct.Select(x=>x[0]).Where(x=>IsDirectV3Slug(x)||IsOgeSlugNative(x)||IsCurrentSource(x)).ToArray();
+        var slugProofs=direct.Select(x=>x[0]).Where(x=>IsDirectV3Slug(x)||IsOgeSlugNative(x)||IsProfileNativeSlug(x)||IsCurrentSource(x)).ToArray();
         Need(slugProofs.Select(x=>x.SourceRef).Distinct(StringComparer.Ordinal).Count()==slugProofs.Length,"AMBIGUOUS_SLUG");
         Need(filtered.Select(x=>OccurrenceKey(x.Filtered!)).Distinct(StringComparer.Ordinal).Count()==filtered.Length,"AMBIGUOUS_FILTERED_OCCURRENCE");
         return new(manifest,Hash(bytes),evidence);
@@ -190,6 +192,7 @@ internal static partial class PracticeBankMetadataBackfill
         }
         await RequireUniqueCurrentStructuresAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         await RequireReviewedTextUniqueAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
+        await RequireReviewedNativeUniqueAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         var hasCurrentSource=input.Evidence.Values.SelectMany(x=>x).Any(IsCurrentSource);
         if(hasCurrentSource)
         {
@@ -319,7 +322,7 @@ internal static partial class PracticeBankMetadataBackfill
                       OR (split_part(r.snapshot_id,':',1)={id.ToString("D")} AND split_part(r.snapshot_id,':',4)<>{observedId})))) AS "Value"
                 """).SingleAsync(ct);
             Need(HomogeneousAttribution(input.Evidence[id][0])||!aliasExists,"AMBIGUOUS_ALIAS");
-            if(IsDirectV3Slug(input.Evidence[id][0])||IsOgeSlugNative(input.Evidence[id][0])||currentSourceProof)
+            if(IsDirectV3Slug(input.Evidence[id][0])||IsOgeSlugNative(input.Evidence[id][0])||IsProfileNativeSlug(input.Evidence[id][0])||currentSourceProof)
             {
                 var href=input.Evidence[id][0].SourceRef;
                 var slug=href["https://bank-zadach.ru/task/".Length..];
@@ -358,7 +361,9 @@ internal static partial class PracticeBankMetadataBackfill
                 Need(title is not null&&title==evidence.RawLabel&&!title.Contains("(из варианта)",StringComparison.Ordinal)&&
                     !title.Contains("не установлен",StringComparison.OrdinalIgnoreCase)&&
                     title is not ("Другие источники" or "Все банки" or "Неизвестно" or "Неизвестный банк"),"BANK_LABEL_CONFLICT");
-                if(IsMetadataSourceOnly(evidence))
+                if(PracticeMathEgeRegistration.IsReservedIdentity(evidence.BankId,evidence.RawLabel))
+                    Need(await PracticeMathEgeRegistration.IsReviewedCurrentScopeAsync(db,w,id,rev,ct),"MATHEGE_SCOPE");
+                if(IsMetadataSourceOnly(evidence)||PracticeMathEgeRegistration.IsReservedIdentity(evidence.BankId,evidence.RawLabel))
                 {
                     var identity=(row.Provider,evidence.BankId,evidence.RawLabel);
                     if(!canonicalIdentityChecks.TryGetValue(identity,out var canonical))
@@ -434,7 +439,7 @@ internal static partial class PracticeBankMetadataBackfill
                 var prefix=homogeneousAttribution?$"{id:D}:{next}:{i+1}:{e.Attribution!.HistoricalPdfSha256}:{e.Attribution.HistoricalOrdinal}":homogeneous?$"{id:D}:{next}:{i+1}:{e.OriginalPdfSha256}:{e.OriginalOrdinal}":filtered?$"{id:D}:{next}:{i+1}:{e.FilteredPdfSha256}:{e.FilteredOrdinal}":$"{id:D}:{next}:{i+1}:{e.ObservedSourceId}";
                 var receipts=new List<(string,string)>{("review",e.ReviewSha256),("capture",e.CaptureSha256)};
                 if(filtered){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("filtered-pdf",e.FilteredPdfSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
-                else if(e.Type==AttributionType&&e.Attribution is {} attribution){receipts.Add(("attribution-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(attribution,Json))));receipts.Add(("attribution-source-pdf",attribution.SourcePdfSha256));receipts.Add(("attribution-witness",attribution.WitnessSha256));if(homogeneousAttribution)receipts.Add(("map",attribution.WitnessSha256));if(attribution.PreservedSolutionAssets is {} preserved){receipts.Add(("private-solution-assets-preserved-v2",Hash(JsonSerializer.SerializeToUtf8Bytes(preserved,Json))));receipts.Add(("private-solution-shape",preserved.ShapeSha256));}if(attribution.MixedInlineSelection is {} mixedInline)receipts.Add(("mixed-inline-selected-review",mixedInline.SelectionSha256));if(attribution.NumberedTextSelection is {} numberedText)receipts.Add(("numbered-text-selected-review",numberedText.SelectionSha256));}
+                else if(e.Type==AttributionType&&e.Attribution is {} attribution){receipts.Add(("attribution-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(attribution,Json))));receipts.Add(("attribution-source-pdf",attribution.SourcePdfSha256));receipts.Add(("attribution-witness",attribution.WitnessSha256));if(homogeneousAttribution)receipts.Add(("map",attribution.WitnessSha256));if(attribution.PreservedSolutionAssets is {} preserved){receipts.Add(("private-solution-assets-preserved-v2",Hash(JsonSerializer.SerializeToUtf8Bytes(preserved,Json))));receipts.Add(("private-solution-shape",preserved.ShapeSha256));}if(attribution.MixedInlineSelection is {} mixedInline)receipts.Add(("mixed-inline-selected-review",mixedInline.SelectionSha256));if(attribution.NumberedTextSelection is {} numberedText)receipts.Add(("numbered-text-selected-review",numberedText.SelectionSha256));if(attribution.ProfileNativeSelection is not null)receipts.Add(("profile-native-public-review",attribution.WitnessSha256));if(attribution.FormulaProseSelection is {} formula)receipts.Add(("formula-prose-selected-review",formula.SelectionSha256));}
                 else if(e.Type==CurrentSourceType&&e.CurrentSource is {} currentSource){receipts.Add(("current-source-proof-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(currentSource,Json))));receipts.Add(("current-source-observation",currentSource.ObservationSha256));receipts.Add(("current-source-witness",currentSource.WitnessSha256));}
                 else if(e.Type==DirectPdfV2Type){receipts.Add(("original-pdf",e.OriginalPdfSha256!));}
                 else if(e.Type==DirectPdfV3Type)
