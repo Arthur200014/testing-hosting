@@ -50,6 +50,8 @@ internal static class PracticeImport
     internal const string PlanCommand="--practice-import-plan";
     internal const string ApplyCommand="--practice-import-apply";
     private const int MaxManifestBytes=64*1024*1024;
+    // Recovery receipts are system-owned; ordinary import must never create or reuse them.
+    private static void RequireOrdinaryProvider(string provider)=>Need(!provider.StartsWith("tas-bank-metadata-",StringComparison.OrdinalIgnoreCase),"PRACTICE_IMPORT_RESERVED_PROVIDER");
     private const int MaxTasks=10000;
     private const int MaxAssets=10000;
     private const int MaxVariants=5000;
@@ -218,6 +220,7 @@ internal static class PracticeImport
             m.Tasks is {Length:<=MaxTasks}&&m.Assets is {Length:<=MaxAssets}&&m.Variants is {Length:<=MaxVariants}&&
             m.Skills is {Length:<=MaxSkills},"PRACTICE_IMPORT_INVALID_MANIFEST");
         var manifest=m!;
+        RequireOrdinaryProvider(manifest.Source.Provider);
         Need(manifest.InsertOnly!=true||manifest.Tasks.Length>0&&manifest.Variants.Length==0&&manifest.Skills.Length==0,
             "PRACTICE_IMPORT_INSERT_ONLY_SHAPE");
         var sourceIds=new HashSet<string>(StringComparer.Ordinal);
@@ -353,11 +356,14 @@ internal static class PracticeImport
         var projected=existing+addition;
         return new(existing,addition,projected,projected<=limit?limit-projected:0,projected<=limit);
     }
-    internal static async Task<string?> ReadReceiptDigestAsync(PlatformDbContext db,Guid workspace,PracticeImportLoaded loaded,CancellationToken ct)=>
-        await db.Database.SqlQuery<string>($"""
+    internal static async Task<string?> ReadReceiptDigestAsync(PlatformDbContext db,Guid workspace,PracticeImportLoaded loaded,CancellationToken ct)
+    {
+        RequireOrdinaryProvider(loaded.Manifest.Source.Provider);
+        return await db.Database.SqlQuery<string>($"""
             SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND
                 provider={loaded.Manifest.Source.Provider} AND snapshot_id={loaded.Manifest.Source.SnapshotId}
             """).SingleOrDefaultAsync(ct);
+    }
 
     internal static async Task<bool> AssetSchemaReadyAsync(PlatformDbContext db,PracticeImportLoaded loaded,CancellationToken ct)
     {
@@ -411,6 +417,7 @@ internal static class PracticeImport
     // under the catalog lock before any asset I/O or database publication.
     internal static async Task RequireInsertOnlyAsync(PlatformDbContext db,Guid workspace,PracticeImportManifest m,CancellationToken ct)
     {
+        RequireOrdinaryProvider(m.Source.Provider);
         if(m.InsertOnly!=true)return;
         Need(m.Tasks.Length>0&&m.Variants.Length==0&&m.Skills.Length==0,"PRACTICE_IMPORT_INSERT_ONLY_SHAPE");
         var provider=m.Source.Provider;
@@ -441,6 +448,7 @@ internal static class PracticeImport
         Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
     {
         var m=loaded.Manifest;var provider=m.Source.Provider;var snapshot=m.Source.SnapshotId;
+        RequireOrdinaryProvider(provider);
         Need(workspace!=Guid.Empty&&maxAssetBytes>=0&&loaded.Summary.AssetBytes<=maxAssetBytes,
             "PRACTICE_IMPORT_BUDGET_REJECTED");
         await using var tx=await db.Database.BeginTransactionAsync(ct);
