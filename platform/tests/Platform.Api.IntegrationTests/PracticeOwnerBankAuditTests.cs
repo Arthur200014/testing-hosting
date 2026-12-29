@@ -89,10 +89,11 @@ public sealed partial class TeacherSessionTests
         }
         foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
         {using var denied=await Get(token);Assert.Equal(status,denied.StatusCode);}
+        string baselineAudit;
         using(var response=await Get(owner))
         {
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Equal("application/x-ndjson",response.Content.Headers.ContentType?.MediaType);Assert.True(response.Headers.CacheControl?.NoStore);Assert.Contains("tas-bank-provenance-audit.jsonl",response.Content.Headers.ContentDisposition!.ToString());
-            var text=await response.Content.ReadAsStringAsync(ct);Assert.Contains("north-unknown",text);Assert.DoesNotContain("foreign-unknown",text);Assert.DoesNotContain("PRIVATE_",text);var final=text.Split('\n',StringSplitOptions.RemoveEmptyEntries)[^1];using var json=JsonDocument.Parse(final);Assert.Equal(north.WorkspaceId,json.RootElement.GetProperty("workspaceId").GetGuid());Assert.Equal("complete",json.RootElement.GetProperty("kind").GetString());
+            var text=await response.Content.ReadAsStringAsync(ct);baselineAudit=text;Assert.Contains("north-unknown",text);Assert.DoesNotContain("foreign-unknown",text);Assert.DoesNotContain("PRIVATE_",text);var final=text.Split('\n',StringSplitOptions.RemoveEmptyEntries)[^1];using var json=JsonDocument.Parse(final);Assert.Equal(north.WorkspaceId,json.RootElement.GetProperty("workspaceId").GetGuid());Assert.Equal("complete",json.RootElement.GetProperty("kind").GetString());
         }
         foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
         {using var denied=await Get(token,fingerprints:true);Assert.Equal(status,denied.StatusCode);}
@@ -112,6 +113,59 @@ public sealed partial class TeacherSessionTests
         using(var injection=await Get(owner,"?workspace="+south.WorkspaceId,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
         using(var cross=await Get(owner,origin:"https://example.invalid"))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
         using(var injection=await Get(owner,"?workspace="+south.WorkspaceId))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
+        // Quality is an explicit opt-in on the existing audit route. The default
+        // provenance and fingerprint contracts above remain untouched.
+        await using(var qualitySeed=new NpgsqlCommand("""
+            WITH fixture AS (
+              SELECT gen_random_uuid() AS id,* FROM (VALUES
+                ('quality-manual','ЕГЭ','Физика','manual','{"kind":"manual"}','[{"blocks":[{"type":"text","text":"Решение не добавлено."}]}]'),
+                ('quality-empty','ОГЭ','Информатика','exact','{"kind":"exact","accepted":[]}','[{"blocks":[{"type":"text","text":"PRIVATE_SOLUTION"}]}]'),
+                ('quality-excluded','МЦКО','Математика','manual','{"kind":"manual"}','[]')) v(source,exam,subject,kind,answer,solutions)
+            ), tasks AS (
+              INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision)
+                SELECT @north,id,'quality-fixture',source,1 FROM fixture RETURNING id
+            ), revisions AS (
+              INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,statement,answer_kind,content_digest)
+                SELECT @north,f.id,1,'https://example.invalid/tasks/quality-fixture',f.exam,f.subject,6,'topic','subtopic',
+                    '[{"type":"text","text":"PRIVATE_QUALITY_STATEMENT"}]'::jsonb,f.kind,repeat('b',64)
+                FROM fixture f JOIN tasks t USING(id) RETURNING task_id
+            )
+            INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions)
+              SELECT @north,f.id,1,f.answer::jsonb,f.solutions::jsonb FROM fixture f JOIN revisions r ON r.task_id=f.id
+            """,db))
+        {
+            qualitySeed.Parameters.AddWithValue("north",NpgsqlDbType.Uuid,north.WorkspaceId);
+            await qualitySeed.ExecuteNonQueryAsync(ct);
+        }
+        foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
+        {using var denied=await Get(token,"?quality=true");Assert.Equal(status,denied.StatusCode);}
+        foreach(var query in new[]{"?quality=false","?quality=true&quality=true","?quality=true&workspace="+south.WorkspaceId,"?quality=True","?QUALITY=true"})
+        {using var denied=await Get(owner,query);Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);}
+        using(var denied=await Get(owner,"?quality=true",fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        using(var denied=await Get(owner,"?quality=true",origin:"https://example.invalid"))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        using(var response=await Get(owner,"?quality=true"))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.Contains("tas-bank-quality-audit.jsonl",response.Content.Headers.ContentDisposition!.ToString());
+            var text=await response.Content.ReadAsStringAsync(ct);
+            Assert.DoesNotContain("PRIVATE_",text);Assert.DoesNotContain("quality-excluded",text);Assert.DoesNotContain("foreign-",text);
+            Assert.DoesNotContain("МЦКО",text);
+            var lines=text.Split('\n',StringSplitOptions.RemoveEmptyEntries).Select(x=>JsonSerializer.Deserialize<JsonElement>(x)).ToArray();
+            Assert.All(lines,x=>Assert.Equal(PracticeBankQualityAudit.Name,x.GetProperty("audit").GetString()));
+            Assert.Equal(4,lines[0].GetProperty("latestTasks").GetInt32());Assert.Equal(2,lines[0].GetProperty("mathLatest").GetInt32());
+            Assert.False(lines[0].GetProperty("storageBytesChecked").GetBoolean());
+            Assert.Contains(lines,x=>x.GetProperty("kind").GetString()=="track"&&x.GetProperty("subject").GetString()=="Физика"&&x.GetProperty("manualOnly").GetInt32()==1);
+            Assert.Contains(lines,x=>x.GetProperty("kind").GetString()=="flagCount"&&x.GetProperty("flag").GetString()=="solution_placeholder_only"&&x.GetProperty("subject").GetString()=="Физика");
+            Assert.Contains(lines,x=>x.GetProperty("kind").GetString()=="flagCount"&&x.GetProperty("flag").GetString()=="automatic_answer_empty_or_bad_shape"&&x.GetProperty("subject").GetString()=="Информатика");
+            Assert.DoesNotContain(lines,x=>x.GetProperty("kind").GetString()=="flagCount"&&x.GetProperty("flag").GetString()=="automatic_answer_empty_or_bad_shape"&&x.GetProperty("subject").GetString()=="Физика");
+            Assert.Contains(lines,x=>x.GetProperty("kind").GetString()=="duplicateSummary"&&x.GetProperty("statementCandidateGroups").GetInt32()==1&&x.GetProperty("candidateTasks").GetInt32()==2);
+            Assert.Equal(north.WorkspaceId,lines[^1].GetProperty("workspaceId").GetGuid());Assert.Equal(lines.Length-1,lines[^1].GetProperty("rows").GetInt32());
+        }
+        using(var unchanged=await Get(owner))
+        {
+            Assert.Equal(HttpStatusCode.OK,unchanged.StatusCode);
+            Assert.Equal(baselineAudit,await unchanged.Content.ReadAsStringAsync(ct));
+        }
         // Ordinary owner imports also protect already-known banks, including
         // memberships added after an older archive's plan was issued.
         const string guardSource="qa-owner-bank-guard",sourceUrl="https://example.invalid/tasks/guard";
@@ -195,6 +249,8 @@ public sealed partial class TeacherSessionTests
         {revoke.Parameters.AddWithValue("id",NpgsqlDbType.Uuid,north.MembershipId);await revoke.ExecuteNonQueryAsync(ct);}
         using(var revoked=await Get(owner))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
         using(var revoked=await Get(owner,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
-        await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(5L,await count.ExecuteScalarAsync(ct));
+        using(var revoked=await Get(owner,"?quality=true"))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
+        await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(8L,await count.ExecuteScalarAsync(ct));
     }
 }
+
