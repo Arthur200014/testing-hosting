@@ -39,4 +39,35 @@ public sealed class PracticeBankFingerprintTests
             Assert.NotEqual("ready",row.FingerprintState);Assert.Null(row.StatementExactDigest);Assert.Null(row.ReadingCandidateDigest);Assert.Null(row.PublicAnswerShapeDigest);
         }
     }
+    [Fact]
+    public void MathStructureProfilesAreConservativeAndPublicOnly()
+    {
+        const string expression="Найдите значение выражения.",equation="Найдите корень уравнения.";
+        string? D(string tex,int n=16)=>PracticeMathStructureV1.Digest(n==17?equation:expression,tex,n);
+        Assert.Equal("ace612868972c3190468b5961020ab5d089f191c2e89c03a874c804bbb9465c8",D(@"\sqrt{18}\cdot\sqrt{2}"));
+        Assert.Equal(D(@"\sqrt{18}\cdot\sqrt{2}"),D(@"\sqrt{18}*\sqrt{2}"));
+        Assert.Equal("9ca4cf7706a1eda8e7c63073c04c9b4c27ea06693a76e499ac6605b568ed77fe",D(@"\log_{3}(9)"));
+        Assert.Equal(D(@"\log_{3}(9)"),D(@"\log_{3}9"));
+        Assert.Equal("b991bfb65de66c35caacd3026e66389d4365865faca24e350261aaed8988b195",D("4^{2x-1}=8",17));
+        Assert.Equal(D("4^{2x-1}=8",17),D(@"4^{2\cdot x-1}=8",17));
+        Assert.Equal("c5fe4690cb08aa6744f6fb41d30acedca3a7fe7b35fb695798614d16b8a625a4",D(@"2\frac{3}{4}+5",14));
+        Assert.Equal(D(@"2\frac{3}{4}+5",14),D(@"2\dfrac{3}{4}+5",14));
+        Assert.NotEqual(D(@"2\frac{3}{4}+5",14),D(@"2*\frac{3}{4}+5",14));
+        Assert.Null(D(@"2\frac{3}{2}",14));Assert.Null(D(@"2\frac{1}{0}",14));Assert.Null(D(@"0\frac{1}{2}",14));
+        Assert.Equal(D(@"\frac{1{,}2}{3}"),D(@"\dfrac{1.2}{3}"));
+        Assert.Equal(D(@"\left(2+3\right)"),D("(2+3)"));
+        foreach(var invalid in new[]{"1 2","2++3",@"\frac{1}{2",@"\frac12","a+b",@"\sin(2)",@"\log_2 3^2",@"\log_{2}3x",@"\log_{2}x(x+1)","1/2x",@"1\div 2(x+1)",@"\left(2)+(3\right)",@"2\frac{3}{4}","x^12","2^","2\0x".Replace("\\0","\0")})
+            Assert.Null(D(invalid));
+        Assert.Null(D("1=2=3",17));
+        foreach(var pair in new[]{("2+3","3+2"),("x+x","2x"),("x/x","1"),(@"\sqrt{x^2}","x"),(@"\frac{1}{2}",@"\frac{2}{1}"),("2*(3+4)","2*3+4")})
+        {Assert.NotNull(D(pair.Item1));Assert.NotNull(D(pair.Item2));Assert.NotEqual(D(pair.Item1),D(pair.Item2));}
+        Assert.NotEqual(D("x=2",17),D("2=x",17));
+        var input=Fixture(true);input=input with{Metadata=input.Metadata with{Exam="ЕГЭ (базовый уровень)",Number=16},
+            StatementJson=JsonSerializer.Serialize(new object[]{new{type="text",text=expression},new{type="math",latex=@"\sqrt{18}\cdot\sqrt{2}",display=true}})};
+        var output=PracticeBankFingerprintAudit.CreateRow(input);Assert.Equal(PracticeMathStructureV1.Version,output.MathStructureVersion);
+        Assert.Equal(D(@"\sqrt{18}\cdot\sqrt{2}"),output.MathStructureDigest);
+        var encoded=JsonSerializer.Serialize(output);Assert.DoesNotContain("sqrt",encoded);Assert.DoesNotContain("PRIVATE_",encoded);
+        Assert.Null(PracticeBankFingerprintAudit.CreateRow(input with{Metadata=input.Metadata with{Exam="ОГЭ"}}).MathStructureDigest);
+        Assert.Null(PracticeBankFingerprintAudit.CreateRow(input with{Metadata=input.Metadata with{StimulusId="synthetic"}}).MathStructureDigest);
+    }
 }

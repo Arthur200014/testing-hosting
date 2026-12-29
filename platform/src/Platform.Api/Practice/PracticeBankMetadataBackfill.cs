@@ -181,6 +181,7 @@ internal static partial class PracticeBankMetadataBackfill
                 """).SingleOrDefaultAsync(ct);
             Need(priorCorpus is null||priorCorpus==hashes[0],"ATTRIBUTION_CORPUS_CONFLICT");
         }
+        await RequireUniqueCurrentStructuresAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         var changes=new List<Planned>();
         foreach(var row in m.Entries.OrderBy(x=>x.TaskId))
         {
