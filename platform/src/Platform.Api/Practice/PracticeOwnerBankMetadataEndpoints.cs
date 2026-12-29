@@ -95,6 +95,7 @@ internal static class PracticeOwnerBankMetadataEndpoints
             used.Add(evidence.CaptureFile);
             if(evidence.Filtered is {} proof){used.Add(proof.OriginalPdfFile);used.Add(proof.FilteredPdfFile);used.Add(proof.SourceObservationFile);}
             if(evidence.DirectPdf is {} direct)used.Add(direct.OriginalPdfFile);
+            if(evidence.DirectPdfV3 is {} directV3)used.Add(directV3.Original.OriginalPdfFile);
             if(evidence.Homogeneous is {} homogeneous){used.Add(homogeneous.OriginalPdfFile);used.Add(homogeneous.MapFile);used.Add(homogeneous.ReceiptFile);}
             else if(evidence.CaptureFile.EndsWith(".jsonl",StringComparison.Ordinal))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
         }
@@ -150,7 +151,7 @@ internal static class PracticeOwnerBankMetadataEndpoints
         {
             if(error.Message=="PRACTICE_BANK_METADATA_OWNER_REVOKED")return Results.Forbid();
             return Error(error.Message switch {
-                "PRACTICE_BANK_METADATA_STALE" or "PRACTICE_BANK_METADATA_SNAPSHOT_CONFLICT" or "PRACTICE_BANK_METADATA_BANK_LABEL_CONFLICT" or "PRACTICE_BANK_METADATA_FILTERED_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_AMBIGUOUS_FILTERED_OCCURRENCE" or "PRACTICE_BANK_METADATA_MIXED_PROOF_TYPES" or "PRACTICE_BANK_METADATA_DIRECT_PDF_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_DIRECT_PDF_DOWNGRADE" or "PRACTICE_BANK_METADATA_HOMOGENEOUS_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_HOMOGENEOUS_MAP_CONFLICT" =>409,
+                "PRACTICE_BANK_METADATA_STALE" or "PRACTICE_BANK_METADATA_SNAPSHOT_CONFLICT" or "PRACTICE_BANK_METADATA_BANK_LABEL_CONFLICT" or "PRACTICE_BANK_METADATA_FILTERED_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_AMBIGUOUS_FILTERED_OCCURRENCE" or "PRACTICE_BANK_METADATA_MIXED_PROOF_TYPES" or "PRACTICE_BANK_METADATA_DIRECT_PDF_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_DIRECT_PDF_DOWNGRADE" or "PRACTICE_BANK_METADATA_DIRECT_PDF_V3_DOWNGRADE" or "PRACTICE_BANK_METADATA_DIRECT_PDF_V3_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_HOMOGENEOUS_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_HOMOGENEOUS_MAP_CONFLICT" =>409,
                 "PRACTICE_BANK_METADATA_ARCHIVE_SIZE" or "PRACTICE_ARCHIVE_SIZE"=>413,_=>400},error.Message);
         }
         catch(BadHttpRequestException e) when(e.StatusCode==413){return Error(413,"PRACTICE_BANK_METADATA_ARCHIVE_SIZE");}
