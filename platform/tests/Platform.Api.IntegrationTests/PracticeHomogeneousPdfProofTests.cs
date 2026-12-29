@@ -13,26 +13,27 @@ public sealed class PracticeHomogeneousPdfProofTests
     internal static (PracticeBankMetadataBackfill.Entry Entry,Dictionary<string,byte[]> Files) Evidence(Guid workspace,string digest,int revision,
         PracticeBankMetadataBackfill.StoredContent c,int ordinal=1,
         Action<List<Dictionary<string,object?>>>? rawChange=null,Func<PracticeBankMetadataBackfill.HomogeneousMap,PracticeBankMetadataBackfill.HomogeneousMap>? mapChange=null,
-        Func<PracticeBankMetadataBackfill.Evidence,PracticeBankMetadataBackfill.Evidence>? change=null)
+        Func<PracticeBankMetadataBackfill.Evidence,PracticeBankMetadataBackfill.Evidence>? change=null,int count=2)
     {
         var sha=PracticeDirectPdfAliasProofTests.Sha;var page=PracticeDirectPdfAliasProofTests.Page;
         Dictionary<string,object?> Card(string uuid,int n)=>new(){{"observedOrdinal",n},{"sourceUuid",uuid},{"sourceUrl","https://bank-zadach.ru/task/"+uuid},
             {"topic",c.Topic},{"subtopic",c.Subtopic},{"number",c.Number},{"exam",c.Exam},{"subject",c.Subject},{"thematicUrl",page},
             {"selectedFilter","Все банки"},{"rawBankBadge","ФИПИ"},{"sourceCondition","Synthetic condition"},{"sourceFigureCount",0},
             {"observedAt",When},{"exportedAt",When},{"reexportPdfSha256",sha},{"sourceProof","Synthetic observed card"}};
-        var compact="1\t"+Uuid1+"\tSynthetic condition\n2\t"+Uuid2+"\tSynthetic condition";uint fnv=2166136261;
+        var raw=Enumerable.Range(1,count).Select(n=>Card(n==1?Uuid1:n==2?Uuid2:$"00000000-0000-4000-8000-{n+10:000000000000}",n)).ToList();
+        var compact=string.Join("\n",raw.Select(r=>$"{r["observedOrdinal"]}\t{r["sourceUuid"]}\tSynthetic condition"));uint fnv=2166136261;
         foreach(var ch0 in compact)fnv=unchecked((fnv^ch0)*16777619u);
-        var receipt=new PracticeBankMetadataBackfill.HomogeneousCaptureReceipt(2,"ФИПИ (all 2 observed independently, not inferred from selected filter)",0,
+        var receipt=new PracticeBankMetadataBackfill.HomogeneousCaptureReceipt(count,$"ФИПИ (all {count} observed independently, not inferred from selected filter)",0,
             When,When,page,"Все банки","solutions ON, main method, explanations OFF",sha,1,fnv.ToString("x8"),compact.Length,"Synthetic");
         var receiptBytes=JsonSerializer.SerializeToUtf8Bytes(receipt,Json);var rh=PracticeFilteredPdfProofTests.Hash(receiptBytes);
-        var raw=new List<Dictionary<string,object?>>{Card(Uuid1,1),Card(Uuid2,2)};rawChange?.Invoke(raw);
+        rawChange?.Invoke(raw);
         var capture=Encoding.UTF8.GetBytes(string.Join("\n",raw.Select(r=>JsonSerializer.Serialize(r,Json)))+"\n");
         var ch=PracticeFilteredPdfProofTests.Hash(capture);
         var map=new PracticeBankMetadataBackfill.HomogeneousMap(1,"hydrated-card-jsonl-v1",ch,sha,page,c.Exam,c.Subject,c.Number,c.Topic,c.Subtopic,
-            "ФИПИ","fipi",When,When,2,rh,[new(1,"Synthetic condition",null),new(2,"Synthetic condition",null)]);
+            "ФИПИ","fipi",When,When,count,rh,Enumerable.Range(1,count).Select(n=>new PracticeBankMetadataBackfill.HomogeneousOccurrence(n,"Synthetic condition",null)).ToArray());
         map=mapChange?.Invoke(map)??map;
         var mapBytes=JsonSerializer.SerializeToUtf8Bytes(map,Json);var mh=PracticeFilteredPdfProofTests.Hash(mapBytes);
-        var proof=new PracticeBankMetadataBackfill.HomogeneousPdfProof("pdfs/"+sha+".pdf",sha,ordinal,2,page,c.Exam,c.Subject,"captures/"+mh+".json",mh,"captures/"+rh+".json",rh,c);
+        var proof=new PracticeBankMetadataBackfill.HomogeneousPdfProof("pdfs/"+sha+".pdf",sha,ordinal,count,page,c.Exam,c.Subject,"captures/"+mh+".json",mh,"captures/"+rh+".json",rh,c);
         var source=PracticeDirectPdfAliasProofTests.Source(ordinal);var provider=PracticeDirectPdfAliasProofTests.Provider;
         var id=PracticeImport.StableId(workspace,provider,"task",source);
         var ev=new PracticeBankMetadataBackfill.Evidence("homogeneous-source-pdf-origin-v1",workspace,id,provider,source,revision,digest,null,

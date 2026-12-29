@@ -8,6 +8,8 @@ on:
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeImportAcceptanceTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeOwnerImportTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeDirectPdfAliasV3*Tests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeHomogeneousPdf*Tests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeExactAlternativesTests.cs'
       - '.github/workflows/tas-bank-union-api.yml'
   workflow_dispatch:
 permissions:
@@ -44,7 +46,7 @@ jobs:
       - name: Real isolated PostgreSQL and HTTP bank union tests
         run: >-
           dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
-          --filter 'FullyQualifiedName~PracticeQaCatalogFiltersRevealConstructorOwnerIsolationAndOfficialLedger|FullyQualifiedName~PracticeLinkedFamilyTests|FullyQualifiedName~PracticeQaImporterInsertOnlyRejectsExistingIdentityAndOccupiedSlotUnderLock|FullyQualifiedName~PracticeOwnerImportTests|FullyQualifiedName~PracticeQaOwnerBankAuditHttpLiveOwnerOnlyAndNoForeignInfo|FullyQualifiedName~PracticeBankFingerprintTests|FullyQualifiedName~PracticeFilteredPdfProofTests|FullyQualifiedName~PracticeQaFilteredPdfMetadataRequiresCurrentPrivateContentAndPreservesPins|FullyQualifiedName~PracticeQaFilteredPdfMetadataSubjectNeutralRequiresExactCurrentTaxonomy|FullyQualifiedName~PracticeDirectPdfAliasProofTests|FullyQualifiedName~PracticeQaDirectPdfAliasV2RequiresExactCurrentContentAndRejectsLegacyDowngrade|FullyQualifiedName~PracticeHomogeneousPdfProofTests|FullyQualifiedName~PracticeQaHomogeneousPdfOriginRequiresExactCurrentContentAndPreservesDuplicateIdentity|FullyQualifiedName~PracticeQaExactScalarAlternativesKeepImmutablePinsAndRejectFalseNegatives|FullyQualifiedName~PracticeDirectPdfAliasV3ProofTests|FullyQualifiedName~PracticeQaDirectPdfV3AtomicHeadingBadgeSetPreservesPinsAndRejectsDowngrade'
+          --filter 'FullyQualifiedName~PracticeQaCatalogFiltersRevealConstructorOwnerIsolationAndOfficialLedger|FullyQualifiedName~PracticeLinkedFamilyTests|FullyQualifiedName~PracticeQaImporterInsertOnlyRejectsExistingIdentityAndOccupiedSlotUnderLock|FullyQualifiedName~PracticeOwnerImportTests|FullyQualifiedName~PracticeQaOwnerBankAuditHttpLiveOwnerOnlyAndNoForeignInfo|FullyQualifiedName~PracticeBankFingerprintTests|FullyQualifiedName~PracticeFilteredPdfProofTests|FullyQualifiedName~PracticeQaFilteredPdfMetadataRequiresCurrentPrivateContentAndPreservesPins|FullyQualifiedName~PracticeQaFilteredPdfMetadataSubjectNeutralRequiresExactCurrentTaxonomy|FullyQualifiedName~PracticeDirectPdfAliasProofTests|FullyQualifiedName~PracticeQaDirectPdfAliasV2RequiresExactCurrentContentAndRejectsLegacyDowngrade|FullyQualifiedName~PracticeHomogeneousPdfProofTests|FullyQualifiedName~PracticeQaHomogeneousPdfOriginRequiresExactCurrentContentAndPreservesDuplicateIdentity|FullyQualifiedName~PracticeQaHomogeneousOwnerArchiveCap25AndAtomicStaleBatch|FullyQualifiedName~PracticeQaExactScalarAlternativesKeepImmutablePinsAndRejectFalseNegatives|FullyQualifiedName~PracticeDirectPdfAliasV3ProofTests|FullyQualifiedName~PracticeQaDirectPdfV3AtomicHeadingBadgeSetPreservesPinsAndRejectsDowngrade'
           --logger 'console;verbosity=normal' --logger 'trx;LogFileName=bank-union.trx'
           --results-directory "${{ runner.temp }}/bank-union-test"
       - name: Require opt-in HTTP test and all selected tests to actually pass
@@ -60,6 +62,7 @@ jobs:
           assert any('PracticeQaDirectPdfV3AtomicHeadingBadgeSetPreservesPinsAndRejectsDowngrade' in r.get('testName','') for r in results)
           assert any('PracticeQaHomogeneousPdfOriginRequiresExactCurrentContentAndPreservesDuplicateIdentity' in r.get('testName','') for r in results)
           assert any('PracticeQaExactScalarAlternativesKeepImmutablePinsAndRejectFalseNegatives' in r.get('testName','') for r in results)
+          assert any('PracticeQaHomogeneousOwnerArchiveCap25AndAtomicStaleBatch' in r.get('testName','') for r in results)
           assert any('HomogeneousProofUsesCompleteSameBankMultisetWithoutAssigningUuid' in r.get('testName','') for r in results)
           assert any('PracticeQaFilteredPdfMetadataSubjectNeutralRequiresExactCurrentTaxonomy' in r.get('testName','') for r in results)
           assert any('PracticeQaFilteredPdfMetadataRequiresCurrentPrivateContentAndPreservesPins' in r.get('testName','') for r in results)
