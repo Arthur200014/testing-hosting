@@ -97,6 +97,7 @@ jobs:
           assert any('StructuralCompatibilityPreservesImmutableCorpusReceipt' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerStructuralAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           assert any('HydratedCompactMapBindsLiteralBadgeUuidStatementAndCompleteCorpus' in r.get('testName','') for r in results)
+          assert any('BankIdentityRegistrySqlIsLiteralWorkspaceScopedAndContainsNoTaskContents' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerHydratedAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           print(f'Passed {len(results)} tests; disposable PostgreSQL HTTP and insert-only suites were not skipped.')
