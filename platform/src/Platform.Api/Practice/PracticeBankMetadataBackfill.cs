@@ -147,7 +147,7 @@ internal static partial class PracticeBankMetadataBackfill
         Need(directProofs.All(IsMixedDirect)||directProofs.All(x=>!IsMixedDirect(x)),"MIXED_PROOF_TYPES");
         var identityDirect=direct.Where(x=>!HomogeneousAttribution(x[0])).ToArray();
         Need(identityDirect.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==identityDirect.Length,"AMBIGUOUS_ALIAS");
-        var slugProofs=direct.Select(x=>x[0]).Where(IsDirectV3Slug).ToArray();
+        var slugProofs=direct.Select(x=>x[0]).Where(x=>IsDirectV3Slug(x)||IsOgeSlugNative(x)).ToArray();
         Need(slugProofs.Select(x=>x.SourceRef).Distinct(StringComparer.Ordinal).Count()==slugProofs.Length,"AMBIGUOUS_SLUG");
         Need(filtered.Select(x=>OccurrenceKey(x.Filtered!)).Distinct(StringComparer.Ordinal).Count()==filtered.Length,"AMBIGUOUS_FILTERED_OCCURRENCE");
         return new(manifest,Hash(bytes),evidence);
@@ -292,7 +292,7 @@ internal static partial class PracticeBankMetadataBackfill
                       OR (split_part(r.snapshot_id,':',1)={id.ToString("D")} AND split_part(r.snapshot_id,':',4)<>{observedId})))) AS "Value"
                 """).SingleAsync(ct);
             Need(HomogeneousAttribution(input.Evidence[id][0])||!aliasExists,"AMBIGUOUS_ALIAS");
-            if(IsDirectV3Slug(input.Evidence[id][0]))
+            if(IsDirectV3Slug(input.Evidence[id][0])||IsOgeSlugNative(input.Evidence[id][0]))
             {
                 var href=input.Evidence[id][0].SourceRef;
                 var slug=href["https://bank-zadach.ru/task/".Length..];
