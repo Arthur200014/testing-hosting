@@ -39,7 +39,7 @@ internal static partial class PracticeBankMetadataBackfill
     internal sealed record Bank(string BankId,string Title,string SourceRef,int? Year);
     internal sealed record EvidenceReceipt(string BankId,string RawLabel,string SourceRef,int? Year,string Type,string? ObservedSourceId,
         string ReviewSha256,string CaptureSha256,string? SourceDate,string? EvidencePageUrl,
-        string? OriginalPdfSha256=null,int? OriginalOrdinal=null,string? FilteredPdfSha256=null,int? FilteredOrdinal=null,string? SourceObservationSha256=null,string? SourceExam=null,string? SourceSubject=null,string? HomogeneousMapSha256=null,string? SourceRawTopic=null,string? SourceObservedHeading=null,string? SourceBadgeEncoding=null,string[]? SourceObservedBadges=null);
+        string? OriginalPdfSha256=null,int? OriginalOrdinal=null,string? FilteredPdfSha256=null,int? FilteredOrdinal=null,string? SourceObservationSha256=null,string? SourceExam=null,string? SourceSubject=null,string? HomogeneousMapSha256=null,string? SourceRawTopic=null,string? SourceObservedHeading=null,string? SourceBadgeEncoding=null,string[]? SourceObservedBadges=null,string? SourceHrefMode=null);
     internal sealed record Planned(Guid TaskId,int OldRevision,int NewRevision,string OldDigest,string NewDigest,
         Bank[] Preserved,Bank[] Added, bool RemovedUnknown,EvidenceReceipt[] Evidence);
     internal sealed record Result(string ManifestDigest,bool AlreadyCommitted,Planned[] Changes);
@@ -136,6 +136,8 @@ internal static partial class PracticeBankMetadataBackfill
         var directProofs=direct.SelectMany(x=>x).ToArray();
         Need(directProofs.All(IsDirectPdfV3)||directProofs.All(IsDirectPdfV2)||directProofs.All(x=>!IsDirectPdfV2(x)&&!IsDirectPdfV3(x)),"MIXED_PROOF_TYPES");
         Need(direct.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==direct.Length,"AMBIGUOUS_ALIAS");
+        var slugProofs=direct.Select(x=>x[0]).Where(IsDirectV3Slug).ToArray();
+        Need(slugProofs.Select(x=>x.SourceRef).Distinct(StringComparer.Ordinal).Count()==slugProofs.Length,"AMBIGUOUS_SLUG");
         Need(filtered.Select(x=>OccurrenceKey(x.Filtered!)).Distinct(StringComparer.Ordinal).Count()==filtered.Length,"AMBIGUOUS_FILTERED_OCCURRENCE");
         return new(manifest,Hash(bytes),evidence);
     }
@@ -244,6 +246,22 @@ internal static partial class PracticeBankMetadataBackfill
                       OR (split_part(r.snapshot_id,':',1)={id.ToString("D")} AND split_part(r.snapshot_id,':',4)<>{observedId})))) AS "Value"
                 """).SingleAsync(ct);
             Need(!aliasExists,"AMBIGUOUS_ALIAS");
+            if(IsDirectV3Slug(input.Evidence[id][0]))
+            {
+                var href=input.Evidence[id][0].SourceRef;
+                var slug=href["https://bank-zadach.ru/task/".Length..];
+                // Check immutable historical revisions as well as current
+                // memberships, under the exact same workspace catalog lock.
+                // A verified literal href cannot identify two archived tasks.
+                Need(!await db.Database.SqlQuery<bool>($"""
+                    SELECT (EXISTS(SELECT 1 FROM platform."PracticeTasks" t
+                        WHERE t.workspace_id={w} AND t.id<>{id} AND (t.source_id={href} OR t.source_id={slug}))
+                      OR EXISTS(SELECT 1 FROM platform."PracticeTaskRevisions" r
+                        WHERE r.workspace_id={w} AND r.task_id<>{id} AND r.source_url={href})
+                      OR EXISTS(SELECT 1 FROM platform."PracticeTaskBanks" b
+                        WHERE b.workspace_id={w} AND b.task_id<>{id} AND b.source_ref={href})) AS "Value"
+                    """).SingleAsync(ct),"AMBIGUOUS_SLUG");
+            }
             }
             var current=await db.Database.SqlQuery<Bank>($"""
                 SELECT b.bank_id AS "BankId",b.title AS "Title",m.source_ref AS "SourceRef",m.year AS "Year"
@@ -282,7 +300,7 @@ internal static partial class PracticeBankMetadataBackfill
                 e.Filtered?.FilteredPdfSha256,e.Filtered?.FilteredOrdinal,e.Filtered?.SourceObservationSha256??e.Homogeneous?.ReceiptSha256,
                 e.Filtered?.SourceExam??e.DirectPdf?.SourceExam??e.Homogeneous?.SourceExam??e.DirectPdfV3?.Original.SourceExam,
                 e.Filtered?.SourceSubject??e.DirectPdf?.SourceSubject??e.Homogeneous?.SourceSubject??e.DirectPdfV3?.Original.SourceSubject,e.Homogeneous?.MapSha256,
-                e.DirectPdfV3?.RawTopic,e.DirectPdfV3?.ObservedSourceHeading,e.DirectPdfV3?.BadgeEncoding,e.DirectPdfV3?.ObservedBadgeTokens)).ToArray();
+                e.DirectPdfV3?.RawTopic,e.DirectPdfV3?.ObservedSourceHeading,e.DirectPdfV3?.BadgeEncoding,e.DirectPdfV3?.ObservedBadgeTokens,e.DirectPdfV3?.SourceHrefMode)).ToArray();
             changes.Add(new(id,rev,checked(rev+1),row.ExpectedDigest,digest,preserved,added.ToArray(),unknown,evidenceReceipts));
         }
         if(!apply)return new(input.Digest,false,changes.ToArray());
@@ -339,6 +357,12 @@ internal static partial class PracticeBankMetadataBackfill
                     // domain-separated digest in the immutable receipt namespace.
                     receipts.Add(("v3-source-scope",Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=DirectPdfV3Type,
                         e.SourceRawTopic,e.SourceObservedHeading,e.SourceBadgeEncoding,e.SourceObservedBadges},Json))));
+                    // Keep the existing v3-source-scope digest unchanged for
+                    // every legacy UUID proof. Distinct slug evidence binds
+                    // both observed fields and the exact hashed raw card.
+                    if(e.SourceHrefMode==DirectV3SlugMode)
+                        receipts.Add(("v3-source-href",Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=DirectV3SlugMode,
+                            e.SourceRef,e.ObservedSourceId,e.CaptureSha256},Json))));
                 }
                 else if(homogeneous){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("map",e.HomogeneousMapSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
                 foreach(var (suffix,sha) in receipts)
