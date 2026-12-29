@@ -17,7 +17,7 @@ internal static partial class PracticeBankMetadataBackfill
     // generic splitter for arbitrary bank names. Original raw bytes stay intact.
     private const string DirectPdfV3Type="exact-pdf-source-card-v3";
     internal sealed record DirectPdfAliasV3Proof(DirectPdfAliasProof Original,string RawTopic,string? ObservedSourceHeading,
-        string HeadingMode,string BadgeEncoding,string[] ObservedBadgeTokens);
+        string HeadingMode,string BadgeEncoding,string[] ObservedBadgeTokens,string? SourceHrefMode=null);
     private static bool IsDirectPdfV2(Evidence evidence)=>evidence.Type==DirectPdfV2Type;
     private static bool IsDirectPdfV3(Evidence evidence)=>evidence.Type==DirectPdfV3Type;
     private static bool DirectPdfIdentity(Evidence review,Entry row)=>
@@ -28,10 +28,28 @@ internal static partial class PracticeBankMetadataBackfill
         review.MatchKind=="reviewed-pdf-alias-v2"&&DirectPdfIdentity(review,row)&&
         review.Checks is {Count:10}&&new[]{"identity","statement","answer","solution","figures","classification","bankBadge",
             "uniqueMatch","currentStoredContent","sourceScope"}.All(k=>review.Checks.TryGetValue(k,out bool ok)&&ok);
+    private const string DirectV3SlugMode="hydrated-card-root-slug-v1";
+    private static bool IsDirectV3Slug(Evidence review)=>review.DirectPdfV3?.SourceHrefMode==DirectV3SlugMode;
+    // The slug and the UUID are different independently observed fields;
+    // this is literal same-origin href validation, not a slug→UUID conversion.
+    private static bool DirectV3SlugIdentity(Evidence review,Entry row)
+    {
+        const string prefix="https://bank-zadach.ru/task/";
+        if(row.Provider!="bank-zadach-pdf"||!ValidText(review.ObservedSourceId,36)||
+            !Guid.TryParseExact(review.ObservedSourceId,"D",out var observed)||observed==Guid.Empty||
+            review.ObservedSourceId!=observed.ToString("D")||review.ObservedSourceId==row.SourceId||
+            !ValidText(review.SourceRef,prefix.Length+200)||!review.SourceRef.StartsWith(prefix,StringComparison.Ordinal))return false;
+        var slug=review.SourceRef[prefix.Length..];
+        return System.Text.RegularExpressions.Regex.IsMatch(slug,@"\A[a-z0-9]+(?:-[a-z0-9]+)+\z")&&
+            !Guid.TryParse(slug,out _)&&!slug.All(c=>char.IsAsciiHexDigit(c)||c=='-');
+    }
     private static bool DirectPdfV3Identity(Evidence review,Entry row)=>
-        review.MatchKind=="reviewed-pdf-alias-v3"&&DirectPdfIdentity(review,row)&&review.Year is null&&review.SourceDate is null&&
-        review.Checks is {Count:12}&&new[]{"identity","statement","answer","solution","figures","classification","bankBadge",
-            "uniqueMatch","currentStoredContent","sourceScope","sourceHeading","separateObservedBadges"}.All(k=>review.Checks.TryGetValue(k,out bool ok)&&ok);
+        review.MatchKind=="reviewed-pdf-alias-v3"&&review.Year is null&&review.SourceDate is null&&
+        (review.DirectPdfV3?.SourceHrefMode is null&&DirectPdfIdentity(review,row)||
+         IsDirectV3Slug(review)&&DirectV3SlugIdentity(review,row))&&
+        review.Checks is {} checks&&checks.Count==(IsDirectV3Slug(review)?13:12)&&new[]{"identity","statement","answer","solution","figures","classification","bankBadge",
+            "uniqueMatch","currentStoredContent","sourceScope","sourceHeading","separateObservedBadges"}.All(k=>checks.TryGetValue(k,out bool ok)&&ok)&&
+        (!IsDirectV3Slug(review)||checks.TryGetValue("sameCardUuidAndHref",out bool sameCard)&&sameCard);
     private static bool DirectV3Badge(string? s)=>s is not null&&ValidText(s,256)&&!s.Contains('|')&&
         !s.Contains("МЦКО",StringComparison.OrdinalIgnoreCase)&&!s.Contains("MCKO",StringComparison.OrdinalIgnoreCase)&&
         !s.Contains("(из варианта)",StringComparison.Ordinal)&&!s.Contains("не установлен",StringComparison.OrdinalIgnoreCase)&&
@@ -46,7 +64,7 @@ internal static partial class PracticeBankMetadataBackfill
         var descriptor=Hash(JsonSerializer.SerializeToUtf8Bytes(p,Json));
         Need(list.Count==labels.Length&&list.Select(x=>x.BankId).Distinct(StringComparer.Ordinal).Count()==list.Count&&
             list.Select(x=>x.RawLabel).ToHashSet(StringComparer.Ordinal).SetEquals(labels)&&
-            list.All(x=>x.CaptureSha256==first.CaptureSha256&&x.CaptureFile==first.CaptureFile&&
+            list.All(x=>x.CaptureSha256==first.CaptureSha256&&x.CaptureFile==first.CaptureFile&&x.SourceRef==first.SourceRef&&
                 Hash(JsonSerializer.SerializeToUtf8Bytes(x.DirectPdfV3,Json))==descriptor),"DIRECT_PDF_V3_BADGE_SET");
     }
 

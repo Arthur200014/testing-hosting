@@ -11,15 +11,15 @@ public sealed class PracticeDirectPdfAliasV3ProofTests
         PracticeBankMetadataBackfill.StoredContent c,string observed,string[] labels,string[] bankIds,int ordinal=1,bool selectedHeading=true,
         Action<Dictionary<string,object?>>? rawChange=null,
         Func<PracticeBankMetadataBackfill.DirectPdfAliasV3Proof,PracticeBankMetadataBackfill.DirectPdfAliasV3Proof>? proofChange=null,
-        Func<PracticeBankMetadataBackfill.Evidence,PracticeBankMetadataBackfill.Evidence>? change=null)
+        Func<PracticeBankMetadataBackfill.Evidence,PracticeBankMetadataBackfill.Evidence>? change=null,string? sourceHref=null,bool slugMode=false)
     {
         Assert.Equal(labels.Length,bankIds.Length);
         var original=PracticeDirectPdfAliasProofTests.Proof(c,ordinal);var page=original.OriginalPageUrl;
         var rawTopic=selectedHeading?"Synthetic broad catalogue":c.Topic;
         var heading=selectedHeading?c.Topic:null;
         var proof=new PracticeBankMetadataBackfill.DirectPdfAliasV3Proof(original,rawTopic,heading,
-            selectedHeading?"selected-heading":"exact-topic","visible-sibling-span-pipe-v1",labels);
-        var url="https://bank-zadach.ru/task/"+observed;
+            selectedHeading?"selected-heading":"exact-topic","visible-sibling-span-pipe-v1",labels,slugMode?"hydrated-card-root-slug-v1":null);
+        var url=sourceHref??"https://bank-zadach.ru/task/"+observed;
         var raw=new Dictionary<string,object?>{{"sourceUuid",observed},{"sourceUrl",url},{"rawBankBadge",string.Join("|",labels)},
             {"rawBankBadgeStatus","observed from fully hydrated card"},{"thematicUrl",page},{"expectedPdfSha256",original.OriginalPdfSha256},
             {"reexportPdfSha256",original.OriginalPdfSha256},{"sourceConditionText","Synthetic condition"},{"exam",original.SourceExam},
@@ -33,10 +33,12 @@ public sealed class PracticeDirectPdfAliasV3ProofTests
         var memberships=new List<PracticeBankMetadataBackfill.Membership>();
         for(var i=0;i<labels.Length;i++)
         {
+            var checks=new[]{"identity","statement","answer","solution","figures","classification","bankBadge","uniqueMatch","currentStoredContent",
+                    "sourceScope","sourceHeading","separateObservedBadges"}.ToDictionary(x=>x,x=>true);
+            if(slugMode)checks.Add("sameCardUuidAndHref",true);
             var ev=new PracticeBankMetadataBackfill.Evidence("exact-pdf-source-card-v3",workspace,id,provider,source,revision,digest,observed,
                 "reviewed-pdf-alias-v3",labels[i],bankIds[i],url,null,"reviewer A","reviewer B",cf,ch,"independently-verified",
-                Checks:new[]{"identity","statement","answer","solution","figures","classification","bankBadge","uniqueMatch","currentStoredContent",
-                    "sourceScope","sourceHeading","separateObservedBadges"}.ToDictionary(x=>x,x=>true),EvidencePageUrl:page,DirectPdfV3:proof);
+                Checks:checks,EvidencePageUrl:page,DirectPdfV3:proof);
             ev=change?.Invoke(ev)??ev;
             var bytes=JsonSerializer.SerializeToUtf8Bytes(ev,Json);var eh=PracticeFilteredPdfProofTests.Hash(bytes);var ef="evidence/"+eh+".json";
             files.Add(ef,bytes);memberships.Add(new(ev.BankId,ev.RawLabel,ef,eh));
@@ -92,5 +94,39 @@ public sealed class PracticeDirectPdfAliasV3ProofTests
         Assert.Equal("PRACTICE_BANK_METADATA_AMBIGUOUS_ALIAS",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"duplicate",plain,duplicateIdentity))).Message);
         var v2=PracticeDirectPdfAliasProofTests.Evidence(w,digest,1,PracticeDirectPdfAliasProofTests.Proof(c,2),Guid.NewGuid().ToString("D"));
         Assert.Equal("PRACTICE_BANK_METADATA_MIXED_PROOF_TYPES",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"mixed",plain,v2))).Message);
+    }
+    [Fact]
+    public async Task DirectPdfV3SlugRequiresExactIndependentSameCardHref()
+    {
+        var w=Guid.NewGuid();var digest=new string('a',64);var c=PracticeDirectPdfAliasProofTests.Current();var uuid=Guid.NewGuid().ToString("D");
+        const string href="https://bank-zadach.ru/task/synthetic-card-123";
+        var valid=Evidence(w,digest,1,c,uuid,["ФИПИ","Профиматика"],["fipi","profi"],sourceHref:href,slugMode:true);
+        var loaded=await PracticeDirectPdfAliasProofTests.Load(w,"slug-ok",valid);
+        Assert.All(loaded.Evidence[valid.Entry.TaskId],e=>{
+            Assert.Equal(uuid,e.ObservedSourceId);Assert.Equal(href,e.SourceRef);
+            Assert.Equal("hydrated-card-root-slug-v1",e.DirectPdfV3!.SourceHrefMode);
+            Assert.True(e.Checks!["sameCardUuidAndHref"]);
+        });
+        foreach(var url in new[]{
+            "https://bank-zadach.ru.evil.invalid/task/synthetic-card-123",
+            "http://bank-zadach.ru/task/synthetic-card-123","https://BANK-ZADACH.RU/task/synthetic-card-123",
+            href+"?bank=bank-fipi",href+"#anything",href+"/",href+"%2fother","https://bank-zadach.ru/task/../synthetic-card-123",
+            "https://bank-zadach.ru/task/synthetic--card","https://bank-zadach.ru/task/Upper-Case",
+            "https://bank-zadach.ru/task/"+Guid.NewGuid().ToString("D"),"https://bank-zadach.ru/task/"+uuid,
+            "https://bank-zadach.ru/task/abcdef-1234",href+new string('a',201)})
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"bad-href",Evidence(w,digest,1,c,uuid,["ФИПИ"],["fipi"],sourceHref:url,slugMode:true)));
+        foreach(var invalid in new[]{
+            Evidence(w,digest,1,c,uuid,["ФИПИ"],["fipi"],sourceHref:href),
+            Evidence(w,digest,1,c,uuid,["ФИПИ"],["fipi"],sourceHref:href,slugMode:true,rawChange:r=>r["sourceUrl"]="https://bank-zadach.ru/task/another-card"),
+            Evidence(w,digest,1,c,uuid,["ФИПИ"],["fipi"],sourceHref:href,slugMode:true,rawChange:r=>r["sourceUuid"]=Guid.NewGuid().ToString("D")),
+            Evidence(w,digest,1,c,uuid,["ФИПИ"],["fipi"],sourceHref:href,slugMode:true,change:e=>e with{Checks=e.Checks!.Where(x=>x.Key!="sameCardUuidAndHref").ToDictionary(x=>x.Key,x=>x.Value)}),
+            Evidence(w,digest,1,c,uuid,["ФИПИ"],["fipi"],sourceHref:href,slugMode:true,change:e=>e with{Checks=e.Checks!.ToDictionary(x=>x.Key,x=>x.Key!="sameCardUuidAndHref")}),
+            Evidence(w,digest,1,c,uuid,["ФИПИ"],["fipi"],sourceHref:href,slugMode:true,proofChange:p=>p with{SourceHrefMode="unknown"})})
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"bad-slug-evidence",invalid));
+        var duplicate=Evidence(w,digest,1,c,Guid.NewGuid().ToString("D"),["ФИПИ"],["fipi"],ordinal:2,sourceHref:href,slugMode:true);
+        Assert.Equal("PRACTICE_BANK_METADATA_AMBIGUOUS_SLUG",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"duplicate-slug",valid,duplicate))).Message);
+        var old=PracticeDirectPdfAliasProofTests.Evidence(w,digest,1,PracticeDirectPdfAliasProofTests.Proof(c,1),uuid,
+            change:e=>e with{SourceRef=href});
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"v2-slug-rejected",old));
     }
 }
