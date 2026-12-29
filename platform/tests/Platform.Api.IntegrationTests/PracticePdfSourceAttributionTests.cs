@@ -169,6 +169,126 @@ public sealed class PracticePdfSourceAttributionTests
             ZipHydrated(w,"qa-hydrated-duplicate",hashes,selectedOnly:3,duplicate:true)})
             await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(bad));
     }
+    private static byte[] ZipNativeSelection(Guid workspace,string tamper="")
+    {
+        const int count=136; const string topic="Выбор оптимального варианта",subtopic="Подбор набора по нескольким условиям",exported="2026-12-29T00:01:00Z";
+        var options=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        byte[] BytesOf(object o)=>JsonSerializer.SerializeToUtf8Bytes(o,options);
+        object Artifact(byte[] b)=>new{sha256=Hash(b),base64=Convert.ToBase64String(b)};
+        byte[] Map(byte[] b)=>Encoding.UTF8.GetBytes(Convert.ToBase64String(b)+"\n");
+        string Badge(int n)=>n%2==0?"ФИПИ":"Профиматика";
+        int PdfOrdinal(int observed)=>count+1-observed;
+        int Observed(int pdf)=>count+1-pdf;
+        int[] held=[8,67,73];
+        string Uuid(int n)=>UUID(n);
+        string PathId(int n)=>UUID(n+200);
+        string DownloadId(int n)=>UUID(n+400);
+        string Path(int n)=>"/api/v1/task-images/"+PathId(n)+"/original.svg?v=123456789abc";
+        byte[] Svg(int n)=>Encoding.UTF8.GetBytes("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"100\"><text>"+n+"</text></svg>");
+        string[] Prose(int n)=>["Условие "+(tamper=="canonical-duplicate"&&n==2?1:n)+" представлено в таблице.","Выберите варианты до 1000 рублей."];
+        string[][] Table()=>[["Номер экскурсии","Посещаемые объекты","Стоимость (руб.)"],..Enumerable.Range(1,6).Select(i=>new[]{i.ToString(),"Объект "+i,"100"})];
+        JsonElement Blocks(int n)=>JsonSerializer.SerializeToElement(new[]{new{type="text",text=Prose(n)[0]}}.Concat(Enumerable.Range(1,6).Select(i=>new{type="text",text="Экскурсия №"+i+": Объект "+i+" — 100 руб."+(n%2==0?" ":"")+(tamper=="mixed-space"&&n==1&&i==1?" ":"")})).Append(new{type="text",text=Prose(n)[1]}),options);
+        var pathMap=new byte[count*16];var pdfMap=new byte[count];var cards=new List<string>();var svgManifest=new List<string>();var vectors=new List<object[]>();
+        for(int o=1;o<=count;o++)
+        {
+            int n=PdfOrdinal(o);Convert.FromHexString(PathId(o).Replace("-","",StringComparison.Ordinal)).CopyTo(pathMap,(o-1)*16);
+            if(n is not (67 or 73)){pdfMap[n-1]=(byte)o;vectors.Add([o,n,tamper=="vector-error"&&n==1?0.001:0.0001,Hash(Svg(o)),Badge(n)]);}
+            cards.Add(JsonSerializer.Serialize(new{observedOrdinal=o,sourceUuid=Uuid(o),sourceUrl="https://bank-zadach.ru/task/"+Uuid(o),topic,subtopic,number=6,
+                exam="ЕГЭ (базовый уровень)",subject="Математика",thematicUrl=Page,selectedFilter="Все банки",rawBankBadge=Badge(n),sourceConditionLatex=tamper=="prose"&&n==1?"Изменённое условие.":string.Join(" ",Prose(n)),
+                sourceFigureCount=1,sourceFigureMetadata=new[]{new{src=Path(o),alt="Synthetic figure",naturalWidth=100,naturalHeight=100,loaded=true,mediaPayloadVerified=tamper=="false-claim"&&n==1}},
+                observedAt=Time,exportedAt=exported,reexportPdfSha256=SourceSha,sourceProof="user-visible hydrated card; exact full stem and source image metadata only, source SVG content NOT captured or matched; PDF exported with solutions, main method, explanations off; TAS join must be held pending independent media proof"},options));
+            svgManifest.Add(JsonSerializer.Serialize(new{observedOrdinal=o,sourceUuid=Uuid(o),rawBankBadge=tamper=="badge"&&n==1?"ФИПИ":Badge(n),observedSrc=Path(o),
+                downloadFileUuid=DownloadId(o),svgSha256=Hash(Svg(o)),svgBytes=Svg(o).Length},options));
+        }
+        if(tamper=="map")pdfMap[0]=1;
+        if(tamper=="path-map")pathMap[0]^=1;
+        var raw=Encoding.UTF8.GetBytes(string.Join("\n",cards)+"\n");var svgRaw=Encoding.UTF8.GetBytes(string.Join("\n",svgManifest)+"\n");
+        var vectorRaw=BytesOf(vectors);var tables=BytesOf(Enumerable.Range(1,count).Select(n=>new{ordinal=n,conditionLines=Prose(n),table=Table()}).ToArray());
+        var labels=Table().SelectMany(r=>r).Distinct(StringComparer.Ordinal).ToList();
+        while(labels.Count<290)labels.Add("unused "+labels.Count);
+        var cells=Table().Select(r=>r.Select(c=>new[]{labels.IndexOf(c)}).ToArray()).ToArray();
+        if(tamper=="cell")cells[1][1][0]=labels.IndexOf("Объект 2");
+        var vectorCells=BytesOf(new{pages=Enumerable.Range(1,count).Select(n=>new{page=n,gridX=new[]{1,2,3,4},gridY=Enumerable.Range(1,8).ToArray(),cells}).ToArray(),
+            groups=Enumerable.Range(0,290).Select(n=>new{page=1,cell=new[]{0,0},bbox=new[]{1,1,2,2},ratio=1,count=1}).ToArray()});
+        var labelsBytes=Encoding.UTF8.GetBytes(string.Join("\n",labels)+"\n");
+        var rows=Enumerable.Range(1,count).Select(n=>{
+            int o=Observed(n);var blocks=Blocks(n);var fingerprint=PracticeAliasFingerprintV1.Statement(blocks);var source=Source(n);
+            var result=new Dictionary<string,object?>{{"ordinal",n},{"conditionLines",Prose(n)},{"table",Table()},{"blocks",blocks},
+                {"statementExactDigest",fingerprint.StatementExactDigest},{"readingCandidateDigest",fingerprint.ReadingCandidateDigest},
+                {"source",n is 67 or 73?null:new{observedOrdinal=o,sourceUuid=Uuid(o),sourceUrl="https://bank-zadach.ru/task/"+Uuid(o),rawBankBadge=Badge(n),
+                    svgSha256=Hash(Svg(o)),normalizedVectorRelativeError=0.0001}},{"status",held.Contains(n)?"HELD_NOT_SELECTED":"PUBLIC_NATIVE_EXACT_SOURCE_MATCH"}};
+            if(!held.Contains(n))result.Add("current",new{taskId=PracticeImport.StableId(workspace,Provider,"task",source),expectedRevision=1,expectedDigest=new string('a',64),sourceId=source});
+            return result;
+        }).ToArray();
+        var witness=BytesOf(new{schema="tas-native-selection-source-witness-v1",sourcePdfSha256=SourceSha,count,selected=133,heldPdfOrdinals=held,
+            bankCounts=Enumerable.Range(1,count).Where(n=>!held.Contains(n)).GroupBy(Badge).ToDictionary(g=>g.Key,g=>g.Count()),sourceCaptureSha256=Hash(raw),sourceSvgManifestSha256=Hash(svgRaw),
+            vectorProofSha256=Hash(vectorRaw),pdfTableExtractionSha256=Hash(tables),vectorCellsSha256=Hash(vectorCells),cellLabelsSha256=Hash(labelsBytes),
+            status="SOURCE_ONLY_NATIVE_PUBLIC_EXACT_REGISTRY_NOT_VALIDATED_NO_PRIVATE_QA",rows});
+        var old=BytesOf(new{source=Page,sourceCardsObserved=count,distinctSourceUuids=count,selectedFilter="Все банки",rawBadges=Enumerable.Range(1,count).GroupBy(Badge).ToDictionary(g=>g.Key,g=>g.Count()),
+            conditionFigures=count,loadedConditionFigures=count,figureFormat="SVG visible HTML image src; actual media payload not captured/verified; no native HTML table",
+            observedAt=Time,downloadedAt=exported,pdfSha256=SourceSha,pdfPages=count,pdfHashMatchesHistorical=true,pdfOptions="С решениями; Основной способ; Включить пояснения OFF",
+            uiConditionWithRawRenderedTexFNV1a32="00000000",uiConditionPacketCharacters=1,visibleImageMetadataPacketFNV1a32="00000000",visibleImageMetadataPacketCharacters=1,manifestSha256=Hash(raw),
+            caveat="HELD: source stems and visible image metadata only, image contents not captured nor matched; media-dependent source identity cannot be asserted, ordinal and filter alone forbidden. Independent PDF/SVG linking and current TAS CAS pending."});
+        var receipt=BytesOf(new{schema="tas-native-selection-source-receipt-v1",originalObservation=Artifact(old),svgManifest=Artifact(svgRaw),observedPathMap=Artifact(Map(pathMap)),
+            pdfUiMap=Artifact(Map(pdfMap)),vectorProof=Artifact(vectorRaw),pdfTables=Artifact(tables),vectorCells=Artifact(vectorCells),cellLabels=Artifact(labelsBytes)});
+        int target=tamper=="held"?8:1;int observed=Observed(target);var sourceId=Source(target);var task=PracticeImport.StableId(workspace,Provider,"task",sourceId);
+        var svg=BytesOf(new{schema="tas-native-source-svg-v1",svgSha256=Hash(Svg(observed)),base64=Convert.ToBase64String(Svg(tamper=="svg-bytes"?observed-1:observed))});
+        string cf="captures/"+Hash(raw)+".jsonl",wf="captures/"+Hash(witness)+".json",rf="captures/"+Hash(receipt)+".json",sf="captures/"+Hash(svg)+".json",pf="pdfs/"+SourceSha+".pdf";
+        var p=new PracticeBankMetadataBackfill.PdfAttributionProof(SourceSha,target,pf,SourceSha,target,count,wf,Hash(witness),Page,Time,"ЕГЭ (базовый уровень)","Математика",6,topic,subtopic,
+            PracticeAliasFingerprintV1.Statement(Blocks(target)).StatementExactDigest,"exact-native-selection-table-v1",rf,Hash(receipt),NativeSelection:new(sf,Hash(svg)));
+        var badge=Badge(target);var bank=badge=="ФИПИ"?Bank:ProfBank;
+        var review=new PracticeBankMetadataBackfill.Evidence("exact-pdf-source-attribution-v1",workspace,task,Provider,sourceId,1,new string('a',64),Uuid(observed),
+            "reviewed-source-attribution-only-v1",badge,bank,"https://bank-zadach.ru/task/"+Uuid(observed),null,"review A","review B",cf,Hash(raw),"source-attribution-only-reviewed",
+            Checks:new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.ToDictionary(x=>x,x=>true),EvidencePageUrl:Page,Attribution:p);
+        var ev=BytesOf(review);var ef="evidence/"+Hash(ev)+".json";
+        return PracticeFilteredPdfProofTests.Zip(workspace,"qa-native-selection",[(new PracticeBankMetadataBackfill.Entry(task,Provider,sourceId,1,new string('a',64),[new(bank,badge,ef,Hash(ev))]),
+            new Dictionary<string,byte[]>{{cf,raw},{wf,witness},{rf,receipt},{sf,svg},{pf,SourcePdf},{ef,ev}})]);
+    }
+    [Fact]
+    public async Task NativeSelectionSourceProofChecksFullCorpusAndSelectedInertSvg()
+    {
+        var w=Guid.NewGuid();
+        // Generic semantic validation is directly exercised with synthetic data.
+        // The real owner endpoint must reject it because it is not the fixed,
+        // independently reviewed source corpus; no HTTP test bypass exists.
+        async Task Validate(byte[] zip)
+        {
+            var dir=Directory.CreateTempSubdirectory("qa-native-selection-");
+            try
+            {
+                using var input=new MemoryStream(zip);
+                using var archive=new System.IO.Compression.ZipArchive(input);
+                foreach(var e in archive.Entries)
+                {
+                    var path=System.IO.Path.Combine(dir.FullName,e.FullName);
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
+                    using var target=File.Create(path);using var source=e.Open();source.CopyTo(target);
+                }
+                byte[] Read(string path)=>File.ReadAllBytes(System.IO.Path.Combine(dir.FullName,path));
+                var manifest=JsonSerializer.Deserialize<PracticeBankMetadataBackfill.Manifest>(Read("manifest.json"),Json)!;
+                var entry=Assert.Single(manifest.Entries);
+                var evidence=JsonSerializer.Deserialize<PracticeBankMetadataBackfill.Evidence>(Read(Assert.Single(entry.Memberships).EvidenceFile),Json)!;
+                var p=evidence.Attribution!;
+                var corpus=PracticeBankMetadataBackfill.ValidateNativeSelectionCorpus(p,evidence,Read(evidence.CaptureFile),
+                    Read(p.WitnessFile),Read(p.ObservationFile!),CancellationToken.None);
+                await PracticeBankMetadataBackfill.ValidateNativeSelectedSvgAsync(dir.FullName,entry,evidence,corpus,CancellationToken.None);
+            }
+            finally{dir.Delete(true);}
+        }
+        var good=ZipNativeSelection(w);await Validate(good);
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(good));
+        foreach(var tamper in new[]{"mixed-space","vector-error","prose","false-claim","badge","map","path-map","cell","held","svg-bytes","canonical-duplicate"})
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Validate(ZipNativeSelection(w,tamper)));
+    }
+
+    [Fact]
+    public void NativeSelectionCurrentCanonicalKeyRecognizesOnlyUniformHistoricalSpaces()
+    {
+        JsonElement B(bool trailing,bool mixed=false)=>JsonSerializer.SerializeToElement(new[]{"Intro"}.Concat(Enumerable.Range(1,6).Select(n=>"Экскурсия №"+n+": Объект — 100 руб."+(trailing||mixed&&n==1?" ":""))).Append("Question").Select(text=>new{type="text",text}),Json);
+        Assert.NotNull(PracticeBankMetadataBackfill.NativeCurrentCanonicalKey(B(false)));
+        Assert.Equal(PracticeBankMetadataBackfill.NativeCurrentCanonicalKey(B(false)),PracticeBankMetadataBackfill.NativeCurrentCanonicalKey(B(true)));
+        Assert.Null(PracticeBankMetadataBackfill.NativeCurrentCanonicalKey(B(false,true)));
+    }
     private static async Task<PracticeBankMetadataBackfill.Loaded> Load(byte[] zip)
     {
         var dir=Directory.CreateTempSubdirectory("qa-attribution-");try{return await PracticeOwnerBankMetadataEndpoints.LoadZipAsync(zip,dir.FullName,CancellationToken.None);}finally{dir.Delete(true);}
