@@ -33,7 +33,7 @@ internal static partial class PracticeBankMetadataBackfill
             canonicalHomogeneousBank=HomogeneousAttribution(e)?e.BankId:null},Json));
     }
     private static bool IsAttribution(Evidence e)=>e.Type==AttributionType;
-    private static bool HomogeneousAttribution(Evidence e)=>e.Attribution?.CorpusMode==AttributionHomogeneous;
+    private static bool HomogeneousAttribution(Evidence e)=>e.Attribution?.CorpusMode is AttributionHomogeneous or AttributionHomogeneousMath;
     private static bool AttributionIdentity(Evidence e,Entry row)=>e.Attribution is not null&&
         (HomogeneousAttribution(e)?row.Provider=="bank-zadach-pdf"&&e.ObservedSourceId is null&&e.RawLabel=="ФИПИ"&&
          e.SourceRef==e.Attribution.ThematicUrl+"#tas-pdf-origin="+e.Attribution.HistoricalPdfSha256+":"+e.Attribution.HistoricalOrdinal.ToString(CultureInfo.InvariantCulture):DirectPdfIdentity(e,row))&&
@@ -53,6 +53,10 @@ internal static partial class PracticeBankMetadataBackfill
     private static readonly string[] AttributionLegacyCardFields=["track","exam","subject","number","topic","subtopic","sourceUrl","sourceUuid","thematicUrl","observedOrdinal",
         "rawBankBadge","rawBankBadgeTokens","rawBankBadgeStatus","sourceConditionLatex","sourceFigureAlt","figureBytesVerified",
         "selectedBank","expectedPdfSha256","reexportPdfSha256","observedUtc","observationStartUtc","evidenceStatus"];
+    private const string AttributionInlineText="exact-legacy-inline-text-v1";
+    private const string AttributionLiteralMath="exact-literal-typed-math-v1";
+    private const string AttributionHomogeneousMath="homogeneous-literal-arithmetic-v1";
+    private static readonly string[] AttributionOlderCardFields=AttributionLegacyCardFields.Where(x=>x!="rawBankBadgeTokens").ToArray();
     private const string AttributionPower="exact-power-display-v1";
     private const string AttributionHomogeneous="homogeneous-text-v1";
     private static bool ValidPowerLatex(string? s)=>s is {Length:>0 and <=1024}&&
@@ -65,9 +69,71 @@ internal static partial class PracticeBankMetadataBackfill
                 (values.ValueKind!=JsonValueKind.Array||values.GetArrayLength()!=1||values[0].ValueKind!=JsonValueKind.String||values[0].GetString()!=badge))return false;
         return true;
     }
+    private static bool AttributionTypedMath(string mode)=>mode is AttributionLiteralMath or AttributionHomogeneousMath;
+    private static string AttributionInlineTextRender(string raw)
+    {
+        Need(raw is {Length:>0 and <=20000},"ATTRIBUTION_STATEMENT");
+        var rendered=Regex.Replace(raw,@"(?<![\p{L}\p{N}])\$([0-9]+(?:\{,\}[0-9]+)?|[0-9]+\\%|[AB]|A \+ [0-9]+)\$(?![\p{L}\p{N}])",
+            m=>m.Groups[1].Value.Replace("{,}",",",StringComparison.Ordinal).Replace("\\%","%",StringComparison.Ordinal));
+        Need(rendered==AttributionText(rendered,false),"ATTRIBUTION_STATEMENT");
+        return rendered;
+    }
+    private static bool ValidLiteralMath(string? s,string prompt,bool homogeneous=false)
+    {
+        if(s is not {Length:>0 and <=1024})return false;
+        string pattern=homogeneous?@"\A(?:[0-9 ,:+\-()^{}]|\\cdot|\\frac|\\div)+\z":
+            prompt=="Найдите корень уравнения."?@"\A(?:[0-9 x:=+\-()^{}]|\\cdot|\\frac)+\z":
+            prompt=="Найдите значение выражения."?@"\A(?:[0-9 ,+\-()^_{}\[\]]|\\cdot|\\frac|\\sqrt|\\log)+\z":@"(?!)";
+        if(!Regex.IsMatch(s,pattern))return false;
+        var stack=new Stack<char>();
+        foreach(var c in s)
+        {
+            if(c is '(' or '[' or '{')stack.Push(c);
+            if(c is ')' or ']' or '}')
+                if(stack.Count==0||stack.Pop()!=(c==')'?'(':c==']'?'[':'{'))return false;
+        }
+        return stack.Count==0;
+    }
+    private static object[] AttributionMathBlocks(string prompt,string latex,bool homogeneous=false)
+    {
+        Need(ValidLiteralMath(latex,prompt,homogeneous),"ATTRIBUTION_MATH");
+        return [new{type="text",text=prompt},new{type="math",latex,display=true}];
+    }
+    private static string AttributionBlocksDigest(object[] blocks)
+        =>PracticeAliasFingerprintV1.Statement(JsonSerializer.SerializeToElement(blocks,Json)).StatementExactDigest;
+    private static object[] AttributionHomogeneousMathBlocks(string prompt,string? latex)
+    {
+        Need(prompt=="Найдите значение выражения"&&latex is {Length:>0 and <=1024}&&
+            Regex.IsMatch(latex,@"\A(?:[0-9 ,:+\-(){}\[\]*/]|\\dfrac)+\z"),"ATTRIBUTION_MATH");
+        var native=Regex.Replace(latex!,@"\[([0-9]+)/([0-9]+)\]",m=>"\\frac{"+m.Groups[1].Value+"}{"+m.Groups[2].Value+"}")
+            .Replace("\\dfrac","\\frac",StringComparison.Ordinal).Replace("*","\\cdot ",StringComparison.Ordinal).Replace(":","\\div ",StringComparison.Ordinal);
+        return AttributionMathBlocks(prompt+".",native,true);
+    }
+    private static bool ExactNewLegacyCard(JsonElement r,PdfAttributionProof p)
+    {
+        bool old=ExactHomogeneousFields(r,AttributionOlderCardFields);
+        if(!old&&!ExactHomogeneousFields(r,AttributionLegacyCardFields)||p.CorpusMode==AttributionLiteralMath&&!old)return false;
+        string? Get(string name)=>r.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
+        return Get("track")=="ege_math_base"&&p.Exam=="ЕГЭ (базовый уровень)"&&p.Subject==PracticeMathBlueprint.Subject&&Get("subject")==p.Subject&&
+            Get("expectedPdfSha256")==p.HistoricalPdfSha256&&Get("rawBankBadge")=="ФИПИ"&&
+            Get("rawBankBadgeStatus")== (old?"observed from fully hydrated card":"observed from fully hydrated same card")&&
+            Get("observationStartUtc")==p.CapturedUtc&&ExactUtc(Get("observedUtc"))&&
+            DateTimeOffset.Parse(Get("observedUtc")!,CultureInfo.InvariantCulture)>=DateTimeOffset.Parse(p.CapturedUtc,CultureInfo.InvariantCulture)&&
+            r.GetProperty("selectedBank").ValueKind==JsonValueKind.Null&&r.GetProperty("sourceFigureAlt").ValueKind==JsonValueKind.Null&&
+            r.GetProperty("figureBytesVerified").ValueKind==(old?JsonValueKind.Null:JsonValueKind.False)&&
+            Get("evidenceStatus")== (old?"exact verified PDF hash; source identity and condition observed, owner task relation requires content proof; never ordinal":"exact verified PDF hash and rendered card condition; requires content match, never ordinal");
+    }
     private static string SourceStatementKey(string source,string mode)
     {
         if(mode is AttributionPlain or AttributionLegacyNumeric)return AttributionText(source,true,mode==AttributionLegacyNumeric);
+        if(mode==AttributionInlineText)return AttributionStatementDigest(AttributionInlineTextRender(source));
+        if(mode==AttributionLiteralMath)
+        {
+            var prompt=source.StartsWith("Найдите значение выражения $",StringComparison.Ordinal)?"Найдите значение выражения":
+                source.StartsWith("Найдите корень уравнения $",StringComparison.Ordinal)?"Найдите корень уравнения":null;
+            Need(prompt is not null&&source.EndsWith("$.",StringComparison.Ordinal),"ATTRIBUTION_MATH");
+            return AttributionBlocksDigest(AttributionMathBlocks(prompt+".",source[(prompt!.Length+2)..^2]));
+        }
         const string prefix="Найдите значение выражения $";
         Need(mode==AttributionPower&&source.StartsWith(prefix,StringComparison.Ordinal)&&source.EndsWith("$.",StringComparison.Ordinal),"ATTRIBUTION_MATH");
         var latex=source[prefix.Length..^2];
@@ -88,10 +154,13 @@ internal static partial class PracticeBankMetadataBackfill
             x.TryGetProperty("type",out var t)&&t.ValueKind==JsonValueKind.String&&t.GetString()=="text"&&
             x.TryGetProperty("text",out var v)&&v.ValueKind==JsonValueKind.String&&(expected is null||v.GetString()==expected);
         if(mode is AttributionPlain or AttributionHomogeneous or AttributionLegacyNumeric)return b.GetArrayLength()==1&&Text(b[0]);
-        return mode==AttributionPower&&b.GetArrayLength()==2&&Text(b[0],"Найдите значение выражения.")&&
+        if(mode==AttributionInlineText)return b.GetArrayLength()==1&&Text(b[0]);
+        bool literal=AttributionTypedMath(mode);
+        return (mode==AttributionPower||literal)&&b.GetArrayLength()==2&&
+            (Text(b[0],"Найдите значение выражения.")||mode==AttributionLiteralMath&&Text(b[0],"Найдите корень уравнения."))&&
             b[1].ValueKind==JsonValueKind.Object&&b[1].EnumerateObject().Count()==3&&
             b[1].TryGetProperty("type",out var t)&&t.ValueKind==JsonValueKind.String&&t.GetString()=="math"&&
-            b[1].TryGetProperty("latex",out var l)&&l.ValueKind==JsonValueKind.String&&ValidPowerLatex(l.GetString())&&
+            b[1].TryGetProperty("latex",out var l)&&l.ValueKind==JsonValueKind.String&&(literal?ValidLiteralMath(l.GetString(),b[0].GetProperty("text").GetString()!,mode==AttributionHomogeneousMath):ValidPowerLatex(l.GetString()))&&
             b[1].TryGetProperty("display",out var d)&&d.ValueKind==JsonValueKind.True;
     }
     private static string AttributionStatementJson(string text)=>JsonSerializer.Serialize(new[]{new{type="text",text}},Json);
@@ -108,7 +177,7 @@ internal static partial class PracticeBankMetadataBackfill
             p.HistoricalOrdinal>0&&p.HistoricalOrdinal<=10000&&ValidHash(p.SourcePdfSha256)&&
             p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal&&
             p.SourcePdfFile=="pdfs/"+p.SourcePdfSha256+".pdf"&&p.SourceCount is >=1 and <=1000&&
-            ((p.CorpusMode is AttributionPlain or AttributionLegacyNumeric)&&p.ObservationFile is null&&p.ObservationSha256 is null||(p.CorpusMode is AttributionPower or AttributionHomogeneous)&&ValidHash(p.ObservationSha256)&&p.ObservationFile=="captures/"+p.ObservationSha256+".json")&&
+            ((p.CorpusMode is AttributionPlain or AttributionLegacyNumeric or AttributionInlineText or AttributionLiteralMath)&&p.ObservationFile is null&&p.ObservationSha256 is null||(p.CorpusMode is AttributionPower or AttributionHomogeneous or AttributionHomogeneousMath)&&ValidHash(p.ObservationSha256)&&p.ObservationFile=="captures/"+p.ObservationSha256+".json")&&
             p.SourcePdfOrdinal>=1&&p.SourcePdfOrdinal<=p.SourceCount&&ValidHash(p.StatementExactDigest)&&
             ValidHash(p.WitnessSha256)&&p.WitnessFile=="captures/"+p.WitnessSha256+".json"&&
             review.CaptureFile=="captures/"+review.CaptureSha256+".jsonl"&&review.CaptureSha256!=p.WitnessSha256&&
@@ -123,8 +192,21 @@ internal static partial class PracticeBankMetadataBackfill
         await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
         var witnessBytes=await Bytes(SafeFile(root,p.WitnessFile),4*1024*1024,ct);
         Need(Hash(witnessBytes)==p.WitnessSha256,"ATTRIBUTION_WITNESS");
-        using(var witnessDoc=JsonDocument.Parse(witnessBytes))Need(UniqueKeys(witnessDoc.RootElement),"ATTRIBUTION_WITNESS");
-        if(p.CorpusMode==AttributionHomogeneous)
+        using(var witnessDoc=JsonDocument.Parse(witnessBytes))
+        {
+            var witnessRoot=witnessDoc.RootElement;
+            Need(UniqueKeys(witnessRoot),"ATTRIBUTION_WITNESS");
+            if(p.CorpusMode is AttributionInlineText or AttributionLiteralMath)
+                Need(ExactHomogeneousFields(witnessRoot,["schema","sourcePdfSha256","count","rows"])&&
+                    witnessRoot.GetProperty("rows").ValueKind==JsonValueKind.Array&&witnessRoot.GetProperty("rows").EnumerateArray().All(
+                        x=>ExactHomogeneousFields(x,["ordinal","statement","blocks"])&&x.GetProperty("statement").ValueKind==JsonValueKind.Null),
+                    "ATTRIBUTION_WITNESS");
+            if(p.CorpusMode==AttributionHomogeneousMath)
+                Need(ExactHomogeneousFields(witnessRoot,["schemaVersion","captureSchema","captureSha256","originalPdfSha256","originalPageUrl","sourceExam","sourceSubject","number","topic","subtopic","rawLabel","bankId","observedAt","exportedAt","visibleCount","receiptSha256","pdfOccurrences"])&&
+                    witnessRoot.GetProperty("pdfOccurrences").ValueKind==JsonValueKind.Array&&witnessRoot.GetProperty("pdfOccurrences").EnumerateArray().All(
+                        x=>ExactHomogeneousFields(x,["ordinal","sourceCondition","normalizedKaTex"])),"ATTRIBUTION_WITNESS");
+        }
+        if(HomogeneousAttribution(review))
         {
             Need(p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal,"ATTRIBUTION_HOMOGENEOUS_IDENTITY");
             var map=JsonSerializer.Deserialize<HomogeneousMap>(witnessBytes,Json);
@@ -133,12 +215,14 @@ internal static partial class PracticeBankMetadataBackfill
                 map.Number==p.Number&&map.Topic==p.Topic&&map.Subtopic==p.Subtopic&&map.RawLabel==review.RawLabel&&map.BankId==review.BankId&&
                 map.ObservedAt==p.CapturedUtc&&ExactUtc(map.ExportedAt)&&DateTimeOffset.Parse(map.ObservedAt,CultureInfo.InvariantCulture)<=DateTimeOffset.Parse(map.ExportedAt,CultureInfo.InvariantCulture)&&
                 map.VisibleCount==p.SourceCount&&map.ReceiptSha256==p.ObservationSha256&&map.PdfOccurrences is not null&&map.PdfOccurrences.Length==map.VisibleCount&&
-                map.PdfOccurrences.All(x=>x is not null&&x.NormalizedKaTex is null),"ATTRIBUTION_HOMOGENEOUS_MAP");
+                map.PdfOccurrences.All(x=>x is not null&&(p.CorpusMode==AttributionHomogeneousMath?x.NormalizedKaTex is not null:x.NormalizedKaTex is null)),"ATTRIBUTION_HOMOGENEOUS_MAP");
             var receiptBytes=await Bytes(SafeFile(root,p.ObservationFile!),64*1024,ct);
             Need(Hash(receiptBytes)==p.ObservationSha256,"ATTRIBUTION_OBSERVATION");
             var receipt=JsonSerializer.Deserialize<AttributionHomogeneousReceipt>(receiptBytes,Json);
             using var receiptDoc=JsonDocument.Parse(receiptBytes);var receiptRoot=receiptDoc.RootElement;
             Need(receiptRoot.ValueKind==JsonValueKind.Object&&UniqueKeys(receiptRoot),"ATTRIBUTION_OBSERVATION");
+            if(p.CorpusMode==AttributionHomogeneousMath)
+                Need(ExactHomogeneousFields(receiptRoot,["observedCount","bankBadge","figureCount","time","pdfExportTime","thematicUrl","selectedFilter","exportOptions","pdfSha256","pdfPages","compactRowsFnv1a32","compactRowsChars","warning"]),"ATTRIBUTION_OBSERVATION");
             var anyAnswerField=receiptRoot.TryGetProperty("explicitAnyValidAnswer",out var anyAnswerCount);
             Need(!anyAnswerField||(p.Exam=="ЕГЭ (базовый уровень)"&&p.Subject==PracticeMathBlueprint.Subject&&p.Number==19&&
                 p.Topic=="Числа и их свойства"&&p.Subtopic=="Ограничения на цифры и делимость"&&anyAnswerCount.ValueKind==JsonValueKind.Number&&
@@ -154,6 +238,8 @@ internal static partial class PracticeBankMetadataBackfill
                 {
                     using var card=JsonDocument.Parse(line);var r=card.RootElement;
                     Need(ExactSingleAttributionBadge(r,map.RawLabel),"ATTRIBUTION_BADGE");
+                    if(p.CorpusMode==AttributionHomogeneousMath)
+                        Need(ExactHomogeneousFields(r,["observedOrdinal","sourceUuid","sourceUrl","topic","subtopic","number","exam","subject","thematicUrl","selectedFilter","rawBankBadge","sourceCondition","normalizedKaTex","sourceFigureCount","observedAt","exportedAt","reexportPdfSha256","sourceProof"]),"ATTRIBUTION_CAPTURE");
                     var hasAny=r.TryGetProperty("explicitAnyValidAnswer",out var flag);
                     Need(hasAny==anyAnswerField&&(!hasAny||flag.ValueKind is JsonValueKind.True or JsonValueKind.False),"ATTRIBUTION_OBSERVATION");
                     if(hasAny&&flag.ValueKind==JsonValueKind.True)observedAnyAnswer++;
@@ -161,7 +247,7 @@ internal static partial class PracticeBankMetadataBackfill
                 Need(anyAnswerField?receipt.ExplicitAnyValidAnswer==observedAnyAnswer:receipt.ExplicitAnyValidAnswer is null,"ATTRIBUTION_OBSERVATION");
             }
             var homogeneousWitness=new AttributionWitness("tas-homogeneous-attribution-v1",p.SourcePdfSha256,p.SourceCount,
-                map.PdfOccurrences.OrderBy(x=>x.Ordinal).Select(x=>new AttributionWitnessRow(x.Ordinal,x.SourceCondition)).ToArray());
+                map.PdfOccurrences.OrderBy(x=>x.Ordinal).Select(x=>p.CorpusMode==AttributionHomogeneousMath?new AttributionWitnessRow(x.Ordinal,null,JsonSerializer.SerializeToElement(AttributionHomogeneousMathBlocks(x.SourceCondition,x.NormalizedKaTex),Json)):new AttributionWitnessRow(x.Ordinal,x.SourceCondition)).ToArray());
             corpus=new(homogeneousWitness,new(StringComparer.Ordinal),new(StringComparer.Ordinal));
             Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,corpus);
         }
@@ -207,6 +293,7 @@ internal static partial class PracticeBankMetadataBackfill
                 (p.CorpusMode==AttributionPlain&&Get("selectedFilter")=="Все банки"&&Get("observedAt")==p.CapturedUtc&&
                   Get("historicalPdfSha256")==p.HistoricalPdfSha256&&Get("subject")==p.Subject&&Number("sourceFigureCount")==0&&
                   (!r.TryGetProperty("sourceFigureMetadata",out var media)||media.ValueKind==JsonValueKind.Array&&media.GetArrayLength()==0)
+                 ||(p.CorpusMode is AttributionInlineText or AttributionLiteralMath)&&ExactNewLegacyCard(r,p)
                  ||p.CorpusMode==AttributionLegacyNumeric&&ExactHomogeneousFields(r,AttributionLegacyCardFields)&&
                    Get("track")=="ege_math_base"&&p.Exam=="ЕГЭ (базовый уровень)"&&p.Subject==PracticeMathBlueprint.Subject&&Get("subject")==p.Subject&&
                    Get("expectedPdfSha256")==p.HistoricalPdfSha256&&Get("rawBankBadgeStatus")=="observed from fully hydrated same card"&&
@@ -230,10 +317,11 @@ internal static partial class PracticeBankMetadataBackfill
         Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,corpus);
         }
         }
-        if(p.CorpusMode==AttributionHomogeneous)
+        if(HomogeneousAttribution(review))
         {
             Need(p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal&&
-                corpus.Witness.Rows[p.SourcePdfOrdinal-1].Statement is {} exact&&AttributionStatementDigest(exact)==p.StatementExactDigest,"ATTRIBUTION_STATEMENT");
+                (p.CorpusMode==AttributionHomogeneousMath?WitnessStatementKey(corpus.Witness.Rows[p.SourcePdfOrdinal-1],p.CorpusMode)==p.StatementExactDigest:
+                corpus.Witness.Rows[p.SourcePdfOrdinal-1].Statement is {} exact&&AttributionStatementDigest(exact)==p.StatementExactDigest),"ATTRIBUTION_STATEMENT");
             return;
         }
         var text=WitnessStatementKey(corpus.Witness.Rows[p.SourcePdfOrdinal-1],p.CorpusMode);
