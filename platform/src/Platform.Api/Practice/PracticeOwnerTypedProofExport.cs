@@ -129,10 +129,11 @@ internal static class PracticeOwnerTypedProofExport
             using var doc=JsonDocument.Parse(payload);
             PracticeBankAudit.CheckReferences(doc.RootElement);
             var row=JsonSerializer.Deserialize<ExportRow>(payload,Json);
-            Need(row is not null&&row.TaskId==request.TaskId&&row.Revision==request.ExpectedRevision&&
-                row.ContentDigest==request.ExpectedDigest&&row.Provider=="bank-zadach-pdf"&&
-                row.CurrentStoredContent is not null,"PRACTICE_TYPED_PROOF_UNAVAILABLE");
-            PracticeBankMetadataBackfill.ValidateOwnerExportContent(row!.SourceId,row.SourceUrl,row.CurrentStoredContent);
+            if(row is null||row.TaskId!=request.TaskId||row.Revision!=request.ExpectedRevision||
+                row.ContentDigest!=request.ExpectedDigest||row.Provider!="bank-zadach-pdf"||
+                row.CurrentStoredContent is null)
+                throw new PracticeBankAuditRejected("PRACTICE_TYPED_PROOF_UNAVAILABLE");
+            PracticeBankMetadataBackfill.ValidateOwnerExportContent(row.SourceId,row.SourceUrl,row.CurrentStoredContent);
             rows.Add(row);
         }
         await tx.RollbackAsync(ct);
