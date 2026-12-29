@@ -15,6 +15,14 @@ internal static class PracticeBankFingerprintAudit
     private const int MaxBankCatalogRows=5000,MaxRows=50_000,MaxRowBytes=256*1024,MaxOutputBytes=32*1024*1024,MaxInputRowBytes=1024*1024;
     private static readonly string[] Exams=["ОГЭ","ЕГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam];
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
+    // Fixed exact literal labels only. Includes orphan/other-subject IDs that
+    // are intentionally invisible in the existing mathematics bank catalog.
+    private const int MaxRegistryScopeRows=2048;
+    private static readonly string[] RegistryTitles=["ФИПИ","Профиматика","mathЕГЭ","MathЕГЭ"];
+    internal sealed record BankIdentityScope(string Exam,string Subject,int Number,string Provider,long LatestTasks,long MembershipRows);
+    internal sealed record BankIdentityRow(string BankId,string Title,long LatestTasks,long MembershipRows,BankIdentityScope[] Scopes);
+    internal sealed record BankIdentityTitle(string Title,int RegistryRows,BankIdentityRow[] Banks);
+
     private static void Need(bool condition,string code){if(!condition)throw new PracticeBankAuditRejected(code);}
     internal sealed record BankCatalogOutput(string Kind,string Audit,string FingerprintVersion,string BankId,string Title,string Exam,string Provider,int Tasks);
     internal static BankCatalogOutput CreateBankCatalogRow(string bankId,string title,string exam,string provider,int tasks)
@@ -126,15 +134,67 @@ internal static class PracticeBankFingerprintAudit
                 var row=JsonSerializer.Serialize(result,Json);Count(row);rows.Add(row);bankCatalogRows++;
             }
         }
+        // This is observation only. Do not select, rename, merge or create a
+        // bank. Report the exact workspace rows behind the existing title count.
+        var identities=await ReadBankIdentitiesAsync(connection,tx,workspace,ct);
         await tx.RollbackAsync(ct);
         var header=JsonSerializer.Serialize(new{kind="summary",audit=Name,fingerprintVersion=Version,exam="",subject=PracticeMathBlueprint.Subject,
-            latestTasks,knownTasks=known,unknownTasks=unknown,notReady=unsupported,bankCatalogRows,tracks},Json);
+            latestTasks,knownTasks=known,unknownTasks=unknown,notReady=unsupported,bankCatalogRows,tracks,bankIdentityRegistryVersion="tas-bank-title-registry-v1",bankIdentityRegistry=identities},Json);
         var footer=JsonSerializer.Serialize(new{kind="complete",audit=Name,fingerprintVersion=Version,workspaceId=workspace,exam="",rows=rows.Count+1},Json);
         Count(header);Count(footer);
         await output.WriteLineAsync(header.AsMemory(),ct);
         foreach(var row in rows)await output.WriteLineAsync(row.AsMemory(),ct);
         await output.WriteLineAsync(footer.AsMemory(),ct);
     }
+    private static async Task<BankIdentityTitle[]> ReadBankIdentitiesAsync(NpgsqlConnection connection,NpgsqlTransaction tx,Guid workspace,CancellationToken ct)
+    {
+        var all=new Dictionary<(string Title,string Id),List<BankIdentityScope>>();
+        await using var cmd=new NpgsqlCommand(BankIdentityRegistrySql,connection,tx){CommandTimeout=70};
+        cmd.Parameters.AddWithValue("workspace",NpgsqlDbType.Uuid,workspace);
+        cmd.Parameters.AddWithValue("titles",NpgsqlDbType.Array|NpgsqlDbType.Text,RegistryTitles);
+        cmd.Parameters.AddWithValue("limit",NpgsqlDbType.Integer,MaxRegistryScopeRows+1);
+        await using var reader=await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
+        int count=0;
+        while(await reader.ReadAsync(ct))
+        {
+            Need(++count<=MaxRegistryScopeRows,"PRACTICE_AUDIT_OUTPUT_LIMIT");
+            var id=reader.GetString(0);var title=reader.GetString(1);
+            string? exam=reader.IsDBNull(2)?null:reader.GetString(2),subject=reader.IsDBNull(3)?null:reader.GetString(3);
+            int? number=reader.IsDBNull(4)?null:reader.GetInt32(4);
+            var provider=reader.IsDBNull(5)?null:reader.GetString(5);
+            long latest=reader.GetInt64(6),memberships=reader.GetInt64(7);
+            Need(id.Length is >0 and <=120&&RegistryTitles.Contains(title,StringComparer.Ordinal)&&latest>=0&&memberships>=latest,"PRACTICE_AUDIT_OUTPUT_LIMIT");
+            var key=(title,id);
+            if(!all.TryGetValue(key,out var scopes)){scopes=[];all.Add(key,scopes);}
+            if(memberships==0)
+            {
+                Need(latest==0&&exam is null&&subject is null&&number is null&&provider is null,"PRACTICE_AUDIT_OUTPUT_LIMIT");
+                continue;
+            }
+            Need(exam is {Length:>0 and <=120}&&subject is {Length:>0 and <=120}&&number is >=0 and <=10000&&provider is {Length:>0 and <=100},"PRACTICE_AUDIT_OUTPUT_LIMIT");
+            scopes.Add(new(exam!,subject!,number!.Value,provider!,latest,memberships));
+        }
+        return RegistryTitles.Select(title=>{
+            var banks=all.Where(x=>x.Key.Title==title).OrderBy(x=>x.Key.Id,StringComparer.Ordinal).Select(x=>new BankIdentityRow(
+                x.Key.Id,title,x.Value.Sum(v=>v.LatestTasks),x.Value.Sum(v=>v.MembershipRows),x.Value.ToArray())).ToArray();
+            return new BankIdentityTitle(title,banks.Length,banks);
+        }).ToArray();
+    }
+    // Same exact workspace/title comparison as BANK_LABEL_CONFLICT. The
+    // LEFT JOIN retains unreferenced registry rows and all subject/exam scopes.
+    // No answer/solution/learner/statement values; no selection or mutation.
+    internal const string BankIdentityRegistrySql="""
+        SELECT b.bank_id,b.title,r.exam,r.subject,r.number,t.provider,
+          count(DISTINCT m.task_id) FILTER (WHERE t.latest_revision=m.revision)::bigint,
+          count(m.task_id)::bigint
+        FROM platform."PracticeBanks" b
+        LEFT JOIN platform."PracticeTaskBanks" m ON (m.workspace_id,m.bank_id)=(b.workspace_id,b.bank_id)
+        LEFT JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(m.workspace_id,m.task_id,m.revision)
+        LEFT JOIN platform."PracticeTasks" t ON (t.workspace_id,t.id)=(m.workspace_id,m.task_id)
+        WHERE b.workspace_id=@workspace AND b.title=ANY(@titles)
+        GROUP BY b.bank_id,b.title,r.exam,r.subject,r.number,t.provider
+        ORDER BY b.title,b.bank_id,r.exam,r.subject,r.number,t.provider LIMIT @limit;
+        """;
     internal const string BankCatalogSql="""
         SELECT b.bank_id,b.title,r.exam,t.provider,count(DISTINCT t.id)::int
         FROM platform."PracticeTasks" t

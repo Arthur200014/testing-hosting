@@ -70,4 +70,22 @@ public sealed class PracticeBankFingerprintTests
         Assert.Null(PracticeBankFingerprintAudit.CreateRow(input with{Metadata=input.Metadata with{Exam="ОГЭ"}}).MathStructureDigest);
         Assert.Null(PracticeBankFingerprintAudit.CreateRow(input with{Metadata=input.Metadata with{StimulusId="synthetic"}}).MathStructureDigest);
     }
+    [Fact]
+    public void BankIdentityRegistrySqlIsLiteralWorkspaceScopedAndContainsNoTaskContents()
+    {
+        var sql=PracticeBankFingerprintAudit.BankIdentityRegistrySql;
+        Assert.Contains("b.workspace_id=@workspace",sql);
+        Assert.Contains("b.title=ANY(@titles)",sql);
+        Assert.Contains("LEFT JOIN",sql);
+        Assert.Contains("count(DISTINCT m.task_id) FILTER",sql);
+        Assert.Contains("t.latest_revision=m.revision",sql);
+        Assert.DoesNotContain("PracticeTaskAnswers",sql);
+        Assert.DoesNotContain("statement",sql,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("source_id",sql,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("source_ref",sql,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("student",sql,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("INSERT",sql,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("UPDATE",sql,StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DELETE",sql,StringComparison.OrdinalIgnoreCase);
+    }
 }

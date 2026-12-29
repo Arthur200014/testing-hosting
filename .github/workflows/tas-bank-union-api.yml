@@ -7,6 +7,8 @@ on:
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeLinkedFamilyTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeImportAcceptanceTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeOwnerImportTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeOwnerBankAuditTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeBankFingerprintTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeDirectPdfAliasV3*Tests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeHomogeneousPdf*Tests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeExactAlternativesTests.cs'
@@ -95,6 +97,7 @@ jobs:
           assert any('StructuralCompatibilityPreservesImmutableCorpusReceipt' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerStructuralAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           assert any('HydratedCompactMapBindsLiteralBadgeUuidStatementAndCompleteCorpus' in r.get('testName','') for r in results)
+          assert any('BankIdentityRegistrySqlIsLiteralWorkspaceScopedAndContainsNoTaskContents' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerHydratedAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           print(f'Passed {len(results)} tests; disposable PostgreSQL HTTP and insert-only suites were not skipped.')

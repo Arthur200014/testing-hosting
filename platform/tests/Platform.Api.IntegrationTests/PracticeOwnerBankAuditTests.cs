@@ -52,6 +52,11 @@ public sealed partial class TeacherSessionTests
                 INSERT INTO qa_audit_http VALUES(@north,gen_random_uuid(),'north-unknown'),(@north,gen_random_uuid(),'north-known'),(@south,gen_random_uuid(),'foreign-unknown'),(@south,gen_random_uuid(),'foreign-known');
                 INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) SELECT DISTINCT w,'bank-not-verified','Банк не установлен (PDF)' FROM qa_audit_http;
                 INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) VALUES(@north,'actual-fipi','ФИПИ'),(@south,'foreign-bank','FOREIGN_BANK');
+                INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) VALUES
+                    (@north,'registry-prof-orphan','Профиматика'),(@north,'registry-prof-other','Профиматика'),
+                    (@north,'registry-math-exact','mathЕГЭ'),
+                    (@south,'foreign-registry-prof','Профиматика'),(@south,'foreign-registry-fipi','ФИПИ');
+
                 INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision) SELECT w,id,'synthetic',source,1 FROM qa_audit_http;
                 INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,statement,answer_kind,content_digest)
                   SELECT w,id,1,'https://example.invalid/tasks/fixture','ОГЭ','Математика',6,'topic','subtopic','[{"type":"text","text":"PRIVATE_STATEMENT"}]'::jsonb,'exact',repeat('a',64) FROM qa_audit_http;
@@ -104,6 +109,17 @@ public sealed partial class TeacherSessionTests
             var lines=text.Split('\n',StringSplitOptions.RemoveEmptyEntries);Assert.Equal(6,lines.Length);Assert.DoesNotContain("foreign-bank",text);Assert.DoesNotContain("FOREIGN_BANK",text);
             using var task=JsonDocument.Parse(lines[1]);Assert.Equal("ready",task.RootElement.GetProperty("fingerprintState").GetString());Assert.Equal(64,task.RootElement.GetProperty("statementExactDigest").GetString()!.Length);
             using var header=JsonDocument.Parse(lines[0]);Assert.Equal(2,header.RootElement.GetProperty("latestTasks").GetInt32());Assert.Equal(2,header.RootElement.GetProperty("bankCatalogRows").GetInt32());
+            Assert.Equal("tas-bank-title-registry-v1",header.RootElement.GetProperty("bankIdentityRegistryVersion").GetString());
+            var identities=header.RootElement.GetProperty("bankIdentityRegistry").EnumerateArray().ToArray();
+            Assert.Equal(4,identities.Length);
+            JsonElement Entry(string title)=>Assert.Single(identities,x=>x.GetProperty("title").GetString()==title);
+            Assert.Equal(1,Entry("ФИПИ").GetProperty("registryRows").GetInt32()); // foreign same title excluded
+            var prof=Entry("Профиматика");Assert.Equal(2,prof.GetProperty("registryRows").GetInt32());
+            Assert.All(prof.GetProperty("banks").EnumerateArray(),x=>{Assert.Equal(0,x.GetProperty("membershipRows").GetInt64());Assert.Empty(x.GetProperty("scopes").EnumerateArray());});
+            Assert.Equal(1,Entry("mathЕГЭ").GetProperty("registryRows").GetInt32());
+            Assert.Equal(0,Entry("MathЕГЭ").GetProperty("registryRows").GetInt32());
+            Assert.DoesNotContain("foreign-registry",text);
+
             var catalog=lines.Skip(3).Take(2).Select(x=>JsonSerializer.Deserialize<JsonElement>(x)).ToArray();
             Assert.All(catalog,x=>Assert.Equal("bankCatalog",x.GetProperty("kind").GetString()));
             Assert.Contains(catalog,x=>x.GetProperty("bankId").GetString()=="actual-fipi"&&x.GetProperty("title").GetString()=="ФИПИ"&&x.GetProperty("tasks").GetInt32()==1);
@@ -136,6 +152,34 @@ public sealed partial class TeacherSessionTests
         {
             qualitySeed.Parameters.AddWithValue("north",NpgsqlDbType.Uuid,north.WorkspaceId);
             await qualitySeed.ExecuteNonQueryAsync(ct);
+        }
+        // The registry includes every bank row and all referenced scopes,
+        // even when a same-title bank has only non-mathematics memberships.
+        await using(var registrySeed=new NpgsqlCommand("""
+            INSERT INTO platform."PracticeTaskBanks"(workspace_id,task_id,revision,bank_id,source_ref,year)
+              SELECT workspace_id,id,latest_revision,'registry-prof-other','https://example.invalid/tasks/registry',NULL
+              FROM platform."PracticeTasks" WHERE workspace_id=@north AND source_id='quality-manual'
+            """,db))
+        {
+            registrySeed.Parameters.AddWithValue("north",NpgsqlDbType.Uuid,north.WorkspaceId);
+            Assert.Equal(1,await registrySeed.ExecuteNonQueryAsync(ct));
+        }
+        using(var response=await Get(owner,fingerprints:true))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            var text=await response.Content.ReadAsStringAsync(ct);
+            Assert.DoesNotContain("PRIVATE_",text);Assert.DoesNotContain("foreign-registry",text);Assert.DoesNotContain("quality-manual",text);
+            using var header=JsonDocument.Parse(text.Split('\n',StringSplitOptions.RemoveEmptyEntries)[0]);
+            Assert.Equal(2,header.RootElement.GetProperty("latestTasks").GetInt32());Assert.Equal(2,header.RootElement.GetProperty("bankCatalogRows").GetInt32());
+            var prof=Assert.Single(header.RootElement.GetProperty("bankIdentityRegistry").EnumerateArray(),x=>x.GetProperty("title").GetString()=="Профиматика");
+            Assert.Equal(2,prof.GetProperty("registryRows").GetInt32());
+            var bank=Assert.Single(prof.GetProperty("banks").EnumerateArray(),x=>x.GetProperty("bankId").GetString()=="registry-prof-other");
+            Assert.Equal(1,bank.GetProperty("latestTasks").GetInt64());Assert.Equal(1,bank.GetProperty("membershipRows").GetInt64());
+            var scope=Assert.Single(bank.GetProperty("scopes").EnumerateArray());
+            Assert.Equal("ЕГЭ",scope.GetProperty("exam").GetString());Assert.Equal("Физика",scope.GetProperty("subject").GetString());
+            Assert.Equal("quality-fixture",scope.GetProperty("provider").GetString());Assert.Equal(6,scope.GetProperty("number").GetInt32());
+            var orphan=Assert.Single(prof.GetProperty("banks").EnumerateArray(),x=>x.GetProperty("bankId").GetString()=="registry-prof-orphan");
+            Assert.Equal(0,orphan.GetProperty("membershipRows").GetInt64());Assert.Empty(orphan.GetProperty("scopes").EnumerateArray());
         }
         foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
         {using var denied=await Get(token,"?quality=true");Assert.Equal(status,denied.StatusCode);}
