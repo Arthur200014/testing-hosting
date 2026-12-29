@@ -112,7 +112,7 @@ public sealed partial class TeacherSessionTests
             Assert.Equal("tas-bank-title-registry-v1",header.RootElement.GetProperty("bankIdentityRegistryVersion").GetString());
             var identities=header.RootElement.GetProperty("bankIdentityRegistry").EnumerateArray().ToArray();
             Assert.Equal(4,identities.Length);
-            JsonElement Entry(string title)=>Assert.Single(identities.Where(x=>x.GetProperty("title").GetString()==title));
+            JsonElement Entry(string title)=>Assert.Single(identities,x=>x.GetProperty("title").GetString()==title);
             Assert.Equal(1,Entry("ФИПИ").GetProperty("registryRows").GetInt32()); // foreign same title excluded
             var prof=Entry("Профиматика");Assert.Equal(2,prof.GetProperty("registryRows").GetInt32());
             Assert.All(prof.GetProperty("banks").EnumerateArray(),x=>{Assert.Equal(0,x.GetProperty("membershipRows").GetInt64());Assert.Empty(x.GetProperty("scopes").EnumerateArray());});
@@ -171,14 +171,14 @@ public sealed partial class TeacherSessionTests
             Assert.DoesNotContain("PRIVATE_",text);Assert.DoesNotContain("foreign-registry",text);Assert.DoesNotContain("quality-manual",text);
             using var header=JsonDocument.Parse(text.Split('\n',StringSplitOptions.RemoveEmptyEntries)[0]);
             Assert.Equal(2,header.RootElement.GetProperty("latestTasks").GetInt32());Assert.Equal(2,header.RootElement.GetProperty("bankCatalogRows").GetInt32());
-            var prof=Assert.Single(header.RootElement.GetProperty("bankIdentityRegistry").EnumerateArray().Where(x=>x.GetProperty("title").GetString()=="Профиматика"));
+            var prof=Assert.Single(header.RootElement.GetProperty("bankIdentityRegistry").EnumerateArray(),x=>x.GetProperty("title").GetString()=="Профиматика");
             Assert.Equal(2,prof.GetProperty("registryRows").GetInt32());
-            var bank=Assert.Single(prof.GetProperty("banks").EnumerateArray().Where(x=>x.GetProperty("bankId").GetString()=="registry-prof-other"));
+            var bank=Assert.Single(prof.GetProperty("banks").EnumerateArray(),x=>x.GetProperty("bankId").GetString()=="registry-prof-other");
             Assert.Equal(1,bank.GetProperty("latestTasks").GetInt64());Assert.Equal(1,bank.GetProperty("membershipRows").GetInt64());
             var scope=Assert.Single(bank.GetProperty("scopes").EnumerateArray());
             Assert.Equal("ЕГЭ",scope.GetProperty("exam").GetString());Assert.Equal("Физика",scope.GetProperty("subject").GetString());
             Assert.Equal("quality-fixture",scope.GetProperty("provider").GetString());Assert.Equal(6,scope.GetProperty("number").GetInt32());
-            var orphan=Assert.Single(prof.GetProperty("banks").EnumerateArray().Where(x=>x.GetProperty("bankId").GetString()=="registry-prof-orphan"));
+            var orphan=Assert.Single(prof.GetProperty("banks").EnumerateArray(),x=>x.GetProperty("bankId").GetString()=="registry-prof-orphan");
             Assert.Equal(0,orphan.GetProperty("membershipRows").GetInt64());Assert.Empty(orphan.GetProperty("scopes").EnumerateArray());
         }
         foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
