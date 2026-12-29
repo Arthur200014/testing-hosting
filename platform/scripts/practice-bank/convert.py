@@ -890,7 +890,12 @@ def record_safe_id(r: Any, index: int) -> str:
 
 def convert(raw: dict, asset_dir: Path, output: Path) -> dict:
     raw = req_dict(raw, "INVALID_EXPORT")
-    allowed_keys(raw, {"schemaVersion", "source", "tasks", "variants", "skills", "assetMap"}, "UNKNOWN_EXPORT_FIELD")
+    allowed_keys(raw, {"schemaVersion", "source", "tasks", "variants", "skills", "assetMap", "insertOnly"}, "UNKNOWN_EXPORT_FIELD")
+    if "insertOnly" in raw:
+        check(type(raw["insertOnly"]) is bool, "INVALID_INSERT_ONLY")
+    insert_only = raw.get("insertOnly", False)
+    if insert_only:
+        check(isinstance(raw.get("tasks"), list) and bool(raw["tasks"]) and raw.get("variants", []) == [] and raw.get("skills", []) == [], "INSERT_ONLY_SHAPE")
     check(type(raw.get("schemaVersion")) is int and raw["schemaVersion"] == SCHEMA_VERSION, "UNSUPPORTED_SCHEMA")
     src = req_dict(raw.get("source"), "INVALID_SOURCE")
     allowed_keys(src, {"provider", "snapshotId"}, "INVALID_SOURCE")
@@ -993,8 +998,12 @@ def convert(raw: dict, asset_dir: Path, output: Path) -> dict:
                 "observedMemberships":seen_memberships, "acceptedVariants":len(variants),
                 "acceptedSkills":len(skills), "quarantinedRecords":len(quarantine),
                 "assets":len(used), "assetBytes":sum(store.assets[a].bytes for a in used)}
-    return {"schemaVersion":SCHEMA_VERSION, "source":src, "tasks":valid_tasks, "variants":variants, "skills":skills,
-            "assets":[store.assets[a].as_dict() for a in sorted(used)], "quarantine":quarantine, "counts":counters}
+    result = {"schemaVersion":SCHEMA_VERSION, "source":src, "tasks":valid_tasks, "variants":variants, "skills":skills,
+              "assets":[store.assets[a].as_dict() for a in sorted(used)], "quarantine":quarantine, "counts":counters}
+    if insert_only:
+        check(bool(valid_tasks) and not variants and not skills and not quarantine, "INSERT_ONLY_SHAPE")
+        result["insertOnly"] = True
+    return result
 
 
 def unique_json_pairs(pairs):

@@ -211,13 +211,20 @@ internal static partial class PracticeOwnerImportEndpoints
                     MaxTotalPracticeAssetBytes,lifetime.Token);
                 var receipt=await PracticeImport.ReadReceiptDigestAsync(db,workspace,loaded.Content,lifetime.Token);
                 var exactRetry=receipt==loaded.Content.Digest;
+                var insertOnly=loaded.Content.Manifest.InsertOnly==true;
+                if(insertOnly&&!exactRetry)
+                {
+                    if(receipt is not null)return Error(409,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
+                    await PracticeImport.RequireInsertOnlyAsync(db,workspace,loaded.Content.Manifest,lifetime.Token);
+                }
                 var budgetAllowsApply=exactRetry||loaded.Content.Summary.AssetBytes==0||assetBudget.Fits;
                 var now=clock.GetUtcNow();
                 return Results.Ok(new{archiveSha256=loaded.ArchiveDigest,manifestSha256=loaded.Content.Digest,
                     plan=signer.Create(workspace,owner,loaded.ArchiveDigest,loaded.Content.Digest,now),
                     expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds),
                     summary=loaded.Content.Summary,assetsWritable=exactRetry||loaded.Content.Summary.AssetBytes==0||store.WritesTo(workspace),
-                    assetBudget,budgetAllowsApply,exactRetry,maxAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=MaxTotalPracticeAssetBytes});
+                    assetBudget,budgetAllowsApply,exactRetry,insertOnly,insertTaskCount=insertOnly?(int?)(exactRetry?0:loaded.Content.Summary.Tasks):null,
+                    maxAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=MaxTotalPracticeAssetBytes});
             }
             finally{temp.Delete(true);}
         }
@@ -266,7 +273,7 @@ internal static partial class PracticeOwnerImportEndpoints
     }
     private static IResult Rejected(PracticeImportRejected ex)=>ex.Message switch{
         "PRACTICE_IMPORT_OWNER_REVOKED"=>Results.Forbid(),
-        "PRACTICE_IMPORT_MIGRATION_REQUIRED"=>Error(409,ex.Message),
+        "PRACTICE_IMPORT_MIGRATION_REQUIRED" or "PRACTICE_IMPORT_INSERT_ONLY_EXISTING_TASK" or "PRACTICE_IMPORT_INSERT_ONLY_OCCUPIED_POSITION"=>Error(409,ex.Message),
         "PRACTICE_ARCHIVE_SIZE" or "PRACTICE_IMPORT_BUDGET_REJECTED"=>Error(413,ex.Message),
         "PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE" or "PRACTICE_IMPORT_PRIVATE_STORE_READ_FAILED" or
          "PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED" or

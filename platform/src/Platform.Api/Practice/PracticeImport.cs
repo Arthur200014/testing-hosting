@@ -34,7 +34,7 @@ internal sealed record PracticeImportVariantPin(Guid Id,int Revision,string Exam
 internal sealed record PracticeImportSkill(string SourceId,string Title,string Exam,string Subject,string Category,string[] TaskSourceIds,
     PracticeImportBlock[] Theory,string? TrainerRef,string? SourceUrl);
 internal sealed record PracticeImportManifest(int SchemaVersion,PracticeImportSource Source,PracticeImportTask[] Tasks,
-    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts);
+    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts,bool? InsertOnly=null);
 internal sealed record PracticeImportResult(int Tasks,int Variants,int Skills,int Assets,long AssetBytes,int Quarantined,int Manual,
     int WithoutSolutions,bool AlreadyCommitted=false);
 internal sealed record PracticeImportAssetBudgetCounts(long ExistingBytes,long NewUniqueBytes);
@@ -218,6 +218,8 @@ internal static class PracticeImport
             m.Tasks is {Length:<=MaxTasks}&&m.Assets is {Length:<=MaxAssets}&&m.Variants is {Length:<=MaxVariants}&&
             m.Skills is {Length:<=MaxSkills},"PRACTICE_IMPORT_INVALID_MANIFEST");
         var manifest=m!;
+        Need(manifest.InsertOnly!=true||manifest.Tasks.Length>0&&manifest.Variants.Length==0&&manifest.Skills.Length==0,
+            "PRACTICE_IMPORT_INSERT_ONLY_SHAPE");
         var sourceIds=new HashSet<string>(StringComparer.Ordinal);
         var groupPositions=new HashSet<(string,string,string,int)>();
         var refs=new HashSet<string>(StringComparer.Ordinal);
@@ -285,6 +287,9 @@ internal static class PracticeImport
                 (block.Type!="attachment"||block.Alt!.EndsWith(PracticeAssetRef.Extension(mediaTypes[block.AssetId!])!,StringComparison.Ordinal)),
                 "PRACTICE_IMPORT_ASSET_TYPE_MISMATCH");
         var quarantine=manifest.Quarantine is{ValueKind:JsonValueKind.Array} q?q.GetArrayLength():0;
+        Need(manifest.InsertOnly!=true||quarantine==0&&
+            (manifest.Quarantine is null or {ValueKind:JsonValueKind.Null or JsonValueKind.Array}),
+            "PRACTICE_IMPORT_INSERT_ONLY_QUARANTINE");
         var summary=new PracticeImportResult(manifest.Tasks.Length,manifest.Variants.Length,manifest.Skills.Length,
             manifest.Assets.Length,mediaBytes,quarantine,manifest.Tasks.Count(x=>x.Answer.Kind=="manual"),
             manifest.Tasks.Count(x=>x.Solutions.Length==0));
@@ -404,6 +409,36 @@ internal static class PracticeImport
         }
     }
 
+    // Explicit, optional insert-only imports never revise an existing task.
+    // The owner preview uses this read-only check, and ApplyAsync repeats it
+    // under the catalog lock before any asset I/O or database publication.
+    internal static async Task RequireInsertOnlyAsync(PlatformDbContext db,Guid workspace,PracticeImportManifest m,CancellationToken ct)
+    {
+        if(m.InsertOnly!=true)return;
+        Need(m.Tasks.Length>0&&m.Variants.Length==0&&m.Skills.Length==0,"PRACTICE_IMPORT_INSERT_ONLY_SHAPE");
+        var provider=m.Source.Provider;
+        var sourceIds=m.Tasks.Select(t=>t.SourceId).ToArray();
+        var ids=sourceIds.Select(s=>StableId(workspace,provider,"task",s)).ToArray();
+        Need(ids.Distinct().Count()==ids.Length,"PRACTICE_IMPORT_ID_CONFLICT");
+        var exists=await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM platform."PracticeTasks" t
+                WHERE t.workspace_id={workspace} AND (t.id=ANY({ids}) OR (t.provider={provider} AND t.source_id=ANY({sourceIds})))) AS "Value"
+            """).SingleAsync(ct);
+        Need(!exists,"PRACTICE_IMPORT_INSERT_ONLY_EXISTING_TASK");
+        var grouped=m.Tasks.Where(t=>t.StimulusId is not null).ToArray();
+        if(grouped.Length==0)return;
+        var exams=grouped.Select(t=>t.Exam).ToArray();var subjects=grouped.Select(t=>t.Subject).ToArray();
+        var stimuli=grouped.Select(t=>t.StimulusId!).ToArray();var positions=grouped.Select(t=>t.Position!.Value).ToArray();
+        var occupied=await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT 1 FROM platform."PracticeTasks" t
+                JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                JOIN unnest({exams},{subjects},{stimuli},{positions}) AS target(exam,subject,stimulus_id,position)
+                  ON (r.exam,r.subject,r.stimulus_id,r.stimulus_position)=(target.exam,target.subject,target.stimulus_id,target.position)
+                WHERE t.workspace_id={workspace} AND t.provider={provider}) AS "Value"
+            """).SingleAsync(ct);
+        Need(!occupied,"PRACTICE_IMPORT_INSERT_ONLY_OCCUPIED_POSITION");
+    }
+
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
         PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
         Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
@@ -423,6 +458,7 @@ internal static class PracticeImport
             return loaded.Summary with {AlreadyCommitted=true};
         }
         Need(await AssetSchemaReadyAsync(db,loaded,ct),"PRACTICE_IMPORT_MIGRATION_REQUIRED");
+        await RequireInsertOnlyAsync(db,workspace,m,ct);
         await RequireRepairedBankPreservationAsync(db,workspace,provider,m.Tasks,ct);
         Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
         // The owner HTTP path has a separate bounded cumulative budget. CLI
