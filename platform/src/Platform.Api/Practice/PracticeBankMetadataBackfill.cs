@@ -33,7 +33,7 @@ internal static partial class PracticeBankMetadataBackfill
     internal sealed record Evidence(string Type,Guid WorkspaceId,Guid TaskId,string Provider,string SourceId,
         int ExpectedRevision,string ExpectedDigest,string? ObservedSourceId,string MatchKind,string RawLabel,
         string BankId,string SourceRef,int? Year,string Reviewer,string IndependentReviewer,
-        string CaptureFile,string CaptureSha256,string ReviewStatus,string? SourceDate=null,Dictionary<string,bool>? Checks=null,string? EvidencePageUrl=null,FilteredPdfProof? Filtered=null);
+        string CaptureFile,string CaptureSha256,string ReviewStatus,string? SourceDate=null,Dictionary<string,bool>? Checks=null,string? EvidencePageUrl=null,FilteredPdfProof? Filtered=null,DirectPdfAliasProof? DirectPdf=null);
     internal sealed record Loaded(Manifest Manifest,string Digest,Dictionary<Guid,Evidence[]> Evidence);
     internal sealed record Current(Guid Id,int Revision,string Digest,string Exam);
     internal sealed record Bank(string BankId,string Title,string SourceRef,int? Year);
@@ -117,6 +117,7 @@ internal static partial class PracticeBankMetadataBackfill
                 var capture=await Bytes(SafeFile(root,review!.CaptureFile),8*1024*1024,ct);
                 Need(Hash(capture)==review.CaptureSha256&&review.CaptureSha256!=bank.EvidenceSha256,"CAPTURE_DIGEST");
                 if(IsFiltered(review))await ValidateFilteredAsync(root,row,review,capture,verifiedPdfs,ct);
+                else if(IsDirectPdfV2(review))await ValidateDirectPdfV2Async(root,row,review,capture,verifiedPdfs,ct);
                 Need(list.All(x=>x.BankId!=review.BankId||x.SourceRef!=review.SourceRef||x.Year!=review.Year),"DUPLICATE_BANK");
                 list.Add(review);
             }
@@ -127,6 +128,8 @@ internal static partial class PracticeBankMetadataBackfill
         Need(manifest.Entries.Select(x=>(x.Provider,x.SourceId)).Distinct().Count()==manifest.Entries.Length,"DUPLICATE_TASK");
         var direct=evidence.Values.Where(x=>!IsFiltered(x[0])).ToArray();var filtered=evidence.Values.Where(x=>IsFiltered(x[0])).SelectMany(x=>x).ToArray();
         Need(direct.Length==0||filtered.Length==0,"MIXED_PROOF_TYPES");
+        var directProofs=direct.SelectMany(x=>x).ToArray();
+        Need(directProofs.All(IsDirectPdfV2)||directProofs.All(x=>!IsDirectPdfV2(x)),"MIXED_PROOF_TYPES");
         Need(direct.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==direct.Length,"AMBIGUOUS_ALIAS");
         Need(filtered.Select(x=>OccurrenceKey(x.Filtered!)).Distinct(StringComparer.Ordinal).Count()==filtered.Length,"AMBIGUOUS_FILTERED_OCCURRENCE");
         return new(manifest,Hash(bytes),evidence);
@@ -175,6 +178,25 @@ internal static partial class PracticeBankMetadataBackfill
                 foreach(var proof in input.Evidence[id])await RequireCurrentFilteredContentAsync(db,w,id,rev,proof,ct);
             }
             else {
+            if(IsDirectPdfV2(input.Evidence[id][0]))
+            {
+                foreach(var proof in input.Evidence[id])
+                {
+                    var p=proof.DirectPdf!;
+                    await RequireCurrentPdfContentAsync(db,w,id,rev,p.OriginalPageUrl,p.CurrentStoredContent,"DIRECT_PDF_CURRENT_CONTENT_MISMATCH",ct);
+                }
+            }
+            else
+            {
+                // A direct v1 receipt cannot downgrade a task that was already restored
+                // with exact private-content verification in v2.
+                Need(!await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" p
+                      WHERE p.workspace_id={w} AND p.provider={EvidenceReceiptProvider}
+                        AND split_part(p.snapshot_id,':',1)={id.ToString("D")}
+                        AND split_part(p.snapshot_id,':',5)='original-pdf') AS "Value"
+                    """).SingleAsync(ct),"DIRECT_PDF_DOWNGRADE");
+            }
             var observedId=input.Evidence[id][0].ObservedSourceId;
             // Another exact original source ID, or a separately repaired occurrence of
             // that original card, is an ambiguous existing alias. Never create duplicates
@@ -221,7 +243,7 @@ internal static partial class PracticeBankMetadataBackfill
             Need(unknown||added.Count>0,"NO_CHANGE");
             var evidenceReceipts=input.Evidence[id].Zip(row.Memberships,(e,bank)=>new EvidenceReceipt(
                 e.BankId,e.RawLabel,e.SourceRef,e.Year,e.Type,e.ObservedSourceId,bank.EvidenceSha256,e.CaptureSha256,e.SourceDate,e.EvidencePageUrl,
-                e.Filtered?.OriginalPdfSha256,e.Filtered?.OriginalOrdinal,e.Filtered?.FilteredPdfSha256,e.Filtered?.FilteredOrdinal,e.Filtered?.SourceObservationSha256,e.Filtered?.SourceExam,e.Filtered?.SourceSubject)).ToArray();
+                e.Filtered?.OriginalPdfSha256??e.DirectPdf?.OriginalPdfSha256,e.Filtered?.OriginalOrdinal??e.DirectPdf?.OriginalOrdinal,e.Filtered?.FilteredPdfSha256,e.Filtered?.FilteredOrdinal,e.Filtered?.SourceObservationSha256,e.Filtered?.SourceExam??e.DirectPdf?.SourceExam,e.Filtered?.SourceSubject??e.DirectPdf?.SourceSubject)).ToArray();
             changes.Add(new(id,rev,checked(rev+1),row.ExpectedDigest,digest,preserved,added.ToArray(),unknown,evidenceReceipts));
         }
         if(!apply)return new(input.Digest,false,changes.ToArray());
@@ -268,6 +290,7 @@ internal static partial class PracticeBankMetadataBackfill
                 var prefix=filtered?$"{id:D}:{next}:{i+1}:{e.FilteredPdfSha256}:{e.FilteredOrdinal}":$"{id:D}:{next}:{i+1}:{e.ObservedSourceId}";
                 var receipts=new List<(string,string)>{("review",e.ReviewSha256),("capture",e.CaptureSha256)};
                 if(filtered){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("filtered-pdf",e.FilteredPdfSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
+                else if(e.Type==DirectPdfV2Type){receipts.Add(("original-pdf",e.OriginalPdfSha256!));}
                 foreach(var (suffix,sha) in receipts)
                 {
                     var proofId=prefix+":"+suffix;
