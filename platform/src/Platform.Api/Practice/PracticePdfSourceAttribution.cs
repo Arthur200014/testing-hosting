@@ -30,7 +30,7 @@ internal static partial class PracticeBankMetadataBackfill
     // source-public statement hash; the original map bytes are retained.
     private sealed record HydratedCompactReceipt(string Schema,int ObservedCount,string ThematicUrl,string Exam,string Subject,int Number,string Topic,string Subtopic,
         string SelectedFilter,int FigureCount,string ObservedCompletedUtc,string ExportedUtc,string SourcePdfSha256,string RawMapBase64,string RawMapSha256,string DecodedMapSha256);
-    private sealed record VerifiedAttributionCorpus(AttributionWitness Witness,Dictionary<string,int> PdfCounts,Dictionary<string,(string Text,string Badge,string Url)> SourceRows,NativeVerifiedCorpus? Native=null);
+    private sealed record VerifiedAttributionCorpus(AttributionWitness Witness,Dictionary<string,int> PdfCounts,Dictionary<string,(string Text,string Badge,string Url)> SourceRows,NativeVerifiedCorpus? Native=null,MeasurementVerifiedCorpus? Measurement=null);
     internal static string AttributionCorpusDigest(Evidence e)
     {
         var p=e.Attribution!;
@@ -42,7 +42,7 @@ internal static partial class PracticeBankMetadataBackfill
     private static bool HomogeneousAttribution(Evidence e)=>e.Attribution?.CorpusMode is AttributionHomogeneous or AttributionHomogeneousMath or AttributionStructuralHomogeneous;
     private static bool AttributionIdentity(Evidence e,Entry row)=>e.Attribution is not null&&
         (HomogeneousAttribution(e)?row.Provider=="bank-zadach-pdf"&&e.ObservedSourceId is null&&e.RawLabel=="ФИПИ"&&
-         e.SourceRef==e.Attribution.ThematicUrl+"#tas-pdf-origin="+e.Attribution.HistoricalPdfSha256+":"+e.Attribution.HistoricalOrdinal.ToString(CultureInfo.InvariantCulture):DirectPdfIdentity(e,row))&&
+         e.SourceRef==e.Attribution.ThematicUrl+"#tas-pdf-origin="+e.Attribution.HistoricalPdfSha256+":"+e.Attribution.HistoricalOrdinal.ToString(CultureInfo.InvariantCulture):IsOgeSlugNative(e)?OgeSlugNativeIdentity(e,row):DirectPdfIdentity(e,row))&&
         e.MatchKind=="reviewed-source-attribution-only-v1"&&e.Year is null&&e.SourceDate is null&&DirectV3Badge(e.RawLabel)&&
         e.Checks is {Count:6} checks&&new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.All(k=>checks.TryGetValue(k,out bool ok)&&ok);
     private static string AttributionText(string raw,bool source,bool legacyDecimals=false)
@@ -229,7 +229,7 @@ internal static partial class PracticeBankMetadataBackfill
             x.TryGetProperty("type",out var t)&&t.ValueKind==JsonValueKind.String&&t.GetString()=="text"&&
             x.TryGetProperty("text",out var v)&&v.ValueKind==JsonValueKind.String&&(expected is null||v.GetString()==expected);
         if(mode is AttributionPlain or AttributionHomogeneous or AttributionLegacyNumeric)return b.GetArrayLength()==1&&Text(b[0]);
-        if(mode is AttributionInlineText or AttributionHydratedText)return b.GetArrayLength()==1&&Text(b[0]);
+        if(mode is AttributionInlineText or AttributionHydratedText or AttributionMeasurement or AttributionApartmentReceipt or AttributionOgeSlugNative)return b.GetArrayLength()==1&&Text(b[0]);
         if(mode==AttributionNativeSelection)return b.GetArrayLength()==8&&b.EnumerateArray().All(x=>Text(x));
         bool literal=AttributionTypedMath(mode);
         return (mode==AttributionPower||literal)&&b.GetArrayLength()==2&&
@@ -253,7 +253,7 @@ internal static partial class PracticeBankMetadataBackfill
             p.HistoricalOrdinal>0&&p.HistoricalOrdinal<=10000&&ValidHash(p.SourcePdfSha256)&&
             p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal&&
             p.SourcePdfFile=="pdfs/"+p.SourcePdfSha256+".pdf"&&p.SourceCount is >=1 and <=1000&&
-            ((p.CorpusMode is AttributionPlain or AttributionLegacyNumeric or AttributionInlineText or AttributionLiteralMath or AttributionStructural)&&p.ObservationFile is null&&p.ObservationSha256 is null||(p.CorpusMode is AttributionPower or AttributionHomogeneous or AttributionHomogeneousMath or AttributionStructuralObserved or AttributionStructuralLinear or AttributionStructuralHomogeneous or AttributionHydratedText or AttributionNativeSelection)&&ValidHash(p.ObservationSha256)&&p.ObservationFile=="captures/"+p.ObservationSha256+".json")&&
+            ((p.CorpusMode is AttributionPlain or AttributionLegacyNumeric or AttributionInlineText or AttributionLiteralMath or AttributionStructural or AttributionOgeSlugNative)&&p.ObservationFile is null&&p.ObservationSha256 is null||(p.CorpusMode is AttributionPower or AttributionHomogeneous or AttributionHomogeneousMath or AttributionStructuralObserved or AttributionStructuralLinear or AttributionStructuralHomogeneous or AttributionHydratedText or AttributionNativeSelection or AttributionMeasurement or AttributionApartmentReceipt)&&ValidHash(p.ObservationSha256)&&p.ObservationFile=="captures/"+p.ObservationSha256+".json")&&
             p.SourcePdfOrdinal>=1&&p.SourcePdfOrdinal<=p.SourceCount&&ValidHash(p.StatementExactDigest)&&
             (StructuralAttribution(p.CorpusMode)?ValidHash(p.StatementStructureDigest)&&p.Exam=="ЕГЭ (базовый уровень)"&&p.Subject==PracticeMathBlueprint.Subject&&p.Number is 14 or 16 or 17:p.StatementStructureDigest is null)&&ValidStructuralCompatibility(p)&&
             (p.CorpusMode==AttributionNativeSelection?p.NativeSelection is not null:p.NativeSelection is null)&&
@@ -264,13 +264,39 @@ internal static partial class PracticeBankMetadataBackfill
             ValidText(p.Topic,300)&&p.Subtopic is {Length:<=300}&&ValidText(p.CapturedUtc,64)&&
             DateTimeOffset.TryParse(p.CapturedUtc,CultureInfo.InvariantCulture,DateTimeStyles.None,out var when)&&when.Offset==TimeSpan.Zero,
             "ATTRIBUTION_PROOF");
+        if(p.CorpusMode==AttributionApartmentReceipt)RequireReviewedApartmentCorpus(p,review);
         var key=AttributionCorpusDigest(review)+"|"+p.CorpusMode;
+        if(p.CorpusMode==AttributionOgeSlugNative)
+        {
+            if(!corpora.TryGetValue(key,out var ogeCorpus))
+            {
+                await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
+                var wb=await Bytes(SafeFile(root,p.WitnessFile),4*1024*1024,ct);
+                ogeCorpus=ValidateOgeNativeCorpus(p,review,raw,wb,ct);
+                Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,ogeCorpus);
+            }
+            var stem=ogeCorpus.Witness.Rows[p.SourcePdfOrdinal-1].Statement!;
+            Need(AttributionStatementDigest(stem)==p.StatementExactDigest&&ogeCorpus.PdfCounts.GetValueOrDefault(stem)==1&&
+                ogeCorpus.SourceRows.TryGetValue(review.ObservedSourceId!,out var observed)&&observed.Text==stem&&observed.Badge==review.RawLabel&&observed.Url==review.SourceRef,"ATTRIBUTION_OGE_STATEMENT");
+            return;
+        }
         if(!corpora.TryGetValue(key,out var corpus))
         {
         await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
         var witnessBytes=await Bytes(SafeFile(root,p.WitnessFile),4*1024*1024,ct);
         Need(Hash(witnessBytes)==p.WitnessSha256,"ATTRIBUTION_WITNESS");
-        if(p.CorpusMode==AttributionNativeSelection)
+        if(p.CorpusMode==AttributionMeasurement)
+        {
+            var observation=await Bytes(SafeFile(root,p.ObservationFile!),4*1024*1024,ct);
+            Need(Hash(observation)==p.ObservationSha256,"ATTRIBUTION_OBSERVATION");
+            // Fixed independently reviewed original PDF; bounded read only.
+            var pdf=await Bytes(SafeFile(root,p.SourcePdfFile),16*1024*1024,ct);
+            var measurement=ValidateMeasurementCorpus(p,review,raw,witnessBytes,observation,pdf,ct);
+            corpus=new(new AttributionWitness("tas-base02-native-table-source-witness-v1",p.SourcePdfSha256,p.SourceCount,[]),
+                new(StringComparer.Ordinal),new(StringComparer.Ordinal),Measurement:measurement);
+            Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,corpus);
+        }
+        else if(p.CorpusMode==AttributionNativeSelection)
         {
             var observation=await Bytes(SafeFile(root,p.ObservationFile!),4*1024*1024,ct);
             Need(Hash(observation)==p.ObservationSha256,"ATTRIBUTION_OBSERVATION");
@@ -279,6 +305,12 @@ internal static partial class PracticeBankMetadataBackfill
             // Distinct immutable corpus receipt. No current answer/solution access.
             corpus=new(new AttributionWitness("tas-native-selection-source-witness-v1",p.SourcePdfSha256,p.SourceCount,[]),
                 new(StringComparer.Ordinal),new(StringComparer.Ordinal),native);
+            Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,corpus);
+        }
+        else if(p.CorpusMode==AttributionApartmentReceipt)
+        {
+            var observation=await Bytes(SafeFile(root,p.ObservationFile!),64*1024,ct);
+            corpus=ValidateApartmentReceiptCorpus(p,review,raw,witnessBytes,observation,ct);
             Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,corpus);
         }
         else
@@ -458,6 +490,12 @@ internal static partial class PracticeBankMetadataBackfill
         }
         }
         }
+        if(p.CorpusMode==AttributionMeasurement)
+        {
+            Need(corpus.Measurement is not null,"ATTRIBUTION_MEASUREMENT_WITNESS");
+            ValidateMeasurementSelected(row,review,corpus.Measurement!);
+            return;
+        }
         if(p.CorpusMode==AttributionNativeSelection)
         {
             Need(corpus.Native is not null,"ATTRIBUTION_NATIVE_WITNESS");
@@ -483,6 +521,7 @@ internal static partial class PracticeBankMetadataBackfill
     private static async Task RequireUniqueCurrentStructuresAsync(PlatformDbContext db,Guid w,IEnumerable<Evidence> evidence,CancellationToken ct)
     {
         await RequireUniqueCurrentNativeTablesAsync(db,w,evidence,ct);
+        await RequireUniqueCurrentMeasurementsAsync(db,w,evidence,ct);
         var selected=evidence.Where(e=>IsAttribution(e)&&StructuralDirect(e.Attribution!.CorpusMode)).ToArray();
         if(selected.Length==0)return;
         var numbers=selected.Select(e=>e.Attribution!.Number).Distinct().ToArray();
