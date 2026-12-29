@@ -102,6 +102,8 @@ jobs:
           assert any('PracticeQaOwnerHydratedAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerAttributionBatch100HttpAtomicNoPrivateChange' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerCanonicalBankIdentitySignedCasPreservesHistoricalMemberships' in r.get('testName','') for r in results)
+          assert any('NativeSelectionSourceProofChecksFullCorpusAndSelectedInertSvg' in r.get('testName','') for r in results)
+          assert any('NativeSelectionCurrentCanonicalKeyRecognizesOnlyUniformHistoricalSpaces' in r.get('testName','') for r in results)
           print(f'Passed {len(results)} tests; disposable PostgreSQL HTTP and insert-only suites were not skipped.')
           PYTHON
       - uses: actions/upload-artifact@v4
