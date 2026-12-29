@@ -12,10 +12,17 @@ namespace TestingHosting.Platform.Practice;
 internal static class PracticeBankFingerprintAudit
 {
     internal const string Name="practiceAliasFingerprints",Version="tas-alias-fingerprint-v1";
-    private const int MaxRows=50_000,MaxRowBytes=256*1024,MaxOutputBytes=32*1024*1024,MaxInputRowBytes=1024*1024;
+    private const int MaxBankCatalogRows=5000,MaxRows=50_000,MaxRowBytes=256*1024,MaxOutputBytes=32*1024*1024,MaxInputRowBytes=1024*1024;
     private static readonly string[] Exams=["ОГЭ","ЕГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam];
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
     private static void Need(bool condition,string code){if(!condition)throw new PracticeBankAuditRejected(code);}
+    internal sealed record BankCatalogOutput(string Kind,string Audit,string FingerprintVersion,string BankId,string Title,string Exam,string Provider,int Tasks);
+    internal static BankCatalogOutput CreateBankCatalogRow(string bankId,string title,string exam,string provider,int tasks)
+    {
+        Need(!string.IsNullOrWhiteSpace(bankId)&&bankId.Length<=120&&!string.IsNullOrWhiteSpace(title)&&title.Length<=256&&
+            Exams.Contains(exam,StringComparer.Ordinal)&&!string.IsNullOrWhiteSpace(provider)&&provider.Length<=100&&tasks is >0 and <=MaxRows,"PRACTICE_AUDIT_OUTPUT_LIMIT");
+        return new("bankCatalog",Name,Version,bankId,title,exam,provider,tasks);
+    }
     internal sealed record TaskMetadata(Guid TaskId,string Provider,string SourceId,int Revision,string ContentDigest,string? SourceUrl,
         string Exam,string Subject,int Number,string Topic,string Subtopic,string? FamilyId,string? StimulusId,int? StimulusPosition,
         bool UnknownBank,bool StatementMediaLinksPresent);
@@ -102,15 +109,40 @@ internal static class PracticeBankFingerprintAudit
                 tracks[m.Exam]=tracks.GetValueOrDefault(m.Exam)+1;
             }
         }
+        var latestTasks=rows.Count;var bankCatalogRows=0;
+        await using(var cmd=new NpgsqlCommand(BankCatalogSql,connection,tx){CommandTimeout=70})
+        {
+            cmd.Parameters.AddWithValue("workspace",NpgsqlDbType.Uuid,workspace);
+            cmd.Parameters.AddWithValue("exams",NpgsqlDbType.Array|NpgsqlDbType.Text,Exams);
+            cmd.Parameters.AddWithValue("subject",NpgsqlDbType.Text,PracticeMathBlueprint.Subject);
+            cmd.Parameters.AddWithValue("bankLimit",NpgsqlDbType.Integer,MaxBankCatalogRows+1);
+            await using var reader=await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess,ct);
+            while(await reader.ReadAsync(ct))
+            {
+                Need(bankCatalogRows<MaxBankCatalogRows&&rows.Count<MaxRows-1,"PRACTICE_AUDIT_OUTPUT_LIMIT");
+                var result=CreateBankCatalogRow(reader.GetString(0),reader.GetString(1),reader.GetString(2),reader.GetString(3),reader.GetInt32(4));
+                var row=JsonSerializer.Serialize(result,Json);Count(row);rows.Add(row);bankCatalogRows++;
+            }
+        }
         await tx.RollbackAsync(ct);
         var header=JsonSerializer.Serialize(new{kind="summary",audit=Name,fingerprintVersion=Version,exam="",subject=PracticeMathBlueprint.Subject,
-            latestTasks=rows.Count,knownTasks=known,unknownTasks=unknown,notReady=unsupported,tracks},Json);
+            latestTasks,knownTasks=known,unknownTasks=unknown,notReady=unsupported,bankCatalogRows,tracks},Json);
         var footer=JsonSerializer.Serialize(new{kind="complete",audit=Name,fingerprintVersion=Version,workspaceId=workspace,exam="",rows=rows.Count+1},Json);
         Count(header);Count(footer);
         await output.WriteLineAsync(header.AsMemory(),ct);
         foreach(var row in rows)await output.WriteLineAsync(row.AsMemory(),ct);
         await output.WriteLineAsync(footer.AsMemory(),ct);
     }
+    internal const string BankCatalogSql="""
+        SELECT b.bank_id,b.title,r.exam,t.provider,count(DISTINCT t.id)::int
+        FROM platform."PracticeTasks" t
+        JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+        JOIN platform."PracticeTaskBanks" m ON (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision)
+        JOIN platform."PracticeBanks" b ON (b.workspace_id,b.bank_id)=(m.workspace_id,m.bank_id)
+        WHERE t.workspace_id=@workspace AND r.exam=ANY(@exams) AND r.subject=@subject
+        GROUP BY b.bank_id,b.title,r.exam,t.provider
+        ORDER BY b.bank_id,b.title,r.exam,t.provider LIMIT @bankLimit;
+        """;
     internal const string FingerprintSql="""
         SELECT t.id,t.provider,t.source_id,r.revision,r.content_digest,r.source_url,r.exam,r.subject,r.number,r.topic,r.subtopic,
                r.family_id,r.stimulus_id,r.stimulus_position,

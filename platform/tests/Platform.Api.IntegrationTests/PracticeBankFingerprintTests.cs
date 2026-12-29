@@ -22,6 +22,15 @@ public sealed class PracticeBankFingerprintTests
         Assert.DoesNotContain("PracticeTaskAnswers",PracticeBankFingerprintAudit.FingerprintSql);
     }
     [Fact]
+    public void BankCatalogIsBoundedAndContainsOnlyActualGroupedIdentityMetadata()
+    {
+        var row=PracticeBankFingerprintAudit.CreateBankCatalogRow("actual-fipi","ФИПИ","ОГЭ","fixture",2);
+        Assert.Equal("bankCatalog",row.Kind);Assert.Equal("actual-fipi",row.BankId);Assert.Equal(2,row.Tasks);
+        Assert.DoesNotContain("PracticeTaskAnswers",PracticeBankFingerprintAudit.BankCatalogSql);
+        Assert.Throws<PracticeBankAuditRejected>(()=>PracticeBankFingerprintAudit.CreateBankCatalogRow("x","title","МЦКО","fixture",1));
+        Assert.Throws<PracticeBankAuditRejected>(()=>PracticeBankFingerprintAudit.CreateBankCatalogRow("x","title","ОГЭ","fixture",0));
+    }
+    [Fact]
     public void InvalidOrOverBoundShapeNeverClaimsSuccessfulFingerprint()
     {
         foreach(var fixture in new [] { Fixture() with{StatementOverBound=true},Fixture() with{PublicShapeOverBound=true},Fixture() with{StatementJson="[]"},Fixture() with{PublicChoicesJson="{\"unknown\":true}"} })

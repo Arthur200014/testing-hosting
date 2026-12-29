@@ -48,15 +48,16 @@ public sealed partial class TeacherSessionTests
         {
             await using var seed=new NpgsqlCommand("""
                 CREATE TEMP TABLE qa_audit_http(w uuid,id uuid,source text) ON COMMIT DROP;
-                INSERT INTO qa_audit_http VALUES(@north,gen_random_uuid(),'north-unknown'),(@south,gen_random_uuid(),'foreign-unknown');
-                INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) SELECT w,'bank-not-verified','Банк не установлен (PDF)' FROM qa_audit_http;
+                INSERT INTO qa_audit_http VALUES(@north,gen_random_uuid(),'north-unknown'),(@north,gen_random_uuid(),'north-known'),(@south,gen_random_uuid(),'foreign-unknown'),(@south,gen_random_uuid(),'foreign-known');
+                INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) SELECT DISTINCT w,'bank-not-verified','Банк не установлен (PDF)' FROM qa_audit_http;
+                INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) VALUES(@north,'actual-fipi','ФИПИ'),(@south,'foreign-bank','FOREIGN_BANK');
                 INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision) SELECT w,id,'synthetic',source,1 FROM qa_audit_http;
                 INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,statement,answer_kind,content_digest)
                   SELECT w,id,1,'https://example.invalid/tasks/fixture','ОГЭ','Математика',6,'topic','subtopic','[{"type":"text","text":"PRIVATE_STATEMENT"}]'::jsonb,'exact',repeat('a',64) FROM qa_audit_http;
                 INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions)
                   SELECT w,id,1,'{"kind":"exact","accepted":["PRIVATE_ANSWER"]}'::jsonb,'[]'::jsonb FROM qa_audit_http;
                 INSERT INTO platform."PracticeTaskBanks"(workspace_id,task_id,revision,bank_id,source_ref,year)
-                  SELECT w,id,1,'bank-not-verified','https://example.invalid/tasks/fixture',NULL FROM qa_audit_http;
+                  SELECT w,id,1,CASE source WHEN 'north-known' THEN 'actual-fipi' WHEN 'foreign-known' THEN 'foreign-bank' ELSE 'bank-not-verified' END,'https://example.invalid/tasks/fixture',NULL FROM qa_audit_http;
                 """,db,tx);
             seed.Parameters.AddWithValue("north",NpgsqlDbType.Uuid,north.WorkspaceId);seed.Parameters.AddWithValue("south",NpgsqlDbType.Uuid,south.WorkspaceId);
             await seed.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
@@ -98,9 +99,13 @@ public sealed partial class TeacherSessionTests
         {
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Contains("tas-bank-alias-fingerprints.jsonl",response.Content.Headers.ContentDisposition!.ToString());
             var text=await response.Content.ReadAsStringAsync(ct);Assert.Contains("north-unknown",text);Assert.DoesNotContain("foreign-unknown",text);Assert.DoesNotContain("PRIVATE_",text);
-            var lines=text.Split('\n',StringSplitOptions.RemoveEmptyEntries);Assert.Equal(3,lines.Length);
+            var lines=text.Split('\n',StringSplitOptions.RemoveEmptyEntries);Assert.Equal(6,lines.Length);Assert.DoesNotContain("foreign-bank",text);Assert.DoesNotContain("FOREIGN_BANK",text);
             using var task=JsonDocument.Parse(lines[1]);Assert.Equal("ready",task.RootElement.GetProperty("fingerprintState").GetString());Assert.Equal(64,task.RootElement.GetProperty("statementExactDigest").GetString()!.Length);
-            using var footer=JsonDocument.Parse(lines[2]);Assert.Equal("practiceAliasFingerprints",footer.RootElement.GetProperty("audit").GetString());Assert.Equal(2,footer.RootElement.GetProperty("rows").GetInt32());
+            using var header=JsonDocument.Parse(lines[0]);Assert.Equal(2,header.RootElement.GetProperty("latestTasks").GetInt32());Assert.Equal(2,header.RootElement.GetProperty("bankCatalogRows").GetInt32());
+            var catalog=lines.Skip(3).Take(2).Select(x=>JsonSerializer.Deserialize<JsonElement>(x)).ToArray();
+            Assert.All(catalog,x=>Assert.Equal("bankCatalog",x.GetProperty("kind").GetString()));
+            Assert.Contains(catalog,x=>x.GetProperty("bankId").GetString()=="actual-fipi"&&x.GetProperty("title").GetString()=="ФИПИ"&&x.GetProperty("tasks").GetInt32()==1);
+            using var footer=JsonDocument.Parse(lines[^1]);Assert.Equal("practiceAliasFingerprints",footer.RootElement.GetProperty("audit").GetString());Assert.Equal(5,footer.RootElement.GetProperty("rows").GetInt32());
         }
         using(var cross=await Get(owner,origin:"https://example.invalid",fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
         using(var injection=await Get(owner,"?workspace="+south.WorkspaceId,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
@@ -110,6 +115,6 @@ public sealed partial class TeacherSessionTests
         {revoke.Parameters.AddWithValue("id",NpgsqlDbType.Uuid,north.MembershipId);await revoke.ExecuteNonQueryAsync(ct);}
         using(var revoked=await Get(owner))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
         using(var revoked=await Get(owner,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
-        await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(2L,await count.ExecuteScalarAsync(ct));
+        await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(4L,await count.ExecuteScalarAsync(ct));
     }
 }
