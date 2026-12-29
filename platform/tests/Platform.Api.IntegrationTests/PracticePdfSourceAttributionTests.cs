@@ -106,6 +106,69 @@ public sealed class PracticePdfSourceAttributionTests
         }
         await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(ZipStructural(w,"qa-source-compatibility-invalid",hashes,compatibleMode:"exact-power-display-v1")));
     }
+    internal const string ProfBank="qa-attribution-profimatika";
+    internal static byte[] ZipHydrated(Guid workspace,string snapshot,string[] digests,int? selectedOnly=null,
+        bool wrongBadge=false,bool wrongUuid=false,bool wrongOrdinal=false,bool wrongStatementHash=false,bool badBase64=false,
+        bool wrongDecodedHash=false,bool duplicate=false,bool missingCard=false,bool wrongTime=false,bool figure=false,bool wrongSourceRef=false)
+    {
+        int count=digests.Length;var options=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        string Condition(int n)=>duplicate&&n==count?Text(n-1):Text(n);
+        string Badge(int pdfOrdinal)=>pdfOrdinal%2==0?"ФИПИ":"Профиматика";
+        string BankId(int pdfOrdinal)=>pdfOrdinal%2==0?Bank:ProfBank;
+        string ObservedId(int pdfOrdinal)=>UUID(count-pdfOrdinal+1);
+        var witness=JsonSerializer.SerializeToUtf8Bytes(new PracticeBankMetadataBackfill.AttributionWitness("tas-attribution-pdf-statement-corpus-v1",SourceSha,count,
+            Enumerable.Range(1,count).Select(n=>new PracticeBankMetadataBackfill.AttributionWitnessRow(n,null,JsonSerializer.SerializeToElement(new[]{new{type="text",text=Condition(n)}},options))).ToArray()),options);
+        const string exported="2026-12-29T00:01:00Z";var map=new byte[count*50];
+        var cards=Enumerable.Range(1,count).Select(observed=>{
+            int pdfOrdinal=count-observed+1;int offset=(observed-1)*50;
+            map[offset]=(byte)(wrongOrdinal&&observed==1?2:observed);
+            map[offset+1]=(byte)(Badge(pdfOrdinal)=="ФИПИ"?1:0);
+            if(wrongBadge&&observed==1)map[offset+1]^=1;
+            var uuid=ObservedId(pdfOrdinal);Convert.FromHexString((wrongUuid&&observed==1?UUID(count+1):uuid).Replace("-","",StringComparison.Ordinal)).CopyTo(map,offset+2);
+            var statementHash=Hash(Encoding.UTF8.GetBytes(wrongStatementHash&&observed==1?"Altered text":Condition(pdfOrdinal)));
+            Convert.FromHexString(statementHash).CopyTo(map,offset+18);
+            return JsonSerializer.Serialize(new{observedOrdinal=observed,sourceUuid=uuid,sourceUrl="https://bank-zadach.ru/task/"+uuid,topic="QA",subtopic="",number=21,
+                exam="ЕГЭ (базовый уровень)",subject="Математика",thematicUrl=Page,selectedFilter="Все банки",rawBankBadge=Badge(pdfOrdinal),sourceCondition=Condition(pdfOrdinal),
+                sourceFigureCount=figure&&observed==1?1:0,observedAt=wrongTime&&observed==1?exported:Time,exportedAt=exported,reexportPdfSha256=SourceSha,
+                sourceProof="user-visible hydrated card; full exact normalized condition; PDF exported with solutions, main method, explanations off; TAS join still pending"},options);
+        }).ToArray();
+        var raw=Encoding.UTF8.GetBytes(string.Join("\n",missingCard?cards[..^1]:cards)+"\n");
+        var rawMapBase64=Convert.ToBase64String(map)+(badBase64?"\n\n":"\n");
+        var receipt=JsonSerializer.SerializeToUtf8Bytes(new{schema="tas-hydrated-compact-map-v1",observedCount=count,thematicUrl=Page,exam="ЕГЭ (базовый уровень)",subject="Математика",
+            number=21,topic="QA",subtopic="",selectedFilter="Все банки",figureCount=0,observedCompletedUtc=Time,exportedUtc=exported,sourcePdfSha256=SourceSha,
+            rawMapBase64,rawMapSha256=Hash(Encoding.UTF8.GetBytes(rawMapBase64)),decodedMapSha256=wrongDecodedHash?new string('c',64):Hash(map)},options);
+        var ch=Hash(raw);var wh=Hash(witness);var rh=Hash(receipt);var pf="pdfs/"+SourceSha+".pdf";var wf="captures/"+wh+".json";var cf="captures/"+ch+".jsonl";var rf="captures/"+rh+".json";
+        var entries=digests.Select((d,i)=>(d,i)).Where(x=>selectedOnly is null||selectedOnly==x.i+1).Select(a=>{
+            int n=a.i+1;var source=Source(n);var id=PracticeImport.StableId(workspace,Provider,"task",source);
+            var statement=JsonSerializer.SerializeToElement(new[]{new{type="text",text=Condition(n)}},options);
+            var p=new PracticeBankMetadataBackfill.PdfAttributionProof(SourceSha,n,pf,SourceSha,n,count,wf,wh,Page,Time,"ЕГЭ (базовый уровень)","Математика",21,"QA","",
+                PracticeAliasFingerprintV1.Statement(statement).StatementExactDigest,"exact-hydrated-plain-text-v1",rf,rh);
+            var uuid=wrongSourceRef?UUID(n):ObservedId(n);
+            var e=new PracticeBankMetadataBackfill.Evidence("exact-pdf-source-attribution-v1",workspace,id,Provider,source,1,a.d,uuid,"reviewed-source-attribution-only-v1",Badge(n),BankId(n),"https://bank-zadach.ru/task/"+uuid,null,"review A","review B",cf,ch,"source-attribution-only-reviewed",
+                Checks:new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.ToDictionary(x=>x,x=>true),EvidencePageUrl:Page,Attribution:p);
+            var eb=JsonSerializer.SerializeToUtf8Bytes(e,Json);var eh=Hash(eb);var ef="evidence/"+eh+".json";
+            return (new PracticeBankMetadataBackfill.Entry(id,Provider,source,1,a.d,[new(BankId(n),Badge(n),ef,eh)]),new Dictionary<string,byte[]>{{ef,eb},{cf,raw},{wf,witness},{rf,receipt},{pf,SourcePdf}});
+        }).ToArray();
+        return PracticeFilteredPdfProofTests.Zip(workspace,snapshot,entries);
+    }
+    [Fact]
+    public async Task HydratedCompactMapBindsLiteralBadgeUuidStatementAndCompleteCorpus()
+    {
+        var w=Guid.NewGuid();var hashes=Enumerable.Repeat(new string('a',64),4).ToArray();
+        var good=await Load(ZipHydrated(w,"qa-source-hydrated",hashes));
+        Assert.Equal(4,good.Manifest.Entries.Length);
+        Assert.Equal(2,good.Evidence.Values.SelectMany(x=>x).Count(x=>x.RawLabel=="Профиматика"));
+        Assert.Equal(2,good.Evidence.Values.SelectMany(x=>x).Count(x=>x.RawLabel=="ФИПИ"));
+        // Full duplicate-containing corpus accepted only with genuinely unique selected occurrence.
+        Assert.Single((await Load(ZipHydrated(w,"qa-source-hydrated-unique",hashes,selectedOnly:1,duplicate:true))).Manifest.Entries);
+        foreach(var bad in new[]{ZipHydrated(w,"qa-hydrated-badge",hashes,wrongBadge:true),ZipHydrated(w,"qa-hydrated-uuid",hashes,wrongUuid:true),
+            ZipHydrated(w,"qa-hydrated-order",hashes,wrongOrdinal:true),ZipHydrated(w,"qa-hydrated-statement",hashes,wrongStatementHash:true),
+            ZipHydrated(w,"qa-hydrated-base64",hashes,badBase64:true),ZipHydrated(w,"qa-hydrated-map-hash",hashes,wrongDecodedHash:true),
+            ZipHydrated(w,"qa-hydrated-missing",hashes,missingCard:true),ZipHydrated(w,"qa-hydrated-time",hashes,wrongTime:true),
+            ZipHydrated(w,"qa-hydrated-media",hashes,figure:true),ZipHydrated(w,"qa-hydrated-ordinaljoin",hashes,wrongSourceRef:true),
+            ZipHydrated(w,"qa-hydrated-duplicate",hashes,selectedOnly:3,duplicate:true)})
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(bad));
+    }
     private static async Task<PracticeBankMetadataBackfill.Loaded> Load(byte[] zip)
     {
         var dir=Directory.CreateTempSubdirectory("qa-attribution-");try{return await PracticeOwnerBankMetadataEndpoints.LoadZipAsync(zip,dir.FullName,CancellationToken.None);}finally{dir.Delete(true);}
@@ -312,7 +375,9 @@ public sealed partial class TeacherSessionTests
     public Task PracticeQaOwnerAttributionBatch100HttpAtomicNoPrivateChange()=>RunAttributionBatch(false);
     [PracticeQaLoopbackFact]
     public Task PracticeQaOwnerStructuralAttributionBatch100HttpAtomicNoPrivateChange()=>RunAttributionBatch(true);
-    private async Task RunAttributionBatch(bool structural)
+    [PracticeQaLoopbackFact]
+    public Task PracticeQaOwnerHydratedAttributionBatch100HttpAtomicNoPrivateChange()=>RunAttributionBatch(false,true);
+    private async Task RunAttributionBatch(bool structural,bool hydrated=false)
     {
         if(!PracticeQaLoopbackFactAttribute.IsAllowed())throw new InvalidOperationException("Disposable database required.");
         using var life=new CancellationTokenSource(TimeSpan.FromMinutes(5));var ct=life.Token;
@@ -337,6 +402,7 @@ public sealed partial class TeacherSessionTests
             var manifest=new PracticeImportManifest(1,new(provider,"qa-attribution-fixtures"),tasks,[],[],[],null,null);
             var path=Path.Combine(root.FullName,"import.json");await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(manifest,json),ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO platform.\"PracticeBanks\"(workspace_id,bank_id,title) VALUES({w},{bank},'ФИПИ')",ct);
+            if(hydrated)await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO platform.\"PracticeBanks\"(workspace_id,bank_id,title) VALUES({w},{PracticePdfSourceAttributionTests.ProfBank},'Профиматика')",ct);
             await PracticeImport.ApplyAsync(db,store,w,await PracticeImport.LoadAsync(path,ct),0,ct);
             var digests=new List<string>();foreach(var task in tasks)
             {
@@ -344,7 +410,7 @@ public sealed partial class TeacherSessionTests
                 digests.Add(await db.Database.SqlQuery<string>($"SELECT content_digest AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w} AND task_id={id} AND revision=1").SingleAsync(ct));
             }
             byte[] Pack(string[] digestRows)=>structural?PracticePdfSourceAttributionTests.ZipStructural(w,"qa-attribution-100",digestRows):
-                PracticePdfSourceAttributionTests.Zip(w,"qa-attribution-100",digestRows);
+                hydrated?PracticePdfSourceAttributionTests.ZipHydrated(w,"qa-attribution-100",digestRows):PracticePdfSourceAttributionTests.Zip(w,"qa-attribution-100",digestRows);
             var zip=Pack(digests.ToArray());
             Assert.True(zip.Length<8*1024*1024);
             var cs=new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
@@ -390,6 +456,11 @@ public sealed partial class TeacherSessionTests
                 Assert.Equal(0,await Revisions());
                 await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE platform.\"PracticeTaskRevisions\" SET statement=CAST({original} AS jsonb) WHERE workspace_id={w} AND task_id={duplicateId} AND revision=1",ct);
             }
+            if(hydrated)
+            {
+                using var badMap=await Post("plan",PracticePdfSourceAttributionTests.ZipHydrated(w,"qa-hydrated-bad-map",digests.ToArray(),wrongBadge:true),token);
+                Assert.Equal(HttpStatusCode.BadRequest,badMap.StatusCode);Assert.Equal(0,await Revisions());
+            }
             var elapsed=Stopwatch.StartNew();string plan;
             using(var response=await Post("plan",zip,token))
             {
@@ -413,6 +484,11 @@ public sealed partial class TeacherSessionTests
                 using var doc=JsonDocument.Parse(raw);Assert.Equal(100,doc.RootElement.GetProperty("result").GetProperty("changes").GetArrayLength());
             }
             Assert.True(elapsed.Elapsed<TimeSpan.FromSeconds(110));Assert.Equal(100,await Revisions());
+            if(hydrated)
+            {
+                Assert.Equal(50,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskBanks\" WHERE workspace_id={w} AND revision=2 AND bank_id={PracticePdfSourceAttributionTests.ProfBank}").SingleAsync(ct));
+                Assert.Equal(50,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskBanks\" WHERE workspace_id={w} AND revision=2 AND bank_id={bank}").SingleAsync(ct));
+            }
             Assert.Equal(100,await db.Database.SqlQuery<int>($"""
                 SELECT count(*)::int AS "Value" FROM platform."PracticeTaskRevisions" a JOIN platform."PracticeTaskRevisions" b USING(workspace_id,task_id)
                 JOIN platform."PracticeTaskAnswers" x ON (x.workspace_id,x.task_id,x.revision)=(a.workspace_id,a.task_id,a.revision)
