@@ -31,8 +31,9 @@ internal static partial class PracticeBankMetadataBackfill
     private static bool SameExamFamily(string a,string b)=>(a=="ОГЭ")==(b=="ОГЭ");
     private static bool ReviewIdentity(Evidence review,Entry row)
     {
-        if(IsFiltered(review))return review.Filtered is not null&&review.ObservedSourceId is null&&review.MatchKind=="exact-filtered-pdf-occurrence";
-        return review.Filtered is null&&(review.Type is "source-card-badge" or "exact-filtered-source-card")&&ValidSource(review.SourceRef)&&
+        if(IsFiltered(review))return review.DirectPdf is null&&review.Filtered is not null&&review.ObservedSourceId is null&&review.MatchKind=="exact-filtered-pdf-occurrence";
+        if(IsDirectPdfV2(review))return review.Filtered is null&&review.DirectPdf is not null&&DirectPdfV2Identity(review,row);
+        return review.Filtered is null&&review.DirectPdf is null&&(review.Type is "source-card-badge" or "exact-filtered-source-card")&&ValidSource(review.SourceRef)&&
             ValidText(review.ObservedSourceId,300)&&Guid.TryParseExact(review.ObservedSourceId,"D",out var observed)&&observed!=Guid.Empty&&
             Uri.TryCreate(review.SourceRef,UriKind.Absolute,out var source)&&source.AbsolutePath=="/task/"+review.ObservedSourceId&&ValidReviewChecks(review.Checks)&&
             (review.MatchKind=="exact-source-id"&&review.ObservedSourceId==row.SourceId||
@@ -90,23 +91,42 @@ internal static partial class PracticeBankMetadataBackfill
             try{PracticeBankAudit.CheckReferences(raw);}catch(PracticeBankAuditRejected){Need(false,"FILTERED_CAPTURE");}
         }
         foreach(var (file,sha) in new[]{(f.OriginalPdfFile,f.OriginalPdfSha256),(f.FilteredPdfFile,f.FilteredPdfSha256)})
-        {
-            if(verifiedPdfs.TryGetValue(file,out var cached)){Need(cached.Sha==sha,"FILTERED_PDF_DIGEST");continue;}
-            var bytes=await Bytes(SafeFile(root,file),8*1024*1024,ct);
-            Need(SafePdf(bytes)&&Hash(bytes)==sha,"FILTERED_PDF_DIGEST");
-            Need(verifiedPdfs.Count<64&&verifiedPdfs.Values.Sum(x=>(long)x.Length)+bytes.Length<=16*1024*1024,"ARCHIVE_SIZE");
-            verifiedPdfs.Add(file,(sha,bytes.Length));
-        }
+            await VerifyProofPdfAsync(root,file,sha,verifiedPdfs,"FILTERED_PDF_DIGEST",ct);
+        ValidateStoredContentShape(c,"FILTERED_CONTENT_SHAPE");
+    }
+    private static async Task VerifyProofPdfAsync(string root,string file,string sha,Dictionary<string,(string Sha,int Length)> verifiedPdfs,string error,CancellationToken ct)
+    {
+        if(verifiedPdfs.TryGetValue(file,out var cached)){Need(cached.Sha==sha,error);return;}
+        var bytes=await Bytes(SafeFile(root,file),8*1024*1024,ct);
+        Need(SafePdf(bytes)&&Hash(bytes)==sha,error);
+        Need(verifiedPdfs.Count<64&&verifiedPdfs.Values.Sum(x=>(long)x.Length)+bytes.Length<=16*1024*1024,"ARCHIVE_SIZE");
+        verifiedPdfs.Add(file,(sha,bytes.Length));
+    }
+    private static void ValidateStoredContentShape(StoredContent c,string error)
+    {
         Need(c.Number is >=1 and <=1000&&
             ValidText(c.Topic,300)&&c.Subtopic is {Length:<=300}&&c.Statement.ValueKind==JsonValueKind.Array&&c.Statement.GetArrayLength()>0&&
             c.Answer.ValueKind==JsonValueKind.Object&&c.Solutions.ValueKind==JsonValueKind.Array&&UniqueKeys(c.Statement)&&UniqueKeys(c.Answer)&&UniqueKeys(c.Solutions)&&c.Classifications is {Length:>=1 and <=128}&&
             c.Classifications.All(x=>x is not null&&AllowedTaxonomy(x.Exam,x.Subject)&&x.Subject==c.Subject&&SameExamFamily(x.Exam,c.Exam)&&x.Number is >=1 and <=1000&&ValidText(x.Topic,300)&&x.Subtopic is {Length:<=300})&&
             c.Classifications.Distinct().Count()==c.Classifications.Length&&c.Classifications.Contains(new(c.Exam,c.Subject,c.Number,c.Topic,c.Subtopic))&&
-            c.AssetIds is {Length:<=128}&&c.AssetIds.All(ValidHash)&&c.AssetIds.Distinct(StringComparer.Ordinal).Count()==c.AssetIds.Length,"FILTERED_CONTENT_SHAPE");
+            c.AssetIds is {Length:<=128}&&c.AssetIds.All(ValidHash)&&c.AssetIds.Distinct(StringComparer.Ordinal).Count()==c.AssetIds.Length,error);
     }
     private static async Task RequireCurrentFilteredContentAsync(PlatformDbContext db,Guid workspace,Guid task,int revision,Evidence evidence,CancellationToken ct)
     {
-        var f=evidence.Filtered!;var c=f.CurrentStoredContent;
+        var f=evidence.Filtered!;
+        await RequireCurrentPdfContentAsync(db,workspace,task,revision,f.OriginalPageUrl,f.CurrentStoredContent,"FILTERED_CURRENT_CONTENT_MISMATCH",ct);
+        // A filtered occurrence must never be assigned to two stored tasks.
+        var sha=f.FilteredPdfSha256;var ordinal=f.FilteredOrdinal.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var conflict=await db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" p
+                WHERE p.workspace_id={workspace} AND p.provider={FilteredEvidenceReceiptProvider}
+                  AND split_part(p.snapshot_id,':',1)<>{task.ToString("D")}
+                  AND split_part(p.snapshot_id,':',4)={sha} AND split_part(p.snapshot_id,':',5)={ordinal}) AS "Value"
+            """).SingleAsync(ct);
+        Need(!conflict,"AMBIGUOUS_FILTERED_OCCURRENCE");
+    }
+    private static async Task RequireCurrentPdfContentAsync(PlatformDbContext db,Guid workspace,Guid task,int revision,string originalPageUrl,StoredContent c,string error,CancellationToken ct)
+    {
         var statement=c.Statement.GetRawText();var answer=c.Answer.GetRawText();var solutions=c.Solutions.GetRawText();
         var classifications=JsonSerializer.Serialize(c.Classifications,Json);var assetIds=c.AssetIds;
         // Compare private content inside the locked transaction. No raw fields or low-entropy answer hashes are returned.
@@ -114,7 +134,7 @@ internal static partial class PracticeBankMetadataBackfill
             SELECT EXISTS(SELECT 1 FROM platform."PracticeTaskRevisions" r
               JOIN platform."PracticeTaskAnswers" a USING(workspace_id,task_id,revision)
               WHERE r.workspace_id={workspace} AND r.task_id={task} AND r.revision={revision}
-                AND r.source_url={f.OriginalPageUrl} AND r.exam={c.Exam} AND r.subject={c.Subject} AND r.number={c.Number}
+                AND r.source_url={originalPageUrl} AND r.exam={c.Exam} AND r.subject={c.Subject} AND r.number={c.Number}
                 AND r.topic={c.Topic} AND r.subtopic={c.Subtopic} AND r.family_id IS NOT DISTINCT FROM {c.FamilyId}
                 AND r.difficulty IS NOT DISTINCT FROM {c.Difficulty} AND r.stimulus_id IS NOT DISTINCT FROM {c.StimulusId}
                 AND r.stimulus_position IS NOT DISTINCT FROM {c.StimulusPosition}
@@ -128,15 +148,6 @@ internal static partial class PracticeBankMetadataBackfill
                 AND ARRAY(SELECT x.asset_id FROM platform."PracticeTaskAssets" x WHERE (x.workspace_id,x.task_id,x.revision)=(r.workspace_id,r.task_id,r.revision) ORDER BY x.asset_id)
                   = ARRAY(SELECT unnest({assetIds}) AS id ORDER BY id)) AS "Value"
             """).SingleAsync(ct);
-        Need(same,"FILTERED_CURRENT_CONTENT_MISMATCH");
-        // A filtered occurrence must never be assigned to two stored tasks.
-        var sha=f.FilteredPdfSha256;var ordinal=f.FilteredOrdinal.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var conflict=await db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" p
-                WHERE p.workspace_id={workspace} AND p.provider={FilteredEvidenceReceiptProvider}
-                  AND split_part(p.snapshot_id,':',1)<>{task.ToString("D")}
-                  AND split_part(p.snapshot_id,':',4)={sha} AND split_part(p.snapshot_id,':',5)={ordinal}) AS "Value"
-            """).SingleAsync(ct);
-        Need(!conflict,"AMBIGUOUS_FILTERED_OCCURRENCE");
+        Need(same,error);
     }
 }
