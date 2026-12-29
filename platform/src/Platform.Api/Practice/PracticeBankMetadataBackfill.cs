@@ -358,7 +358,9 @@ internal static partial class PracticeBankMetadataBackfill
                 Need(title is not null&&title==evidence.RawLabel&&!title.Contains("(из варианта)",StringComparison.Ordinal)&&
                     !title.Contains("не установлен",StringComparison.OrdinalIgnoreCase)&&
                     title is not ("Другие источники" or "Все банки" or "Неизвестно" or "Неизвестный банк"),"BANK_LABEL_CONFLICT");
-                if(IsMetadataSourceOnly(evidence))
+                if(PracticeMathEgeRegistration.IsReservedIdentity(evidence.BankId,evidence.RawLabel))
+                    Need(await PracticeMathEgeRegistration.IsReviewedCurrentScopeAsync(db,w,id,rev,ct),"MATHEGE_SCOPE");
+                if(IsMetadataSourceOnly(evidence)||PracticeMathEgeRegistration.IsReservedIdentity(evidence.BankId,evidence.RawLabel))
                 {
                     var identity=(row.Provider,evidence.BankId,evidence.RawLabel);
                     if(!canonicalIdentityChecks.TryGetValue(identity,out var canonical))

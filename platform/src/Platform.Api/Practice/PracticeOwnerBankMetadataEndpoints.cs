@@ -30,6 +30,7 @@ internal static class PracticeOwnerBankMetadataEndpoints
                 return await next(c);
             });
         PracticeBankCanonicalIdentity.Map(owner);
+        PracticeMathEgeRegistration.Map(owner);
         owner.MapPost("/typed-proof-export",PracticeOwnerTypedProofExport.Export).WithMetadata(new RequestSizeLimitAttribute(PracticeOwnerTypedProofExport.MaxRequestBytes)).RequireRateLimiting("practice-bank-audit");
         owner.MapPost("/plan",Plan).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
         owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");

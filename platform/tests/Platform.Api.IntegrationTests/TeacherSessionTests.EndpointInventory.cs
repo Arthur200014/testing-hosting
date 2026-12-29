@@ -114,7 +114,10 @@ public sealed partial class TeacherSessionTests
             "POST /api/v1/teacher/practice/bank-metadata/typed-proof-export",
             "POST /api/v1/teacher/practice/bank-metadata/identity/inspect",
             "POST /api/v1/teacher/practice/bank-metadata/identity/plan",
-            "POST /api/v1/teacher/practice/bank-metadata/identity/apply"
+            "POST /api/v1/teacher/practice/bank-metadata/identity/apply",
+            "POST /api/v1/teacher/practice/bank-metadata/registration/inspect",
+            "POST /api/v1/teacher/practice/bank-metadata/registration/plan",
+            "POST /api/v1/teacher/practice/bank-metadata/registration/apply"
         ];
         foreach(var endpoint in endpoints)
         {

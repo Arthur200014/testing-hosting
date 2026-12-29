@@ -121,6 +121,7 @@ internal static class PracticeBankCanonicalIdentity
     // labels resolve only if the entire explicit reviewed identity set matches.
     internal static async Task<bool> IsCanonicalAttributionAsync(PlatformDbContext db,Guid w,string provider,string bankId,string label,CancellationToken ct)
     {
+        if(PracticeMathEgeRegistration.IsReservedIdentity(bankId,label))return await PracticeMathEgeRegistration.IsActiveCanonicalAsync(db,w,provider,bankId,label,ct);
         var ids=await db.Database.SqlQuery<string>($"""
             SELECT bank_id AS "Value" FROM platform."PracticeBanks" WHERE workspace_id={w} AND title={label} ORDER BY bank_id LIMIT 4
             """).ToArrayAsync(ct);
