@@ -146,6 +146,8 @@ internal static partial class PracticeBankMetadataBackfill
         Need(currentSources.Length==0||currentSources.Length==manifest.Entries.Length&&currentSources.Length==directProofs.Length&&currentSources.Length<=19,"CURRENT_SOURCE_BATCH");
         var attribution=directProofs.Where(IsAttribution).ToArray();
         RequireOgePreservedSolutionBatch(directProofs,manifest.Entries.Length);
+        RequireMixedInlineBatch(directProofs,manifest.Entries.Length);
+        RequireNumberedTextBatch(directProofs,manifest.Entries.Length);
         Need(attribution.Length==0||attribution.Length==manifest.Entries.Length&&attribution.Length==directProofs.Length&&attribution.Length<=100,"ATTRIBUTION_BATCH");
         Need(attribution.Select(x=>(x.Attribution!.SourcePdfSha256,x.Attribution!.SourcePdfOrdinal)).Distinct().Count()==attribution.Length,"ATTRIBUTION_DUPLICATE");
         Need(directProofs.All(IsDirectPdfV3)||directProofs.All(IsDirectPdfV2)||directProofs.All(x=>!IsDirectPdfV2(x)&&!IsDirectPdfV3(x)),"MIXED_PROOF_TYPES");
@@ -187,6 +189,7 @@ internal static partial class PracticeBankMetadataBackfill
             Need(priorCorpus is null||priorCorpus==hashes[0],"ATTRIBUTION_CORPUS_CONFLICT");
         }
         await RequireUniqueCurrentStructuresAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
+        await RequireReviewedTextUniqueAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         var hasCurrentSource=input.Evidence.Values.SelectMany(x=>x).Any(IsCurrentSource);
         if(hasCurrentSource)
         {
@@ -431,7 +434,7 @@ internal static partial class PracticeBankMetadataBackfill
                 var prefix=homogeneousAttribution?$"{id:D}:{next}:{i+1}:{e.Attribution!.HistoricalPdfSha256}:{e.Attribution.HistoricalOrdinal}":homogeneous?$"{id:D}:{next}:{i+1}:{e.OriginalPdfSha256}:{e.OriginalOrdinal}":filtered?$"{id:D}:{next}:{i+1}:{e.FilteredPdfSha256}:{e.FilteredOrdinal}":$"{id:D}:{next}:{i+1}:{e.ObservedSourceId}";
                 var receipts=new List<(string,string)>{("review",e.ReviewSha256),("capture",e.CaptureSha256)};
                 if(filtered){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("filtered-pdf",e.FilteredPdfSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
-                else if(e.Type==AttributionType&&e.Attribution is {} attribution){receipts.Add(("attribution-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(attribution,Json))));receipts.Add(("attribution-source-pdf",attribution.SourcePdfSha256));receipts.Add(("attribution-witness",attribution.WitnessSha256));if(homogeneousAttribution)receipts.Add(("map",attribution.WitnessSha256));if(attribution.PreservedSolutionAssets is {} preserved){receipts.Add(("private-solution-assets-preserved-v2",Hash(JsonSerializer.SerializeToUtf8Bytes(preserved,Json))));receipts.Add(("private-solution-shape",preserved.ShapeSha256));}}
+                else if(e.Type==AttributionType&&e.Attribution is {} attribution){receipts.Add(("attribution-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(attribution,Json))));receipts.Add(("attribution-source-pdf",attribution.SourcePdfSha256));receipts.Add(("attribution-witness",attribution.WitnessSha256));if(homogeneousAttribution)receipts.Add(("map",attribution.WitnessSha256));if(attribution.PreservedSolutionAssets is {} preserved){receipts.Add(("private-solution-assets-preserved-v2",Hash(JsonSerializer.SerializeToUtf8Bytes(preserved,Json))));receipts.Add(("private-solution-shape",preserved.ShapeSha256));}if(attribution.MixedInlineSelection is {} mixedInline)receipts.Add(("mixed-inline-selected-review",mixedInline.SelectionSha256));if(attribution.NumberedTextSelection is {} numberedText)receipts.Add(("numbered-text-selected-review",numberedText.SelectionSha256));}
                 else if(e.Type==CurrentSourceType&&e.CurrentSource is {} currentSource){receipts.Add(("current-source-proof-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(currentSource,Json))));receipts.Add(("current-source-observation",currentSource.ObservationSha256));receipts.Add(("current-source-witness",currentSource.WitnessSha256));}
                 else if(e.Type==DirectPdfV2Type){receipts.Add(("original-pdf",e.OriginalPdfSha256!));}
                 else if(e.Type==DirectPdfV3Type)
