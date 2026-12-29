@@ -107,4 +107,35 @@ public sealed class PracticeFilteredPdfProofTests
         var duplicate=Evidence(w,digest,1,Proof(2));
         Assert.Equal("PRACTICE_BANK_METADATA_AMBIGUOUS_FILTERED_OCCURRENCE",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"duplicate",valid,duplicate)))).Message);
     }
+    [Fact]
+    public async Task OrdinaryImportCannotCreateOrReuseInternalRecoveryReceiptProviders()
+    {
+        var workspace=Guid.NewGuid();var dir=Directory.CreateTempSubdirectory("qa-reserved-receipt-provider-");
+        try
+        {
+            var path=Path.Combine(dir.FullName,"manifest.json");
+            var snapshot="forged-receipt";
+            PracticeImportManifest Manifest(string provider)=>new(1,new(provider,snapshot),[],[],[],[],null,null);
+            foreach(var provider in new[]{"tas-bank-metadata-backfill-v1","tas-bank-metadata-evidence-v1","tas-bank-metadata-filtered-evidence-v1","tas-bank-metadata-evidence-bundle-v1","TAS-BANK-METADATA-EVIDENCE-V1"})
+            {
+                var m=Manifest(provider);
+                await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(m,Json));
+                const string error="PRACTICE_IMPORT_RESERVED_PROVIDER";
+                Assert.Equal(error,(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeImport.LoadAsync(path,CancellationToken.None))).Message);
+                // Even a directly constructed loaded package or internal call cannot reach a receipt/database/asset write.
+                var loaded=new PracticeImportLoaded(m,dir.FullName,new string('d',64),new(0,0,0,0,0,0,0,0));
+                Assert.Equal(error,(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeImport.ReadReceiptDigestAsync(null!,workspace,loaded,CancellationToken.None))).Message);
+                Assert.Equal(error,(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeImport.RequireInsertOnlyAsync(null!,workspace,m,CancellationToken.None))).Message);
+                Assert.Equal(error,(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeImport.ApplyAsync(null!,null!,workspace,loaded,0,CancellationToken.None))).Message);
+            }
+            foreach(var provider in new[]{"bank-zadach-pdf","bank-zadach","tas-original","synthetic-fixture"})
+            {
+                await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(Manifest(provider),Json));
+                var loaded=await PracticeImport.LoadAsync(path,CancellationToken.None);
+                Assert.Equal(provider,loaded.Manifest.Source.Provider);
+            }
+        }
+        finally{dir.Delete(true);}
+    }
+
 }
