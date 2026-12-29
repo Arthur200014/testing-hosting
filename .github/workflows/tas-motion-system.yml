@@ -1,7 +1,7 @@
 name: TAS integrated design and motion
 on:
   push:
-    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228', 'tas/motion-polish-1229', 'tas/motion-nested-1229', 'tas/bank-provenance-1229', 'tas/visual-followup-1229', 'tas/oge-insert-only-1229', 'tas/bank-fingerprints-1229', 'tas/bank-quality-owner-ui-1229']
+    branches: ['tas/motion-system-20261228', 'tas/motion-proof-1228', 'tas/motion-polish-1229', 'tas/motion-nested-1229', 'tas/bank-provenance-1229', 'tas/visual-followup-1229', 'tas/oge-insert-only-1229', 'tas/bank-fingerprints-1229', 'tas/bank-quality-owner-ui-1229', 'tas/bank-owner-typed-proof-1229']
   workflow_dispatch:
 permissions:
   contents: read
@@ -76,11 +76,11 @@ jobs:
         run: |
           node --test --test-concurrency=1 src/cabinet/teacher/results/results-warm-browser.mjs teacher-secondary-ui-browser.mjs student-learning-browser.mjs src/cabinet/student/works-browser.mjs src/cabinet/student/native-homework-browser.mjs
       - name: Owner-only bank audit and metadata recovery
-        if: ${{ !cancelled() && steps.admitted.outcome == 'success' && (github.ref_name == 'tas/bank-provenance-1229' || github.ref_name == 'tas/oge-insert-only-1229' || github.ref_name == 'tas/bank-fingerprints-1229' || github.ref_name == 'tas/bank-quality-owner-ui-1229') }}
+        if: ${{ !cancelled() && steps.admitted.outcome == 'success' && (github.ref_name == 'tas/bank-provenance-1229' || github.ref_name == 'tas/oge-insert-only-1229' || github.ref_name == 'tas/bank-fingerprints-1229' || github.ref_name == 'tas/bank-quality-owner-ui-1229' || github.ref_name == 'tas/bank-owner-typed-proof-1229') }}
         working-directory: platform/frontend
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
-        run: node --test --test-concurrency=1 practice-quality-audit-reader.test.mjs practice-bank-audit-browser.mjs practice-bank-metadata-browser.mjs practice-insert-only-browser.mjs
+        run: node --test --test-concurrency=1 practice-typed-proof-export.test.mjs practice-quality-audit-reader.test.mjs practice-bank-audit-browser.mjs practice-bank-metadata-browser.mjs practice-insert-only-browser.mjs
       - name: Responsive teacher tools and Russian date fields
         if: ${{ !cancelled() && steps.admitted.outcome == 'success' && github.ref_name == 'tas/visual-followup-1229' }}
         working-directory: platform/frontend

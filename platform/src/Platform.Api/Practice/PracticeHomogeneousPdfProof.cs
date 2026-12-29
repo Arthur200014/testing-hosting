@@ -10,6 +10,9 @@ internal static partial class PracticeBankMetadataBackfill
     // not an automatic PDF semantic parser; preserve both complete artifacts.
     internal const string HomogeneousEvidenceReceiptProvider="tas-bank-metadata-homogeneous-evidence-v1";
     private const string HomogeneousType="homogeneous-source-pdf-origin-v1";
+    private const string LegacyCaptureSchema="hydrated-card-jsonl-v1";
+    private const string LatexCaptureSchemaA="hydrated-card-latex-jsonl-v1";
+    private const string LatexCaptureSchemaB="hydrated-card-latex-jsonl-v2";
     internal sealed record HomogeneousPdfProof(string OriginalPdfFile,string OriginalPdfSha256,int OriginalOrdinal,int OriginalExportCount,
         string OriginalPageUrl,string SourceExam,string SourceSubject,string MapFile,string MapSha256,string ReceiptFile,string ReceiptSha256,StoredContent CurrentStoredContent);
     internal sealed record HomogeneousOccurrence(int Ordinal,string SourceCondition,string? NormalizedKaTex);
@@ -18,6 +21,25 @@ internal static partial class PracticeBankMetadataBackfill
         string ObservedAt,string ExportedAt,int VisibleCount,string ReceiptSha256,HomogeneousOccurrence[] PdfOccurrences);
     internal sealed record HomogeneousCaptureReceipt(int ObservedCount,string BankBadge,int FigureCount,string Time,string PdfExportTime,
         string ThematicUrl,string SelectedFilter,string ExportOptions,string PdfSha256,int PdfPages,string CompactRowsFnv1a32,int CompactRowsChars,string Warning);
+    internal sealed record HomogeneousLatexCaptureReceipt(int SourceCardsObserved,int DistinctSourceUuids,string SelectedFilter,
+        Dictionary<string,int> RawBadges,int ConditionFigures,string ObservedAt,string DownloadedAt,string Source,string PdfSha256,
+        int PdfPages,bool PdfHashMatchesHistorical,string PdfOptions,string UiConditionWithRawRenderedTexFNV1a32,
+        int UiConditionPacketCharacters,string ManifestSha256,string Caveat);
+    private static readonly string[] LatexCardFields=["observedOrdinal","sourceUuid","sourceUrl","topic","subtopic","number",
+        "exam","subject","thematicUrl","selectedFilter","rawBankBadge","sourceConditionLatex","sourceFigureCount","observedAt",
+        "exportedAt","reexportPdfSha256","sourceProof"];
+    private static readonly string[] LatexReceiptFieldsA=["observedCount","bankBadge","figureCount","time","pdfExportTime",
+        "thematicUrl","selectedFilter","exportOptions","pdfSha256","pdfPages","compactRowsFnv1a32","compactRowsChars","warning"];
+    private static readonly string[] LatexReceiptFieldsB=["source","sourceCardsObserved","distinctSourceUuids","selectedFilter",
+        "rawBadges","conditionFigures","observedAt","downloadedAt","pdfSha256","pdfPages","pdfHashMatchesHistorical","pdfOptions",
+        "uiConditionWithRawRenderedTexFNV1a32","uiConditionPacketCharacters","manifestSha256","caveat"];
+    private static bool ExactHomogeneousFields(JsonElement raw,string[] expected)=>raw.ValueKind==JsonValueKind.Object&&
+        UniqueKeys(raw)&&raw.EnumerateObject().Select(x=>x.Name).ToHashSet(StringComparer.Ordinal).SetEquals(expected);
+    private static void RequireHomogeneousReceiptFields(byte[] bytes,string[] expected)
+    {
+        using var doc=JsonDocument.Parse(bytes);
+        Need(ExactHomogeneousFields(doc.RootElement,expected),"HOMOGENEOUS_RECEIPT");
+    }
     private static bool IsHomogeneous(Evidence e)=>e.Type==HomogeneousType;
     private static string HomogeneousSourceRef(HomogeneousPdfProof p)=>p.OriginalPageUrl+"#tas-pdf-origin="+p.OriginalPdfSha256+":"+p.OriginalOrdinal;
     private static bool HomogeneousIdentity(Evidence e,Entry row)=>e.MatchKind=="reviewed-homogeneous-export-v1"&&e.ObservedSourceId is null&&
@@ -45,7 +67,7 @@ internal static partial class PracticeBankMetadataBackfill
         var mapBytes=await Bytes(SafeFile(root,p.MapFile),4*1024*1024,ct);
         Need(Hash(mapBytes)==p.MapSha256,"HOMOGENEOUS_MAP_DIGEST");
         var map=JsonSerializer.Deserialize<HomogeneousMap>(mapBytes,Json);
-        Need(map is {SchemaVersion:1,CaptureSchema:"hydrated-card-jsonl-v1"}&&map.CaptureSha256==review.CaptureSha256&&
+        Need(map is {SchemaVersion:1}&&(map.CaptureSchema is LegacyCaptureSchema or LatexCaptureSchemaA or LatexCaptureSchemaB)&&map.CaptureSha256==review.CaptureSha256&&
             map.OriginalPdfSha256==p.OriginalPdfSha256&&map.OriginalPageUrl==p.OriginalPageUrl&&map.SourceExam==p.SourceExam&&
             map.SourceSubject==p.SourceSubject&&map.Number==c.Number&&map.Topic==c.Topic&&map.Subtopic==c.Subtopic&&
             map.RawLabel==review.RawLabel&&map.BankId==review.BankId&&ExactUtc(map.ObservedAt)&&ExactUtc(map.ExportedAt)&&
@@ -54,17 +76,43 @@ internal static partial class PracticeBankMetadataBackfill
             "HOMOGENEOUS_MAP");
         var receiptBytes=await Bytes(SafeFile(root,p.ReceiptFile),64*1024,ct);
         Need(Hash(receiptBytes)==p.ReceiptSha256,"HOMOGENEOUS_RECEIPT_DIGEST");
-        var receipt=JsonSerializer.Deserialize<HomogeneousCaptureReceipt>(receiptBytes,Json);
-        Need(receipt is not null&&receipt.ObservedCount==map!.VisibleCount&&receipt.BankBadge==map.RawLabel+" (all "+map.VisibleCount+" observed independently, not inferred from selected filter)"&&
-            receipt.FigureCount==0&&receipt.Time==map.ObservedAt&&receipt.PdfExportTime==map.ExportedAt&&receipt.ThematicUrl==map.OriginalPageUrl&&
-            receipt.SelectedFilter=="Все банки"&&receipt.ExportOptions=="solutions ON, main method, explanations OFF"&&receipt.PdfSha256==map.OriginalPdfSha256&&
-            receipt.PdfPages is >=1 and <=10000&&ValidText(receipt.Warning,2000),"HOMOGENEOUS_RECEIPT");
-        RequireHomogeneousMultiset(map!,receipt!,capture);
+        var latex=map!.CaptureSchema!=LegacyCaptureSchema;
+        string receiptFnv;int receiptChars;
+        if(map.CaptureSchema==LatexCaptureSchemaB)
+        {
+            // Complete observed rendered-TeX packet. The original receipt
+            // binds the exact raw manifest, not a rewritten legacy JSONL.
+            RequireHomogeneousReceiptFields(receiptBytes,LatexReceiptFieldsB);
+            var receipt=JsonSerializer.Deserialize<HomogeneousLatexCaptureReceipt>(receiptBytes,Json);
+            Need(receipt is not null&&receipt.SourceCardsObserved==map.VisibleCount&&
+                receipt.DistinctSourceUuids==map.VisibleCount&&receipt.RawBadges is {Count:1}&&
+                receipt.RawBadges.TryGetValue(map.RawLabel,out var rawCount)&&rawCount==map.VisibleCount&&
+                receipt.ConditionFigures==0&&receipt.ObservedAt==map.ObservedAt&&receipt.DownloadedAt==map.ExportedAt&&
+                receipt.Source==map.OriginalPageUrl&&receipt.SelectedFilter=="Все банки"&&receipt.PdfHashMatchesHistorical&&
+                receipt.PdfOptions=="С решениями; Основной способ; Включить пояснения OFF"&&receipt.PdfSha256==map.OriginalPdfSha256&&
+                receipt.PdfPages is >=1 and <=10000&&receipt.ManifestSha256==map.CaptureSha256&&
+                ValidText(receipt.Caveat,2000),"HOMOGENEOUS_RECEIPT");
+            receiptFnv=receipt!.UiConditionWithRawRenderedTexFNV1a32;receiptChars=receipt.UiConditionPacketCharacters;
+        }
+        else
+        {
+            // A uses the originally observed English receipt shape but its
+            // browser packet used rendered TeX and unpadded JS FNV.
+            // Legacy retains its existing schema and padded x8 behavior.
+            if(latex)RequireHomogeneousReceiptFields(receiptBytes,LatexReceiptFieldsA);
+            var receipt=JsonSerializer.Deserialize<HomogeneousCaptureReceipt>(receiptBytes,Json);
+            Need(receipt is not null&&receipt.ObservedCount==map.VisibleCount&&receipt.BankBadge==map.RawLabel+" (all "+map.VisibleCount+" observed independently, not inferred from selected filter)"&&
+                receipt.FigureCount==0&&receipt.Time==map.ObservedAt&&receipt.PdfExportTime==map.ExportedAt&&receipt.ThematicUrl==map.OriginalPageUrl&&
+                receipt.SelectedFilter=="Все банки"&&receipt.ExportOptions=="solutions ON, main method, explanations OFF"&&receipt.PdfSha256==map.OriginalPdfSha256&&
+                receipt.PdfPages is >=1 and <=10000&&ValidText(receipt.Warning,2000),"HOMOGENEOUS_RECEIPT");
+            receiptFnv=receipt!.CompactRowsFnv1a32;receiptChars=receipt.CompactRowsChars;
+        }
+        RequireHomogeneousMultiset(map,receiptFnv,receiptChars,latex,capture);
         await VerifyProofPdfAsync(root,p.OriginalPdfFile,p.OriginalPdfSha256,verifiedPdfs,"HOMOGENEOUS_PDF_DIGEST",ct);
         ValidateStoredContentShape(c,"HOMOGENEOUS_CONTENT_SHAPE");
     }
 
-    private static void RequireHomogeneousMultiset(HomogeneousMap map,HomogeneousCaptureReceipt receipt,byte[] capture)
+    private static void RequireHomogeneousMultiset(HomogeneousMap map,string receiptFnv,int receiptChars,bool latex,byte[] capture)
     {
         var ids=new HashSet<string>(StringComparer.Ordinal);var ordinals=new HashSet<int>();
         var counts=new Dictionary<(string,string?),int>();var compactRows=new SortedDictionary<int,string>();
@@ -80,9 +128,10 @@ internal static partial class PracticeBankMetadataBackfill
             Need(line.Length is >0 and <=65536&&ids.Count<map.VisibleCount,"HOMOGENEOUS_CAPTURE");
             using var doc=JsonDocument.Parse(line);var r=doc.RootElement;
             Need(r.ValueKind==JsonValueKind.Object&&UniqueKeys(r),"HOMOGENEOUS_CAPTURE");
+            if(latex)Need(ExactHomogeneousFields(r,LatexCardFields),"HOMOGENEOUS_CAPTURE");
             string? Get(string name)=>r.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
             int Number(string name)=>r.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.Number&&x.TryGetInt32(out var n)?n:-1;
-            var uuid=Get("sourceUuid");var ordinal=Number("observedOrdinal");var condition=Get("sourceCondition");var formula=Get("normalizedKaTex");
+            var uuid=Get("sourceUuid");var ordinal=Number("observedOrdinal");var condition=Get(latex?"sourceConditionLatex":"sourceCondition");var formula=latex?null:Get("normalizedKaTex");
             Need(Guid.TryParseExact(uuid,"D",out var parsed)&&parsed!=Guid.Empty&&uuid==parsed.ToString("D")&&ids.Add(uuid!)&&
                 Get("sourceUrl")=="https://bank-zadach.ru/task/"+uuid&&ordinal>=1&&ordinal<=map.VisibleCount&&ordinals.Add(ordinal)&&
                 Get("rawBankBadge")==map.RawLabel&&Get("selectedFilter")=="Все банки"&&Get("thematicUrl")==map.OriginalPageUrl&&
@@ -100,12 +149,12 @@ internal static partial class PracticeBankMetadataBackfill
         // only a capture-completeness check; archive SHA-256 binds all bytes.
         var compact=string.Join("\n",compactRows.Values);uint fnv=2166136261;
         foreach(var ch in compact)fnv=unchecked((fnv^ch)*16777619u);
-        Need(compact.Length==receipt.CompactRowsChars&&fnv.ToString("x8",System.Globalization.CultureInfo.InvariantCulture)==receipt.CompactRowsFnv1a32,"HOMOGENEOUS_RECEIPT");
+        Need(compact.Length==receiptChars&&fnv.ToString(latex?"x":"x8",System.Globalization.CultureInfo.InvariantCulture)==receiptFnv,"HOMOGENEOUS_RECEIPT");
         ordinals.Clear();
         foreach(var occurrence in map.PdfOccurrences)
         {
             Need(occurrence is not null&&occurrence.Ordinal>=1&&occurrence.Ordinal<=map.VisibleCount&&ordinals.Add(occurrence.Ordinal)&&
-                ValidText(occurrence.SourceCondition,8192)&&(occurrence.NormalizedKaTex is null||ValidText(occurrence.NormalizedKaTex,8192)),
+                ValidText(occurrence.SourceCondition,8192)&&(occurrence.NormalizedKaTex is null||!latex&&ValidText(occurrence.NormalizedKaTex,8192)),
                 "HOMOGENEOUS_ORDINAL");
             var key=(occurrence.SourceCondition,occurrence.NormalizedKaTex);
             Need(counts.TryGetValue(key,out var count)&&count>0,"HOMOGENEOUS_MULTISET");

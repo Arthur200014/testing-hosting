@@ -10,6 +10,11 @@ on:
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeDirectPdfAliasV3*Tests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeHomogeneousPdf*Tests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeExactAlternativesTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeDirectPdfSlugBadgeCaptureTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeHomogeneousLatexIntegrationTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeMixedDirectPdfCaptureTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeMixedDirectPdfIntegrationTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeOwnerTypedProofExportTests.cs'
       - '.github/workflows/tas-bank-union-api.yml'
   workflow_dispatch:
 permissions:
@@ -46,7 +51,7 @@ jobs:
       - name: Real isolated PostgreSQL and HTTP bank union tests
         run: >-
           dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
-          --filter 'FullyQualifiedName~PracticeQaCatalogFiltersRevealConstructorOwnerIsolationAndOfficialLedger|FullyQualifiedName~PracticeLinkedFamilyTests|FullyQualifiedName~PracticeQaImporterInsertOnlyRejectsExistingIdentityAndOccupiedSlotUnderLock|FullyQualifiedName~PracticeOwnerImportTests|FullyQualifiedName~PracticeQaOwnerBankAuditHttpLiveOwnerOnlyAndNoForeignInfo|FullyQualifiedName~PracticeBankFingerprintTests|FullyQualifiedName~PracticeFilteredPdfProofTests|FullyQualifiedName~PracticeQaFilteredPdfMetadataRequiresCurrentPrivateContentAndPreservesPins|FullyQualifiedName~PracticeQaFilteredPdfMetadataSubjectNeutralRequiresExactCurrentTaxonomy|FullyQualifiedName~PracticeDirectPdfAliasProofTests|FullyQualifiedName~PracticeQaDirectPdfAliasV2RequiresExactCurrentContentAndRejectsLegacyDowngrade|FullyQualifiedName~PracticeHomogeneousPdfProofTests|FullyQualifiedName~PracticeQaHomogeneousPdfOriginRequiresExactCurrentContentAndPreservesDuplicateIdentity|FullyQualifiedName~PracticeQaHomogeneousOwnerArchiveCap25AndAtomicStaleBatch|FullyQualifiedName~PracticeQaExactScalarAlternativesKeepImmutablePinsAndRejectFalseNegatives|FullyQualifiedName~PracticeDirectPdfAliasV3ProofTests|FullyQualifiedName~PracticeQaDirectPdfV3AtomicHeadingBadgeSetPreservesPinsAndRejectsDowngrade|FullyQualifiedName~PracticeQaDirectPdfV3SlugLocksExactIdentityAndPreservesCurrentContent'
+          --filter 'FullyQualifiedName~PracticeQaCatalogFiltersRevealConstructorOwnerIsolationAndOfficialLedger|FullyQualifiedName~PracticeLinkedFamilyTests|FullyQualifiedName~PracticeQaImporterInsertOnlyRejectsExistingIdentityAndOccupiedSlotUnderLock|FullyQualifiedName~PracticeOwnerImportTests|FullyQualifiedName~PracticeQaOwnerBankAuditHttpLiveOwnerOnlyAndNoForeignInfo|FullyQualifiedName~PracticeBankFingerprintTests|FullyQualifiedName~PracticeFilteredPdfProofTests|FullyQualifiedName~PracticeQaFilteredPdfMetadataRequiresCurrentPrivateContentAndPreservesPins|FullyQualifiedName~PracticeQaFilteredPdfMetadataSubjectNeutralRequiresExactCurrentTaxonomy|FullyQualifiedName~PracticeDirectPdfAliasProofTests|FullyQualifiedName~PracticeQaDirectPdfAliasV2RequiresExactCurrentContentAndRejectsLegacyDowngrade|FullyQualifiedName~PracticeHomogeneousPdfProofTests|FullyQualifiedName~PracticeQaHomogeneousPdfOriginRequiresExactCurrentContentAndPreservesDuplicateIdentity|FullyQualifiedName~PracticeQaHomogeneousOwnerArchiveCap25AndAtomicStaleBatch|FullyQualifiedName~PracticeQaExactScalarAlternativesKeepImmutablePinsAndRejectFalseNegatives|FullyQualifiedName~PracticeDirectPdfAliasV3ProofTests|FullyQualifiedName~PracticeQaDirectPdfV3AtomicHeadingBadgeSetPreservesPinsAndRejectsDowngrade|FullyQualifiedName~PracticeQaDirectPdfV3SlugLocksExactIdentityAndPreservesCurrentContent|FullyQualifiedName~PracticeDirectPdfSlugBadgeCaptureTests|FullyQualifiedName~PracticeQaHomogeneousLatexAAtomicMetadataOnly|FullyQualifiedName~PracticeQaHomogeneousLatexBAtomicMetadataOnly|FullyQualifiedName~PracticeMixedDirectPdfCaptureTests|FullyQualifiedName~PracticeQaMixedDirectAtomicMetadataOnly|FullyQualifiedName~PracticeOwnerTypedProofRequestTests|FullyQualifiedName~PracticeQaOwnerTypedProofExplicitBoundedCurrentPrivateContentNoMutation'
           --logger 'console;verbosity=normal' --logger 'trx;LogFileName=bank-union.trx'
           --results-directory "${{ runner.temp }}/bank-union-test"
       - name: Require opt-in HTTP test and all selected tests to actually pass
@@ -70,6 +75,13 @@ jobs:
           assert any('PracticeQaFilteredPdfMetadataRequiresCurrentPrivateContentAndPreservesPins' in r.get('testName','') for r in results)
           assert any('PracticeQaOwnerBankAuditHttpLiveOwnerOnlyAndNoForeignInfo' in r.get('testName','') for r in results)
           assert any('PracticeQaImporterInsertOnlyRejectsExistingIdentityAndOccupiedSlotUnderLock' in r.get('testName','') for r in results)
+          assert any('LiteralSeparateArrayAcceptsOnlyMatchingCompleteSet' in r.get('testName','') for r in results)
+          assert any('PracticeQaHomogeneousLatexAAtomicMetadataOnly' in r.get('testName','') for r in results)
+          assert any('PracticeQaHomogeneousLatexBAtomicMetadataOnly' in r.get('testName','') for r in results)
+          assert any('MixedProofBindsEachRowAndCompleteManifestNotPdfOrdinal' in r.get('testName','') for r in results)
+          assert any('PracticeQaMixedDirectAtomicMetadataOnly' in r.get('testName','') for r in results)
+          assert any('StrictExplicitTaskIdsRevisionAndDigest' in r.get('testName','') for r in results)
+          assert any('PracticeQaOwnerTypedProofExplicitBoundedCurrentPrivateContentNoMutation' in r.get('testName','') for r in results)
           print(f'Passed {len(results)} tests; disposable PostgreSQL HTTP and insert-only suites were not skipped.')
           PYTHON
       - uses: actions/upload-artifact@v4
