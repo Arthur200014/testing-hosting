@@ -1,0 +1,257 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using TestingHosting.Platform.Persistence;
+
+namespace TestingHosting.Platform.Practice;
+
+internal static partial class PracticeBankMetadataBackfill
+{
+    // Deliberately independent attribution-only mode. No private answer or solution
+    // assertions are accepted. Existing stored content is copied without modification.
+    private const string AttributionCorpusReceiptProvider="tas-bank-attribution-corpus-v1";
+    private const string AttributionType="exact-pdf-source-attribution-v1";
+    internal sealed record PdfAttributionProof(string HistoricalPdfSha256,int HistoricalOrdinal,string SourcePdfFile,string SourcePdfSha256,
+        int SourcePdfOrdinal,int SourceCount,string WitnessFile,string WitnessSha256,string ThematicUrl,string CapturedUtc,
+        string Exam,string Subject,int Number,string Topic,string Subtopic,string StatementExactDigest,
+        string CorpusMode="plain-numeric-inline-v1",string? ObservationFile=null,string? ObservationSha256=null);
+    internal sealed record AttributionWitness(string Schema,string SourcePdfSha256,int Count,AttributionWitnessRow[] Rows);
+    internal sealed record AttributionWitnessRow(int Ordinal,string? Statement,JsonElement? Blocks=null);
+    private sealed record VerifiedAttributionCorpus(AttributionWitness Witness,Dictionary<string,int> PdfCounts,Dictionary<string,(string Text,string Badge,string Url)> SourceRows);
+    private static string AttributionCorpusDigest(Evidence e)
+    {
+        var p=e.Attribution!;
+        return Hash(JsonSerializer.SerializeToUtf8Bytes(new{p.SourcePdfSha256,p.WitnessSha256,p.SourceCount,p.ThematicUrl,p.CapturedUtc,
+            p.HistoricalPdfSha256,p.Exam,p.Subject,p.Number,p.Topic,p.Subtopic,p.CorpusMode,p.ObservationSha256,e.CaptureSha256,
+            canonicalHomogeneousBank=HomogeneousAttribution(e)?e.BankId:null},Json));
+    }
+    private static bool IsAttribution(Evidence e)=>e.Type==AttributionType;
+    private static bool HomogeneousAttribution(Evidence e)=>e.Attribution?.CorpusMode==AttributionHomogeneous;
+    private static bool AttributionIdentity(Evidence e,Entry row)=>e.Attribution is not null&&
+        (HomogeneousAttribution(e)?row.Provider=="bank-zadach-pdf"&&e.ObservedSourceId is null&&e.RawLabel=="ФИПИ"&&
+         e.SourceRef==e.Attribution.ThematicUrl+"#tas-pdf-origin="+e.Attribution.HistoricalPdfSha256+":"+e.Attribution.HistoricalOrdinal.ToString(CultureInfo.InvariantCulture):DirectPdfIdentity(e,row))&&
+        e.MatchKind=="reviewed-source-attribution-only-v1"&&e.Year is null&&e.SourceDate is null&&DirectV3Badge(e.RawLabel)&&
+        e.Checks is {Count:6} checks&&new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.All(k=>checks.TryGetValue(k,out bool ok)&&ok);
+    private static string AttributionText(string raw,bool source)
+    {
+        Need(raw is {Length:>0 and <=20000}&&!raw.Any(c=>char.IsControl(c)&&c is not ('\t' or '\n' or '\r'))&&!raw.Contains('\\'),"ATTRIBUTION_STATEMENT");
+        if(source)raw=Regex.Replace(raw,@"(?<![\p{L}\p{N}])\$([0-9]+)\$(?![\p{L}\p{N}])","$1");
+        Need(!raw.Contains('$'),"ATTRIBUTION_STATEMENT");
+        return Regex.Replace(raw.Normalize(NormalizationForm.FormC),@"[ \t\n\v\f\r\u00a0\u202f]+"," ").Trim(' ');
+    }
+    private const string AttributionPlain="plain-numeric-inline-v1";
+    private const string AttributionPower="exact-power-display-v1";
+    private const string AttributionHomogeneous="homogeneous-text-v1";
+    private static bool ValidPowerLatex(string? s)=>s is {Length:>0 and <=1024}&&
+        Regex.IsMatch(s,@"\A(?:[0-9 ,:+\-()^{}]|\\cdot|\\frac)+\z")&&
+        s.Count(c=>c=='{')==s.Count(c=>c=='}')&&s.Count(c=>c=='(')==s.Count(c=>c==')');
+    private static bool ExactSingleAttributionBadge(JsonElement r,string badge)
+    {
+        foreach(var name in new[]{"rawBankBadgeTokens","rawBankBadges"})
+            if(r.TryGetProperty(name,out var values)&&
+                (values.ValueKind!=JsonValueKind.Array||values.GetArrayLength()!=1||values[0].ValueKind!=JsonValueKind.String||values[0].GetString()!=badge))return false;
+        return true;
+    }
+    private static string SourceStatementKey(string source,string mode)
+    {
+        if(mode==AttributionPlain)return AttributionText(source,true);
+        const string prefix="Найдите значение выражения $";
+        Need(mode==AttributionPower&&source.StartsWith(prefix,StringComparison.Ordinal)&&source.EndsWith("$.",StringComparison.Ordinal),"ATTRIBUTION_MATH");
+        var latex=source[prefix.Length..^2];
+        Need(ValidPowerLatex(latex),"ATTRIBUTION_MATH");
+        using var doc=JsonDocument.Parse(JsonSerializer.Serialize(new object[]{new{type="text",text="Найдите значение выражения."},new{type="math",latex,display=true}},Json));
+        return PracticeAliasFingerprintV1.Statement(doc.RootElement).StatementExactDigest;
+    }
+    private static string WitnessStatementKey(AttributionWitnessRow row,string mode)
+    {
+        if(mode==AttributionPlain){Need(row.Blocks is null&&row.Statement is not null&&row.Statement==AttributionText(row.Statement,false),"ATTRIBUTION_WITNESS");return row.Statement;}
+        Need(row.Statement is null&&row.Blocks is {} b&&ValidAttributionBlocks(b,mode),"ATTRIBUTION_MATH");
+        return PracticeAliasFingerprintV1.Statement(row.Blocks!.Value).StatementExactDigest;
+    }
+    private static bool ValidAttributionBlocks(JsonElement b,string mode)
+    {
+        if(b.ValueKind!=JsonValueKind.Array||!UniqueKeys(b))return false;
+        bool Text(JsonElement x,string? expected=null)=>x.ValueKind==JsonValueKind.Object&&x.EnumerateObject().Count()==2&&
+            x.TryGetProperty("type",out var t)&&t.ValueKind==JsonValueKind.String&&t.GetString()=="text"&&
+            x.TryGetProperty("text",out var v)&&v.ValueKind==JsonValueKind.String&&(expected is null||v.GetString()==expected);
+        if(mode is AttributionPlain or AttributionHomogeneous)return b.GetArrayLength()==1&&Text(b[0]);
+        return mode==AttributionPower&&b.GetArrayLength()==2&&Text(b[0],"Найдите значение выражения.")&&
+            b[1].ValueKind==JsonValueKind.Object&&b[1].EnumerateObject().Count()==3&&
+            b[1].TryGetProperty("type",out var t)&&t.ValueKind==JsonValueKind.String&&t.GetString()=="math"&&
+            b[1].TryGetProperty("latex",out var l)&&l.ValueKind==JsonValueKind.String&&ValidPowerLatex(l.GetString())&&
+            b[1].TryGetProperty("display",out var d)&&d.ValueKind==JsonValueKind.True;
+    }
+    private static string AttributionStatementJson(string text)=>JsonSerializer.Serialize(new[]{new{type="text",text}},Json);
+    private static string AttributionStatementDigest(string text)
+    {
+        using var doc=JsonDocument.Parse(AttributionStatementJson(text));
+        return PracticeAliasFingerprintV1.Statement(doc.RootElement).StatementExactDigest;
+    }
+    private static async Task ValidateAttributionAsync(string root,Entry row,Evidence review,byte[] raw,
+        Dictionary<string,(string Sha,int Length)> verifiedPdfs,Dictionary<string,VerifiedAttributionCorpus> corpora,CancellationToken ct)
+    {
+        var p=review.Attribution!;
+        Need(ValidHash(p.HistoricalPdfSha256)&&row.SourceId=="pdf:"+p.HistoricalPdfSha256+":"+p.HistoricalOrdinal.ToString(CultureInfo.InvariantCulture)&&
+            p.HistoricalOrdinal>0&&p.HistoricalOrdinal<=10000&&ValidHash(p.SourcePdfSha256)&&
+            p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal&&
+            p.SourcePdfFile=="pdfs/"+p.SourcePdfSha256+".pdf"&&p.SourceCount is >=1 and <=1000&&
+            (p.CorpusMode==AttributionPlain&&p.ObservationFile is null&&p.ObservationSha256 is null||(p.CorpusMode is AttributionPower or AttributionHomogeneous)&&ValidHash(p.ObservationSha256)&&p.ObservationFile=="captures/"+p.ObservationSha256+".json")&&
+            p.SourcePdfOrdinal>=1&&p.SourcePdfOrdinal<=p.SourceCount&&ValidHash(p.StatementExactDigest)&&
+            ValidHash(p.WitnessSha256)&&p.WitnessFile=="captures/"+p.WitnessSha256+".json"&&
+            review.CaptureFile=="captures/"+review.CaptureSha256+".jsonl"&&review.CaptureSha256!=p.WitnessSha256&&
+            ValidEvidencePage(p.ThematicUrl)&&Uri.TryCreate(p.ThematicUrl,UriKind.Absolute,out var page)&&page.Query.Length==0&&
+            review.EvidencePageUrl==p.ThematicUrl&&AllowedTaxonomy(p.Exam,p.Subject)&&p.Number is >=1 and <=1000&&
+            ValidText(p.Topic,300)&&p.Subtopic is {Length:<=300}&&ValidText(p.CapturedUtc,64)&&
+            DateTimeOffset.TryParse(p.CapturedUtc,CultureInfo.InvariantCulture,DateTimeStyles.None,out var when)&&when.Offset==TimeSpan.Zero,
+            "ATTRIBUTION_PROOF");
+        var key=AttributionCorpusDigest(review);
+        if(!corpora.TryGetValue(key,out var corpus))
+        {
+        await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
+        var witnessBytes=await Bytes(SafeFile(root,p.WitnessFile),4*1024*1024,ct);
+        Need(Hash(witnessBytes)==p.WitnessSha256,"ATTRIBUTION_WITNESS");
+        using(var witnessDoc=JsonDocument.Parse(witnessBytes))Need(UniqueKeys(witnessDoc.RootElement),"ATTRIBUTION_WITNESS");
+        if(p.CorpusMode==AttributionHomogeneous)
+        {
+            Need(p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal,"ATTRIBUTION_HOMOGENEOUS_IDENTITY");
+            var map=JsonSerializer.Deserialize<HomogeneousMap>(witnessBytes,Json);
+            Need(map is {SchemaVersion:1,CaptureSchema:LegacyCaptureSchema}&&map.CaptureSha256==review.CaptureSha256&&
+                map.OriginalPdfSha256==p.HistoricalPdfSha256&&map.OriginalPageUrl==p.ThematicUrl&&map.SourceExam==p.Exam&&map.SourceSubject==p.Subject&&
+                map.Number==p.Number&&map.Topic==p.Topic&&map.Subtopic==p.Subtopic&&map.RawLabel==review.RawLabel&&map.BankId==review.BankId&&
+                map.ObservedAt==p.CapturedUtc&&ExactUtc(map.ExportedAt)&&DateTimeOffset.Parse(map.ObservedAt,CultureInfo.InvariantCulture)<=DateTimeOffset.Parse(map.ExportedAt,CultureInfo.InvariantCulture)&&
+                map.VisibleCount==p.SourceCount&&map.ReceiptSha256==p.ObservationSha256&&map.PdfOccurrences is not null&&map.PdfOccurrences.Length==map.VisibleCount&&
+                map.PdfOccurrences.All(x=>x is not null&&x.NormalizedKaTex is null),"ATTRIBUTION_HOMOGENEOUS_MAP");
+            var receiptBytes=await Bytes(SafeFile(root,p.ObservationFile!),64*1024,ct);
+            Need(Hash(receiptBytes)==p.ObservationSha256,"ATTRIBUTION_OBSERVATION");
+            var receipt=JsonSerializer.Deserialize<HomogeneousCaptureReceipt>(receiptBytes,Json);
+            Need(receipt is not null&&receipt.ObservedCount==map.VisibleCount&&receipt.BankBadge==map.RawLabel+" (all "+map.VisibleCount+" observed independently, not inferred from selected filter)"&&
+                receipt.FigureCount==0&&receipt.Time==map.ObservedAt&&receipt.PdfExportTime==map.ExportedAt&&receipt.ThematicUrl==map.OriginalPageUrl&&
+                receipt.SelectedFilter=="Все банки"&&receipt.ExportOptions=="solutions ON, main method, explanations OFF"&&receipt.PdfSha256==map.OriginalPdfSha256&&
+                receipt.PdfPages is >=1 and <=10000&&ValidText(receipt.Warning,2000),"ATTRIBUTION_OBSERVATION");
+            RequireHomogeneousMultiset(map,receipt.CompactRowsFnv1a32,receipt.CompactRowsChars,false,raw);
+            using(var lines=new StringReader(new UTF8Encoding(false,true).GetString(raw)))
+            {
+                string? line;while((line=lines.ReadLine()) is not null)
+                {using var card=JsonDocument.Parse(line);Need(ExactSingleAttributionBadge(card.RootElement,map.RawLabel),"ATTRIBUTION_BADGE");}
+            }
+            var homogeneousWitness=new AttributionWitness("tas-homogeneous-attribution-v1",p.SourcePdfSha256,p.SourceCount,
+                map.PdfOccurrences.OrderBy(x=>x.Ordinal).Select(x=>new AttributionWitnessRow(x.Ordinal,x.SourceCondition)).ToArray());
+            corpus=new(homogeneousWitness,new(StringComparer.Ordinal),new(StringComparer.Ordinal));
+            Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,corpus);
+        }
+        else
+        {
+        var witness=JsonSerializer.Deserialize<AttributionWitness>(witnessBytes,Json);
+        Need(witness is not null&&witness.Schema=="tas-attribution-pdf-statement-corpus-v1"&&witness.SourcePdfSha256==p.SourcePdfSha256&&
+            witness.Count==p.SourceCount&&witness.Rows is not null&&witness.Rows.Length==p.SourceCount&&
+            witness.Rows.All(x=>x is not null)&&witness.Rows.Select(x=>x.Ordinal).SequenceEqual(Enumerable.Range(1,p.SourceCount)),"ATTRIBUTION_WITNESS");
+        if(p.CorpusMode==AttributionPower)
+        {
+            var observation=await Bytes(SafeFile(root,p.ObservationFile!),4*1024*1024,ct);
+            Need(Hash(observation)==p.ObservationSha256,"ATTRIBUTION_OBSERVATION");
+            using var observationDoc=JsonDocument.Parse(observation);var rawObservation=observationDoc.RootElement;
+            Need(rawObservation.ValueKind==JsonValueKind.Object&&UniqueKeys(rawObservation)&&rawObservation.TryGetProperty("sourceObservations",out var observations)&&observations.ValueKind==JsonValueKind.Array,"ATTRIBUTION_OBSERVATION");
+            string? ObservationText(JsonElement o,string name)=>o.ValueKind==JsonValueKind.Object&&o.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
+            int ObservationInt(JsonElement o,string name)=>o.ValueKind==JsonValueKind.Object&&o.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.Number&&x.TryGetInt32(out var n)?n:-1;
+            var matches=rawObservation.GetProperty("sourceObservations").EnumerateArray().Where(o=>ObservationText(o,"manifestSha256")==review.CaptureSha256).ToArray();
+            Need(matches.Length==1,"ATTRIBUTION_OBSERVATION");var o=matches[0];
+            Need(ObservationText(o,"url")==p.ThematicUrl&&ObservationText(o,"filterDisplayed")=="Все банки"&&ObservationText(o,"observationStartUtc")==p.CapturedUtc&&
+                ObservationInt(o,"count")==p.SourceCount&&ObservationText(o,"exam")==p.Exam&&ObservationText(o,"subject")==p.Subject&&
+                ObservationInt(o,"number")==p.Number&&ObservationText(o,"topic")==p.Topic&&ObservationText(o,"subtopic")==p.Subtopic,"ATTRIBUTION_OBSERVATION");
+        }
+        var pdfCounts=witness.Rows.Select(x=>WitnessStatementKey(x,p.CorpusMode)).GroupBy(x=>x,StringComparer.Ordinal).ToDictionary(x=>x.Key,x=>x.Count(),StringComparer.Ordinal);
+        string rawText;try{rawText=new UTF8Encoding(false,true).GetString(raw);}catch(DecoderFallbackException){throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ATTRIBUTION_CAPTURE");}
+        var lines=rawText.Split('\n');
+        if(lines.Length>0&&lines[^1]=="")lines=lines[..^1];
+        Need(lines.Length==p.SourceCount&&lines.All(x=>x.Length is >0 and <=65536),"ATTRIBUTION_CORPUS");
+        var uuids=new HashSet<string>(StringComparer.Ordinal);var corpusCounts=new Dictionary<string,int>(StringComparer.Ordinal);
+        var sourceRows=new Dictionary<string,(string Text,string Badge,string Url)>(StringComparer.Ordinal);int ordinal=0;
+        foreach(var line in lines)
+        {
+            ct.ThrowIfCancellationRequested();ordinal++;
+            using var doc=JsonDocument.Parse(line);var r=doc.RootElement;
+            Need(r.ValueKind==JsonValueKind.Object&&UniqueKeys(r),"ATTRIBUTION_CAPTURE");
+            string? Get(string name)=>r.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
+            int Number(string name)=>r.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.Number&&x.TryGetInt32(out var n)?n:-1;
+            var uuid=Get("sourceUuid");
+            Need(Guid.TryParseExact(uuid,"D",out var u)&&u!=Guid.Empty&&uuid==u.ToString("D")&&uuids.Add(uuid!)&&
+                Get("sourceUrl")=="https://bank-zadach.ru/task/"+uuid&&Get("thematicUrl")==p.ThematicUrl&&
+                Number("observedOrdinal")==ordinal&&Get("reexportPdfSha256")==p.SourcePdfSha256&&
+                Get("exam")==p.Exam&&Number("number")==p.Number&&Get("topic")==p.Topic&&Get("subtopic")==p.Subtopic&&
+                (p.CorpusMode==AttributionPlain&&Get("selectedFilter")=="Все банки"&&Get("observedAt")==p.CapturedUtc&&
+                  Get("historicalPdfSha256")==p.HistoricalPdfSha256&&Get("subject")==p.Subject&&Number("sourceFigureCount")==0&&
+                  (!r.TryGetProperty("sourceFigureMetadata",out var media)||media.ValueKind==JsonValueKind.Array&&media.GetArrayLength()==0)
+                 ||p.CorpusMode==AttributionPower&&Get("track")=="ege_math_base"&&p.Exam=="ЕГЭ (базовый уровень)"&&p.Subject==PracticeMathBlueprint.Subject&&
+                   p.SourcePdfSha256==p.HistoricalPdfSha256&&Get("expectedPdfSha256")==p.HistoricalPdfSha256&&
+                   Get("rawBankBadgeStatus")=="observed from fully hydrated card"&&r.TryGetProperty("selectedBank",out var selectedBank)&&selectedBank.ValueKind==JsonValueKind.Null&&
+                   r.TryGetProperty("sourceFigureAlt",out var figureAlt)&&figureAlt.ValueKind==JsonValueKind.Null&&
+                   r.TryGetProperty("figureBytesVerified",out var figureBytes)&&figureBytes.ValueKind==JsonValueKind.Null)&&
+                DirectV3Badge(Get("rawBankBadge"))&&ExactSingleAttributionBadge(r,Get("rawBankBadge")!)&&Get("sourceConditionLatex") is not null,"ATTRIBUTION_CAPTURE");
+            try{PracticeBankAudit.CheckReferences(r);}catch(PracticeBankAuditRejected){Need(false,"ATTRIBUTION_CAPTURE");}
+            var normalized=SourceStatementKey(Get("sourceConditionLatex")!,p.CorpusMode);
+            corpusCounts[normalized]=corpusCounts.GetValueOrDefault(normalized)+1;
+            sourceRows.Add(uuid!,(normalized,Get("rawBankBadge")!,Get("sourceUrl")!));
+        }
+        Need(pdfCounts.Count==corpusCounts.Count&&pdfCounts.All(x=>corpusCounts.TryGetValue(x.Key,out var count)&&count==x.Value),"ATTRIBUTION_CORPUS");
+        corpus=new(witness,pdfCounts,sourceRows);
+        Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,corpus);
+        }
+        }
+        if(p.CorpusMode==AttributionHomogeneous)
+        {
+            Need(p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal&&
+                corpus.Witness.Rows[p.SourcePdfOrdinal-1].Statement is {} exact&&AttributionStatementDigest(exact)==p.StatementExactDigest,"ATTRIBUTION_STATEMENT");
+            return;
+        }
+        var text=WitnessStatementKey(corpus.Witness.Rows[p.SourcePdfOrdinal-1],p.CorpusMode);
+        Need((p.CorpusMode==AttributionPlain?AttributionStatementDigest(text):text)==p.StatementExactDigest&&corpus.PdfCounts[text]==1&&
+            corpus.SourceRows.TryGetValue(review.ObservedSourceId!,out var selected)&&selected.Text==text&&selected.Badge==review.RawLabel&&selected.Url==review.SourceRef,
+            "ATTRIBUTION_STATEMENT");
+    }
+
+    private static async Task RequireCurrentAttributionAsync(PlatformDbContext db,Guid w,Guid id,int rev,Evidence evidence,CancellationToken ct)
+    {
+        var p=evidence.Attribution!;var href=evidence.SourceRef;var observed=evidence.ObservedSourceId;var homogeneous=HomogeneousAttribution(evidence);
+        // Exact current statement fingerprint, never expose private fields.
+        var content=await db.Database.SqlQuery<string>($"""
+            SELECT r.statement::text AS "Value" FROM platform."PracticeTaskRevisions" r
+             JOIN platform."PracticeTaskAnswers" a USING(workspace_id,task_id,revision)
+             WHERE r.workspace_id={w} AND r.task_id={id} AND r.revision={rev}
+              AND r.source_url={p.ThematicUrl} AND r.exam={p.Exam} AND r.subject={p.Subject} AND r.number={p.Number} AND r.topic={p.Topic} AND r.subtopic={p.Subtopic}
+              AND r.stimulus_id IS NULL AND r.stimulus_position IS NULL AND r.family_id IS NULL
+              AND r.answer_kind='exact' AND r.choices IS NULL AND r.answer_spec IS NULL AND a.answer->>'kind'='exact'
+              AND jsonb_typeof(a.answer->'accepted')='array' AND jsonb_array_length(CASE WHEN jsonb_typeof(a.answer->'accepted')='array' THEN a.answer->'accepted' ELSE '[]'::jsonb END)>0
+              AND NOT EXISTS(SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.answer->'accepted')='array' THEN a.answer->'accepted' ELSE '[]'::jsonb END) v WHERE jsonb_typeof(v)<>'string')
+              AND NOT EXISTS(SELECT FROM jsonb_object_keys(CASE WHEN jsonb_typeof(a.answer)='object' THEN a.answer ELSE jsonb_build_object() END) k WHERE k NOT IN ('kind','accepted','choices','spec','acceptedTables'))
+              AND NULLIF(a.answer->'choices','null'::jsonb) IS NULL AND NULLIF(a.answer->'spec','null'::jsonb) IS NULL
+              AND NULLIF(a.answer->'acceptedTables','null'::jsonb) IS NULL
+              AND jsonb_typeof(a.solutions)='array' AND jsonb_array_length(CASE WHEN jsonb_typeof(a.solutions)='array' THEN a.solutions ELSE '[]'::jsonb END)>0
+              AND NOT EXISTS(SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.solutions)='array' THEN a.solutions ELSE '[]'::jsonb END) s WHERE jsonb_typeof(s)<>'object'
+                OR jsonb_typeof(s->'blocks') IS DISTINCT FROM 'array' OR jsonb_array_length(CASE WHEN jsonb_typeof(s->'blocks')='array' THEN s->'blocks' ELSE '[]'::jsonb END)=0
+                OR NULLIF(s->'title','null'::jsonb) IS NOT NULL AND jsonb_typeof(s->'title')<>'string'
+                OR EXISTS(SELECT FROM jsonb_object_keys(CASE WHEN jsonb_typeof(s)='object' THEN s ELSE jsonb_build_object() END) k WHERE k NOT IN ('title','blocks'))
+                OR EXISTS(SELECT FROM jsonb_array_elements(CASE WHEN jsonb_typeof(s->'blocks')='array' THEN s->'blocks' ELSE '[]'::jsonb END) b WHERE
+                   jsonb_typeof(b)<>'object' OR coalesce(b->>'type','') NOT IN ('text','math')
+                   OR NULLIF(b->'assetId','null'::jsonb) IS NOT NULL OR NULLIF(b->'alt','null'::jsonb) IS NOT NULL
+                   OR (b->>'type'='text' AND jsonb_typeof(b->'text') IS DISTINCT FROM 'string')
+                   OR (b->>'type'='math' AND jsonb_typeof(b->'latex') IS DISTINCT FROM 'string')
+                   OR EXISTS(SELECT FROM jsonb_object_keys(CASE WHEN jsonb_typeof(b)='object' THEN b ELSE jsonb_build_object() END) k WHERE k NOT IN ('type','text','latex','assetId','display','alt'))))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTaskAssets" x WHERE (x.workspace_id,x.task_id,x.revision)=(r.workspace_id,r.task_id,r.revision))
+              AND (SELECT count(*) FROM platform."PracticeTaskClassifications" x WHERE (x.workspace_id,x.task_id,x.revision)=(r.workspace_id,r.task_id,r.revision))=1
+              AND EXISTS(SELECT FROM platform."PracticeTaskClassifications" x WHERE (x.workspace_id,x.task_id,x.revision)=(r.workspace_id,r.task_id,r.revision)
+                 AND (x.exam,x.subject,x.number,x.topic,x.subtopic)=(r.exam,r.subject,r.number,r.topic,r.subtopic))
+              AND ({homogeneous} OR NOT EXISTS(SELECT FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" s
+                 ON (t.workspace_id,t.id,t.latest_revision)=(s.workspace_id,s.task_id,s.revision)
+                 WHERE t.workspace_id={w} AND t.id<>{id} AND s.statement=r.statement))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTasks" t WHERE t.workspace_id={w} AND t.id<>{id} AND (t.source_id={href} OR t.source_id={observed}))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTaskRevisions" s WHERE s.workspace_id={w} AND s.task_id<>{id} AND s.source_url={href})
+              AND NOT EXISTS(SELECT FROM platform."PracticeTaskBanks" b WHERE b.workspace_id={w} AND b.task_id<>{id} AND b.source_ref={href})
+            """).SingleOrDefaultAsync(ct);
+        Need(content is not null,"ATTRIBUTION_CURRENT_SCOPE");
+        using var doc=JsonDocument.Parse(content);var statement=doc.RootElement;
+        Need(ValidAttributionBlocks(statement,p.CorpusMode)&&
+            PracticeAliasFingerprintV1.Statement(statement).StatementExactDigest==p.StatementExactDigest,"ATTRIBUTION_CURRENT_STATEMENT");
+    }
+}

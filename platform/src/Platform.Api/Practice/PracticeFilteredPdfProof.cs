@@ -31,6 +31,8 @@ internal static partial class PracticeBankMetadataBackfill
     private static bool SameExamFamily(string a,string b)=>(a=="ОГЭ")==(b=="ОГЭ");
     private static bool ReviewIdentity(Evidence review,Entry row)
     {
+        if(IsAttribution(review))return review.DirectPdfV3 is null&&review.Filtered is null&&review.DirectPdf is null&&review.Homogeneous is null&&AttributionIdentity(review,row);
+        if(review.Attribution is not null)return false;
         if(IsDirectPdfV3(review))return review.Filtered is null&&review.DirectPdf is null&&review.Homogeneous is null&&review.DirectPdfV3 is not null&&DirectPdfV3Identity(review,row);
         if(IsHomogeneous(review))return review.DirectPdfV3 is null&&review.Filtered is null&&review.DirectPdf is null&&review.Homogeneous is not null&&HomogeneousIdentity(review,row);
         if(IsFiltered(review))return review.DirectPdfV3 is null&&review.Homogeneous is null&&review.DirectPdf is null&&review.Filtered is not null&&review.ObservedSourceId is null&&review.MatchKind=="exact-filtered-pdf-occurrence";

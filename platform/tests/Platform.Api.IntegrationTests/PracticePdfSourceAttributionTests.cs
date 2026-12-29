@@ -1,0 +1,231 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using Npgsql;
+using TestingHosting.Platform.IdentityAccess;
+using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Practice;
+using Xunit;
+
+namespace TestingHosting.Platform.IntegrationTests;
+
+public sealed class PracticePdfSourceAttributionTests
+{
+    internal static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
+    internal static readonly byte[] SourcePdf=PracticeFilteredPdfProofTests.Original;
+    internal static readonly string SourceSha=PracticeFilteredPdfProofTests.Hash(SourcePdf),HistoricalSha=SourceSha;
+    internal const string Page=PracticeFilteredPdfProofTests.Page,Provider="bank-zadach-pdf",Time="2026-12-29T00:00:00Z",Bank="qa-attribution-fipi";
+    internal static string Source(int n)=>"pdf:"+HistoricalSha+":"+n;
+    internal static string Text(int n)=>"Synthetic banking attribution statement "+n+".";
+    internal static string UUID(int n)=>"00000000-0000-4000-8000-"+n.ToString("D12",System.Globalization.CultureInfo.InvariantCulture);
+    private static string Hash(byte[] bytes)=>PracticeFilteredPdfProofTests.Hash(bytes);
+    internal static byte[] Zip(Guid workspace,string snapshot,string[] digests,int count=100,bool duplicate=false,bool media=false,bool mcko=false,bool privateClaim=false,bool crossHash=false,bool crossOrdinal=false,bool multipleBadges=false,bool joinedInline=false)
+    {
+        var texts=Enumerable.Range(1,count).Select(n=>duplicate&&n==2?Text(1):Text(n)).ToArray();
+        var witness=JsonSerializer.SerializeToUtf8Bytes(new PracticeBankMetadataBackfill.AttributionWitness("tas-attribution-pdf-statement-corpus-v1",SourceSha,count,
+            texts.Select((t,i)=>new PracticeBankMetadataBackfill.AttributionWitnessRow(i+1,t)).ToArray()),Json);
+        var capture=Encoding.UTF8.GetBytes(string.Join("\n",texts.Select((t,i)=>JsonSerializer.Serialize(new{sourceUuid=UUID(i+1),sourceUrl="https://bank-zadach.ru/task/"+UUID(i+1),
+            thematicUrl=Page,selectedFilter="Все банки",observedAt=Time,observedOrdinal=i+1,historicalPdfSha256=HistoricalSha,reexportPdfSha256=SourceSha,
+            exam="ЕГЭ (базовый уровень)",subject="Математика",number=21,topic="QA",subtopic="",sourceFigureCount=media&&i==0?1:0,
+            rawBankBadge=mcko&&i==0?"МЦКО":"ФИПИ",rawBankBadgeTokens=multipleBadges&&i==0?new[]{"ФИПИ","Профиматика"}:null,sourceConditionLatex=joinedInline&&i==0?t.Replace("1.","1$2$."):t},Json)))+"\n");
+        var ch=Hash(capture);var wh=Hash(witness);var cf="captures/"+ch+".jsonl";var wf="captures/"+wh+".json";var pf="pdfs/"+SourceSha+".pdf";
+        var entries=digests.Select((d,i)=>{
+            int n=i+1;var source=Source(n);var id=PracticeImport.StableId(workspace,Provider,"task",source);
+            var statement=JsonSerializer.SerializeToElement(new[]{new{type="text",text=texts[i]}},Json);
+            var proof=new PracticeBankMetadataBackfill.PdfAttributionProof(HistoricalSha,n,pf,crossHash?new string('c',64):SourceSha,crossOrdinal&&n==1?2:n,count,wf,wh,Page,Time,
+                "ЕГЭ (базовый уровень)","Математика",21,"QA","",PracticeAliasFingerprintV1.Statement(statement).StatementExactDigest);
+            var checks=new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.ToDictionary(x=>x,x=>true);
+            if(privateClaim)checks.Add("answer",true);
+            var review=new PracticeBankMetadataBackfill.Evidence("exact-pdf-source-attribution-v1",workspace,id,Provider,source,1,d,UUID(n),
+                "reviewed-source-attribution-only-v1","ФИПИ",Bank,"https://bank-zadach.ru/task/"+UUID(n),null,"synthetic reviewer A","synthetic reviewer B",
+                cf,ch,"source-attribution-only-reviewed",Checks:checks,EvidencePageUrl:Page,Attribution:proof);
+            var evidence=JsonSerializer.SerializeToUtf8Bytes(review,Json);var eh=Hash(evidence);var ef="evidence/"+eh+".json";
+            return (new PracticeBankMetadataBackfill.Entry(id,Provider,source,1,d,[new(Bank,"ФИПИ",ef,eh)]),
+                new Dictionary<string,byte[]>{{cf,capture},{wf,witness},{pf,SourcePdf},{ef,evidence}});
+        }).ToArray();
+        return PracticeFilteredPdfProofTests.Zip(workspace,snapshot,entries);
+    }
+    private static async Task<PracticeBankMetadataBackfill.Loaded> Load(byte[] zip)
+    {
+        var dir=Directory.CreateTempSubdirectory("qa-attribution-");try{return await PracticeOwnerBankMetadataEndpoints.LoadZipAsync(zip,dir.FullName,CancellationToken.None);}finally{dir.Delete(true);}
+    }
+    [Fact]
+    public async Task AttributionCorpusBatch100StrictClaimsAndBounds()
+    {
+        var w=Guid.NewGuid();var hashes=Enumerable.Repeat(new string('a',64),100).ToArray();
+        Assert.Equal(100,(await Load(Zip(w,"qa-source-100",hashes))).Manifest.Entries.Length);
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-too-many",Enumerable.Repeat(new string('a',64),101).ToArray(),101)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-duplicate",hashes,duplicate:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-media",hashes,media:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-mcko",hashes,mcko:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-private",hashes,privateClaim:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-cross-hash",hashes,crossHash:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-cross-ordinal",hashes,crossOrdinal:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-multiple-badges",hashes,multipleBadges:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(Zip(w,"qa-invalid-inline",hashes,joinedInline:true)));
+    }
+    [Fact]
+    public async Task HomogeneousAttributionKeepsNoUuidAndExactReviewedMap()
+    {
+        var w=Guid.NewGuid();var digest=new string('a',64);var c=PracticeDirectPdfAliasProofTests.Current();
+        var sd=PracticeAliasFingerprintV1.Statement(JsonSerializer.SerializeToElement(new[]{new{type="text",text="Synthetic condition"}},Json)).StatementExactDigest;
+        (PracticeBankMetadataBackfill.Entry Entry,Dictionary<string,byte[]> Files) Fixture(int ordinal,bool badBadge=false)=>
+            PracticeHomogeneousPdfProofTests.Evidence(w,digest,1,c,ordinal,rawChange:badBadge?r=>r[0]["rawBankBadgeTokens"]=new[]{"ФИПИ","Профиматика"}:null,
+                change:e=>{
+                    var h=e.Homogeneous!;
+                    return e with{Type="exact-pdf-source-attribution-v1",MatchKind="reviewed-source-attribution-only-v1",ReviewStatus="source-attribution-only-reviewed",
+                        Homogeneous=null,Checks=new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.ToDictionary(x=>x,x=>true),
+                        Attribution=new(h.OriginalPdfSha256,h.OriginalOrdinal,h.OriginalPdfFile,h.OriginalPdfSha256,h.OriginalOrdinal,h.OriginalExportCount,h.MapFile,h.MapSha256,
+                            h.OriginalPageUrl,Time,c.Exam,c.Subject,c.Number,c.Topic,c.Subtopic,sd,"homogeneous-text-v1",h.ReceiptFile,h.ReceiptSha256)};
+                });
+        var valid=await PracticeDirectPdfAliasProofTests.Load(w,"qa-homogeneous-attribution",Fixture(1),Fixture(2));
+        Assert.Equal(2,valid.Manifest.Entries.Length);
+        Assert.All(valid.Evidence.Values.SelectMany(x=>x),e=>{Assert.Null(e.ObservedSourceId);Assert.Null(e.Homogeneous);Assert.NotNull(e.Attribution);});
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"qa-homogeneous-badge",Fixture(1,true)));
+    }
+    [Fact]
+    public async Task PowerAttributionExactSourceBlocksAndStrictObservation()
+    {
+        var w=Guid.NewGuid();var digest=new string('a',64);
+        (PracticeBankMetadataBackfill.Entry Entry,Dictionary<string,byte[]> Files) Fixture(bool invalidObservation=false,bool invalidMath=false)
+        {
+            var options=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            var latex=invalidMath?"\\text{hidden}":"3\\cdot 2";
+            var block=JsonSerializer.SerializeToElement(new object[]{new{type="text",text="Найдите значение выражения."},new{type="math",latex,display=true}},options);
+            var witness=JsonSerializer.SerializeToUtf8Bytes(new PracticeBankMetadataBackfill.AttributionWitness("tas-attribution-pdf-statement-corpus-v1",SourceSha,1,[new(1,null,block)]),options);
+            var raw=Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new{track="ege_math_base",exam="ЕГЭ (базовый уровень)",number=16,topic="QA",subtopic="",sourceUrl="https://bank-zadach.ru/task/"+UUID(1),sourceUuid=UUID(1),
+                thematicUrl=Page,observedOrdinal=1,rawBankBadge="ФИПИ",rawBankBadgeStatus="observed from fully hydrated card",sourceConditionLatex="Найдите значение выражения $"+latex+"$.",
+                sourceFigureAlt=(string?)null,figureBytesVerified=(bool?)null,selectedBank=(string?)null,expectedPdfSha256=SourceSha,reexportPdfSha256=SourceSha,evidenceStatus="synthetic"},options)+"\n");
+            var ch=Hash(raw);var wh=Hash(witness);
+            var observation=JsonSerializer.SerializeToUtf8Bytes(new{sourceObservations=new[]{new{manifestSha256=ch,url=Page,filterDisplayed="Все банки",observationStartUtc=Time,
+                count=invalidObservation?"wrong":(object)1,exam="ЕГЭ (базовый уровень)",subject="Математика",number=16,topic="QA",subtopic=""}}},options);
+            var oh=Hash(observation);var pf="pdfs/"+SourceSha+".pdf";var wf="captures/"+wh+".json";var of="captures/"+oh+".json";var cf="captures/"+ch+".jsonl";
+            var p=new PracticeBankMetadataBackfill.PdfAttributionProof(SourceSha,1,pf,SourceSha,1,1,wf,wh,Page,Time,"ЕГЭ (базовый уровень)","Математика",16,"QA","",
+                PracticeAliasFingerprintV1.Statement(block).StatementExactDigest,"exact-power-display-v1",of,oh);
+            var source=Source(1);var id=PracticeImport.StableId(w,Provider,"task",source);
+            var e=new PracticeBankMetadataBackfill.Evidence("exact-pdf-source-attribution-v1",w,id,Provider,source,1,digest,UUID(1),"reviewed-source-attribution-only-v1","ФИПИ",Bank,"https://bank-zadach.ru/task/"+UUID(1),null,"review A","review B",cf,ch,"source-attribution-only-reviewed",
+                Checks:new[]{"identity","statement","classification","bankBadge","uniqueMatch","sourceCorpus"}.ToDictionary(x=>x,x=>true),EvidencePageUrl:Page,Attribution:p);
+            var eb=JsonSerializer.SerializeToUtf8Bytes(e,Json);var eh=Hash(eb);var ef="evidence/"+eh+".json";
+            return (new(id,Provider,source,1,digest,[new(Bank,"ФИПИ",ef,eh)]),new(){{ef,eb},{cf,raw},{wf,witness},{of,observation},{pf,SourcePdf}});
+        }
+        Assert.Single((await PracticeDirectPdfAliasProofTests.Load(w,"qa-power-attribution",Fixture())).Evidence);
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"qa-power-observation",Fixture(invalidObservation:true)));
+        await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeDirectPdfAliasProofTests.Load(w,"qa-power-math",Fixture(invalidMath:true)));
+    }
+
+}
+
+public sealed partial class TeacherSessionTests
+{
+    [PracticeQaLoopbackFact]
+    public async Task PracticeQaOwnerAttributionBatch100HttpAtomicNoPrivateChange()
+    {
+        if(!PracticeQaLoopbackFactAttribute.IsAllowed())throw new InvalidOperationException("Disposable database required.");
+        using var life=new CancellationTokenSource(TimeSpan.FromMinutes(5));var ct=life.Token;
+        await ResetAsync(factory);
+        const string slug="qa-attribution-north",email="qa-attribution-owner@example.invalid";
+        var owner=await SeedAsync(factory,slug,email,"owner");
+        _=await SeedAsync(factory,"qa-attribution-foreign","qa-attribution-foreign@example.invalid","owner");
+        _=await SeedAsync(factory,"qa-attribution-teacher","qa-attribution-teacher@example.invalid","teacher");
+        var w=owner.WorkspaceId;var root=Directory.CreateTempSubdirectory("qa-attribution-100-");
+        try
+        {
+            await using var scope=factory.Services.CreateAsyncScope();var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var store=scope.ServiceProvider.GetRequiredService<IPracticeAssetStore>();var json=PracticePdfSourceAttributionTests.Json;
+            var tasks=Enumerable.Range(1,100).Select(n=>new PracticeImportTask(PracticePdfSourceAttributionTests.Source(n),PracticePdfSourceAttributionTests.Page,
+                "ЕГЭ (базовый уровень)","Математика",21,"QA","",null,null,
+                [new("bank-not-verified","Банк не установлен (PDF)",PracticePdfSourceAttributionTests.Page,null)],
+                [new("text",PracticePdfSourceAttributionTests.Text(n),null,null,null,null)],new("exact",["PRIVATE_SEED_"+n],null),
+                [new("Synthetic private review",[new("text","PRIVATE_SOLUTION_"+n,null,null,null,null)])],null,null,null,
+                new(PracticePdfSourceAttributionTests.HistoricalSha,n,"human-reviewed"))).ToArray();
+            var provider=PracticePdfSourceAttributionTests.Provider;var bank=PracticePdfSourceAttributionTests.Bank;
+            var manifest=new PracticeImportManifest(1,new(provider,"qa-attribution-fixtures"),tasks,[],[],[],null,null);
+            var path=Path.Combine(root.FullName,"import.json");await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(manifest,json),ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO platform.\"PracticeBanks\"(workspace_id,bank_id,title) VALUES({w},{bank},'ФИПИ')",ct);
+            await PracticeImport.ApplyAsync(db,store,w,await PracticeImport.LoadAsync(path,ct),0,ct);
+            var digests=new List<string>();foreach(var task in tasks)
+            {
+                var id=PracticeImport.StableId(w,provider,"task",task.SourceId);
+                digests.Add(await db.Database.SqlQuery<string>($"SELECT content_digest AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w} AND task_id={id} AND revision=1").SingleAsync(ct));
+            }
+            var zip=PracticePdfSourceAttributionTests.Zip(w,"qa-attribution-100",digests.ToArray());
+            Assert.True(zip.Length<8*1024*1024);
+            var cs=new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
+            using var login=factory.CreateClient();
+            async Task<string> TeacherToken(string workspace,string account)
+            {
+                using var reply=await LoginAsync(login,workspace,account,Password);reply.EnsureSuccessStatusCode();return Assert.IsType<TeacherLoginResponse>(await reply.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct)).AccessToken;
+            }
+            var token=await TeacherToken(slug,email);var foreign=await TeacherToken("qa-attribution-foreign","qa-attribution-foreign@example.invalid");
+            var teacher=await TeacherToken("qa-attribution-teacher","qa-attribution-teacher@example.invalid");
+            var b=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Production"});b.WebHost.UseTestServer();
+            b.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{["BoardPrototype:HostedOrigin"]=PracticeOwnerImportEndpoints.PrimarySite,["Sa09MaterialProducer:WorkspaceId"]=w.ToString("D")});
+            b.Services.AddDbContext<PlatformDbContext>(o=>o.UseNpgsql(cs.ConnectionString));b.Services.AddSingleton(TimeProvider.System);
+            b.Services.AddScoped<IAuthorizationHandler,ActiveTeacherSessionHandler>();
+            b.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{o.MapInboundClaims=false;o.TokenValidationParameters=new()
+            {ValidateIssuer=true,ValidIssuer=ApiFactory.Issuer,ValidateAudience=true,ValidAudience=ApiFactory.Audience,ValidateLifetime=true,ValidateIssuerSigningKey=true,IssuerSigningKey=new SymmetricSecurityKey(Convert.FromBase64String(ApiFactory.SigningKey))};});
+            b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser().RequireClaim("role","teacher").RequireClaim("workspace_role","owner").AddRequirements(new ActiveTeacherSessionRequirement())));
+            b.Services.AddRateLimiter(o=>{o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=1;r.QueueLimit=0;});o.AddConcurrencyLimiter("practice-bank-audit",r=>{r.PermitLimit=1;r.QueueLimit=0;});});
+            b.Services.AddSingleton<PracticeImportPlanSigner>();
+            await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);await app.StartAsync(ct);
+            using var client=app.GetTestClient();
+            async Task<HttpResponseMessage> Post(string step,byte[] bytes,string? auth,string? plan=null)
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Post,"/api/v1/teacher/practice/bank-metadata/"+step){Content=new ByteArrayContent(bytes)};
+                request.Content.Headers.ContentType=new MediaTypeHeaderValue("application/zip");request.Headers.Add("Origin",PracticeOwnerImportEndpoints.PrimarySite);
+                if(auth is not null)request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",auth);if(plan is not null)request.Headers.Add("X-Practice-Plan",plan);
+                return await client.SendAsync(request,ct);
+            }
+            foreach(var (auth,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(foreign,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden)})
+            {using var denied=await Post("plan",zip,auth);Assert.Equal(status,denied.StatusCode);}
+            async Task<int> Revisions()=>await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w} AND revision=2").SingleAsync(ct);
+            var elapsed=Stopwatch.StartNew();string plan;
+            using(var response=await Post("plan",zip,token))
+            {
+                Assert.Equal(HttpStatusCode.OK,response.StatusCode);var raw=await response.Content.ReadAsByteArrayAsync(ct);Assert.True(raw.Length<524288);
+                Assert.DoesNotContain("PRIVATE_",Encoding.UTF8.GetString(raw));using var doc=JsonDocument.Parse(raw);
+                plan=doc.RootElement.GetProperty("plan").GetString()!;
+                Assert.Equal(100,doc.RootElement.GetProperty("result").GetProperty("changes").GetArrayLength());
+            }
+            Assert.True(elapsed.Elapsed<TimeSpan.FromSeconds(45));Assert.Equal(0,await Revisions());
+            var staleDigest=digests.ToArray();staleDigest[^1]=new string('c',64);
+            using(var wrong=await Post("apply",PracticePdfSourceAttributionTests.Zip(w,"qa-attribution-100",staleDigest),token,plan))Assert.Equal(HttpStatusCode.Conflict,wrong.StatusCode);
+            Assert.Equal(0,await Revisions());
+            var lastId=PracticeImport.StableId(w,provider,"task",tasks[^1].SourceId);var changedDigest=new string('d',64);
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE platform.\"PracticeTaskRevisions\" SET content_digest={changedDigest} WHERE workspace_id={w} AND task_id={lastId} AND revision=1",ct);
+            using(var stale=await Post("apply",zip,token,plan))Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+            Assert.Equal(0,await Revisions());
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE platform.\"PracticeTaskRevisions\" SET content_digest={digests[^1]} WHERE workspace_id={w} AND task_id={lastId} AND revision=1",ct);
+            elapsed.Restart();using(var response=await Post("apply",zip,token,plan))
+            {
+                Assert.Equal(HttpStatusCode.OK,response.StatusCode);var raw=await response.Content.ReadAsByteArrayAsync(ct);Assert.True(raw.Length<524288);Assert.DoesNotContain("PRIVATE_",Encoding.UTF8.GetString(raw));
+                using var doc=JsonDocument.Parse(raw);Assert.Equal(100,doc.RootElement.GetProperty("result").GetProperty("changes").GetArrayLength());
+            }
+            Assert.True(elapsed.Elapsed<TimeSpan.FromSeconds(110));Assert.Equal(100,await Revisions());
+            Assert.Equal(100,await db.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM platform."PracticeTaskRevisions" a JOIN platform."PracticeTaskRevisions" b USING(workspace_id,task_id)
+                JOIN platform."PracticeTaskAnswers" x ON (x.workspace_id,x.task_id,x.revision)=(a.workspace_id,a.task_id,a.revision)
+                JOIN platform."PracticeTaskAnswers" y ON (y.workspace_id,y.task_id,y.revision)=(b.workspace_id,b.task_id,b.revision)
+                WHERE a.workspace_id={w} AND a.revision=1 AND b.revision=2 AND (to_jsonb(a)-'revision'-'content_digest')=(to_jsonb(b)-'revision'-'content_digest')
+                AND (to_jsonb(x)-'revision')=(to_jsonb(y)-'revision')
+                """).SingleAsync(ct));
+            using(var retry=await Post("apply",zip,token,plan)){Assert.Equal(HttpStatusCode.OK,retry.StatusCode);using var doc=JsonDocument.Parse(await retry.Content.ReadAsByteArrayAsync(ct));Assert.True(doc.RootElement.GetProperty("result").GetProperty("alreadyCommitted").GetBoolean());}
+            Assert.Equal(100,await Revisions());
+        }
+        finally{root.Delete(true);}
+    }
+}
