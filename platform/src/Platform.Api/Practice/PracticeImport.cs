@@ -443,6 +443,37 @@ internal static class PracticeImport
         Need(!occupied,"PRACTICE_IMPORT_INSERT_ONLY_OCCUPIED_POSITION");
     }
 
+    // Never rewrite a signed import or a historical pin. Once this exact
+    // workspace has reviewed the source bank alias, require producers to
+    // use its canonical ID for new memberships/variants; exact old replays
+    // remain valid. Check before any object storage I/O.
+    internal static async Task RequireCanonicalBankImportsAsync(PlatformDbContext db,Guid workspace,string provider,PracticeImportManifest m,CancellationToken ct)
+    {
+        if(!PracticeBankCanonicalIdentity.SourceFamily(provider))return;
+        var tasks=m.Tasks.Where(t=>t.Memberships.Any(b=>b.BankId==PracticeBankCanonicalIdentity.Alias)).ToArray();
+        var variants=m.Variants.Where(v=>v.BankId==PracticeBankCanonicalIdentity.Alias).ToArray();
+        if(tasks.Length==0&&variants.Length==0)return;
+        if(await PracticeBankCanonicalIdentity.CurrentAsync(db,workspace,ct) is null)return;
+        foreach(var task in tasks)
+        {
+            var current=await db.Database.SqlQuery<string>($"""
+                SELECT r.content_digest AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                    ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+                WHERE t.workspace_id={workspace} AND t.provider={provider} AND t.source_id={task.SourceId}
+                """).SingleOrDefaultAsync(ct);
+            Need(current==PracticeEndpoints.Digest(Encode(task)),"PRACTICE_IMPORT_BANK_ALIAS_CANONICAL_REQUIRED");
+        }
+        foreach(var variant in variants)
+        {
+            // Existing variants are checked against their exact immutable
+            // digest later in ApplyAsync; no variant ID is rewritten.
+            var exists=await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM platform."PracticeVariants" WHERE workspace_id={workspace} AND provider={provider} AND source_id={variant.SourceId}) AS "Value"
+                """).SingleAsync(ct);
+            Need(exists,"PRACTICE_IMPORT_BANK_ALIAS_CANONICAL_REQUIRED");
+        }
+    }
+
     internal static async Task<PracticeImportResult> ApplyAsync(PlatformDbContext db,IPracticeAssetStore store,Guid workspace,
         PracticeImportLoaded loaded,long maxAssetBytes,CancellationToken ct,
         Func<CancellationToken,Task<bool>>? authorize=null,long? maxTotalAssetBytes=null)
@@ -465,6 +496,7 @@ internal static class PracticeImport
         Need(await AssetSchemaReadyAsync(db,loaded,ct),"PRACTICE_IMPORT_MIGRATION_REQUIRED");
         await RequireInsertOnlyAsync(db,workspace,m,ct);
         await RequireRepairedBankPreservationAsync(db,workspace,provider,m.Tasks,ct);
+        await RequireCanonicalBankImportsAsync(db,workspace,provider,m,ct);
         Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
         // The owner HTTP path has a separate bounded cumulative budget. CLI
         // callers retain their expressly supplied per-operation budget.

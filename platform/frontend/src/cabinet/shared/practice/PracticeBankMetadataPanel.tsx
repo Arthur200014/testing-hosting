@@ -1,5 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '../Button';
+import {BankIdentityPanel} from './practice-bank-identity';
+declare const __TAS_TEACHER_BUILD__:boolean;
 
 type Send=(file:File,plan:string|null,signal:AbortSignal,kind:'metadata')=>Promise<unknown>;
 type Receipt={taskId:string;oldRevision:number;newRevision:number;oldDigest:string;newDigest:string;removedUnknown:boolean;evidence?:{type:string;attribution?:unknown;privateContentReviewed?:boolean}[];added:{title:string;bankId:string}[]};
@@ -21,7 +23,7 @@ function parse(value:unknown):Result{
 async function sha(bytes:ArrayBuffer){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');}
 function PlanRows({changes}:{changes:Receipt[]}){return <ul style={{display:'grid',gap:6,paddingInlineStart:20,maxHeight:240,overflow:'auto'}}>
  {changes.map(c=><li key={c.taskId}>{c.taskId.slice(0,8)} · {c.oldRevision} → {c.newRevision}: {c.added.map(b=>b.title).join(', ')||'банк подтверждён'}{c.removedUnknown?' · снята отметка «не установлен»':''}</li>)}</ul>;}
-export function PracticeBankMetadataPanel({send,onImported}:{send:Send;onImported:()=>void}){
+export function PracticeBankMetadataPanel({send,onImported,identityRequest}:{send:Send;onImported:()=>void;identityRequest?:(path:string,opts:{body?:object;signal?:AbortSignal})=>Promise<unknown>}){
  const [opened,setOpened]=useState(false),[file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<Result|null>(null),[busy,setBusy]=useState<'plan'|'apply'|null>(null),[message,setMessage]=useState('');
  const current=useRef<AbortController|null>(null);
  useEffect(()=>()=>current.current?.abort(),[]);
@@ -49,6 +51,7 @@ export function PracticeBankMetadataPanel({send,onImported}:{send:Send;onImporte
  return <details onToggle={e=>setOpened(e.currentTarget.open)} style={{border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel,20px)',padding:14,background:'var(--tas-surface)'}}>
  <summary style={{cursor:'pointer',fontWeight:600}}>Исправление банков задач</summary>
  {opened&&<div style={{display:'grid',gap:12,marginTop:12}}>
+ {(typeof __TAS_TEACHER_BUILD__==='undefined'||__TAS_TEACHER_BUILD__)&&identityRequest&&<BankIdentityPanel request={identityRequest} onImported={onImported}/>}
  <p style={{margin:0,color:'var(--tas-muted)'}}>ZIP проверенных источников, до 8 МБ. До 100 заданий при проверке только источника, до 25 при полной сверке. Условия, ответы, решения и старые варианты не меняются.</p>
  <label style={{display:'grid',gap:6}}>Пакет подтверждённых источников<input type="file" accept=".zip,application/zip" disabled={busy!==null} onChange={e=>{
   const selected=e.currentTarget.files?.[0]??null;setPlan(null);setFile(selected&&selected.size>0&&selected.size<=8*1024*1024?selected:null);
