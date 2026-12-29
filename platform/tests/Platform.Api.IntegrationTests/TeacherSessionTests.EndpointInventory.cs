@@ -110,7 +110,8 @@ public sealed partial class TeacherSessionTests
             "POST /api/v1/teacher/practice/import/plan",
             "POST /api/v1/teacher/practice/import/apply",
             "POST /api/v1/teacher/practice/bank-metadata/plan",
-            "POST /api/v1/teacher/practice/bank-metadata/apply"
+            "POST /api/v1/teacher/practice/bank-metadata/apply",
+            "POST /api/v1/teacher/practice/bank-metadata/typed-proof-export"
         ];
         foreach(var endpoint in endpoints)
         {
@@ -169,7 +170,7 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(publicPaths.OrderBy(x=>x).ToArray(),publicSeen.OrderBy(x=>x).ToArray());
         Assert.Equal(RestrictedDeniedRoutes.OrderBy(x=>x).ToArray(),denied.OrderBy(x=>x).ToArray());
-        Assert.Equal(22,ownerRoutes);
+        Assert.Equal(23,ownerRoutes);
         Assert.Equal(ownerPracticeRoutes.OrderBy(x=>x).ToArray(),ownerPracticeSeen.OrderBy(x=>x).ToArray());
         Assert.True(scopedRoutes>40);
         using var ownerResponse=await ownerClient.GetAsync("/api/v1/teacher/workspace-access");

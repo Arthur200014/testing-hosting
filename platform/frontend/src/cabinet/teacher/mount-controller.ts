@@ -2,6 +2,7 @@ import {practiceAssetPath,practiceAssetAccept,practiceStimulusConflict,readPract
 import {personalBoardPath,validBoardId} from './boards/boards-model';
 import {readReportExportResponse} from './report/report-export';
 import {readPracticeAuditResponse} from './practice-audit-export';
+import type {TypedProofTask,TypedProofReader} from '../shared/practice/practice-typed-proof-export';
 import {createReminderApi} from './reminders/reminders-api';
 import type {HomeworkAttachmentReader} from '../shared/homework/attachments';
 import {readStudioMediaResponse,validStudioMediaId,validStudioMediaBlock} from '../shared/studio/media-binary';
@@ -704,15 +705,18 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
     throw Error('Импорт не подтверждён'+code+'.');}
   return value;
  }
- async function practiceAuditExport(signal:AbortSignal,fingerprints=false,quality=false):Promise<Blob>{
+ async function practiceAuditExport(signal:AbortSignal,fingerprints=false,quality=false,typed?:{tasks:TypedProofTask[];read:TypedProofReader}):Promise<Blob>{
   const primary='https://arthur200014-testing-hosting-8c4e.twc1.net';
-  if(fingerprints&&quality||route!=='practice'||!permitted('practice')||scope?.role!=='owner'||apiOrigin!==primary||location.origin!==primary)throw Error('Аудит недоступен.');
+  if(fingerprints&&quality||typed&&(fingerprints||quality||!typed.tasks.length||typed.tasks.length>25)||route!=='practice'||!permitted('practice')||scope?.role!=='owner'||apiOrigin!==primary||location.origin!==primary)throw Error('Аудит недоступен.');
   const expected=epoch,workspace=scope.workspaceId,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(100000)]);
   ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
   if(scope?.role!=='owner'||route!=='practice')throw Error('Раздел закрыт.');
-  const response=await requestFetch(apiOrigin+boardApiPath(fingerprints?'teacher/practice/import/fingerprints':quality?'teacher/practice/import/audit?quality=true':'teacher/practice/import/audit'),{method:'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers:{Authorization:'Bearer '+token,Accept:'application/x-ndjson'}});
+  const path=typed?'teacher/practice/bank-metadata/typed-proof-export':fingerprints?'teacher/practice/import/fingerprints':quality?'teacher/practice/import/audit?quality=true':'teacher/practice/import/audit';
+  const response=await requestFetch(apiOrigin+boardApiPath(path),{method:typed?'POST':'GET',cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,
+    headers:typed?{Authorization:'Bearer '+token,Accept:'application/json','Content-Type':'application/json'}:{Authorization:'Bearer '+token,Accept:'application/x-ndjson'},
+    ...(typed?{body:JSON.stringify({tasks:typed.tasks})}:{})});
   ensureScope(expected);requestSignal.throwIfAborted();if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}
-  const blob=await readPracticeAuditResponse(response,workspace,requestSignal,fingerprints,quality);ensureScope(expected);requestSignal.throwIfAborted();
+  const blob=typed?await typed.read(response,workspace,requestSignal,typed.tasks):await readPracticeAuditResponse(response,workspace,requestSignal,fingerprints,quality);ensureScope(expected);requestSignal.throwIfAborted();
   if(scope?.role!=='owner'||route!=='practice')throw Error('Раздел закрыт.');return blob;
  }
  async function readPracticeAsset(asset:AssetRef,signal:AbortSignal){

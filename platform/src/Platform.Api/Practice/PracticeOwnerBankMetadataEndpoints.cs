@@ -29,6 +29,7 @@ internal static class PracticeOwnerBankMetadataEndpoints
                 h["X-Content-Type-Options"]="nosniff";h["Cross-Origin-Resource-Policy"]="same-origin";
                 return await next(c);
             });
+        owner.MapPost("/typed-proof-export",PracticeOwnerTypedProofExport.Export).WithMetadata(new RequestSizeLimitAttribute(PracticeOwnerTypedProofExport.MaxRequestBytes)).RequireRateLimiting("practice-bank-audit");
         owner.MapPost("/plan",Plan).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
         owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
     }
@@ -95,9 +96,9 @@ internal static class PracticeOwnerBankMetadataEndpoints
             used.Add(evidence.CaptureFile);
             if(evidence.Filtered is {} proof){used.Add(proof.OriginalPdfFile);used.Add(proof.FilteredPdfFile);used.Add(proof.SourceObservationFile);}
             if(evidence.DirectPdf is {} direct)used.Add(direct.OriginalPdfFile);
-            if(evidence.DirectPdfV3 is {} directV3)used.Add(directV3.Original.OriginalPdfFile);
+            if(evidence.DirectPdfV3 is {} directV3){used.Add(directV3.Original.OriginalPdfFile);if(directV3.CaptureManifest is {} mixed)used.Add(mixed.ReceiptFile);}
             if(evidence.Homogeneous is {} homogeneous){used.Add(homogeneous.OriginalPdfFile);used.Add(homogeneous.MapFile);used.Add(homogeneous.ReceiptFile);}
-            else if(evidence.CaptureFile.EndsWith(".jsonl",StringComparison.Ordinal))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
+            else if(evidence.DirectPdfV3?.CaptureManifest is null&&evidence.CaptureFile.EndsWith(".jsonl",StringComparison.Ordinal))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
         }
         if(!names.SetEquals(used))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
         return loaded;

@@ -17,7 +17,7 @@ internal static partial class PracticeBankMetadataBackfill
     // generic splitter for arbitrary bank names. Original raw bytes stay intact.
     private const string DirectPdfV3Type="exact-pdf-source-card-v3";
     internal sealed record DirectPdfAliasV3Proof(DirectPdfAliasProof Original,string RawTopic,string? ObservedSourceHeading,
-        string HeadingMode,string BadgeEncoding,string[] ObservedBadgeTokens,string? SourceHrefMode=null);
+        string HeadingMode,string BadgeEncoding,string[] ObservedBadgeTokens,string? SourceHrefMode=null,DirectCaptureManifest? CaptureManifest=null);
     private static bool IsDirectPdfV2(Evidence evidence)=>evidence.Type==DirectPdfV2Type;
     private static bool IsDirectPdfV3(Evidence evidence)=>evidence.Type==DirectPdfV3Type;
     private static bool DirectPdfIdentity(Evidence review,Entry row)=>
@@ -29,6 +29,36 @@ internal static partial class PracticeBankMetadataBackfill
         review.Checks is {Count:10}&&new[]{"identity","statement","answer","solution","figures","classification","bankBadge",
             "uniqueMatch","currentStoredContent","sourceScope"}.All(k=>review.Checks.TryGetValue(k,out bool ok)&&ok);
     private const string DirectV3SlugMode="hydrated-card-root-slug-v1";
+    private const string DirectV3BadgeEncodingV1="visible-sibling-span-pipe-v1";
+    private const string DirectV3BadgeEncodingV2="visible-sibling-span-token-array-v2";
+    // A second historically observed shape has an explicit per-span array.
+    // Accept only on the already stronger same-card UUID + slug proof, and
+    // require the literal capture status and exact ordered array. Never split
+    // a pipe-delimited badge into inferred bank labels.
+    private static bool ValidDirectV3Encoding(DirectPdfAliasV3Proof proof)=>
+        proof.BadgeEncoding==DirectV3BadgeEncodingV1||
+        proof.BadgeEncoding==DirectV3BadgeEncodingV2&&proof.SourceHrefMode==DirectV3SlugMode;
+    internal static bool DirectV3BadgeCaptureMatches(JsonElement raw,string encoding,string? hrefMode,string[] tokens,string capturedUtc)
+    {
+        if(raw.ValueKind!=JsonValueKind.Object||!UniqueKeys(raw)||tokens is not {Length:>=1 and <=16}||
+            !tokens.All(DirectV3Badge)||tokens.Distinct(StringComparer.Ordinal).Count()!=tokens.Length)return false;
+        string? Value(string name)=>raw.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
+        bool ExactArray(JsonElement array)=>array.ValueKind==JsonValueKind.Array&&
+            array.EnumerateArray().All(x=>x.ValueKind==JsonValueKind.String)&&
+            array.EnumerateArray().Select(x=>x.GetString()!).SequenceEqual(tokens,StringComparer.Ordinal);
+        if(Value("rawBankBadge")!=string.Join("|",tokens)||Value("observedUtc")!=capturedUtc)return false;
+        if(encoding==DirectV3BadgeEncodingV1)
+        {
+            if(Value("rawBankBadgeStatus")!="observed from fully hydrated card")return false;
+        }
+        else if(encoding==DirectV3BadgeEncodingV2&&hrefMode==DirectV3SlugMode)
+        {
+            if(Value("rawBankBadgeStatus")!="observed from distinct sibling spans in same fully hydrated card; pipe is capture delimiter"||
+                !raw.TryGetProperty("rawBankBadgeTokens",out var tokenArray)||!ExactArray(tokenArray))return false;
+        }
+        else return false;
+        return !raw.TryGetProperty("rawBankBadges",out var observedBadges)||ExactArray(observedBadges);
+    }
     private static bool IsDirectV3Slug(Evidence review)=>review.DirectPdfV3?.SourceHrefMode==DirectV3SlugMode;
     // The slug and the UUID are different independently observed fields;
     // this is literal same-origin href validation, not a slug→UUID conversion.
@@ -76,7 +106,7 @@ internal static partial class PracticeBankMetadataBackfill
     {
         var v3=review.DirectPdfV3!;
         Need(v3.Original is not null&&ValidText(v3.RawTopic,300)&&
-            v3.BadgeEncoding=="visible-sibling-span-pipe-v1"&&v3.ObservedBadgeTokens is {Length:>=1 and <=16}&&
+            (v3.CaptureManifest is null?ValidDirectV3Encoding(v3):v3.BadgeEncoding==MixedDirectBadgeEncoding&&v3.SourceHrefMode is null)&&v3.ObservedBadgeTokens is {Length:>=1 and <=16}&&
             v3.ObservedBadgeTokens.All(DirectV3Badge)&&v3.ObservedBadgeTokens.Distinct(StringComparer.Ordinal).Count()==v3.ObservedBadgeTokens.Length&&
             v3.ObservedBadgeTokens.Contains(review.RawLabel,StringComparer.Ordinal),"DIRECT_PDF_V3_BADGE_SET");
         return ValidateDirectPdfAsync(root,row,review,capture,verifiedPdfs,v3.Original,v3,ct);
@@ -94,6 +124,10 @@ internal static partial class PracticeBankMetadataBackfill
             review.EvidencePageUrl==p.OriginalPageUrl&&ValidText(p.CapturedUtc,64)&&
             DateTimeOffset.TryParse(p.CapturedUtc,System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var when)&&when.Offset==TimeSpan.Zero,
             "DIRECT_PDF_PROOF");
+        if(v3?.CaptureManifest is not null)
+            await ValidateMixedDirectCaptureAsync(root,review,capture,v3,ct);
+        else
+        {
         Need(review.CaptureFile.EndsWith(".json",StringComparison.Ordinal)&&capture.Length<=64*1024,"DIRECT_PDF_CAPTURE");
         using(var doc=JsonDocument.Parse(capture))
         {
@@ -121,11 +155,8 @@ internal static partial class PracticeBankMetadataBackfill
                 // server verifies the encoded token set byte for byte, never
                 // parses a date or splits a bank label heuristically. Optional
                 // directly observed array must agree too if present.
-                Need(rawBadge==string.Join("|",v3.ObservedBadgeTokens)&&Get("rawBankBadgeStatus")=="observed from fully hydrated card"&&
-                    Get("observedUtc")==p.CapturedUtc,"DIRECT_PDF_V3_BADGE_CAPTURE");
-                if(raw.TryGetProperty("rawBankBadges",out var observedBadges))
-                    Need(observedBadges.ValueKind==JsonValueKind.Array&&observedBadges.EnumerateArray().All(x=>x.ValueKind==JsonValueKind.String)&&
-                        observedBadges.EnumerateArray().Select(x=>x.GetString()!).SequenceEqual(v3.ObservedBadgeTokens,StringComparer.Ordinal),"DIRECT_PDF_V3_BADGE_CAPTURE");
+                Need(DirectV3BadgeCaptureMatches(raw,v3.BadgeEncoding,v3.SourceHrefMode,v3.ObservedBadgeTokens,p.CapturedUtc),
+                    "DIRECT_PDF_V3_BADGE_CAPTURE");
             }
             Need(Get("sourceUuid")==review.ObservedSourceId&&Get("sourceUrl")==review.SourceRef&&(v3 is not null||rawBadge==review.RawLabel)&&
                 ValidText(Get("rawBankBadgeStatus"),256)&&Get("thematicUrl")==p.OriginalPageUrl&&
@@ -135,6 +166,7 @@ internal static partial class PracticeBankMetadataBackfill
             Need(Get("exam")==p.SourceExam&&observedSubject&&Number("number")==c.Number&&(v3 is not null||Get("topic")==c.Topic)&&Get("subtopic")==c.Subtopic,
                 "DIRECT_PDF_SOURCE_SCOPE");
             try{PracticeBankAudit.CheckReferences(raw);}catch(PracticeBankAuditRejected){Need(false,"DIRECT_PDF_CAPTURE");}
+        }
         }
         await VerifyProofPdfAsync(root,p.OriginalPdfFile,p.OriginalPdfSha256,verifiedPdfs,"DIRECT_PDF_DIGEST",ct);
         ValidateStoredContentShape(c,"DIRECT_PDF_CONTENT_SHAPE");
