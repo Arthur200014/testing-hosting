@@ -33,13 +33,13 @@ internal static partial class PracticeBankMetadataBackfill
     internal sealed record Evidence(string Type,Guid WorkspaceId,Guid TaskId,string Provider,string SourceId,
         int ExpectedRevision,string ExpectedDigest,string? ObservedSourceId,string MatchKind,string RawLabel,
         string BankId,string SourceRef,int? Year,string Reviewer,string IndependentReviewer,
-        string CaptureFile,string CaptureSha256,string ReviewStatus,string? SourceDate=null,Dictionary<string,bool>? Checks=null,string? EvidencePageUrl=null,FilteredPdfProof? Filtered=null,DirectPdfAliasProof? DirectPdf=null,HomogeneousPdfProof? Homogeneous=null);
+        string CaptureFile,string CaptureSha256,string ReviewStatus,string? SourceDate=null,Dictionary<string,bool>? Checks=null,string? EvidencePageUrl=null,FilteredPdfProof? Filtered=null,DirectPdfAliasProof? DirectPdf=null,HomogeneousPdfProof? Homogeneous=null,DirectPdfAliasV3Proof? DirectPdfV3=null);
     internal sealed record Loaded(Manifest Manifest,string Digest,Dictionary<Guid,Evidence[]> Evidence);
     internal sealed record Current(Guid Id,int Revision,string Digest,string Exam);
     internal sealed record Bank(string BankId,string Title,string SourceRef,int? Year);
     internal sealed record EvidenceReceipt(string BankId,string RawLabel,string SourceRef,int? Year,string Type,string? ObservedSourceId,
         string ReviewSha256,string CaptureSha256,string? SourceDate,string? EvidencePageUrl,
-        string? OriginalPdfSha256=null,int? OriginalOrdinal=null,string? FilteredPdfSha256=null,int? FilteredOrdinal=null,string? SourceObservationSha256=null,string? SourceExam=null,string? SourceSubject=null,string? HomogeneousMapSha256=null);
+        string? OriginalPdfSha256=null,int? OriginalOrdinal=null,string? FilteredPdfSha256=null,int? FilteredOrdinal=null,string? SourceObservationSha256=null,string? SourceExam=null,string? SourceSubject=null,string? HomogeneousMapSha256=null,string? SourceRawTopic=null,string? SourceObservedHeading=null,string? SourceBadgeEncoding=null,string[]? SourceObservedBadges=null);
     internal sealed record Planned(Guid TaskId,int OldRevision,int NewRevision,string OldDigest,string NewDigest,
         Bank[] Preserved,Bank[] Added, bool RemovedUnknown,EvidenceReceipt[] Evidence);
     internal sealed record Result(string ManifestDigest,bool AlreadyCommitted,Planned[] Changes);
@@ -118,12 +118,14 @@ internal static partial class PracticeBankMetadataBackfill
                 Need(Hash(capture)==review.CaptureSha256&&review.CaptureSha256!=bank.EvidenceSha256,"CAPTURE_DIGEST");
                 if(IsFiltered(review))await ValidateFilteredAsync(root,row,review,capture,verifiedPdfs,ct);
                 else if(IsDirectPdfV2(review))await ValidateDirectPdfV2Async(root,row,review,capture,verifiedPdfs,ct);
+                else if(IsDirectPdfV3(review))await ValidateDirectPdfV3Async(root,row,review,capture,verifiedPdfs,ct);
                 else if(IsHomogeneous(review))await ValidateHomogeneousAsync(root,row,review,capture,verifiedPdfs,ct);
                 Need(list.All(x=>x.BankId!=review.BankId||x.SourceRef!=review.SourceRef||x.Year!=review.Year),"DUPLICATE_BANK");
                 list.Add(review);
             }
             // Never mix different alleged original source identities in a single task repair.
             Need(list.All(IsFiltered)||list.All(IsHomogeneous)&&list.Count==1||list.All(x=>!IsFiltered(x)&&!IsHomogeneous(x))&&list.Select(x=>x.ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==1,"AMBIGUOUS_ALIAS");
+            if(list.Any(IsDirectPdfV3))RequireDirectV3Memberships(list);
             evidence.Add(row.TaskId,list.ToArray());
         }
         Need(manifest.Entries.Select(x=>(x.Provider,x.SourceId)).Distinct().Count()==manifest.Entries.Length,"DUPLICATE_TASK");
@@ -132,7 +134,7 @@ internal static partial class PracticeBankMetadataBackfill
         var direct=evidence.Values.Where(x=>!IsFiltered(x[0])&&!IsHomogeneous(x[0])).ToArray();var filtered=evidence.Values.Where(x=>IsFiltered(x[0])).SelectMany(x=>x).ToArray();
         Need(direct.Length==0||filtered.Length==0,"MIXED_PROOF_TYPES");
         var directProofs=direct.SelectMany(x=>x).ToArray();
-        Need(directProofs.All(IsDirectPdfV2)||directProofs.All(x=>!IsDirectPdfV2(x)),"MIXED_PROOF_TYPES");
+        Need(directProofs.All(IsDirectPdfV3)||directProofs.All(IsDirectPdfV2)||directProofs.All(x=>!IsDirectPdfV2(x)&&!IsDirectPdfV3(x)),"MIXED_PROOF_TYPES");
         Need(direct.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==direct.Length,"AMBIGUOUS_ALIAS");
         Need(filtered.Select(x=>OccurrenceKey(x.Filtered!)).Distinct(StringComparer.Ordinal).Count()==filtered.Length,"AMBIGUOUS_FILTERED_OCCURRENCE");
         return new(manifest,Hash(bytes),evidence);
@@ -193,7 +195,24 @@ internal static partial class PracticeBankMetadataBackfill
                 foreach(var proof in input.Evidence[id])await RequireCurrentFilteredContentAsync(db,w,id,rev,proof,ct);
             }
             else {
-            if(IsDirectPdfV2(input.Evidence[id][0]))
+            var directV3=IsDirectPdfV3(input.Evidence[id][0]);
+            if(!directV3)
+            {
+                // Older direct proof modes cannot discard the stronger reviewed
+                // selected heading and complete observed badge set of v3.
+                Need(!await db.Database.SqlQuery<bool>($"""
+                    SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" p
+                      WHERE p.workspace_id={w} AND p.provider={EvidenceReceiptProvider}
+                        AND split_part(p.snapshot_id,':',1)={id.ToString("D")}
+                        AND split_part(p.snapshot_id,':',5)='v3-source-scope') AS "Value"
+                    """).SingleAsync(ct),"DIRECT_PDF_V3_DOWNGRADE");
+            }
+            if(directV3)
+            {
+                var p=input.Evidence[id][0].DirectPdfV3!.Original;
+                await RequireCurrentPdfContentAsync(db,w,id,rev,p.OriginalPageUrl,p.CurrentStoredContent,"DIRECT_PDF_V3_CURRENT_CONTENT_MISMATCH",ct);
+            }
+            else if(IsDirectPdfV2(input.Evidence[id][0]))
             {
                 foreach(var proof in input.Evidence[id])
                 {
@@ -221,8 +240,8 @@ internal static partial class PracticeBankMetadataBackfill
                   WHERE t.workspace_id={w} AND t.id<>{id} AND t.source_id={observedId})
                   OR EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r
                     WHERE r.workspace_id={w} AND r.provider={EvidenceReceiptProvider}
-                    AND split_part(r.snapshot_id,':',1)<>{id.ToString("D")}
-                    AND split_part(r.snapshot_id,':',4)={observedId})) AS "Value"
+                    AND ((split_part(r.snapshot_id,':',1)<>{id.ToString("D")} AND split_part(r.snapshot_id,':',4)={observedId})
+                      OR (split_part(r.snapshot_id,':',1)={id.ToString("D")} AND split_part(r.snapshot_id,':',4)<>{observedId})))) AS "Value"
                 """).SingleAsync(ct);
             Need(!aliasExists,"AMBIGUOUS_ALIAS");
             }
@@ -258,7 +277,12 @@ internal static partial class PracticeBankMetadataBackfill
             Need(unknown||added.Count>0,"NO_CHANGE");
             var evidenceReceipts=input.Evidence[id].Zip(row.Memberships,(e,bank)=>new EvidenceReceipt(
                 e.BankId,e.RawLabel,e.SourceRef,e.Year,e.Type,e.ObservedSourceId,bank.EvidenceSha256,e.CaptureSha256,e.SourceDate,e.EvidencePageUrl,
-                e.Filtered?.OriginalPdfSha256??e.DirectPdf?.OriginalPdfSha256??e.Homogeneous?.OriginalPdfSha256,e.Filtered?.OriginalOrdinal??e.DirectPdf?.OriginalOrdinal??e.Homogeneous?.OriginalOrdinal,e.Filtered?.FilteredPdfSha256,e.Filtered?.FilteredOrdinal,e.Filtered?.SourceObservationSha256??e.Homogeneous?.ReceiptSha256,e.Filtered?.SourceExam??e.DirectPdf?.SourceExam??e.Homogeneous?.SourceExam,e.Filtered?.SourceSubject??e.DirectPdf?.SourceSubject??e.Homogeneous?.SourceSubject,e.Homogeneous?.MapSha256)).ToArray();
+                e.Filtered?.OriginalPdfSha256??e.DirectPdf?.OriginalPdfSha256??e.Homogeneous?.OriginalPdfSha256??e.DirectPdfV3?.Original.OriginalPdfSha256,
+                e.Filtered?.OriginalOrdinal??e.DirectPdf?.OriginalOrdinal??e.Homogeneous?.OriginalOrdinal??e.DirectPdfV3?.Original.OriginalOrdinal,
+                e.Filtered?.FilteredPdfSha256,e.Filtered?.FilteredOrdinal,e.Filtered?.SourceObservationSha256??e.Homogeneous?.ReceiptSha256,
+                e.Filtered?.SourceExam??e.DirectPdf?.SourceExam??e.Homogeneous?.SourceExam??e.DirectPdfV3?.Original.SourceExam,
+                e.Filtered?.SourceSubject??e.DirectPdf?.SourceSubject??e.Homogeneous?.SourceSubject??e.DirectPdfV3?.Original.SourceSubject,e.Homogeneous?.MapSha256,
+                e.DirectPdfV3?.RawTopic,e.DirectPdfV3?.ObservedSourceHeading,e.DirectPdfV3?.BadgeEncoding,e.DirectPdfV3?.ObservedBadgeTokens)).ToArray();
             changes.Add(new(id,rev,checked(rev+1),row.ExpectedDigest,digest,preserved,added.ToArray(),unknown,evidenceReceipts));
         }
         if(!apply)return new(input.Digest,false,changes.ToArray());
@@ -307,6 +331,15 @@ internal static partial class PracticeBankMetadataBackfill
                 var receipts=new List<(string,string)>{("review",e.ReviewSha256),("capture",e.CaptureSha256)};
                 if(filtered){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("filtered-pdf",e.FilteredPdfSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
                 else if(e.Type==DirectPdfV2Type){receipts.Add(("original-pdf",e.OriginalPdfSha256!));}
+                else if(e.Type==DirectPdfV3Type)
+                {
+                    receipts.Add(("original-pdf",e.OriginalPdfSha256!));
+                    // Literal headings and the complete observed badge sequence
+                    // are in plan/receipt evidence and its raw capture; retain a
+                    // domain-separated digest in the immutable receipt namespace.
+                    receipts.Add(("v3-source-scope",Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=DirectPdfV3Type,
+                        e.SourceRawTopic,e.SourceObservedHeading,e.SourceBadgeEncoding,e.SourceObservedBadges},Json))));
+                }
                 else if(homogeneous){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("map",e.HomogeneousMapSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
                 foreach(var (suffix,sha) in receipts)
                 {
