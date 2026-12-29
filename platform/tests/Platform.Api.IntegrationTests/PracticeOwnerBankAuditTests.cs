@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -111,10 +112,89 @@ public sealed partial class TeacherSessionTests
         using(var injection=await Get(owner,"?workspace="+south.WorkspaceId,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
         using(var cross=await Get(owner,origin:"https://example.invalid"))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
         using(var injection=await Get(owner,"?workspace="+south.WorkspaceId))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
+        // Ordinary owner imports also protect already-known banks, including
+        // memberships added after an older archive's plan was issued.
+        const string guardSource="qa-owner-bank-guard",sourceUrl="https://example.invalid/tasks/guard";
+        const string guardProvider="synthetic",regression="PRACTICE_IMPORT_REPAIRED_BANK_REGRESSION";
+        var unknownBanks=new object[]{new{bankId="bank-not-verified",title="Банк не установлен (PDF)",sourceRef=sourceUrl}};
+        var bankA=new{bankId="actual-fipi",title="ФИПИ",sourceRef="qa-source-A",year=2025};
+        var bankB=new{bankId="actual-fipi",title="ФИПИ",sourceRef="qa-source-B",year=2026};
+        byte[] Package(string snapshot,object[] memberships,string answer="1")
+        {
+            var bytes=JsonSerializer.SerializeToUtf8Bytes(new{
+                schemaVersion=1,source=new{provider=guardProvider,snapshotId=snapshot},
+                assets=Array.Empty<object>(),variants=Array.Empty<object>(),skills=Array.Empty<object>(),quarantine=Array.Empty<object>(),
+                tasks=new[]{new{sourceId=guardSource,sourceUrl,exam="ОГЭ",subject="Математика",number=6,topic="QA",subtopic="QA",
+                    memberships,statement=new[]{new{type="text",text="Synthetic guard task"}},
+                    answer=new{kind="exact",accepted=new[]{answer}},solutions=new[]{new{blocks=new[]{new{type="text",text="Synthetic guard solution"}}}}}}
+            });
+            using var output=new MemoryStream();
+            using(var zip=new ZipArchive(output,ZipArchiveMode.Create,true))
+            {using var entry=zip.CreateEntry("manifest.json").Open();entry.Write(bytes);}
+            return output.ToArray();
+        }
+        async Task<HttpResponseMessage> Post(string step,byte[] archive,string? token=null)
+        {
+            using var req=new HttpRequestMessage(HttpMethod.Post,"/api/v1/teacher/practice/import/"+step);
+            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",owner);
+            req.Headers.Add("Origin",PracticeOwnerImportEndpoints.PrimarySite);
+            if(token is not null)req.Headers.Add("X-Practice-Plan",token);
+            var form=new MultipartFormDataContent();
+            form.Add(new ByteArrayContent(archive),"file","package.zip");req.Content=form;
+            return await client.SendAsync(req,ct);
+        }
+        async Task<string> PlanToken(byte[] archive)
+        {
+            using var planned=await Post("plan",archive);
+            Assert.Equal(HttpStatusCode.OK,planned.StatusCode);
+            return (await planned.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("plan").GetString()!;
+        }
+        async Task Publish(byte[] archive)
+        {
+            using var applied=await Post("apply",archive,await PlanToken(archive));
+            Assert.Equal(HttpStatusCode.OK,applied.StatusCode);
+        }
+        async Task ExpectConflict(string step,byte[] archive,string? token=null)
+        {
+            using var rejected=await Post(step,archive,token);
+            Assert.Equal(HttpStatusCode.Conflict,rejected.StatusCode);
+            Assert.Equal(regression,(await rejected.Content.ReadFromJsonAsync<JsonElement>(ct)).GetProperty("code").GetString());
+        }
+        var original=Package("guard-unknown",unknownBanks);
+        await Publish(original); // Legitimate unknown provenance is still admitted.
+        var stale=Package("guard-stale",unknownBanks,"2");
+        var staleToken=await PlanToken(stale);
+        var known=Package("guard-known",[bankA,bankB]);
+        await Publish(known); // Unknown-only row may gain both confirmed memberships.
+        await ExpectConflict("apply",stale,staleToken); // Stale plan rechecked under lock.
+        await ExpectConflict("plan",Package("guard-lost",[bankA],"3")); // Same bank ID, missing the second source/year.
+        await ExpectConflict("plan",Package("guard-downgrade",unknownBanks,"3"));
+        await Publish(Package("guard-preserved",[bankA,bankB],"3")); // Content update with all memberships retained.
+        // Exact committed replay remains idempotent even though the old snapshot
+        // predates the confirmed memberships.
+        await Publish(original);
+        var guardedId=PracticeImport.StableId(north.WorkspaceId,guardProvider,"task",guardSource);
+        await using(var guardCheck=new NpgsqlCommand("""
+            SELECT t.latest_revision,
+              (SELECT count(*)::int FROM platform."PracticeTaskRevisions" r WHERE r.workspace_id=t.workspace_id AND r.task_id=t.id),
+              (SELECT count(*)::int FROM platform."PracticeTaskBanks" m WHERE m.workspace_id=t.workspace_id AND m.task_id=t.id AND m.revision=1 AND m.bank_id='bank-not-verified'),
+              (SELECT count(*)::int FROM platform."PracticeTaskBanks" m WHERE m.workspace_id=t.workspace_id AND m.task_id=t.id AND m.revision IN (2,3) AND m.bank_id='actual-fipi'),
+              (SELECT count(*)::int FROM platform."PracticeImportReceipts" r WHERE r.workspace_id=t.workspace_id AND r.provider=@provider AND r.snapshot_id IN ('guard-stale','guard-lost','guard-downgrade'))
+            FROM platform."PracticeTasks" t WHERE t.workspace_id=@workspace AND t.id=@task
+            """,db))
+        {
+            guardCheck.Parameters.AddWithValue("provider",guardProvider);
+            guardCheck.Parameters.AddWithValue("workspace",north.WorkspaceId);
+            guardCheck.Parameters.AddWithValue("task",guardedId);
+            await using var rows=await guardCheck.ExecuteReaderAsync(ct);
+            Assert.True(await rows.ReadAsync(ct));
+            Assert.Equal(new[]{3,3,1,4,0},Enumerable.Range(0,5).Select(rows.GetInt32).ToArray());
+            Assert.False(await rows.ReadAsync(ct));
+        }
         await using(var revoke=new NpgsqlCommand("UPDATE platform.\"TeacherSessions\" SET \"RevokedAt\"=now() WHERE \"MembershipId\"=@id",db))
         {revoke.Parameters.AddWithValue("id",NpgsqlDbType.Uuid,north.MembershipId);await revoke.ExecuteNonQueryAsync(ct);}
         using(var revoked=await Get(owner))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
         using(var revoked=await Get(owner,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
-        await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(4L,await count.ExecuteScalarAsync(ct));
+        await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(5L,await count.ExecuteScalarAsync(ct));
     }
 }

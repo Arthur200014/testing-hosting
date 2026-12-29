@@ -947,6 +947,15 @@ def convert(raw: dict, asset_dir: Path, output: Path) -> dict:
                             m = dict(m, sourceRef=t["sourceUrl"])
                         tagged.append(m)
                 first["memberships"] = sorted({canonical(m):m for m in tagged}.values(), key=canonical)
+        # Revalidate the union, not only individual observations. The API
+        # requires the unknown PDF sentinel to be the sole membership. A
+        # mixed union or multiple unknown source aliases is not a confirmed
+        # provenance upgrade: hold the whole source ID for explicit review.
+        unknown = [m for m in first["memberships"] if m["bankId"] == UNKNOWN_BANK]
+        if unknown and not (len(unknown) == 1 and len(first["memberships"]) == 1 and unknown[0]["sourceRef"] == first["sourceUrl"]):
+            for i,_ in entries:
+                quarantine.append({"kind":"task","sourceId":tid,"index":i,"reason":"INVALID_UNKNOWN_BANK"})
+            continue
         valid_tasks.append(first)
     # Shared-story question positions must be unique in the same stimulus.
     group_positions={}
