@@ -383,6 +383,7 @@ internal static class PracticeImport
         Need(ids.Distinct().Count()==ids.Length,"PRACTICE_IMPORT_ID_CONFLICT");
         var byId=ids.Zip(tasks).ToDictionary(x=>x.First,x=>x.Second);
         var evidenceProvider=PracticeBankMetadataBackfill.EvidenceReceiptProvider;
+        var filteredProvider=PracticeBankMetadataBackfill.FilteredEvidenceReceiptProvider;
         var sourceIds=tasks.Select(x=>x.SourceId).ToArray();
         var aliases=await db.Database.SqlQuery<RepairedAlias>($"""
             SELECT DISTINCT split_part(snapshot_id,':',1) AS "TaskId",split_part(snapshot_id,':',4) AS "SourceId"
@@ -395,7 +396,7 @@ internal static class PracticeImport
         var existing=await db.Database.SqlQuery<RepairedBank>($"""
             WITH repaired AS (
                 SELECT DISTINCT split_part(snapshot_id,':',1) AS task_id
-                FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND provider={evidenceProvider}
+                FROM platform."PracticeImportReceipts" WHERE workspace_id={workspace} AND provider IN ({evidenceProvider},{filteredProvider})
             )
             SELECT t.id AS "TaskId",b.bank_id AS "BankId",b.source_ref AS "SourceRef",b.year AS "Year"
             FROM platform."PracticeTasks" t JOIN repaired r ON r.task_id=t.id::text

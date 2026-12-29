@@ -169,7 +169,7 @@ function Ready({api,catalog,track,role,accountScope,context,onDirty,memoryKey}:{
 }
 function EmptyPractice({role,accountScope}:{role:PracticeRole;accountScope?:string}){const [tab,setTab]=useState<Tab>('constructor');const prefix='practice-'+role;return <div className="practice-content" style={layout} data-practice-tab={tab}><PracticeTabs prefix={prefix} tab={tab} goto={setTab}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id} className="practice-tab-panel">{t.id==='skills'&&<PracticeTrainers accountScope={accountScope}/>}<Empty>Материалы для этого раздела пока не загружены.</Empty></RouteTabPanel>)}</div>}
 type PackageImport=(file:File,plan:string|null,signal:AbortSignal,kind?:'import'|'metadata')=>Promise<unknown>;
-type AuditExport=(signal:AbortSignal)=>Promise<Blob>;
+type AuditExport=(signal:AbortSignal,fingerprints?:boolean)=>Promise<Blob>;
 type ImportSummary={tasks:number;variants:number;skills:number;assets:number;assetBytes:number;quarantined:number;manual:number;withoutSolutions:number;alreadyCommitted:boolean};
 type ImportAssetBudget={existingBytes:number;newUniqueBytes:number;projectedBytes:number;remainingBytes:number;fits:boolean};
 type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number;insertOnly?:boolean;insertTaskCount?:number|null};
@@ -222,15 +222,15 @@ function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImpor
   }catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Операция не подтверждена.');}
   finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
  }
- async function runAudit(){
+ async function runAudit(fingerprints=false){
   if(!audit||active.current)return;const abort=new AbortController();active.current=abort;setBusy('audit');setMessage('');
-  try{const blob=await audit(abort.signal);if(abort.signal.aborted)return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='tas-bank-provenance-audit.jsonl';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);setMessage('Аудит источников скачан. Банк не изменён.');}
+  try{const blob=await audit(abort.signal,fingerprints);if(abort.signal.aborted)return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=fingerprints?'tas-bank-alias-fingerprints.jsonl':'tas-bank-provenance-audit.jsonl';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);setMessage(fingerprints?'Отпечатки задач скачаны. Банк не изменён.':'Аудит источников скачан. Банк не изменён.');}
   catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Аудит не подтверждён.');}
   finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
  }
  return <Panel style={{gap:10}}><details><summary style={{cursor:'pointer',fontWeight:600}}>Импорт материалов</summary>
   <div style={{...layout,marginTop:12}}><p style={quiet}>Подготовленный ZIP, до 8 МБ. Сначала проверка, затем сохранение в банк задач. Доступно только владельцу.</p>
-   {audit&&<Btn type="button" disabled={busy!==null} onClick={()=>void runAudit()}>{busy==='audit'?'Готовим аудит…':'Скачать аудит источников'}</Btn>}
+   {audit&&<div style={row}><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit()}>{busy==='audit'?'Готовим отчёт…':'Скачать аудит источников'}</Btn><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit(true)}>Скачать отпечатки задач</Btn></div>}
    <label style={{...layout,gap:6}}>ZIP с подготовленным пакетом<input type="file" accept=".zip,application/zip" disabled={busy!==null}
     onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setPlan(null);if(!selected||!selected.size||selected.size>8*1024*1024){setFile(null);setMessage(selected?'Файл должен быть не больше 8 МБ.':'');return;}setFile(selected);setMessage('');}} style={field}/></label>
    <div style={row}><Btn type="button" disabled={!file||busy!==null} onClick={()=>void run(false)}>{busy==='plan'?'Проверяем…':'Проверить пакет'}</Btn>

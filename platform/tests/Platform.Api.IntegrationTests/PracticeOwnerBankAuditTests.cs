@@ -81,9 +81,9 @@ public sealed partial class TeacherSessionTests
         b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();b.Services.AddSingleton<PracticeImportPlanSigner>();
         await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerImportEndpoints.Map(app);await app.StartAsync(ct);
         using var client=app.GetTestClient();const string path="/api/v1/teacher/practice/import/audit";
-        async Task<HttpResponseMessage> Get(string? token,string suffix="",string? origin=null)
+        async Task<HttpResponseMessage> Get(string? token,string suffix="",string? origin=null,bool fingerprints=false)
         {
-            using var req=new HttpRequestMessage(HttpMethod.Get,path+suffix);if(token is not null)req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);if(origin is not null)req.Headers.Add("Origin",origin);return await client.SendAsync(req,ct);
+            using var req=new HttpRequestMessage(HttpMethod.Get,(fingerprints?"/api/v1/teacher/practice/import/fingerprints":path)+suffix);if(token is not null)req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);if(origin is not null)req.Headers.Add("Origin",origin);return await client.SendAsync(req,ct);
         }
         foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
         {using var denied=await Get(token);Assert.Equal(status,denied.StatusCode);}
@@ -92,11 +92,24 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Equal("application/x-ndjson",response.Content.Headers.ContentType?.MediaType);Assert.True(response.Headers.CacheControl?.NoStore);Assert.Contains("tas-bank-provenance-audit.jsonl",response.Content.Headers.ContentDisposition!.ToString());
             var text=await response.Content.ReadAsStringAsync(ct);Assert.Contains("north-unknown",text);Assert.DoesNotContain("foreign-unknown",text);Assert.DoesNotContain("PRIVATE_",text);var final=text.Split('\n',StringSplitOptions.RemoveEmptyEntries)[^1];using var json=JsonDocument.Parse(final);Assert.Equal(north.WorkspaceId,json.RootElement.GetProperty("workspaceId").GetGuid());Assert.Equal("complete",json.RootElement.GetProperty("kind").GetString());
         }
+        foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
+        {using var denied=await Get(token,fingerprints:true);Assert.Equal(status,denied.StatusCode);}
+        using(var response=await Get(owner,fingerprints:true))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Contains("tas-bank-alias-fingerprints.jsonl",response.Content.Headers.ContentDisposition!.ToString());
+            var text=await response.Content.ReadAsStringAsync(ct);Assert.Contains("north-unknown",text);Assert.DoesNotContain("foreign-unknown",text);Assert.DoesNotContain("PRIVATE_",text);
+            var lines=text.Split('\n',StringSplitOptions.RemoveEmptyEntries);Assert.Equal(3,lines.Length);
+            using var task=JsonDocument.Parse(lines[1]);Assert.Equal("ready",task.RootElement.GetProperty("fingerprintState").GetString());Assert.Equal(64,task.RootElement.GetProperty("statementExactDigest").GetString()!.Length);
+            using var footer=JsonDocument.Parse(lines[2]);Assert.Equal("practiceAliasFingerprints",footer.RootElement.GetProperty("audit").GetString());Assert.Equal(2,footer.RootElement.GetProperty("rows").GetInt32());
+        }
+        using(var cross=await Get(owner,origin:"https://example.invalid",fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
+        using(var injection=await Get(owner,"?workspace="+south.WorkspaceId,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
         using(var cross=await Get(owner,origin:"https://example.invalid"))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
         using(var injection=await Get(owner,"?workspace="+south.WorkspaceId))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
         await using(var revoke=new NpgsqlCommand("UPDATE platform.\"TeacherSessions\" SET \"RevokedAt\"=now() WHERE \"MembershipId\"=@id",db))
         {revoke.Parameters.AddWithValue("id",NpgsqlDbType.Uuid,north.MembershipId);await revoke.ExecuteNonQueryAsync(ct);}
         using(var revoked=await Get(owner))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
+        using(var revoked=await Get(owner,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,revoked.StatusCode);
         await using(var count=new NpgsqlCommand("SELECT count(*) FROM platform.\"PracticeTasks\"",db))Assert.Equal(2L,await count.ExecuteScalarAsync(ct));
     }
 }

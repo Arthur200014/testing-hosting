@@ -14,8 +14,14 @@ internal static partial class PracticeOwnerImportEndpoints
     private static bool AuditRequest(HttpRequest request)=>request.Query.Count==0&&
         (!request.Headers.TryGetValue("Origin",out var origin)||origin.Count==1&&origin[0]==PrimarySite)&&
         (!request.Headers.TryGetValue("Sec-Fetch-Site",out var site)||site.Count==1&&site[0]=="same-origin");
-    private static async Task<IResult> Audit(HttpContext http,ClaimsPrincipal principal,PlatformDbContext db,
+    private static Task<IResult> Audit(HttpContext http,ClaimsPrincipal principal,PlatformDbContext db,
         IConfiguration config,IWebHostEnvironment environment,IAuthorizationService authorization,CancellationToken aborted)
+        =>ExportBankAudit(http,principal,db,config,environment,authorization,aborted,false);
+    private static Task<IResult> Fingerprints(HttpContext http,ClaimsPrincipal principal,PlatformDbContext db,
+        IConfiguration config,IWebHostEnvironment environment,IAuthorizationService authorization,CancellationToken aborted)
+        =>ExportBankAudit(http,principal,db,config,environment,authorization,aborted,true);
+    private static async Task<IResult> ExportBankAudit(HttpContext http,ClaimsPrincipal principal,PlatformDbContext db,
+        IConfiguration config,IWebHostEnvironment environment,IAuthorizationService authorization,CancellationToken aborted,bool fingerprints)
     {
         if(!Actor(principal,out var workspace,out _)||!AuditRequest(http.Request)||!PrimaryBinding(config,environment,workspace))return Results.Forbid();
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(aborted);lifetime.CancelAfter(TimeSpan.FromSeconds(90));
@@ -29,7 +35,8 @@ internal static partial class PracticeOwnerImportEndpoints
             try
             {
                 await using var writer=new StreamWriter(buffer,new UTF8Encoding(false,true),4096,leaveOpen:true){NewLine="\n"};
-                await PracticeBankAudit.AuditAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,"",writer,ct);
+                if(fingerprints)await PracticeBankFingerprintAudit.AuditAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,writer,ct);
+                else await PracticeBankAudit.AuditAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,"",writer,ct);
                 await writer.FlushAsync(ct);
             }
             finally { await db.Database.CloseConnectionAsync(); }
@@ -37,7 +44,7 @@ internal static partial class PracticeOwnerImportEndpoints
             if(!(await authorization.AuthorizeAsync(principal,null,"workspace-owner")).Succeeded)return Results.Forbid();
             ct.ThrowIfCancellationRequested();
             buffer.Position=0;handedOff=true;
-            return Results.Stream(buffer,"application/x-ndjson; charset=utf-8","tas-bank-provenance-audit.jsonl");
+            return Results.Stream(buffer,"application/x-ndjson; charset=utf-8",fingerprints?"tas-bank-alias-fingerprints.jsonl":"tas-bank-provenance-audit.jsonl");
         }
         catch(PracticeBankAuditRejected error){return error.Message switch{
             "PRACTICE_AUDIT_WORKSPACE_REJECTED"=>Results.Forbid(),
