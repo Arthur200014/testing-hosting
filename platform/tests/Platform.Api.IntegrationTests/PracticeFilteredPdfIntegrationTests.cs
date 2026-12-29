@@ -24,11 +24,11 @@ public sealed partial class TeacherSessionTests
             var json=new JsonSerializerOptions(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
             var sha=PracticeFilteredPdfProofTests.Hash(PracticeFilteredPdfProofTests.Original);var provider=PracticeFilteredPdfProofTests.Provider;
             var source=PracticeFilteredPdfProofTests.Source();var url=PracticeFilteredPdfProofTests.Page;
-            var fixture=new PracticeImportTask(source,url,"ОГЭ","Математика",8,"QA","",null,null,
+            var fixture=new PracticeImportTask(source,url,"ЕГЭ","Физика",8,"QA","",null,null,
                 [new("bank-not-verified","Банк не установлен (PDF)",url,null)],
                 [new("text","Synthetic condition",null,null,null,null)],new("exact",["2"],null),
                 [new("Разбор",[new("text","Synthetic review",null,null,null,null)])],null,null,null,new(sha,1,"human-reviewed"));
-            var manifest=new PracticeImportManifest(1,new(provider,"fixture"),[fixture],[],[new("variant","Synthetic variant","ОГЭ","Математика",[source],"fipi",2026,null,null,null,null,null)],[],null,null);
+            var manifest=new PracticeImportManifest(1,new(provider,"fixture"),[fixture],[],[new("variant","Synthetic variant","ЕГЭ","Физика",[source],"fipi",2026,null,null,null,null,null)],[],null,null);
             async Task<PracticeImportLoaded> SaveImport(PracticeImportManifest m)
             {
                 var path=Path.Combine(root.FullName,"import.json");await File.WriteAllBytesAsync(path,JsonSerializer.SerializeToUtf8Bytes(m,json),ct);
@@ -45,18 +45,19 @@ public sealed partial class TeacherSessionTests
             {
                 var dir=Directory.CreateTempSubdirectory("qa-filtered-pdf-proof-");try
                 {
-                    var proof=PracticeFilteredPdfProofTests.Proof(content:c);
+                    var proof=PracticeFilteredPdfProofTests.Proof(content:c,sourceExam:c.Exam,sourceSubject:c.Subject);
                     return await PracticeOwnerBankMetadataEndpoints.LoadZipAsync(PracticeFilteredPdfProofTests.Zip(w,snapshot,PracticeFilteredPdfProofTests.Evidence(w,digest,1,proof)),dir.FullName,ct);
                 }finally{dir.Delete(true);}
             }
             foreach(var bad in new[]{current with{Answer=JsonSerializer.SerializeToElement(new{kind="exact",accepted=new[]{"3"}},json)},
-                current with{Solutions=JsonSerializer.SerializeToElement(Array.Empty<object>(),json)},current with{Classifications=[new("ОГЭ","Математика",8,"QA",""),new("ОГЭ","Математика",8,"Extra","")]}})
+                current with{Solutions=JsonSerializer.SerializeToElement(Array.Empty<object>(),json)},current with{Classifications=[new("ЕГЭ","Физика",8,"QA",""),new("ЕГЭ","Физика",8,"Extra","")]},
+                current with{Subject="Химия",Classifications=[new("ЕГЭ","Химия",8,"QA","")]},current with{Exam="ОГЭ",Classifications=[new("ОГЭ","Физика",8,"QA","")]}})
             {
                 var input=await Input("bad-"+Guid.NewGuid(),bad);
                 Assert.Equal("PRACTICE_BANK_METADATA_FILTERED_CURRENT_CONTENT_MISMATCH",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeBankMetadataBackfill.ExecuteAsync(db,input,false,ct))).Message);
             }
             var valid=await Input("verified",current);var dry=await PracticeBankMetadataBackfill.ExecuteAsync(db,valid,false,ct);
-            Assert.Single(dry.Changes);Assert.True(dry.Changes[0].RemovedUnknown);Assert.Null(dry.Changes[0].Evidence[0].ObservedSourceId);
+            Assert.Single(dry.Changes);Assert.True(dry.Changes[0].RemovedUnknown);Assert.Null(dry.Changes[0].Evidence[0].ObservedSourceId);Assert.Equal("ЕГЭ",dry.Changes[0].Evidence[0].SourceExam);Assert.Equal("Физика",dry.Changes[0].Evidence[0].SourceSubject);
             var apply=await PracticeBankMetadataBackfill.ExecuteAsync(db,valid,true,ct);
             Assert.Equal(dry.Changes[0].NewDigest,apply.Changes[0].NewDigest);Assert.True((await PracticeBankMetadataBackfill.ExecuteAsync(db,valid,true,ct)).AlreadyCommitted);
             Assert.Equal(1,await db.Database.SqlQuery<int>($"SELECT revision AS \"Value\" FROM platform.\"PracticeVariantTasks\" WHERE workspace_id={w} AND variant_id={variant}").SingleAsync(ct));

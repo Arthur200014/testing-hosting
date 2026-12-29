@@ -12,17 +12,23 @@ internal static partial class PracticeBankMetadataBackfill
     internal sealed record FilteredPdfProof(string OriginalPdfFile,string OriginalPdfSha256,int OriginalOrdinal,int OriginalExportCount,
         string OriginalPageUrl,int OriginalVisibleCount,string FilteredPdfFile,string FilteredPdfSha256,int FilteredOrdinal,
         int FilteredExportCount,string FilteredPageUrl,int FilteredVisibleCount,string CapturedUtc,
-        string SourceObservationFile,string SourceObservationSha256,StoredContent CurrentStoredContent);
+        string SourceObservationFile,string SourceObservationSha256,StoredContent CurrentStoredContent,string? SourceExam=null,string? SourceSubject=null);
     internal sealed record StoredContent(string Exam,string Subject,int Number,string Topic,string Subtopic,string? FamilyId,string? Difficulty,
         string? StimulusId,int? StimulusPosition,JsonElement Statement,JsonElement Answer,JsonElement Solutions,
         PracticeImportClassification[] Classifications,string[] AssetIds);
     internal sealed record FilterReceipt(string OriginalPageUrl,string FilteredPageUrl,string RawLabel,string CapturedUtc,
-        string OriginalPdfSha256,string FilteredPdfSha256,int OriginalVisibleCount,int OriginalExportCount,int FilteredVisibleCount,int FilteredExportCount,string SourceObservationSha256);
+        string OriginalPdfSha256,string FilteredPdfSha256,int OriginalVisibleCount,int OriginalExportCount,int FilteredVisibleCount,int FilteredExportCount,string SourceObservationSha256,string? SourceExam=null,string? SourceSubject=null);
     private static bool IsFiltered(Evidence e)=>e.Type==FilteredType;
     private static string OccurrenceKey(FilteredPdfProof f)=>f.FilteredPdfSha256+":"+f.FilteredOrdinal;
     private static string FilteredSourceRef(FilteredPdfProof f)=>f.FilteredPageUrl+"#tas-pdf-occurrence="+f.FilteredPdfSha256+":"+f.FilteredOrdinal;
-    private static bool FilteredChecks(Dictionary<string,bool>? checks)=>checks is {Count:9}&&
-        new[]{"identity","statement","answer","solution","figures","classification","bankFilter","uniqueMatch","currentStoredContent"}.All(k=>checks.TryGetValue(k,out bool ok)&&ok);
+    private static bool FilteredChecks(Dictionary<string,bool>? checks,bool scoped)=>checks is not null&&checks.Count==(scoped?10:9)&&
+        new[]{"identity","statement","answer","solution","figures","classification","bankFilter","uniqueMatch","currentStoredContent"}.All(k=>checks.TryGetValue(k,out bool ok)&&ok)&&
+        (!scoped||checks.TryGetValue("sourceScope",out var scopedOk)&&scopedOk);
+    // Exact current EGE/OGE subjects only. Special math exam tracks are not generic subject aliases.
+    private static bool AllowedTaxonomy(string? exam,string? subject)=>ValidText(subject,200)&&
+        (exam is "ЕГЭ" or "ОГЭ"||subject==PracticeMathBlueprint.Subject&&
+          (exam is PracticeMathBlueprint.ProfileExam or PracticeMathBlueprint.ProfileCollectionExam or "ЕГЭ (базовый уровень)"));
+    private static bool SameExamFamily(string a,string b)=>(a=="ОГЭ")==(b=="ОГЭ");
     private static bool ReviewIdentity(Evidence review,Entry row)
     {
         if(IsFiltered(review))return review.Filtered is not null&&review.ObservedSourceId is null&&review.MatchKind=="exact-filtered-pdf-occurrence";
@@ -43,7 +49,13 @@ internal static partial class PracticeBankMetadataBackfill
         bytes.AsSpan(Math.Max(0,bytes.Length-1024)).IndexOf("%%EOF"u8)>=0;
     private static async Task ValidateFilteredAsync(string root,Entry row,Evidence review,byte[] capture,Dictionary<string,(string Sha,int Length)> verifiedPdfs,CancellationToken ct)
     {
-        var f=review.Filtered!;
+        var f=review.Filtered!;var c=f.CurrentStoredContent;
+        var scoped=f.SourceExam is not null||f.SourceSubject is not null;
+        // Legacy math-only pilot evidence remains valid. Every generalized proof must bind
+        // the independently observed source taxonomy to the exact current primary taxonomy.
+        Need(c is not null&&AllowedTaxonomy(c.Exam,c.Subject)&&
+            (scoped?AllowedTaxonomy(f.SourceExam,f.SourceSubject)&&f.SourceExam==c.Exam&&f.SourceSubject==c.Subject:
+                c.Subject==PracticeMathBlueprint.Subject),"FILTERED_SOURCE_SCOPE");
         Need(row.Provider=="bank-zadach-pdf"&&ValidHash(f.OriginalPdfSha256)&&ValidHash(f.FilteredPdfSha256)&&
             f.OriginalPdfSha256!=f.FilteredPdfSha256&&row.SourceId=="pdf:"+f.OriginalPdfSha256+":"+f.OriginalOrdinal&&
             f.OriginalOrdinal>0&&f.OriginalOrdinal<=f.OriginalExportCount&&f.OriginalExportCount<=f.OriginalVisibleCount&&f.OriginalVisibleCount<=10000&&
@@ -53,7 +65,7 @@ internal static partial class PracticeBankMetadataBackfill
             Uri.TryCreate(f.FilteredPageUrl,UriKind.Absolute,out var filtered)&&filtered.AbsolutePath==original.AbsolutePath&&
             Regex.IsMatch(filtered.Query,@"\A\?bank=[A-Za-z0-9._-]{1,120}\z")&&
             filtered.Query=="?bank=bank-fipi"&&review.RawLabel=="ФИПИ"&&review.SourceRef==FilteredSourceRef(f)&&
-            review.EvidencePageUrl==f.FilteredPageUrl&&FilteredChecks(review.Checks)&&review.Year is null&&review.SourceDate is null&&
+            review.EvidencePageUrl==f.FilteredPageUrl&&FilteredChecks(review.Checks,scoped)&&review.Year is null&&review.SourceDate is null&&
             ValidText(f.CapturedUtc,64)&&DateTimeOffset.TryParse(f.CapturedUtc,System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None,out var when)&&when.Offset==TimeSpan.Zero&&
             f.OriginalPdfFile=="pdfs/"+f.OriginalPdfSha256+".pdf"&&f.FilteredPdfFile=="pdfs/"+f.FilteredPdfSha256+".pdf"&&
@@ -61,7 +73,7 @@ internal static partial class PracticeBankMetadataBackfill
         Need(review.CaptureFile.EndsWith(".json",StringComparison.Ordinal),"FILTERED_CAPTURE");
         var receipt=JsonSerializer.Deserialize<FilterReceipt>(capture,Json);
         Need(receipt is not null&&receipt==new FilterReceipt(f.OriginalPageUrl,f.FilteredPageUrl,review.RawLabel,f.CapturedUtc,
-            f.OriginalPdfSha256,f.FilteredPdfSha256,f.OriginalVisibleCount,f.OriginalExportCount,f.FilteredVisibleCount,f.FilteredExportCount,f.SourceObservationSha256),"FILTERED_CAPTURE");
+            f.OriginalPdfSha256,f.FilteredPdfSha256,f.OriginalVisibleCount,f.OriginalExportCount,f.FilteredVisibleCount,f.FilteredExportCount,f.SourceObservationSha256,f.SourceExam,f.SourceSubject),"FILTERED_CAPTURE");
         var observedBytes=await Bytes(SafeFile(root,f.SourceObservationFile),64*1024,ct);
         Need(Hash(observedBytes)==f.SourceObservationSha256&&f.SourceObservationSha256!=review.CaptureSha256,"FILTERED_CAPTURE");
         using(var doc=JsonDocument.Parse(observedBytes))
@@ -69,9 +81,12 @@ internal static partial class PracticeBankMetadataBackfill
             var raw=doc.RootElement;
             string? Get(string name)=>raw.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.String?x.GetString():null;
             int Count(string name)=>raw.TryGetProperty(name,out var x)&&x.ValueKind==JsonValueKind.Number&&x.TryGetInt32(out var n)?n:-1;
+            bool AbsentOrNull(string name)=>!raw.TryGetProperty(name,out var x)||x.ValueKind==JsonValueKind.Null;
             Need(raw.ValueKind==JsonValueKind.Object&&UniqueKeys(raw)&&Get("thematicUrl")==f.OriginalPageUrl&&Get("filteredUrl")==f.FilteredPageUrl&&
                 Get("selectedLabel")==review.RawLabel&&Get("reexportAllSha256")==f.OriginalPdfSha256&&Get("filteredSha256")==f.FilteredPdfSha256&&
                 Count("visibleAllCount")==f.OriginalVisibleCount&&Count("visibleFilteredCount")==f.FilteredVisibleCount,"FILTERED_CAPTURE");
+            Need(scoped?Get("exam")==f.SourceExam&&Get("subject")==f.SourceSubject:AbsentOrNull("exam")&&AbsentOrNull("subject"),
+                "FILTERED_SOURCE_SCOPE");
             try{PracticeBankAudit.CheckReferences(raw);}catch(PracticeBankAuditRejected){Need(false,"FILTERED_CAPTURE");}
         }
         foreach(var (file,sha) in new[]{(f.OriginalPdfFile,f.OriginalPdfSha256),(f.FilteredPdfFile,f.FilteredPdfSha256)})
@@ -82,11 +97,10 @@ internal static partial class PracticeBankMetadataBackfill
             Need(verifiedPdfs.Count<64&&verifiedPdfs.Values.Sum(x=>(long)x.Length)+bytes.Length<=16*1024*1024,"ARCHIVE_SIZE");
             verifiedPdfs.Add(file,(sha,bytes.Length));
         }
-        var c=f.CurrentStoredContent;
-        Need(c is not null&&ValidText(c.Exam,128)&&c.Subject==PracticeMathBlueprint.Subject&&c.Number is >=1 and <=1000&&
+        Need(c.Number is >=1 and <=1000&&
             ValidText(c.Topic,300)&&c.Subtopic is {Length:<=300}&&c.Statement.ValueKind==JsonValueKind.Array&&c.Statement.GetArrayLength()>0&&
             c.Answer.ValueKind==JsonValueKind.Object&&c.Solutions.ValueKind==JsonValueKind.Array&&UniqueKeys(c.Statement)&&UniqueKeys(c.Answer)&&UniqueKeys(c.Solutions)&&c.Classifications is {Length:>=1 and <=128}&&
-            c.Classifications.All(x=>x is not null&&ValidText(x.Exam,128)&&x.Subject==c.Subject&&x.Number is >=1 and <=1000&&ValidText(x.Topic,300)&&x.Subtopic is {Length:<=300})&&
+            c.Classifications.All(x=>x is not null&&AllowedTaxonomy(x.Exam,x.Subject)&&x.Subject==c.Subject&&SameExamFamily(x.Exam,c.Exam)&&x.Number is >=1 and <=1000&&ValidText(x.Topic,300)&&x.Subtopic is {Length:<=300})&&
             c.Classifications.Distinct().Count()==c.Classifications.Length&&c.Classifications.Contains(new(c.Exam,c.Subject,c.Number,c.Topic,c.Subtopic))&&
             c.AssetIds is {Length:<=128}&&c.AssetIds.All(ValidHash)&&c.AssetIds.Distinct(StringComparer.Ordinal).Count()==c.AssetIds.Length,"FILTERED_CONTENT_SHAPE");
     }
