@@ -9,7 +9,7 @@
         "../lesson-video-call.mjs"
       ],
       "studio": "teacher-studio-PkREvsrU.mjs",
-      "practice": "teacher-practice-D2ZwNZ7O.mjs",
+      "practice": "teacher-practice-B48wiOzX.mjs",
       "homework": "teacher-homework-DwkV3vBb.mjs",
       "homeworkStylesheet": "teacher-homework-4uKSJ0R3.css"
     },
@@ -21,7 +21,7 @@
         "../lesson-video-call.mjs"
       ],
       "studio": "student-studio-CVsn9VgP.mjs",
-      "practice": "student-practice-DL4g4GgY.mjs",
+      "practice": "student-practice-KSHkUqMj.mjs",
       "homework": "student-homework-BCK_QjbL.mjs",
       "homeworkStylesheet": "student-homework-BMTslBIV.css"
     }
@@ -154,9 +154,9 @@
       "kind": "homework-css"
     },
     {
-      "fileName": "student-practice-DL4g4GgY.mjs",
-      "bytes": 169718,
-      "sha256": "c6df7043f672860fcc3752768bb53862f20569d6771cbef30b8ba22acf034682",
+      "fileName": "student-practice-KSHkUqMj.mjs",
+      "bytes": 169721,
+      "sha256": "00d0cd6eb23d32cebf212effe450b0fc8606ac0d44a96f410659d7f1fa773f99",
       "kind": "practice-script"
     },
     {
@@ -168,7 +168,7 @@
     {
       "fileName": "student-react.mjs",
       "bytes": 425557,
-      "sha256": "d3c680c6444afdcce02f9bc829d6a3a8405535866f72fdd1aedfaa219acf0198",
+      "sha256": "48d5cdeb52b34a2545970c736a6df11e99ea711d620365e1f0473a001708a636",
       "kind": "script"
     },
     {
@@ -190,9 +190,9 @@
       "kind": "homework-script"
     },
     {
-      "fileName": "teacher-practice-D2ZwNZ7O.mjs",
-      "bytes": 164230,
-      "sha256": "174428e4a14b3391a86da034734e7d211f55ebcc3e6f266053280152f3d23fb7",
+      "fileName": "teacher-practice-B48wiOzX.mjs",
+      "bytes": 165019,
+      "sha256": "a8f333a3ddf07085f0c694c513635362b3397c86403f8b97840da89ca475d6ff",
       "kind": "practice-script"
     },
     {
@@ -204,7 +204,7 @@
     {
       "fileName": "teacher-react.mjs",
       "bytes": 999691,
-      "sha256": "b5e3bd227606c0fcc209f448d115b37701fb3418d189bee244683533e9732a28",
+      "sha256": "ea10bd5b19b26582b4616069107dd01d93246594108a68ff68493b65b6c7c68a",
       "kind": "script"
     },
     {
