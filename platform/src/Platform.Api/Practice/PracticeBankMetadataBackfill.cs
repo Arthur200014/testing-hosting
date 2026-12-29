@@ -10,7 +10,7 @@ using TestingHosting.Platform.Persistence;
 namespace TestingHosting.Platform.Practice;
 
 // Separate operator: no content, asset, answer, family, variant or skill input is accepted.
-internal static class PracticeBankMetadataBackfill
+internal static partial class PracticeBankMetadataBackfill
 {
     internal const string PlanCommand = "--practice-bank-metadata-plan";
     internal const string ApplyCommand = "--practice-bank-metadata-apply";
@@ -31,14 +31,15 @@ internal static class PracticeBankMetadataBackfill
     // A reviewer attestation, not automatic evidence authentication. The raw original capture
     // must be retained alongside it; both are hashed and bound to the exact target identity.
     internal sealed record Evidence(string Type,Guid WorkspaceId,Guid TaskId,string Provider,string SourceId,
-        int ExpectedRevision,string ExpectedDigest,string ObservedSourceId,string MatchKind,string RawLabel,
+        int ExpectedRevision,string ExpectedDigest,string? ObservedSourceId,string MatchKind,string RawLabel,
         string BankId,string SourceRef,int? Year,string Reviewer,string IndependentReviewer,
-        string CaptureFile,string CaptureSha256,string ReviewStatus,string? SourceDate=null,Dictionary<string,bool>? Checks=null,string? EvidencePageUrl=null);
+        string CaptureFile,string CaptureSha256,string ReviewStatus,string? SourceDate=null,Dictionary<string,bool>? Checks=null,string? EvidencePageUrl=null,FilteredPdfProof? Filtered=null);
     internal sealed record Loaded(Manifest Manifest,string Digest,Dictionary<Guid,Evidence[]> Evidence);
     internal sealed record Current(Guid Id,int Revision,string Digest,string Exam);
     internal sealed record Bank(string BankId,string Title,string SourceRef,int? Year);
-    internal sealed record EvidenceReceipt(string BankId,string RawLabel,string SourceRef,int? Year,string Type,string ObservedSourceId,
-        string ReviewSha256,string CaptureSha256,string? SourceDate,string? EvidencePageUrl);
+    internal sealed record EvidenceReceipt(string BankId,string RawLabel,string SourceRef,int? Year,string Type,string? ObservedSourceId,
+        string ReviewSha256,string CaptureSha256,string? SourceDate,string? EvidencePageUrl,
+        string? OriginalPdfSha256=null,int? OriginalOrdinal=null,string? FilteredPdfSha256=null,int? FilteredOrdinal=null,string? SourceObservationSha256=null);
     internal sealed record Planned(Guid TaskId,int OldRevision,int NewRevision,string OldDigest,string NewDigest,
         Bank[] Preserved,Bank[] Added, bool RemovedUnknown,EvidenceReceipt[] Evidence);
     internal sealed record Result(string ManifestDigest,bool AlreadyCommitted,Planned[] Changes);
@@ -90,7 +91,7 @@ internal static class PracticeBankMetadataBackfill
         Need(m is {SchemaVersion:1}&&m.WorkspaceId!=Guid.Empty&&ValidText(m.SnapshotId,120)&&
             m.Entries is {Length:>=1 and <=500},"MANIFEST");
         var manifest=m!;
-        var evidence=new Dictionary<Guid,Evidence[]>();
+        var evidence=new Dictionary<Guid,Evidence[]>();var verifiedPdfs=new Dictionary<string,(string Sha,int Length)>(StringComparer.Ordinal);
         foreach(var row in manifest.Entries)
         {
             Need(row is not null&&row.TaskId!=Guid.Empty&&ValidText(row.Provider,100)&&
@@ -105,33 +106,29 @@ internal static class PracticeBankMetadataBackfill
                 var reviewBytes=await Bytes(SafeFile(root,bank.EvidenceFile),64*1024,ct);
                 Need(Hash(reviewBytes)==bank.EvidenceSha256,"EVIDENCE_DIGEST");
                 var review=JsonSerializer.Deserialize<Evidence>(reviewBytes,Json);
-                Need(review is not null&&review.Type is "source-card-badge" or "exact-filtered-source-card"&&
+                Need(review is not null&&
                     review.WorkspaceId==manifest.WorkspaceId&&review.TaskId==row.TaskId&&review.Provider==row.Provider&&
                     review.SourceId==row.SourceId&&review.ExpectedRevision==row.ExpectedRevision&&
                     review.ExpectedDigest==row.ExpectedDigest&&review.BankId==bank.BankId&&review.RawLabel==bank.RawLabel&&
-                    review.ReviewStatus=="independently-verified"&&ValidSource(review.SourceRef)&&
-                    ValidText(review.ObservedSourceId,300)&&
-                    Guid.TryParseExact(review.ObservedSourceId,"D",out var observed)&&observed!=Guid.Empty&&
-                    Uri.TryCreate(review.SourceRef,UriKind.Absolute,out var source)&&
-                    source.AbsolutePath=="/task/"+review.ObservedSourceId&&ValidEvidencePage(review.EvidencePageUrl)&&
+                    review.ReviewStatus=="independently-verified"&&ReviewIdentity(review,row)&&ValidEvidencePage(review.EvidencePageUrl)&&
                     ValidText(review.Reviewer,120)&&ValidText(review.IndependentReviewer,120)&&
                     !string.Equals(review.Reviewer,review.IndependentReviewer,StringComparison.OrdinalIgnoreCase)&&
-                    ValidHash(review.CaptureSha256)&&(review.Year is null or >=1900 and <=2200)&&ValidDate(review.SourceDate,review.Year)&&
-                    ValidReviewChecks(review.Checks)&&
-                    (review.MatchKind=="exact-source-id"&&review.ObservedSourceId==row.SourceId||
-                     review.MatchKind=="reviewed-pdf-alias"&&row.Provider=="bank-zadach-pdf"&&System.Text.RegularExpressions.Regex.IsMatch(row.SourceId,@"^pdf:[0-9a-f]{64}:[1-9][0-9]{0,8}$")&&
-                     review.ObservedSourceId!=row.SourceId),"EVIDENCE_IDENTITY");
+                    ValidHash(review.CaptureSha256)&&(review.Year is null or >=1900 and <=2200)&&ValidDate(review.SourceDate,review.Year),"EVIDENCE_IDENTITY");
                 var capture=await Bytes(SafeFile(root,review!.CaptureFile),8*1024*1024,ct);
                 Need(Hash(capture)==review.CaptureSha256&&review.CaptureSha256!=bank.EvidenceSha256,"CAPTURE_DIGEST");
+                if(IsFiltered(review))await ValidateFilteredAsync(root,row,review,capture,verifiedPdfs,ct);
                 Need(list.All(x=>x.BankId!=review.BankId||x.SourceRef!=review.SourceRef||x.Year!=review.Year),"DUPLICATE_BANK");
                 list.Add(review);
             }
             // Never mix different alleged original source identities in a single task repair.
-            Need(list.Select(x=>x.ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==1,"AMBIGUOUS_ALIAS");
+            Need(list.All(IsFiltered)||list.All(x=>!IsFiltered(x))&&list.Select(x=>x.ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==1,"AMBIGUOUS_ALIAS");
             evidence.Add(row.TaskId,list.ToArray());
         }
         Need(manifest.Entries.Select(x=>(x.Provider,x.SourceId)).Distinct().Count()==manifest.Entries.Length,"DUPLICATE_TASK");
-        Need(evidence.Values.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==evidence.Count,"AMBIGUOUS_ALIAS");
+        var direct=evidence.Values.Where(x=>!IsFiltered(x[0])).ToArray();var filtered=evidence.Values.Where(x=>IsFiltered(x[0])).SelectMany(x=>x).ToArray();
+        Need(direct.Length==0||filtered.Length==0,"MIXED_PROOF_TYPES");
+        Need(direct.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==direct.Length,"AMBIGUOUS_ALIAS");
+        Need(filtered.Select(x=>OccurrenceKey(x.Filtered!)).Distinct(StringComparer.Ordinal).Count()==filtered.Length,"AMBIGUOUS_FILTERED_OCCURRENCE");
         return new(manifest,Hash(bytes),evidence);
     }
     internal static async Task<Result> ExecuteAsync(PlatformDbContext db,Loaded input,bool apply,CancellationToken ct,Func<CancellationToken,Task<bool>>? authorize=null)
@@ -166,6 +163,18 @@ internal static class PracticeBankMetadataBackfill
             Need(prior is not null&&prior.Revision==rev&&prior.Digest==row.ExpectedDigest,"STALE");
             Need(prior.Exam is "ЕГЭ" or "ОГЭ"||prior.Exam.StartsWith("ЕГЭ (",StringComparison.Ordinal)||
                 prior.Exam.StartsWith("ОГЭ (",StringComparison.Ordinal),"EXAM_SCOPE");
+            var filteredProof=IsFiltered(input.Evidence[id][0]);
+            // Do not mix proof modes on a repaired task: direct UUIDs and filtered occurrences are different identities.
+            var opposite=filteredProof?EvidenceReceiptProvider:FilteredEvidenceReceiptProvider;
+            Need(!await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" p WHERE p.workspace_id={w} AND p.provider={opposite}
+                  AND split_part(p.snapshot_id,':',1)={id.ToString("D")}) AS "Value"
+                """).SingleAsync(ct),"MIXED_PROOF_TYPES");
+            if(filteredProof)
+            {
+                foreach(var proof in input.Evidence[id])await RequireCurrentFilteredContentAsync(db,w,id,rev,proof,ct);
+            }
+            else {
             var observedId=input.Evidence[id][0].ObservedSourceId;
             // Another exact original source ID, or a separately repaired occurrence of
             // that original card, is an ambiguous existing alias. Never create duplicates
@@ -179,6 +188,7 @@ internal static class PracticeBankMetadataBackfill
                     AND split_part(r.snapshot_id,':',4)={observedId})) AS "Value"
                 """).SingleAsync(ct);
             Need(!aliasExists,"AMBIGUOUS_ALIAS");
+            }
             var current=await db.Database.SqlQuery<Bank>($"""
                 SELECT b.bank_id AS "BankId",b.title AS "Title",m.source_ref AS "SourceRef",m.year AS "Year"
                 FROM platform."PracticeTaskBanks" m JOIN platform."PracticeBanks" b USING(workspace_id,bank_id)
@@ -210,7 +220,8 @@ internal static class PracticeBankMetadataBackfill
                 preserved,added},Json));
             Need(unknown||added.Count>0,"NO_CHANGE");
             var evidenceReceipts=input.Evidence[id].Zip(row.Memberships,(e,bank)=>new EvidenceReceipt(
-                e.BankId,e.RawLabel,e.SourceRef,e.Year,e.Type,e.ObservedSourceId,bank.EvidenceSha256,e.CaptureSha256,e.SourceDate,e.EvidencePageUrl)).ToArray();
+                e.BankId,e.RawLabel,e.SourceRef,e.Year,e.Type,e.ObservedSourceId,bank.EvidenceSha256,e.CaptureSha256,e.SourceDate,e.EvidencePageUrl,
+                e.Filtered?.OriginalPdfSha256,e.Filtered?.OriginalOrdinal,e.Filtered?.FilteredPdfSha256,e.Filtered?.FilteredOrdinal,e.Filtered?.SourceObservationSha256)).ToArray();
             changes.Add(new(id,rev,checked(rev+1),row.ExpectedDigest,digest,preserved,added.ToArray(),unknown,evidenceReceipts));
         }
         if(!apply)return new(input.Digest,false,changes.ToArray());
@@ -252,13 +263,17 @@ internal static class PracticeBankMetadataBackfill
             for(var i=0;i<c.Evidence.Length;i++)
             {
                 var e=c.Evidence[i];
-                var prefix=$"{id:D}:{next}:{i+1}:{e.ObservedSourceId}";
-                foreach(var (suffix,sha) in new[]{("review",e.ReviewSha256),("capture",e.CaptureSha256)})
+                var filtered=e.Type==FilteredType;
+                var provider=filtered?FilteredEvidenceReceiptProvider:EvidenceReceiptProvider;
+                var prefix=filtered?$"{id:D}:{next}:{i+1}:{e.FilteredPdfSha256}:{e.FilteredOrdinal}":$"{id:D}:{next}:{i+1}:{e.ObservedSourceId}";
+                var receipts=new List<(string,string)>{("review",e.ReviewSha256),("capture",e.CaptureSha256)};
+                if(filtered){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("filtered-pdf",e.FilteredPdfSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
+                foreach(var (suffix,sha) in receipts)
                 {
                     var proofId=prefix+":"+suffix;
                     await db.Database.ExecuteSqlInterpolatedAsync($"""
                         INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at)
-                        VALUES({w},{EvidenceReceiptProvider},{proofId},{sha},{DateTimeOffset.UtcNow})
+                        VALUES({w},{provider},{proofId},{sha},{DateTimeOffset.UtcNow})
                         """,ct);
                 }
             }

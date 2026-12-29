@@ -77,6 +77,7 @@ internal static partial class PracticeOwnerImportEndpoints
         owner.MapPost("/plan",Plan).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("file-uploads");
         owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("file-uploads");
         owner.MapGet("/audit",Audit).RequireRateLimiting("practice-bank-audit");
+        owner.MapGet("/fingerprints",Fingerprints).RequireRateLimiting("practice-bank-audit");
     }
 
     private static bool Actor(ClaimsPrincipal p,out Guid workspace,out Guid member)
