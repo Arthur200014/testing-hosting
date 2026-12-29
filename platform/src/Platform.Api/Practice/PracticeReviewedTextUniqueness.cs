@@ -10,11 +10,28 @@ internal static partial class PracticeBankMetadataBackfill
     private sealed record ReviewedTextPublicRow(Guid TaskId,string Statement);
     internal static async Task RequireReviewedTextUniqueAsync(PlatformDbContext db,Guid w,IEnumerable<Evidence> evidence,CancellationToken ct)
     {
-        var selected=evidence.Where(x=>IsMixedInlineSource(x)||IsNumberedTextSource(x)).ToArray();if(selected.Length==0)return;
-        var mixed=IsMixedInlineSource(selected[0]);Need(selected.All(x=>mixed?IsMixedInlineSource(x):IsNumberedTextSource(x)),"MIXED_PROOF_TYPES");
-        var prefix=mixed?"ATTRIBUTION_MIXED_INLINE_":"ATTRIBUTION_NUMBERED_TEXT_";
+        var selected=evidence.Where(x=>IsMixedInlineSource(x)||IsNumberedTextSource(x)||IsCompactNonfigureSource(x)||IsConstructTextSource(x)||IsComparisonFreshSource(x)||IsOfferFreshSource(x)).ToArray();if(selected.Length==0)return;
+        var mode=selected[0].Attribution!.CorpusMode;Need(selected.All(x=>x.Attribution!.CorpusMode==mode),"MIXED_PROOF_TYPES");
+        var prefix=mode switch
+        {
+            AttributionMixedInline=>"ATTRIBUTION_MIXED_INLINE_",AttributionNumberedText=>"ATTRIBUTION_NUMBERED_TEXT_",
+            AttributionCompactNonfigure=>"ATTRIBUTION_COMPACT_NONFIGURE_",AttributionConstructText=>"ATTRIBUTION_CONSTRUCT_TEXT_",
+            AttributionComparisonFresh=>"ATTRIBUTION_COMPARISON_FRESH_",AttributionOfferFresh=>"ATTRIBUTION_OFFER_",
+            _=>throw new PracticeImportRejected("PRACTICE_BANK_METADATA_MIXED_PROOF_TYPES")
+        };
         var exact=new Dictionary<string,Guid>(StringComparer.Ordinal);var reading=new Dictionary<string,Guid>(StringComparer.Ordinal);
-        foreach(var item in selected)Need(exact.TryAdd(item.Attribution!.StatementExactDigest,item.TaskId)&&reading.TryAdd(mixed?item.Attribution!.MixedInlineSelection!.ReadingCandidateDigest:item.Attribution!.NumberedTextSelection!.ReadingCandidateDigest,item.TaskId),prefix+"AMBIGUOUS_CURRENT");
+        foreach(var item in selected)
+        {
+            var p=item.Attribution!;
+            var read=mode switch
+            {
+                AttributionMixedInline=>p.MixedInlineSelection!.ReadingCandidateDigest,AttributionNumberedText=>p.NumberedTextSelection!.ReadingCandidateDigest,
+                AttributionCompactNonfigure=>p.CompactNonfigureSelection!.ReadingCandidateDigest,AttributionConstructText=>p.ConstructTextSelection!.ReadingCandidateDigest,
+                AttributionComparisonFresh=>p.ComparisonFreshSelection!.ReadingCandidateDigest,AttributionOfferFresh=>p.OfferFreshSelection!.ReadingCandidateDigest,
+                _=>throw new PracticeImportRejected("PRACTICE_BANK_METADATA_MIXED_PROOF_TYPES")
+            };
+            Need(exact.TryAdd(p.StatementExactDigest,item.TaskId)&&reading.TryAdd(read,item.TaskId),prefix+"AMBIGUOUS_CURRENT");
+        }
         // Selected adjacent prose blocks can only share the reading digest
         // with a text-only statement (possibly several adjacent text blocks).
         // Scan every matching latest public statement in this workspace,

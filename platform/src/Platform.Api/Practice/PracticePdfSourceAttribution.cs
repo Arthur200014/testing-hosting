@@ -22,7 +22,11 @@ internal static partial class PracticeBankMetadataBackfill
         [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] MixedInlineSelectionProof? MixedInlineSelection=null,
         [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] NumberedTextSelectionProof? NumberedTextSelection=null,
         [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ProfileNativeSelectionProof? ProfileNativeSelection=null,
-        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FormulaProseSelectionProof? FormulaProseSelection=null);
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] FormulaProseSelectionProof? FormulaProseSelection=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] CompactNonfigureSelectionProof? CompactNonfigureSelection=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ConstructTextSelectionProof? ConstructTextSelection=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] ComparisonFreshSelectionProof? ComparisonFreshSelection=null,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] OfferFreshSelectionProof? OfferFreshSelection=null);
     internal sealed record AttributionWitness(string Schema,string SourcePdfSha256,int Count,AttributionWitnessRow[] Rows);
     internal sealed record AttributionWitnessRow(int Ordinal,string? Statement,JsonElement? Blocks=null);
     // Exact supplemental field present in the original hydrated digits corpus;
@@ -35,7 +39,7 @@ internal static partial class PracticeBankMetadataBackfill
     // source-public statement hash; the original map bytes are retained.
     private sealed record HydratedCompactReceipt(string Schema,int ObservedCount,string ThematicUrl,string Exam,string Subject,int Number,string Topic,string Subtopic,
         string SelectedFilter,int FigureCount,string ObservedCompletedUtc,string ExportedUtc,string SourcePdfSha256,string RawMapBase64,string RawMapSha256,string DecodedMapSha256);
-    private sealed record VerifiedAttributionCorpus(AttributionWitness Witness,Dictionary<string,int> PdfCounts,Dictionary<string,(string Text,string Badge,string Url)> SourceRows,NativeVerifiedCorpus? Native=null,MeasurementVerifiedCorpus? Measurement=null,MixedInlineVerifiedCorpus? MixedInline=null,NumberedTextVerifiedCorpus? NumberedText=null,ProfileNativeVerifiedCorpus? ProfileNative=null,FormulaProseVerifiedCorpus? FormulaProse=null);
+    private sealed record VerifiedAttributionCorpus(AttributionWitness Witness,Dictionary<string,int> PdfCounts,Dictionary<string,(string Text,string Badge,string Url)> SourceRows,NativeVerifiedCorpus? Native=null,MeasurementVerifiedCorpus? Measurement=null,MixedInlineVerifiedCorpus? MixedInline=null,NumberedTextVerifiedCorpus? NumberedText=null,ProfileNativeVerifiedCorpus? ProfileNative=null,FormulaProseVerifiedCorpus? FormulaProse=null,CompactNonfigureVerifiedCorpus? CompactNonfigure=null,ConstructTextVerifiedCorpus? ConstructText=null,ComparisonFreshVerifiedCorpus? ComparisonFresh=null,OfferVerifiedCorpus? OfferFresh=null);
     internal static string AttributionCorpusDigest(Evidence e)
     {
         var p=e.Attribution!;
@@ -45,6 +49,28 @@ internal static partial class PracticeBankMetadataBackfill
         if(IsMixedInlineSource(e))return Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionMixedInline,digest,selection=p.MixedInlineSelection!.SelectionSha256},Json));
         if(IsNumberedTextSource(e))return Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionNumberedText,digest,selection=p.NumberedTextSelection!.SelectionSha256},Json));
         if(IsFormulaProseSource(e))return Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionFormulaProse,digest,selection=p.FormulaProseSelection!.SelectionSha256},Json));
+        if(IsOfferFreshSource(e))
+        {
+            var m=p.OfferFreshSelection!;
+            return Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionOfferFresh,digest,m.OriginalMapSha256,m.OriginalMapDecodedSha256,m.SvgPathMapSha256,m.SvgPathMapDecodedSha256,
+                m.FreshSourceReviewSha256,m.OriginalSeparateReceiptRetained,m.OriginalRawBrowserCaptureRetained,m.FreshAllBanksObserved,m.FreshSourceFigureBytesFetched,m.FreshPdfReexported},Json));
+        }
+        if(IsComparisonFreshSource(e))
+        {
+            var m=p.ComparisonFreshSelection!;
+            return Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionComparisonFresh,digest,m.SelectionSha256,m.OriginalMapSha256,m.FreshRowsSha256,m.FreshCompactSha256,m.FreshBadgeSha256,
+                m.FreshObservedStartUtc,m.FreshObservedEndUtc,m.OriginalSeparateReceiptRetained,m.FreshObservationReexportedPdf,m.FreshRawTexBytesRetained,m.FreshObservationVerified,m.FullSourceCorpusObservedByFreshCapture},Json));
+        }
+        if(IsConstructTextSource(e))
+        {
+            var m=p.ConstructTextSelection!;
+            return Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionConstructText,digest,m.SelectionSha256,m.OriginalSeparateReceiptRetained},Json));
+        }
+        if(IsCompactNonfigureSource(e))
+        {
+            var m=p.CompactNonfigureSelection!;
+            return Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionCompactNonfigure,digest,m.SelectionSha256,m.CompactMapSha256,m.DecodedMapSha256,m.OriginalSeparateReceiptRetained,m.FullSourceCorpusObservedByThisMap},Json));
+        }
         return IsOgePreservedSolution(e)?Hash(JsonSerializer.SerializeToUtf8Bytes(new{kind=AttributionOgePreservedSolution,digest,shape=p.PreservedSolutionAssets!.ShapeSha256},Json)):digest;
     }
     private static bool IsAttribution(Evidence e)=>e.Type==AttributionType;
@@ -243,6 +269,10 @@ internal static partial class PracticeBankMetadataBackfill
         if(mode==AttributionNumberedText)return ValidNumberedTextBlocks(b);
         if(mode==AttributionProfileMathEge)return ValidProfileNativeBlocks(b);
         if(mode==AttributionFormulaProse)return ValidFormulaProseBlocks(b);
+        if(mode==AttributionCompactNonfigure)return ValidCompactNonfigureBlocks(b);
+        if(mode==AttributionConstructText)return ValidConstructTextBlocks(b);
+        if(mode==AttributionComparisonFresh)return ValidComparisonFreshBlocks(b);
+        if(mode==AttributionOfferFresh)return ValidOfferFreshBlocks(b);
         bool literal=AttributionTypedMath(mode);
         return (mode==AttributionPower||literal)&&b.GetArrayLength()==2&&
             (Text(b[0],"Найдите значение выражения.")||mode==AttributionLiteralMath&&Text(b[0],"Найдите корень уравнения."))&&
@@ -265,14 +295,18 @@ internal static partial class PracticeBankMetadataBackfill
             p.HistoricalOrdinal>0&&p.HistoricalOrdinal<=10000&&ValidHash(p.SourcePdfSha256)&&
             p.SourcePdfSha256==p.HistoricalPdfSha256&&p.SourcePdfOrdinal==p.HistoricalOrdinal&&
             p.SourcePdfFile=="pdfs/"+p.SourcePdfSha256+".pdf"&&p.SourceCount is >=1 and <=1000&&
-            ((p.CorpusMode is AttributionPlain or AttributionLegacyNumeric or AttributionInlineText or AttributionLiteralMath or AttributionStructural or AttributionOgeSlugNative or AttributionOgePreservedSolution or AttributionNumberedText or AttributionProfileMathEge)&&p.ObservationFile is null&&p.ObservationSha256 is null||(p.CorpusMode is AttributionPower or AttributionHomogeneous or AttributionHomogeneousMath or AttributionStructuralObserved or AttributionStructuralLinear or AttributionStructuralHomogeneous or AttributionHydratedText or AttributionNativeSelection or AttributionMeasurement or AttributionApartmentReceipt or AttributionMixedInline or AttributionFormulaProse)&&ValidHash(p.ObservationSha256)&&p.ObservationFile=="captures/"+p.ObservationSha256+".json")&&
+            ((p.CorpusMode is AttributionPlain or AttributionLegacyNumeric or AttributionInlineText or AttributionLiteralMath or AttributionStructural or AttributionOgeSlugNative or AttributionOgePreservedSolution or AttributionNumberedText or AttributionProfileMathEge or AttributionCompactNonfigure or AttributionConstructText or AttributionComparisonFresh or AttributionOfferFresh)&&p.ObservationFile is null&&p.ObservationSha256 is null||(p.CorpusMode is AttributionPower or AttributionHomogeneous or AttributionHomogeneousMath or AttributionStructuralObserved or AttributionStructuralLinear or AttributionStructuralHomogeneous or AttributionHydratedText or AttributionNativeSelection or AttributionMeasurement or AttributionApartmentReceipt or AttributionMixedInline or AttributionFormulaProse)&&ValidHash(p.ObservationSha256)&&p.ObservationFile=="captures/"+p.ObservationSha256+".json")&&
             p.SourcePdfOrdinal>=1&&p.SourcePdfOrdinal<=p.SourceCount&&ValidHash(p.StatementExactDigest)&&
             (StructuralAttribution(p.CorpusMode)?ValidHash(p.StatementStructureDigest)&&p.Exam=="ЕГЭ (базовый уровень)"&&p.Subject==PracticeMathBlueprint.Subject&&p.Number is 14 or 16 or 17:p.StatementStructureDigest is null)&&ValidStructuralCompatibility(p)&&
             (p.CorpusMode==AttributionNativeSelection?p.NativeSelection is not null:p.NativeSelection is null)&&ValidOgePreservedSolution(row,p)&&(p.CorpusMode==AttributionMixedInline?MixedInlineScopeIsReviewed(p,review):p.MixedInlineSelection is null)&&(p.CorpusMode==AttributionNumberedText?NumberedTextScopeIsReviewed(p,review):p.NumberedTextSelection is null)&&
             (p.CorpusMode==AttributionProfileMathEge?ProfileNativeScopeIsReviewed(p,review):p.ProfileNativeSelection is null)&&
             (p.CorpusMode==AttributionFormulaProse?FormulaProseScopeIsReviewed(p,review):p.FormulaProseSelection is null)&&
+            (p.CorpusMode==AttributionCompactNonfigure?CompactNonfigureScopeIsReviewed(p,review):p.CompactNonfigureSelection is null)&&
+            (p.CorpusMode==AttributionConstructText?ConstructTextScopeIsReviewed(p,review):p.ConstructTextSelection is null)&&
+            (p.CorpusMode==AttributionComparisonFresh?ComparisonFreshScopeIsReviewed(p,review):p.ComparisonFreshSelection is null)&&
+            (p.CorpusMode==AttributionOfferFresh?OfferFreshScopeIsReviewed(p,review):p.OfferFreshSelection is null)&&
             ValidHash(p.WitnessSha256)&&p.WitnessFile=="captures/"+p.WitnessSha256+".json"&&
-            review.CaptureFile=="captures/"+review.CaptureSha256+".jsonl"&&review.CaptureSha256!=p.WitnessSha256&&
+            review.CaptureFile=="captures/"+review.CaptureSha256+(p.CorpusMode==AttributionOfferFresh?".json":".jsonl")&&review.CaptureSha256!=p.WitnessSha256&&
             ValidEvidencePage(p.ThematicUrl)&&Uri.TryCreate(p.ThematicUrl,UriKind.Absolute,out var page)&&page.Query.Length==0&&
             review.EvidencePageUrl==p.ThematicUrl&&AllowedTaxonomy(p.Exam,p.Subject)&&p.Number is >=1 and <=1000&&
             ValidText(p.Topic,300)&&p.Subtopic is {Length:<=300}&&ValidText(p.CapturedUtc,64)&&
@@ -281,6 +315,67 @@ internal static partial class PracticeBankMetadataBackfill
         if(p.CorpusMode==AttributionApartmentReceipt)RequireReviewedApartmentCorpus(p,review);
         if(IsOgePreservedSolution(review))await ValidateOgePreservedShapeAsync(root,row,p,ct);
         var key=AttributionCorpusDigest(review)+"|"+p.CorpusMode;
+        if(IsOfferFreshSource(review))
+        {
+            if(!corpora.TryGetValue(key,out var offerCorpus))
+            {
+                await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
+                var m=p.OfferFreshSelection!;
+                var originalMap=await Bytes(SafeFile(root,m.OriginalMapFile),16*1024,ct);
+                var svgPathMap=await Bytes(SafeFile(root,m.SvgPathMapFile),16*1024,ct);
+                var witness=await Bytes(SafeFile(root,p.WitnessFile),256*1024,ct);
+                offerCorpus=ValidateOfferFreshCorpus(p,review,raw,originalMap,svgPathMap,witness,ct);
+                Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,offerCorpus);
+            }
+            Need(offerCorpus.OfferFresh is not null,"ATTRIBUTION_OFFER_SELECTED_STALE");
+            await ValidateOfferFreshSelectedSvgAsync(root,row,review,offerCorpus.OfferFresh!,ct);
+            return;
+        }
+        if(IsComparisonFreshSource(review))
+        {
+            if(!corpora.TryGetValue(key,out var comparisonCorpus))
+            {
+                await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
+                var m=p.ComparisonFreshSelection!;
+                var originalMap=await Bytes(SafeFile(root,m.OriginalMapFile),16*1024,ct);
+                var freshRows=await Bytes(SafeFile(root,m.FreshRowsFile),128*1024,ct);
+                var freshCompact=await Bytes(SafeFile(root,m.FreshCompactFile),128*1024,ct);
+                var freshBadge=await Bytes(SafeFile(root,m.FreshBadgeFile),16*1024,ct);
+                var witness=await Bytes(SafeFile(root,p.WitnessFile),128*1024,ct);
+                var selection=await Bytes(SafeFile(root,m.SelectionFile),128*1024,ct);
+                comparisonCorpus=ValidateComparisonFreshCorpus(p,review,raw,originalMap,freshRows,freshCompact,freshBadge,witness,selection,ct);
+                Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,comparisonCorpus);
+            }
+            Need(comparisonCorpus.ComparisonFresh is not null,"ATTRIBUTION_COMPARISON_FRESH_SELECTED");ValidateComparisonFreshSelected(row,review,comparisonCorpus.ComparisonFresh!);
+            return;
+        }
+        if(IsConstructTextSource(review))
+        {
+            if(!corpora.TryGetValue(key,out var constructCorpus))
+            {
+                await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
+                var witness=await Bytes(SafeFile(root,p.WitnessFile),128*1024,ct);
+                var selection=await Bytes(SafeFile(root,p.ConstructTextSelection!.SelectionFile),128*1024,ct);
+                constructCorpus=ValidateConstructTextCorpus(p,review,raw,witness,selection,ct);
+                Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,constructCorpus);
+            }
+            Need(constructCorpus.ConstructText is not null,"ATTRIBUTION_CONSTRUCT_TEXT_SELECTED");ValidateConstructTextSelected(row,review,constructCorpus.ConstructText!);
+            return;
+        }
+        if(IsCompactNonfigureSource(review))
+        {
+            if(!corpora.TryGetValue(key,out var compactCorpus))
+            {
+                await VerifyProofPdfAsync(root,p.SourcePdfFile,p.SourcePdfSha256,verifiedPdfs,"ATTRIBUTION_PDF_DIGEST",ct);
+                var map=await Bytes(SafeFile(root,p.CompactNonfigureSelection!.CompactMapFile),16*1024,ct);
+                var witness=await Bytes(SafeFile(root,p.WitnessFile),128*1024,ct);
+                var selection=await Bytes(SafeFile(root,p.CompactNonfigureSelection!.SelectionFile),128*1024,ct);
+                compactCorpus=ValidateCompactNonfigureCorpus(p,review,raw,map,witness,selection,ct);
+                Need(corpora.Count<32,"ATTRIBUTION_CORPUS");corpora.Add(key,compactCorpus);
+            }
+            Need(compactCorpus.CompactNonfigure is not null,"ATTRIBUTION_COMPACT_NONFIGURE_SELECTED");ValidateCompactNonfigureSelected(row,review,compactCorpus.CompactNonfigure!);
+            return;
+        }
         if(IsFormulaProseSource(review))
         {
             if(!corpora.TryGetValue(key,out var formulaCorpus))
@@ -660,6 +755,10 @@ internal static partial class PracticeBankMetadataBackfill
             (p.CorpusMode!=AttributionMixedInline||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.MixedInlineSelection!.ReadingCandidateDigest)&&
             (p.CorpusMode!=AttributionNumberedText||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.NumberedTextSelection!.ReadingCandidateDigest)&&
             (p.CorpusMode!=AttributionProfileMathEge||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.ProfileNativeSelection!.ReadingCandidateDigest)&&
-            (p.CorpusMode!=AttributionFormulaProse||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.FormulaProseSelection!.ReadingCandidateDigest),"ATTRIBUTION_CURRENT_STATEMENT");
+            (p.CorpusMode!=AttributionFormulaProse||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.FormulaProseSelection!.ReadingCandidateDigest)&&
+            (p.CorpusMode!=AttributionCompactNonfigure||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.CompactNonfigureSelection!.ReadingCandidateDigest)&&
+            (p.CorpusMode!=AttributionConstructText||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.ConstructTextSelection!.ReadingCandidateDigest)&&
+            (p.CorpusMode!=AttributionComparisonFresh||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.ComparisonFreshSelection!.ReadingCandidateDigest)&&
+            (p.CorpusMode!=AttributionOfferFresh||PracticeAliasFingerprintV1.Statement(statement).ReadingCandidateDigest==p.OfferFreshSelection!.ReadingCandidateDigest),"ATTRIBUTION_CURRENT_STATEMENT");
     }
 }
