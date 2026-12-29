@@ -14,7 +14,7 @@ internal static partial class PracticeBankMetadataBackfill
         new(10,13,"add694d96d7eab1a892ca8e0144f2a1aebdfea076ab3e2c69f4bf713cc00b03d","996a963c8b67bd59817ba29e84359b4e67e7cbc1442b04411ed241ededf97268","0d45855726da287d8dd8682382a9c64563fb18a4006b95512fe3fb885df32ad8","https://bank-zadach.ru/tasks/8811c2a6-b4af-4549-a0fb-59a6c848666b","Теория вероятностей","Теория вероятностей","2026-12-29T01:39:23.581Z","2026-12-29T01:39:24.001Z","exact verified PDF hash; source identity and condition observed, owner task relation requires content proof; actual href slug preserved; never ordinal"),
         new(14,11,"9f4ef443df13182201afabade396f1e672d7a8c818e15def7ea6554c69047c9c","795d2eb7f6be76ea1d2b2c6c099356ddd5557946216ca85703584f9f8e0dc377","e878204ce2e0c060da26abc892f7c4319bbaa5b6700065d9e88c56a9a14c728a","https://bank-zadach.ru/tasks/87dc5705-441d-4b10-9a4d-d83b3e33a477","Задачи на прогрессии","Прогрессии","2026-12-29T01:41:30.690Z","2026-12-29T01:41:31.034Z","exact verified PDF hash; source identity and condition observed, owner task relation requires content proof; actual href preserved; never ordinal")];
     internal static bool OgeEvidenceStatusMatch(int number,string value)=>OgeNativeScopes.Any(x=>x.Number==number&&x.EvidenceStatus==value);
-    private static bool IsOgeSlugNative(Evidence e)=>IsAttribution(e)&&e.Attribution!.CorpusMode==AttributionOgeSlugNative;
+    private static bool IsOgeSlugNative(Evidence e)=>IsAttribution(e)&&(e.Attribution!.CorpusMode is AttributionOgeSlugNative or AttributionOgePreservedSolution);
     private static bool OgeSlugNativeIdentity(Evidence e,Entry row)=>e.BankId==OgeNativeBank&&e.RawLabel==OgeNativeBadge&&DirectV3SlugIdentity(e,row);
     internal static bool OgeNativeSlug(string s)
     {
@@ -40,7 +40,7 @@ internal static partial class PracticeBankMetadataBackfill
     internal static bool OgeNativeScopeIsReviewed(PdfAttributionProof p,Evidence e,string rawSha,string witnessSha)
     {
         var scope=OgeNativeScopes.SingleOrDefault(x=>x.Number==p.Number);
-        return scope is not null&&p.CorpusMode==AttributionOgeSlugNative&&p.Exam=="ОГЭ"&&p.Subject==PracticeMathBlueprint.Subject&&p.SourceCount==scope.Count&&p.SourcePdfSha256==scope.Pdf&&
+        return scope is not null&&(p.CorpusMode==AttributionOgeSlugNative&&p.PreservedSolutionAssets is null||p.CorpusMode==AttributionOgePreservedSolution&&p.Number==10&&p.PreservedSolutionAssets is not null)&&p.Exam=="ОГЭ"&&p.Subject==PracticeMathBlueprint.Subject&&p.SourceCount==scope.Count&&p.SourcePdfSha256==scope.Pdf&&
             e.CaptureSha256==scope.Raw&&rawSha==scope.Raw&&p.WitnessSha256==scope.Witness&&witnessSha==scope.Witness&&p.ThematicUrl==scope.Url&&
             p.Topic==scope.Topic&&p.Subtopic==scope.Subtopic&&p.CapturedUtc==scope.Start&&e.RawLabel==OgeNativeBadge&&e.BankId==OgeNativeBank;
     }
