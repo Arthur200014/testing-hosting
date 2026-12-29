@@ -7,6 +7,8 @@ on:
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeLinkedFamilyTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeImportAcceptanceTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeOwnerImportTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeOwnerBankAuditTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/PracticeBankFingerprintTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeDirectPdfAliasV3*Tests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeHomogeneousPdf*Tests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/PracticeExactAlternativesTests.cs'
