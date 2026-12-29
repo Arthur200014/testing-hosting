@@ -31,9 +31,10 @@ internal static partial class PracticeBankMetadataBackfill
     private static bool SameExamFamily(string a,string b)=>(a=="ОГЭ")==(b=="ОГЭ");
     private static bool ReviewIdentity(Evidence review,Entry row)
     {
-        if(IsFiltered(review))return review.DirectPdf is null&&review.Filtered is not null&&review.ObservedSourceId is null&&review.MatchKind=="exact-filtered-pdf-occurrence";
-        if(IsDirectPdfV2(review))return review.Filtered is null&&review.DirectPdf is not null&&DirectPdfV2Identity(review,row);
-        return review.Filtered is null&&review.DirectPdf is null&&(review.Type is "source-card-badge" or "exact-filtered-source-card")&&ValidSource(review.SourceRef)&&
+        if(IsHomogeneous(review))return review.Filtered is null&&review.DirectPdf is null&&review.Homogeneous is not null&&HomogeneousIdentity(review,row);
+        if(IsFiltered(review))return review.Homogeneous is null&&review.DirectPdf is null&&review.Filtered is not null&&review.ObservedSourceId is null&&review.MatchKind=="exact-filtered-pdf-occurrence";
+        if(IsDirectPdfV2(review))return review.Homogeneous is null&&review.Filtered is null&&review.DirectPdf is not null&&DirectPdfV2Identity(review,row);
+        return review.Homogeneous is null&&review.Filtered is null&&review.DirectPdf is null&&(review.Type is "source-card-badge" or "exact-filtered-source-card")&&ValidSource(review.SourceRef)&&
             ValidText(review.ObservedSourceId,300)&&Guid.TryParseExact(review.ObservedSourceId,"D",out var observed)&&observed!=Guid.Empty&&
             Uri.TryCreate(review.SourceRef,UriKind.Absolute,out var source)&&source.AbsolutePath=="/task/"+review.ObservedSourceId&&ValidReviewChecks(review.Checks)&&
             (review.MatchKind=="exact-source-id"&&review.ObservedSourceId==row.SourceId||
