@@ -183,6 +183,7 @@ internal static partial class PracticeBankMetadataBackfill
         }
         await RequireUniqueCurrentStructuresAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         var changes=new List<Planned>();
+        var canonicalIdentityChecks=new Dictionary<(string Provider,string BankId,string Label),bool>();
         foreach(var row in m.Entries.OrderBy(x=>x.TaskId))
         {
             var id=row.TaskId;var rev=row.ExpectedRevision;
@@ -330,9 +331,16 @@ internal static partial class PracticeBankMetadataBackfill
                 Need(title is not null&&title==evidence.RawLabel&&!title.Contains("(из варианта)",StringComparison.Ordinal)&&
                     !title.Contains("не установлен",StringComparison.OrdinalIgnoreCase)&&
                     title is not ("Другие источники" or "Все банки" or "Неизвестно" or "Неизвестный банк"),"BANK_LABEL_CONFLICT");
-                if(IsAttribution(evidence))Need(await db.Database.SqlQuery<int>($"""
-                    SELECT count(*)::int AS "Value" FROM platform."PracticeBanks" WHERE workspace_id={w} AND title={evidence.RawLabel}
-                    """).SingleAsync(ct)==1,"BANK_LABEL_CONFLICT");
+                if(IsAttribution(evidence))
+                {
+                    var identity=(row.Provider,evidence.BankId,evidence.RawLabel);
+                    if(!canonicalIdentityChecks.TryGetValue(identity,out var canonical))
+                    {
+                        canonical=await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,row.Provider,evidence.BankId,evidence.RawLabel,ct);
+                        canonicalIdentityChecks.Add(identity,canonical);
+                    }
+                    Need(canonical,"BANK_LABEL_CONFLICT");
+                }
                 var bank=new Bank(evidence.BankId,title,evidence.SourceRef,evidence.Year);
                 if(!preserved.Contains(bank))added.Add(bank);
             }

@@ -127,7 +127,7 @@ async function buildRole(role,config,homeworkEnabled) {
   const externals=new Set();
   const result=await build({
     root,configFile:false,mode:'production',base:'./',publicDir:false,logLevel:'warn',resolve:{preserveSymlinks:true},
-    define:{'process.env.NODE_ENV':JSON.stringify('production')},
+    define:{'process.env.NODE_ENV':JSON.stringify('production'),__TAS_TEACHER_BUILD__:JSON.stringify(role==='teacher')},
     build:{write:false,target:'es2022',assetsInlineLimit:0,cssCodeSplit:homeworkEnabled,sourcemap:false,minify:'esbuild',
       modulePreload:false,rollupOptions:{input:join(root,config.source),// The lazy route imports shared React/controls from this same entry.
         preserveEntrySignatures:'allow-extension',

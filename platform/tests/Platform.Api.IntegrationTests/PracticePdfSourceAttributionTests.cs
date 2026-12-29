@@ -377,6 +377,146 @@ public sealed partial class TeacherSessionTests
     public Task PracticeQaOwnerStructuralAttributionBatch100HttpAtomicNoPrivateChange()=>RunAttributionBatch(true);
     [PracticeQaLoopbackFact]
     public Task PracticeQaOwnerHydratedAttributionBatch100HttpAtomicNoPrivateChange()=>RunAttributionBatch(false,true);
+    [PracticeQaLoopbackFact]
+    public async Task PracticeQaOwnerCanonicalBankIdentitySignedCasPreservesHistoricalMemberships()
+    {
+        if(!PracticeQaLoopbackFactAttribute.IsAllowed())throw new InvalidOperationException("Disposable database required.");
+        using var life=new CancellationTokenSource(TimeSpan.FromMinutes(5));var ct=life.Token;
+        await ResetAsync(factory);
+        const string slug="qa-bank-alias",email="qa-bank-alias@example.invalid";
+        var owner=await SeedAsync(factory,slug,email,"owner");
+        _=await SeedAsync(factory,"qa-bank-alias-foreign","qa-bank-alias-foreign@example.invalid","owner");
+        _=await SeedAsync(factory,"qa-bank-alias-teacher","qa-bank-alias-teacher@example.invalid","teacher");
+        var w=owner.WorkspaceId;var root=Directory.CreateTempSubdirectory("qa-bank-alias-");
+        try
+        {
+            await using var scope=factory.Services.CreateAsyncScope();var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var store=scope.ServiceProvider.GetRequiredService<IPracticeAssetStore>();var json=PracticePdfSourceAttributionTests.Json;
+            const string provider="bank-zadach",oldId="profimatika",canonical="bank-zadach-profimatika",title="Профиматика";
+            PracticeImportTask Fixture(int n,string bank)=>new(PracticePdfSourceAttributionTests.UUID(n),"https://bank-zadach.ru/task/"+PracticePdfSourceAttributionTests.UUID(n),
+                "ЕГЭ","Информатика",17,"QA","",null,null,[new(bank,title,"https://bank-zadach.ru/task/"+PracticePdfSourceAttributionTests.UUID(n),null)],
+                [new("text","Synthetic public statement "+n,null,null,null,null)],new("exact",["PRIVATE_SEED_"+n],null),
+                [new("Synthetic private review",[new("text","PRIVATE_SOLUTION_"+n,null,null,null,null)])],null,null,null);
+            var old=Fixture(1,oldId);var canonicalTask=Fixture(2,canonical);
+            var manifest=new PracticeImportManifest(1,new(provider,"qa-alias-fixtures"),[old,canonicalTask],[],[],[],null,null);
+            var file=Path.Combine(root.FullName,"import.json");await File.WriteAllBytesAsync(file,JsonSerializer.SerializeToUtf8Bytes(manifest,json),ct);
+            await PracticeImport.ApplyAsync(db,store,w,await PracticeImport.LoadAsync(file,ct),0,ct);
+            var baseline=await PracticeBankCanonicalIdentity.ReadAsync(db,w,ct);
+            Assert.True(PracticeBankCanonicalIdentity.Scope(baseline));Assert.Single(baseline.LegacyRows);Assert.Equal(1,baseline.CanonicalScope.LatestTasks);
+            Assert.Equal(1,baseline.CanonicalScope.VerifiedLatestCards);
+            // Same-title/scope alone is not source identity: a canonical row
+            // with a conflicting or absent public card must not authorize it.
+            await using(var invalidCanonical=await db.Database.BeginTransactionAsync(ct))
+            {
+                var canonicalTaskId=PracticeImport.StableId(w,provider,"task",canonicalTask.SourceId);
+                await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeTaskBanks" SET source_ref='https://bank-zadach.ru/task/wrong' WHERE workspace_id={w} AND task_id={canonicalTaskId}""",ct);
+                var badCanonical=await PracticeBankCanonicalIdentity.ReadAsync(db,w,ct);
+                Assert.Equal(1,badCanonical.CanonicalScope.LatestTasks);Assert.Equal(0,badCanonical.CanonicalScope.VerifiedLatestCards);
+                Assert.False(PracticeBankCanonicalIdentity.Scope(badCanonical));
+                await invalidCanonical.RollbackAsync(ct);
+            }
+            Assert.False(await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,"bank-zadach-pdf",canonical,title,ct));
+            Assert.False(await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,provider,oldId,title,ct));
+            var cs=new NpgsqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_DATABASE_CONNECTION_STRING"));
+            using var login=factory.CreateClient();
+            async Task<string> TeacherToken(string workspace,string account)
+            {
+                using var reply=await LoginAsync(login,workspace,account,Password);reply.EnsureSuccessStatusCode();return Assert.IsType<TeacherLoginResponse>(await reply.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct)).AccessToken;
+            }
+            var ownerToken=await TeacherToken(slug,email);var foreign=await TeacherToken("qa-bank-alias-foreign","qa-bank-alias-foreign@example.invalid");
+            var teacher=await TeacherToken("qa-bank-alias-teacher","qa-bank-alias-teacher@example.invalid");
+            var b=WebApplication.CreateBuilder(new WebApplicationOptions{EnvironmentName="Production"});b.WebHost.UseTestServer();
+            b.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{["BoardPrototype:HostedOrigin"]=PracticeOwnerImportEndpoints.PrimarySite,["Sa09MaterialProducer:WorkspaceId"]=w.ToString("D")});
+            b.Services.AddDbContext<PlatformDbContext>(o=>o.UseNpgsql(cs.ConnectionString));b.Services.AddSingleton(TimeProvider.System);
+            b.Services.AddScoped<IAuthorizationHandler,ActiveTeacherSessionHandler>();
+            b.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o=>{o.MapInboundClaims=false;o.TokenValidationParameters=new()
+            {ValidateIssuer=true,ValidIssuer=ApiFactory.Issuer,ValidateAudience=true,ValidAudience=ApiFactory.Audience,ValidateLifetime=true,ValidateIssuerSigningKey=true,IssuerSigningKey=new SymmetricSecurityKey(Convert.FromBase64String(ApiFactory.SigningKey))};});
+            b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser().RequireClaim("role","teacher").RequireClaim("workspace_role","owner").AddRequirements(new ActiveTeacherSessionRequirement())));
+            b.Services.AddRateLimiter(o=>{o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=1;r.QueueLimit=0;});o.AddConcurrencyLimiter("practice-bank-audit",r=>{r.PermitLimit=1;r.QueueLimit=0;});});
+            b.Services.AddSingleton<PracticeImportPlanSigner>();
+            await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);await app.StartAsync(ct);
+            using var client=app.GetTestClient();
+            async Task<HttpResponseMessage> Post(string step,object body,string? auth,string? plan=null)
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Post,"/api/v1/teacher/practice/bank-metadata/identity/"+step);
+                request.Headers.Add("Origin",PracticeOwnerImportEndpoints.PrimarySite);
+                if(auth is not null)request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",auth);
+                request.Content=new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(step=="apply"?new{request=body,plan}:body,json));
+                request.Content.Headers.ContentType=new MediaTypeHeaderValue("application/json");
+                return await client.SendAsync(request,ct);
+            }
+            foreach(var auth in new[]{foreign,teacher})
+            {
+                foreach(var step in new[]{"inspect","plan","apply"})
+                {using var denied=await Post(step,new{},auth);Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);}
+            }
+            using(var inspect=await Post("inspect",new{},ownerToken))
+            {
+                inspect.EnsureSuccessStatusCode();var raw=await inspect.Content.ReadAsStringAsync(ct);
+                Assert.DoesNotContain("PRIVATE_SEED",raw);Assert.DoesNotContain("PRIVATE_SOLUTION",raw);
+                using var doc=JsonDocument.Parse(raw);Assert.Equal(baseline.SnapshotDigest,doc.RootElement.GetProperty("snapshotDigest").GetString());
+                Assert.Equal(old.SourceId,doc.RootElement.GetProperty("legacyMemberships")[0].GetProperty("sourceId").GetString());
+            }
+            var req=new PracticeBankCanonicalIdentity.AliasRequest("register",0,baseline.SnapshotDigest,old.SourceId,old.Memberships[0].SourceRef!,old.SourceUrl!,title,new string('a',64),"review A","review B");
+            using(var noPlan=await Post("apply",req,ownerToken))Assert.Equal(HttpStatusCode.Conflict,noPlan.StatusCode);
+            string token;
+            using(var planned=await Post("plan",req,ownerToken))
+            {
+                planned.EnsureSuccessStatusCode();using var doc=JsonDocument.Parse(await planned.Content.ReadAsStringAsync(ct));token=doc.RootElement.GetProperty("plan").GetString()!;
+            }
+            Assert.Null(await PracticeBankCanonicalIdentity.CurrentAsync(db,w,ct));
+            await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) VALUES({w},'qa-unreviewed-third',{title})""",ct);
+            using(var conflictAfterPlan=await Post("apply",req,ownerToken,token))Assert.Equal(HttpStatusCode.Conflict,conflictAfterPlan.StatusCode);
+            Assert.Null(await PracticeBankCanonicalIdentity.CurrentAsync(db,w,ct));
+            // Synthetic fixture only: restore the pre-plan registry shape and
+            // obtain a fresh signed plan; no production bank rename/delete.
+            await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeBanks" SET title='QA unrelated' WHERE workspace_id={w} AND bank_id='qa-unreviewed-third'""",ct);
+            using(var fresh=await Post("plan",req,ownerToken))
+            {fresh.EnsureSuccessStatusCode();using var doc=JsonDocument.Parse(await fresh.Content.ReadAsStringAsync(ct));token=doc.RootElement.GetProperty("plan").GetString()!;}
+            using(var tampered=await Post("apply",req with{SourceEvidenceSha256=new string('b',64)},ownerToken,token))Assert.Equal(HttpStatusCode.Conflict,tampered.StatusCode);
+            using(var applied=await Post("apply",req,ownerToken,token))applied.EnsureSuccessStatusCode();
+            var active=await PracticeBankCanonicalIdentity.ReadAsync(db,w,ct);
+            Assert.True(PracticeBankCanonicalIdentity.Active(active));Assert.Equal(baseline.LegacyRows,active.LegacyRows);
+            Assert.Equal(1,active.Mapping!.Revision);
+            Assert.True(await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,"bank-zadach-pdf",canonical,title,ct));
+            Assert.False(await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,provider,oldId,title,ct));
+            Assert.False(await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,"unrelated",canonical,title,ct));
+            using(var stale=await Post("apply",req,ownerToken,token))Assert.Equal(HttpStatusCode.Conflict,stale.StatusCode);
+            // Exact old replay still valid; a new old-alias task is rejected
+            // before any storage I/O and no signed import is rewritten.
+            await PracticeImport.RequireCanonicalBankImportsAsync(db,w,provider,manifest,ct);
+            await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeImport.RequireCanonicalBankImportsAsync(db,w,provider,manifest with{Tasks=[Fixture(3,oldId)]},ct));
+            // A tampered chain/cycle in the relation registry is fail-closed;
+            // this synthetic corruption is rolled back, never published.
+            await using(var invalid=await db.Database.BeginTransactionAsync(ct))
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO platform."PracticeBankIdentityAliasEvents"(workspace_id,alias_bank_id,revision,canonical_bank_id,raw_label,source_provider,
+                        legacy_evidence_digest,source_evidence_sha256,reviewer,independent_reviewer,actor_member_id,active,created_at)
+                    VALUES({w},{canonical},1,{oldId},{title},{provider},{baseline.LegacyEvidenceDigest},{req.SourceEvidenceSha256},'synthetic','independent',{Guid.NewGuid()},true,{DateTimeOffset.UtcNow})
+                    """,ct);
+                Assert.False(await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,"bank-zadach-pdf",canonical,title,ct));
+                await invalid.RollbackAsync(ct);
+            }
+            // Unknown third title remains a conflict; revocation still possible.
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE platform.\"PracticeBanks\" SET title={title} WHERE workspace_id={w} AND bank_id='qa-unreviewed-third'",ct);
+            Assert.False(await PracticeBankCanonicalIdentity.IsCanonicalAttributionAsync(db,w,"bank-zadach-pdf",canonical,title,ct));
+            var conflicted=await PracticeBankCanonicalIdentity.ReadAsync(db,w,ct);
+            var revoke=req with{Action="revoke",ExpectedRevision=1,ExpectedSnapshotDigest=conflicted.SnapshotDigest};
+            string rt;
+            using(var planned=await Post("plan",revoke,ownerToken))
+            {planned.EnsureSuccessStatusCode();using var doc=JsonDocument.Parse(await planned.Content.ReadAsStringAsync(ct));rt=doc.RootElement.GetProperty("plan").GetString()!;}
+            using(var revoked=await Post("apply",revoke,ownerToken,rt))revoked.EnsureSuccessStatusCode();
+            var final=await PracticeBankCanonicalIdentity.ReadAsync(db,w,ct);Assert.False(PracticeBankCanonicalIdentity.Active(final));Assert.Equal(2,final.Mapping!.Revision);
+            Assert.Equal(baseline.LegacyRows,final.LegacyRows);
+            Assert.Equal(2,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w}").SingleAsync(ct));
+            Assert.Equal(2,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskAnswers\" WHERE workspace_id={w}").SingleAsync(ct));
+            Assert.Equal(2,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskBanks\" WHERE workspace_id={w}").SingleAsync(ct));
+            Assert.Equal(2,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeBankIdentityAliasEvents\" WHERE workspace_id={w}").SingleAsync(ct));
+        }
+        finally{root.Delete(true);}
+    }
+
     private async Task RunAttributionBatch(bool structural,bool hydrated=false)
     {
         if(!PracticeQaLoopbackFactAttribute.IsAllowed())throw new InvalidOperationException("Disposable database required.");
