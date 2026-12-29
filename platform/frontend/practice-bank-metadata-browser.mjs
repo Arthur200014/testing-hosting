@@ -17,7 +17,9 @@ window.calls=[];
 const sender=async(file,plan,signal,kind)=>{
  window.calls.push({name:file.name,plan,kind});
  const digest=await hash(await file.arrayBuffer());const bound=await hash(new TextEncoder().encode('tas-bank-metadata-plan-v1:'+digest).buffer);
- const result={archiveSha256:digest,manifestSha256:manifest,result:{manifestDigest:manifest,alreadyCommitted:false,changes}};
+ const bulk=file.name==='bulk.zip'||file.name==='bad-bulk.zip';
+ const bulkChanges=Array.from({length:100},(_,i)=>({...changes[0],taskId:'aaaaaaaa-aaaa-4aaa-8aaa-'+String(i).padStart(12,'0'),...(file.name==='bulk.zip'?{evidence:[{type:'exact-pdf-source-attribution-v1',attribution:{corpusMode:'test'},privateContentReviewed:false}]}:{})}));
+ const result={archiveSha256:digest,manifestSha256:manifest,result:{manifestDigest:manifest,alreadyCommitted:false,changes:bulk?bulkChanges:changes}};
  if(!plan)return {...result,plan:Math.floor(Date.now()/1000)+':'+bound+':'+manifest+':'+('a'.repeat(64)),expiresAt:new Date(Date.now()+300000).toISOString()};
  return file.name==='tamper.zip'?{...result,result:{...result.result,changes:[{...changes[0],newDigest:'e'.repeat(64)}]}}:result;
 };
@@ -47,6 +49,14 @@ createRoot(document.getElementById('root')).render(<PracticeRoute role={location
    await page.getByLabel('Пакет подтверждённых источников').setInputFiles({name:'tamper.zip',mimeType:'application/zip',buffer:Buffer.from('tamper')});
    await page.getByRole('button',{name:'Проверить источники'}).click();await page.getByText('Проверка завершена. Ничего не изменено.').waitFor();
    await page.getByRole('button',{name:'Применить проверенное исправление'}).click();await page.getByText('Состав изменений не совпадает с подтверждённым.').waitFor();
+   if(width===390){
+    for(const name of ['bad-bulk.zip','bulk.zip']){
+     await page.getByLabel('Пакет подтверждённых источников').setInputFiles({name,mimeType:'application/zip',buffer:Buffer.from(name)});
+     await page.getByRole('button',{name:'Проверить источники'}).click();
+     if(name==='bad-bulk.zip'){await page.getByText('Сервер не подтвердил точный план исправления.').waitFor();assert.equal(await page.getByRole('button',{name:'Применить проверенное исправление'}).count(),0);}
+     else{await page.getByText('Будет создано новых редакций: 100').waitFor();await page.getByText('Проверен только источник. Ответы и решения не проверялись и не изменятся.').waitFor();await page.getByRole('button',{name:'Применить проверенное исправление'}).click();await page.getByText('Источники банков уточнены. Ответы и решения не проверялись и не изменены.').waitFor();}
+    }
+   }
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    await page.goto('http://127.0.0.1:'+server.address().port+'/student');
