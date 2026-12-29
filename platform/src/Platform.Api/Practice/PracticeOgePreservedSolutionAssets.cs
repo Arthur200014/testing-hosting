@@ -113,7 +113,7 @@ internal static partial class PracticeBankMetadataBackfill
     internal static async Task RequirePreservedOgeCloneAsync(PlatformDbContext db,Guid w,Guid id,int old,int next,int count,CancellationToken ct)
     {
         Need(await db.Database.SqlQuery<bool>($"""
-          SELECT (EXISTS(SELECT 1 FROM platform."PracticeTaskAnswers" a JOIN platform."PracticeTaskAnswers" b ON (b.workspace_id,b.task_id)=(a.workspace_id,a.task_id)
+            SELECT (EXISTS(SELECT 1 FROM platform."PracticeTaskAnswers" a JOIN platform."PracticeTaskAnswers" b ON (b.workspace_id,b.task_id)=(a.workspace_id,a.task_id)
                        WHERE a.workspace_id={w} AND a.task_id={id} AND a.revision={old} AND b.revision={next} AND a.answer=b.answer AND a.solutions=b.solutions)
             AND (SELECT count(*) FROM platform."PracticeTaskAssets" WHERE workspace_id={w} AND task_id={id} AND revision={old})={count}
             AND (SELECT count(*) FROM platform."PracticeTaskAssets" WHERE workspace_id={w} AND task_id={id} AND revision={next})={count}
