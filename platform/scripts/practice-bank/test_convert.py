@@ -175,6 +175,27 @@ class ConverterTests(unittest.TestCase):
         t=fixture_task();del t["reviewStatus"]
         out=self.cf(fixture([t]))
         self.assertEqual(out["tasks"],[]); self.assertEqual(out["quarantine"][0]["reason"],"REVIEW_REQUIRED")
+    def test_same_id_unknown_union_is_quarantined_without_guessing(self):
+        unknown=fixture_task("example:pdf-observation")
+        unknown["memberships"]=[{"bankId":"bank-not-verified","title":"Банк не установлен (PDF)",
+                                 "sourceRef":unknown["sourceUrl"]}]
+        known=copy.deepcopy(unknown)
+        known["memberships"]=[{"bankId":"confirmed","title":"ФИПИ","sourceRef":known["sourceUrl"]+"?bank=bank-fipi"}]
+        # An independently explicit unknown remains valid, and repeating
+        # that exact observation does not introduce a second membership.
+        self.assertEqual(self.cf(fixture([unknown,copy.deepcopy(unknown)]))["counts"]["acceptedTasks"],1)
+        for observations in ([unknown,known],[known,unknown]):
+            out=self.cf(fixture(observations))
+            self.assertEqual(out["tasks"],[])
+            self.assertEqual(len(out["quarantine"]),2)
+            self.assertEqual({q["reason"] for q in out["quarantine"]},{"INVALID_UNKNOWN_BANK"})
+        another=copy.deepcopy(unknown)
+        another["sourceUrl"]="https://example.invalid/tasks/another"
+        another["memberships"][0]["sourceRef"]=another["sourceUrl"]
+        out=self.cf(fixture([unknown,another]))
+        self.assertEqual(out["tasks"],[])
+        self.assertEqual({q["reason"] for q in out["quarantine"]},{"INVALID_UNKNOWN_BANK"})
+
     def test_multiple_bank_memberships_no_duplicate(self):
         t=fixture_task(); u=copy.deepcopy(t)
         u["memberships"]=[{"bankId":"synthetic-second","year":2026}]
