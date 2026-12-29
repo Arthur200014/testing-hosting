@@ -110,7 +110,7 @@ public sealed partial class TeacherSessionTests
             for(var ordinal=1;ordinal<=count;ordinal++)
             {
                 var id=PracticeImport.StableId(w,provider,"task",PracticeDirectPdfAliasProofTests.Source(ordinal));
-                var digest=await db.Database.SqlQuery<string>($"SELECT content_digest AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w} AND task_id={id} AND revision=1",ct).SingleAsync(ct);
+                var digest=await db.Database.SqlQuery<string>($"SELECT content_digest AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w} AND task_id={id} AND revision=1").SingleAsync(ct);
                 items.Add(PracticeHomogeneousPdfProofTests.Evidence(w,digest,1,current,ordinal,count:count));
             }
             // Same complete source map and capture in every row, but distinct
@@ -125,11 +125,11 @@ public sealed partial class TeacherSessionTests
             var last=first[^1];var one=await PracticeDirectPdfAliasProofTests.Load(w,"racing-repair",last);
             Assert.Single((await PracticeBankMetadataBackfill.ExecuteAsync(db,one,true,ct)).Changes);
             Assert.Equal("PRACTICE_BANK_METADATA_STALE",(await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeBankMetadataBackfill.ExecuteAsync(db,valid,true,ct))).Message);
-            async Task<int> Revisions(int revision)=>await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w} AND revision={revision}",ct).SingleAsync(ct);
+            async Task<int> Revisions(int revision)=>await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTaskRevisions\" WHERE workspace_id={w} AND revision={revision}").SingleAsync(ct);
             Assert.Equal(count,await Revisions(1));Assert.Equal(1,await Revisions(2));
-            Assert.Equal(0,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeImportReceipts\" WHERE workspace_id={w} AND snapshot_id='stale-batch'",ct).SingleAsync(ct));
+            Assert.Equal(0,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeImportReceipts\" WHERE workspace_id={w} AND snapshot_id='stale-batch'").SingleAsync(ct));
             var receipt=PracticeBankMetadataBackfill.HomogeneousEvidenceReceiptProvider;
-            Assert.Equal(5,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeImportReceipts\" WHERE workspace_id={w} AND provider={receipt}",ct).SingleAsync(ct));
+            Assert.Equal(5,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeImportReceipts\" WHERE workspace_id={w} AND provider={receipt}").SingleAsync(ct));
             var remaining=ordered.Where(x=>x.Entry.TaskId!=last.Entry.TaskId).ToArray();Assert.Equal(25,remaining.Length);
             var next=await PracticeDirectPdfAliasProofTests.Load(w,"maximum-batch",remaining);
             var plan=await PracticeBankMetadataBackfill.ExecuteAsync(db,next,false,ct);Assert.Equal(25,plan.Changes.Length);
@@ -137,8 +137,8 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(plan.Changes.Select(x=>x.NewDigest).ToArray(),applied.Changes.Select(x=>x.NewDigest).ToArray());
             Assert.True((await PracticeBankMetadataBackfill.ExecuteAsync(db,next,true,ct)).AlreadyCommitted);
             Assert.Equal(count,await Revisions(1));Assert.Equal(count,await Revisions(2));
-            Assert.Equal(count,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTasks\" WHERE workspace_id={w} AND latest_revision=2",ct).SingleAsync(ct));
-            Assert.Equal(5*count,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeImportReceipts\" WHERE workspace_id={w} AND provider={receipt}",ct).SingleAsync(ct));
+            Assert.Equal(count,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeTasks\" WHERE workspace_id={w} AND latest_revision=2").SingleAsync(ct));
+            Assert.Equal(5*count,await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM platform.\"PracticeImportReceipts\" WHERE workspace_id={w} AND provider={receipt}").SingleAsync(ct));
             Assert.Equal(count,await db.Database.SqlQuery<int>($"""
                 SELECT count(*)::int AS "Value" FROM platform."PracticeTaskRevisions" a JOIN platform."PracticeTaskRevisions" b USING(workspace_id,task_id)
                 JOIN platform."PracticeTaskAnswers" x ON (x.workspace_id,x.task_id,x.revision)=(a.workspace_id,a.task_id,a.revision)
@@ -146,9 +146,9 @@ public sealed partial class TeacherSessionTests
                 WHERE a.workspace_id={w} AND a.revision=1 AND b.revision=2
                 AND ((to_jsonb(a)-'revision'-'content_digest')=(to_jsonb(b)-'revision'-'content_digest'))
                 AND ((to_jsonb(x)-'revision')=(to_jsonb(y)-'revision'))
-                """,ct).SingleAsync(ct));
+                """).SingleAsync(ct));
             var variant=PracticeImport.StableId(w,provider,"variant","variant");
-            Assert.Equal(1,await db.Database.SqlQuery<int>($"SELECT revision AS \"Value\" FROM platform.\"PracticeVariantTasks\" WHERE workspace_id={w} AND variant_id={variant}",ct).SingleAsync(ct));
+            Assert.Equal(1,await db.Database.SqlQuery<int>($"SELECT revision AS \"Value\" FROM platform.\"PracticeVariantTasks\" WHERE workspace_id={w} AND variant_id={variant}").SingleAsync(ct));
         }
         finally{root.Delete(true);}
     }
