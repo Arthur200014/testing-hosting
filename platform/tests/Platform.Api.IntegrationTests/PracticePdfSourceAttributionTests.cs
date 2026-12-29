@@ -191,14 +191,14 @@ public sealed class PracticePdfSourceAttributionTests
         var pathMap=new byte[count*16];var pdfMap=new byte[count];var cards=new List<string>();var svgManifest=new List<string>();var vectors=new List<object[]>();
         for(int o=1;o<=count;o++)
         {
-            int n=PdfOrdinal(o);Convert.FromHexString(PathId(o).Replace("-","",StringComparison.Ordinal)).CopyTo(pathMap,(o-1)*16);
+            int n=PdfOrdinal(o);Convert.FromHexString(DownloadId(o).Replace("-","",StringComparison.Ordinal)).CopyTo(pathMap,(o-1)*16);
             if(n is not (67 or 73)){pdfMap[n-1]=(byte)o;vectors.Add([o,n,tamper=="vector-error"&&n==1?0.001:0.0001,Hash(Svg(o)),Badge(n)]);}
             cards.Add(JsonSerializer.Serialize(new{observedOrdinal=o,sourceUuid=Uuid(o),sourceUrl="https://bank-zadach.ru/task/"+Uuid(o),topic,subtopic,number=6,
                 exam="ЕГЭ (базовый уровень)",subject="Математика",thematicUrl=Page,selectedFilter="Все банки",rawBankBadge=Badge(n),sourceConditionLatex=tamper=="prose"&&n==1?"Изменённое условие.":string.Join(" ",Prose(n)),
                 sourceFigureCount=1,sourceFigureMetadata=new[]{new{src=Path(o),alt="Synthetic figure",naturalWidth=100,naturalHeight=100,loaded=true,mediaPayloadVerified=tamper=="false-claim"&&n==1}},
                 observedAt=Time,exportedAt=exported,reexportPdfSha256=SourceSha,sourceProof="user-visible hydrated card; exact full stem and source image metadata only, source SVG content NOT captured or matched; PDF exported with solutions, main method, explanations off; TAS join must be held pending independent media proof"},options));
-            svgManifest.Add(JsonSerializer.Serialize(new{observedOrdinal=o,sourceUuid=Uuid(o),rawBankBadge=tamper=="badge"&&n==1?"ФИПИ":Badge(n),observedSrc=Path(o),
-                downloadFileUuid=DownloadId(o),svgSha256=Hash(Svg(o)),svgBytes=Svg(o).Length},options));
+            svgManifest.Add(JsonSerializer.Serialize(new{observedOrdinal=o,sourceUuid=Uuid(o),rawBankBadge=tamper=="badge"&&n==1?"ФИПИ":Badge(n),observedSrc=tamper=="source-path"&&n==1?Path(o-1):Path(o),
+                downloadFileUuid=tamper=="download-id"&&n==1?DownloadId(o-1):DownloadId(o),svgSha256=Hash(Svg(o)),svgBytes=Svg(o).Length},options));
         }
         if(tamper=="map")pdfMap[0]=1;
         if(tamper=="path-map")pathMap[0]^=1;
@@ -277,10 +277,21 @@ public sealed class PracticePdfSourceAttributionTests
         }
         var good=ZipNativeSelection(w);await Validate(good);
         await Assert.ThrowsAsync<PracticeImportRejected>(()=>Load(good));
-        foreach(var tamper in new[]{"mixed-space","vector-error","prose","false-claim","badge","map","path-map","cell","held","svg-bytes","canonical-duplicate"})
+        foreach(var tamper in new[]{"mixed-space","vector-error","prose","false-claim","badge","map","path-map","cell","held","svg-bytes","canonical-duplicate","source-path","download-id"})
             await Assert.ThrowsAsync<PracticeImportRejected>(()=>Validate(ZipNativeSelection(w,tamper)));
     }
 
+    [Fact]
+    public void NativeSelectionCompactMapBindsDownloadNotSourcePath()
+    {
+        const string download="12345678-9abc-4def-8012-3456789abcde",sourcePath="fedcba98-7654-4321-8012-3456789abcde";
+        var network=Convert.FromHexString(download.Replace("-","",StringComparison.Ordinal));
+        Assert.True(PracticeBankMetadataBackfill.NativeDownloadMapRowMatches(network,1,download));
+        Assert.False(PracticeBankMetadataBackfill.NativeDownloadMapRowMatches(network,1,sourcePath));
+        Assert.False(PracticeBankMetadataBackfill.NativeDownloadMapRowMatches(network,2,download));
+        Assert.False(PracticeBankMetadataBackfill.NativeDownloadMapRowMatches(network[..15],1,download));
+        Assert.False(PracticeBankMetadataBackfill.NativeDownloadMapRowMatches(Guid.Parse(download).ToByteArray(),1,download));
+    }
     [Fact]
     public void NativeSelectionCurrentCanonicalKeyRecognizesOnlyUniformHistoricalSpaces()
     {

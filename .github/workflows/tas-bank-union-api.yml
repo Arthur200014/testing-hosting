@@ -108,6 +108,7 @@ jobs:
           assert any('PracticeQaOwnerCanonicalBankIdentitySignedCasPreservesHistoricalMemberships' in r.get('testName','') for r in results)
           assert any('NativeSelectionSourceProofChecksFullCorpusAndSelectedInertSvg' in r.get('testName','') for r in results)
           assert any('NativeSelectionCurrentCanonicalKeyRecognizesOnlyUniformHistoricalSpaces' in r.get('testName','') for r in results)
+          assert any('NativeSelectionCompactMapBindsDownloadNotSourcePath' in r.get('testName','') for r in results)
           assert any('OgeNativeEvidenceStatusIsExactPerObservedCorpus' in r.get('testName','') for r in results)
           assert any('OgeNativeModeRejectsInventedSourceCorpus' in r.get('testName','') for r in results)
           assert any('OgeNativeSlugIsLiteralProviderHrefNotFabricatedUuid' in r.get('testName','') for r in results)

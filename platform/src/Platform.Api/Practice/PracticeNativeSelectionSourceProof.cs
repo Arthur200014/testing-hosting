@@ -154,6 +154,12 @@ internal static partial class PracticeBankMetadataBackfill
     }
     private static bool NativeUuid(string? s)=>Guid.TryParseExact(s,"D",out var u)&&u!=Guid.Empty&&s==u.ToString("D");
     private static bool NativeBadge(string? s)=>s is "ФИПИ" or "Профиматика";
+    // Original compact artifact is the observed downloaded-file UUID map
+    // (network order), not the separate source image-path UUID. Its historical
+    // wrapper field name is kept unchanged because original bytes are pinned.
+    internal static bool NativeDownloadMapRowMatches(byte[] map,int ordinal,string downloadUuid)
+        =>map.Length%16==0&&ordinal>0&&ordinal<=map.Length/16&&NativeUuid(downloadUuid)&&
+            Convert.ToHexString(map.AsSpan((ordinal-1)*16,16)).Equals(downloadUuid.Replace("-","",StringComparison.Ordinal),StringComparison.OrdinalIgnoreCase);
     private static string NativePathUuid(string? s)
     {
         Need(s is {Length:>0 and <=200}&&Regex.IsMatch(s,@"\A/api/v1/task-images/[0-9a-f-]{36}/original\.svg\?v=[0-9a-f]{12}\z"),"ATTRIBUTION_NATIVE_CAPTURE");
@@ -248,7 +254,7 @@ internal static partial class PracticeBankMetadataBackfill
             NativeText(old,"figureFormat")=="SVG visible HTML image src; actual media payload not captured/verified; no native HTML table","ATTRIBUTION_NATIVE_OBSERVATION");
         var cards=NativeJsonLines<NativeSourceCard>(raw,NativeSourceCardFields,p.SourceCount);
         var svgs=NativeJsonLines<NativeSvg>(NativeArtifactBytes(receipt.SvgManifest,256*1024,w.SourceSvgManifestSha256),NativeSvgFields,p.SourceCount);
-        var pathMap=NativeMap(receipt.ObservedPathMap,p.SourceCount*16);
+        var downloadMap=NativeMap(receipt.ObservedPathMap,p.SourceCount*16);
         var pdfMap=NativeMap(receipt.PdfUiMap,p.SourceCount);
         Need(pdfMap.Count(x=>x==0)==2&&pdfMap.Where(x=>x!=0).Distinct().Count()==p.SourceCount-2&&pdfMap.All(x=>x<=p.SourceCount),"ATTRIBUTION_NATIVE_MAP");
         var sourceIds=new HashSet<string>(StringComparer.Ordinal);var pathIds=new HashSet<string>(StringComparer.Ordinal);var downloadIds=new HashSet<string>(StringComparer.Ordinal);
@@ -262,9 +268,9 @@ internal static partial class PracticeBankMetadataBackfill
                 "ATTRIBUTION_NATIVE_CAPTURE");
             var f=c.SourceFigureMetadata[0];var path=NativePathUuid(f.Src);
             Need(pathIds.Add(path)&&f.Loaded&&!f.MediaPayloadVerified&&f.NaturalWidth is >0 and <=10000&&f.NaturalHeight is >0 and <=10000&&ValidText(f.Alt,300)&&
-                Convert.ToHexString(pathMap.AsSpan((n-1)*16,16)).Equals(path.Replace("-","",StringComparison.Ordinal),StringComparison.OrdinalIgnoreCase)&&
                 s.ObservedOrdinal==n&&s.SourceUuid==c.SourceUuid&&s.RawBankBadge==c.RawBankBadge&&s.ObservedSrc==f.Src&&NativeUuid(s.DownloadFileUuid)&&
-                downloadIds.Add(s.DownloadFileUuid)&&ValidHash(s.SvgSha256)&&s.SvgBytes is >0 and <=256*1024,"ATTRIBUTION_NATIVE_CAPTURE");
+                downloadIds.Add(s.DownloadFileUuid)&&NativeDownloadMapRowMatches(downloadMap,n,s.DownloadFileUuid)&&
+                ValidHash(s.SvgSha256)&&s.SvgBytes is >0 and <=256*1024,"ATTRIBUTION_NATIVE_CAPTURE");
         }
         Need(!pathIds.Overlaps(downloadIds)&&!sourceIds.Overlaps(downloadIds)&&!sourceIds.Overlaps(pathIds)&&
             NativeInt(old.GetProperty("rawBadges"),"Профиматика")==cards.Count(c=>c.RawBankBadge=="Профиматика")&&
