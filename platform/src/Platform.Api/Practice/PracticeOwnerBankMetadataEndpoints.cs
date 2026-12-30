@@ -54,6 +54,7 @@ internal static class PracticeOwnerBankMetadataEndpoints
         if(allowed)await tx.CommitAsync(ct);
         return allowed;
     }
+    internal static int MetadataArchiveLimit(bool attributionOnly,bool currentBulkOnly,bool originalOccurrenceOnly=false)=>attributionOnly||currentBulkOnly||originalOccurrenceOnly?100:25;
     internal static async Task<PracticeBankMetadataBackfill.Loaded> LoadZipAsync(byte[] bytes,string dir,CancellationToken ct)
     {
         if(bytes.Length is <=0 or >MaxZipBytes)throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
@@ -83,7 +84,9 @@ internal static class PracticeOwnerBankMetadataEndpoints
         if(!names.Contains("manifest.json"))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
         var loaded=await PracticeBankMetadataBackfill.LoadAsync(Path.Combine(dir,"manifest.json"),ct);
         var attributionOnly=loaded.Evidence.Values.SelectMany(x=>x).All(x=>x.Attribution is not null);
-        if(loaded.Manifest.Entries.Length>(attributionOnly?100:25))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
+        var currentBulkOnly=loaded.Evidence.Values.SelectMany(x=>x).All(PracticeBankMetadataBackfill.IsCurrentBulkSource);
+        var originalOccurrenceOnly=loaded.Evidence.Values.SelectMany(x=>x).All(PracticeBankMetadataBackfill.IsOriginalOccurrence);
+        if(loaded.Manifest.Entries.Length>MetadataArchiveLimit(attributionOnly,currentBulkOnly,originalOccurrenceOnly))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_SIZE");
         var used=new HashSet<string>(StringComparer.Ordinal){"manifest.json"};
         foreach(var row in loaded.Manifest.Entries)
             foreach(var m in row.Memberships)
@@ -101,7 +104,8 @@ internal static class PracticeOwnerBankMetadataEndpoints
             if(evidence.DirectPdf is {} direct)used.Add(direct.OriginalPdfFile);
             if(evidence.DirectPdfV3 is {} directV3){used.Add(directV3.Original.OriginalPdfFile);if(directV3.CaptureManifest is {} mixed)used.Add(mixed.ReceiptFile);}
             if(evidence.Homogeneous is {} homogeneous){used.Add(homogeneous.OriginalPdfFile);used.Add(homogeneous.MapFile);used.Add(homogeneous.ReceiptFile);}
-            else if(evidence.CurrentSource is {} currentSource){used.Add(currentSource.WitnessFile);used.Add(currentSource.ObservationFile);if(currentSource.TextDescriptor?.SourcePdfFile is {} reexport)used.Add(reexport);if(currentSource.SlugDescriptor?.SourcePdfFile is {} original)used.Add(original);}
+            else if(evidence.OriginalOccurrence is {} original){used.Add(original.ReceiptFile);used.Add(original.SourcePdfFile);used.Add(original.ReviewFile);used.Add(original.SelectionFile);}
+            else if(evidence.CurrentSource is {} currentSource){used.Add(currentSource.WitnessFile);used.Add(currentSource.ObservationFile);if(currentSource.TextDescriptor?.SourcePdfFile is {} reexport)used.Add(reexport);if(currentSource.BulkDescriptor is {} bulk)used.Add(bulk.SourcePdfFile);if(currentSource.SlugDescriptor?.SourcePdfFile is {} slugOriginal)used.Add(slugOriginal);}
             else if(evidence.Attribution is {} attribution){used.Add(attribution.SourcePdfFile);used.Add(attribution.WitnessFile);if(attribution.ObservationFile is not null)used.Add(attribution.ObservationFile);if(attribution.NativeSelection is {} native)used.Add(native.SvgFile);if(attribution.PreservedSolutionAssets is {} preserved)used.Add(preserved.ShapeFile);if(attribution.MixedInlineSelection is {} mixedInline)used.Add(mixedInline.SelectionFile);if(attribution.NumberedTextSelection is {} numberedText)used.Add(numberedText.SelectionFile);if(attribution.FormulaProseSelection is {} formula)used.Add(formula.SelectionFile);if(attribution.ReviewedDescriptorSelection is {} descriptor)used.Add(descriptor.SelectionFile);if(attribution.CompactNonfigureSelection is {} compact){used.Add(compact.SelectionFile);used.Add(compact.CompactMapFile);}if(attribution.ConstructTextSelection is {} construct)used.Add(construct.SelectionFile);if(attribution.ComparisonFreshSelection is {} comparison){used.Add(comparison.SelectionFile);used.Add(comparison.OriginalMapFile);used.Add(comparison.FreshRowsFile);used.Add(comparison.FreshCompactFile);used.Add(comparison.FreshBadgeFile);}if(attribution.OfferFreshSelection is {} offer){used.Add(offer.OriginalMapFile);used.Add(offer.SvgPathMapFile);used.Add(offer.SvgFile);}}
             else if(evidence.DirectPdfV3?.CaptureManifest is null&&evidence.CaptureFile.EndsWith(".jsonl",StringComparison.Ordinal))throw new PracticeImportRejected("PRACTICE_BANK_METADATA_ARCHIVE_PATH");
         }

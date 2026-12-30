@@ -28,7 +28,7 @@ internal static partial class PracticeBankMetadataBackfill
     internal static bool CurrentSlugIdentity(Evidence e,Entry row)
     {
         var scope=FindSlug(e);var p=e.CurrentSource;var q=p?.SlugDescriptor;
-        return IsCurrentSlugSource(e)&&scope is not null&&p is not null&&q is not null&&q.Mode==SlugMode&&p.TextDescriptor is null&&e.Attribution is null&&e.DirectPdfV3 is null&&e.DirectPdf is null&&e.Filtered is null&&e.Homogeneous is null&&e.TaskId==row.TaskId&&e.Provider==row.Provider&&e.Provider=="bank-zadach-pdf"&&e.SourceId==row.SourceId&&e.ExpectedRevision==row.ExpectedRevision&&e.ExpectedDigest==row.ExpectedDigest&&
+        return IsCurrentSlugSource(e)&&scope is not null&&p is not null&&q is not null&&q.Mode==SlugMode&&p.TextDescriptor is null&&p.BulkDescriptor is null&&!BulkNeverRoutes.Contains(scope.Route,StringComparer.Ordinal)&&!BulkNeverHistoricalPrefixes.Any(x=>row.SourceId.StartsWith(x,StringComparison.Ordinal))&&e.Attribution is null&&e.DirectPdfV3 is null&&e.DirectPdf is null&&e.Filtered is null&&e.Homogeneous is null&&e.TaskId==row.TaskId&&e.Provider==row.Provider&&e.Provider=="bank-zadach-pdf"&&e.SourceId==row.SourceId&&e.ExpectedRevision==row.ExpectedRevision&&e.ExpectedDigest==row.ExpectedDigest&&
             ValidLiteralSlug(e.ObservedSourceId)&&e.SourceRef=="https://bank-zadach.ru/task/"+e.ObservedSourceId&&e.BankId==scope.Bank&&e.RawLabel==scope.Label&&e.MatchKind=="exact-reviewed-current-statement"&&e.ReviewStatus=="current-source-membership-only-reviewed"&&e.Reviewer=="TAS source observation agent"&&e.IndependentReviewer=="TAS independent public text reviewer"&&e.EvidencePageUrl==scope.Route&&
             ValidSlugHistoricalId(row.SourceId,scope)&&q.ArchivedPdfIdentifierSha256==scope.Archived&&!q.SourceUuidVerified&&q.SourcePdfWitnessPresent==(scope.Pdf is not null)&&q.SourcePdfSha256==scope.Pdf&&q.SourcePdfFile==(scope.Pdf is null?null:"pdfs/"+scope.Pdf+".pdf")&&e.Year is null&&e.SourceDate is null&&e.CaptureSha256==scope.Raw&&e.CaptureFile=="captures/"+scope.Raw+(scope.Pdf is null?".json":".jsonl")&&p.WitnessSha256==scope.Witness&&p.WitnessFile=="captures/"+scope.Witness+".json"&&p.ObservationSha256==scope.Observation&&p.ObservationFile=="captures/"+scope.Observation+(scope.Pdf is null?".jsonl":".json")&&
             !p.HistoricalImportOriginVerified&&!p.PrivateContentReviewed&&ValidHash(p.StatementExactDigest)&&ValidHash(p.ReadingDigest)&&e.Checks is {Count:6}&&new[]{"identity","statement","figures","bankBadge","sourceCorpus","currentScope"}.All(k=>e.Checks.TryGetValue(k,out var v)&&v);
@@ -139,10 +139,13 @@ internal static partial class PracticeBankMetadataBackfill
             """).SingleOrDefaultAsync(ct);Need(previous is null||previous==CurrentSlugCorpusDigest(s),"CURRENT_SLUG_CORPUS_CONFLICT");
         foreach(var e in items)
         {
-            var relative="/task/"+e.ObservedSourceId;var hrefField=":"+e.SourceRef+":";var oldField=":"+e.SourceId+":";var archivedOrdinal=e.SourceId[(s.Archived.Length+5)..];var alias=await db.Database.SqlQuery<string>($"""SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={SlugAliasProvider} AND snapshot_id={e.ObservedSourceId}""").SingleOrDefaultAsync(ct);
+            var relative="/task/"+e.ObservedSourceId;var slugAlias="slug:"+e.ObservedSourceId;var slugField=":"+slugAlias+":";var hrefField=":"+e.SourceRef+":";var oldField=":"+e.SourceId+":";var archivedOrdinal=e.SourceId[(s.Archived.Length+5)..];var alias=await db.Database.SqlQuery<string>($"""SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={SlugAliasProvider} AND snapshot_id={e.ObservedSourceId}""").SingleOrDefaultAsync(ct);
             Need(alias is null||alias==CurrentSlugAliasDigest(e),"CURRENT_SLUG_ALIAS_CONFLICT");
             Need(!await db.Database.SqlQuery<bool>($"""
-                SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r WHERE workspace_id={w} AND provider IN ({EvidenceReceiptProvider},{FilteredEvidenceReceiptProvider},{HomogeneousEvidenceReceiptProvider}) AND split_part(snapshot_id,':',1)<>{e.TaskId.ToString("D")} AND (split_part(snapshot_id,':',4) IN ({e.ObservedSourceId},{relative},{e.SourceId}) OR strpos(snapshot_id,{hrefField})>0 OR strpos(snapshot_id,{oldField})>0 OR (provider={HomogeneousEvidenceReceiptProvider} AND split_part(snapshot_id,':',4)={s.Archived} AND split_part(snapshot_id,':',5)={archivedOrdinal}))) AS "Value"
+                SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r WHERE workspace_id={w} AND provider IN ('tas-bank-current-source-bulk-identity-v1','tas-bank-original-occurrence-alias-v1',{SlugAliasProvider}) AND snapshot_id IN ({e.ObservedSourceId},{relative},{slugAlias},{e.SourceRef},{e.SourceId}) AND (provider<>{SlugAliasProvider} OR snapshot_id<>{e.ObservedSourceId} OR manifest_digest<>{CurrentSlugAliasDigest(e)})) AS "Value"
+                """).SingleAsync(ct),"CURRENT_SLUG_ALIAS_CONFLICT");
+            Need(!await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r WHERE workspace_id={w} AND provider IN ({EvidenceReceiptProvider},{FilteredEvidenceReceiptProvider},{HomogeneousEvidenceReceiptProvider}) AND split_part(snapshot_id,':',1)<>{e.TaskId.ToString("D")} AND (split_part(snapshot_id,':',4) IN ({e.ObservedSourceId},{relative},{slugAlias},{e.SourceId}) OR strpos(snapshot_id,{slugField})>0 OR strpos(snapshot_id,{hrefField})>0 OR strpos(snapshot_id,{oldField})>0 OR (provider={HomogeneousEvidenceReceiptProvider} AND split_part(snapshot_id,':',4)={s.Archived} AND split_part(snapshot_id,':',5)={archivedOrdinal}))) AS "Value"
                 """).SingleAsync(ct),"CURRENT_SLUG_ALIAS_CONFLICT");
         }
     }
@@ -155,7 +158,7 @@ internal static partial class PracticeBankMetadataBackfill
     private static async Task RequireCurrentSlugMembershipAsync(PlatformDbContext db,Guid w,Guid id,int rev,Evidence evidence,CancellationToken ct)
     {
         var scope=FindSlug(evidence);Need(scope is not null,"CURRENT_SLUG_REVIEWED_CORPUS");
-        var p=evidence.CurrentSource!;var href=evidence.SourceRef;var observed=evidence.ObservedSourceId;var relative="/task/"+observed;var oldSource=evidence.SourceId;
+        var p=evidence.CurrentSource!;var href=evidence.SourceRef;var observed=evidence.ObservedSourceId;var relative="/task/"+observed;var slugAlias="slug:"+observed;var oldSource=evidence.SourceId;
         // Exact current statement fingerprint, never expose private fields.
         var content=await db.Database.SqlQuery<string>($"""
             SELECT r.statement::text AS "Value" FROM platform."PracticeTaskRevisions" r
@@ -187,9 +190,9 @@ internal static partial class PracticeBankMetadataBackfill
               AND (NOT EXISTS(SELECT FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" s
                  ON (t.workspace_id,t.id,t.latest_revision)=(s.workspace_id,s.task_id,s.revision)
                  WHERE t.workspace_id={w} AND t.id<>{id} AND s.statement=r.statement))
-              AND NOT EXISTS(SELECT FROM platform."PracticeTasks" t WHERE t.workspace_id={w} AND t.id<>{id} AND t.source_id IN ({href},{observed},{relative},{oldSource}))
-              AND NOT EXISTS(SELECT FROM platform."PracticeTaskRevisions" s WHERE s.workspace_id={w} AND s.task_id<>{id} AND s.source_url IN ({href},{relative},{observed},{oldSource}))
-              AND NOT EXISTS(SELECT FROM platform."PracticeTaskBanks" b WHERE b.workspace_id={w} AND b.task_id<>{id} AND b.source_ref IN ({href},{relative},{observed},{oldSource}))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTasks" t WHERE t.workspace_id={w} AND t.id<>{id} AND t.source_id IN ({href},{observed},{relative},{slugAlias},{oldSource}))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTaskRevisions" s WHERE s.workspace_id={w} AND s.task_id<>{id} AND s.source_url IN ({href},{relative},{observed},{slugAlias},{oldSource}))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTaskBanks" b WHERE b.workspace_id={w} AND b.task_id<>{id} AND b.source_ref IN ({href},{relative},{observed},{slugAlias},{oldSource}))
             """).SingleOrDefaultAsync(ct);
         Need(content is not null,"CURRENT_SLUG_CURRENT_SCOPE");
         using var doc=JsonDocument.Parse(content);var statement=doc.RootElement;
