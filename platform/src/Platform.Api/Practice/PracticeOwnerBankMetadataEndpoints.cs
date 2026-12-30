@@ -13,7 +13,7 @@ namespace TestingHosting.Platform.Practice;
 
 // Only the existing primary-site workspace owner can submit a reviewed recovery
 // bundle. A normal practice import token cannot authorize metadata repair.
-internal static class PracticeOwnerBankMetadataEndpoints
+internal static partial class PracticeOwnerBankMetadataEndpoints
 {
     internal const int MaxZipBytes=8*1024*1024;
     private const int MaxExpanded=16*1024*1024;
@@ -31,6 +31,8 @@ internal static class PracticeOwnerBankMetadataEndpoints
             });
         PracticeBankCanonicalIdentity.Map(owner);
         PracticeMathEgeRegistration.Map(owner);
+        owner.MapPost("/purge/plan",PurgePlan).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("practice-bank-audit");
+        owner.MapPost("/purge/apply",PurgeApply).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("file-uploads");
         owner.MapPost("/typed-proof-export",PracticeOwnerTypedProofExport.Export).WithMetadata(new RequestSizeLimitAttribute(PracticeOwnerTypedProofExport.MaxRequestBytes)).RequireRateLimiting("practice-bank-audit");
         owner.MapPost("/plan",Plan).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
         owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");

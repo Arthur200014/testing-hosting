@@ -1,3 +1,4 @@
+import {PracticeBankPurgePanel} from './PracticeBankPurgePanel';
 import {useEffect,useRef,useState} from 'react';
 import {Button} from '../Button';
 import {BankIdentityPanel} from './practice-bank-identity';
@@ -54,7 +55,7 @@ export function PracticeBankMetadataPanel({send,onImported,identityRequest}:{sen
  return <details onToggle={e=>setOpened(e.currentTarget.open)} style={{border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel,20px)',padding:14,background:'var(--tas-surface)'}}>
  <summary style={{cursor:'pointer',fontWeight:600}}>Исправление банков задач</summary>
  {opened&&<div style={{display:'grid',gap:12,marginTop:12}}>
- {(typeof __TAS_TEACHER_BUILD__==='undefined'||__TAS_TEACHER_BUILD__)&&identityRequest&&<><BankIdentityPanel request={identityRequest} onImported={onImported}/><MathEgeRegistryPanel request={identityRequest} onImported={onImported}/></>}
+ {(typeof __TAS_TEACHER_BUILD__==='undefined'||__TAS_TEACHER_BUILD__)&&identityRequest&&<><BankIdentityPanel request={identityRequest} onImported={onImported}/><MathEgeRegistryPanel request={identityRequest} onImported={onImported}/><PracticeBankPurgePanel request={identityRequest} onImported={onImported}/></>}
  <p style={{margin:0,color:'var(--tas-muted)'}}>ZIP проверенных источников, до 8 МБ. До 100 заданий при проверке только источника, до 25 при полной сверке. Условия, ответы, решения и старые варианты не меняются.</p>
  <label style={{display:'grid',gap:6}}>Пакет подтверждённых источников<input type="file" accept=".zip,application/zip" disabled={busy!==null} onChange={e=>{
   const selected=e.currentTarget.files?.[0]??null;setPlan(null);setFile(selected&&selected.size>0&&selected.size<=8*1024*1024?selected:null);
