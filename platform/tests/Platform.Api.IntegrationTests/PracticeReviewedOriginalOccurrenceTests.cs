@@ -80,6 +80,7 @@ public sealed partial class TeacherSessionTests
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeBanks"(workspace_id,bank_id,title) VALUES({w},'bank-not-verified','Банк не установлен (PDF)'),({w},'bank-zadach-fipi','ФИПИ')""",ct);
         async Task Seed(Guid ws,Guid id,string srcProvider,string sid,string sourceUrl,string statement)
         {
+            await using var tx=await db.Database.BeginTransactionAsync(ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision) VALUES({ws},{id},{srcProvider},{sid},1)""",ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,source_url,exam,subject,number,topic,subtopic,statement,answer_kind,content_digest)
@@ -88,6 +89,7 @@ public sealed partial class TeacherSessionTests
             await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeTaskClassifications"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic) VALUES({ws},{id},1,{PracticeMathBlueprint.ProfileExam},{PracticeMathBlueprint.Subject},10,{topic},{subtopic})""",ct);
             const string answer="""{"kind":"exact","accepted":["6"]}""",solution="""[{"blocks":[{"type":"text","text":"Synthetic solution"}]}]""";
             await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeTaskAnswers"(workspace_id,task_id,revision,answer,solutions) VALUES({ws},{id},1,CAST({answer} AS jsonb),CAST({solution} AS jsonb))""",ct);
+            await tx.CommitAsync(ct);
         }
         string Statement(string text)=>JsonSerializer.Serialize(new[]{new{type="text",text}},json);
         for(int i=1;i<=2;i++)
