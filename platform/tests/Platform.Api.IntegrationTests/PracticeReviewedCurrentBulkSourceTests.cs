@@ -128,7 +128,7 @@ public sealed partial class TeacherSessionTests
         async Task<int> Revision(Guid id)=>await db.Database.SqlQuery<int>($"""SELECT latest_revision AS "Value" FROM platform."PracticeTasks" WHERE workspace_id={w} AND id={id}""").SingleAsync(ct);
         async Task Reject(){await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeBankMetadataBackfill.ExecuteAsync(db,input,true,ct));}
         await Seed(w,aliasId,"qa-other","qa-alias-id","https://example.invalid/alias",Statement("Different synthetic condition"));
-        foreach(var alias in new[]{e1.ObservedSourceId!,e1.SourceRef,"/task/"+e1.ObservedSourceId,first.SourceId})
+        foreach(var alias in new[]{e1.ObservedSourceId!,e1.SourceRef,"/task/"+e1.ObservedSourceId,"slug:"+e1.ObservedSourceId,first.SourceId})
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeTasks" SET source_id={alias} WHERE workspace_id={w} AND id={aliasId}""",ct);await Reject();Assert.Equal(1,await Revision(first.TaskId));
             await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeTasks" SET source_id='qa-alias-id' WHERE workspace_id={w} AND id={aliasId}""",ct);
@@ -140,6 +140,13 @@ public sealed partial class TeacherSessionTests
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeTaskRevisions" SET statement=CAST({Statement("Synthetic condition 1")} AS jsonb) WHERE workspace_id={w} AND task_id={aliasId}""",ct);await Reject();
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeTaskRevisions" SET statement=CAST({Statement("Different synthetic condition")} AS jsonb) WHERE workspace_id={w} AND task_id={aliasId}""",ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at) VALUES({w},'tas-bank-current-source-bulk-identity-v1',{e1.ObservedSourceId},{digest},now())""",ct);await Reject();await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider='tas-bank-current-source-bulk-identity-v1'""",ct);
+        // A prefixed source alias is an exact identity even when a legacy
+        // receipt embeds its colon-delimited source ID rather than a bare slug.
+        var prefixed="slug:"+e1.ObservedSourceId;var oldReceipt=$"{aliasId:D}:1:1:{prefixed}:review";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at) VALUES({w},'tas-bank-metadata-evidence-v1',{oldReceipt},{digest},now())""",ct);await Reject();Assert.Equal(1,await Revision(first.TaskId));
+        await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider='tas-bank-metadata-evidence-v1' AND snapshot_id={oldReceipt}""",ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at) VALUES({w},'tas-bank-current-source-slug-identity-v1',{prefixed},{digest},now())""",ct);await Reject();Assert.Equal(1,await Revision(first.TaskId));
+        await db.Database.ExecuteSqlInterpolatedAsync($"""DELETE FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider='tas-bank-current-source-slug-identity-v1' AND snapshot_id={prefixed}""",ct);
         var otherDigest=new string('b',64);await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeTaskRevisions" SET content_digest={otherDigest} WHERE workspace_id={w} AND task_id={first.TaskId}""",ct);await Reject();await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeTaskRevisions" SET content_digest={digest} WHERE workspace_id={w} AND task_id={first.TaskId}""",ct);
         var plan=await PracticeBankMetadataBackfill.ExecuteAsync(db,input,false,ct);Assert.Equal(2,plan.Changes.Length);Assert.Equal(1,await Revision(first.TaskId));
         var applied=await PracticeBankMetadataBackfill.ExecuteAsync(db,input,true,ct);Assert.Equal(2,applied.Changes.Length);

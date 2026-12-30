@@ -70,11 +70,14 @@ internal static partial class PracticeBankMetadataBackfill
         }
         foreach(var e in items)
         {
-            var relative="/task/"+e.ObservedSourceId;var hrefField=":"+e.SourceRef+":";var oldField=":"+e.SourceId+":";var archived=e.SourceId[4..68];var archivedOrdinal=e.SourceId[69..];
+            var relative="/task/"+e.ObservedSourceId;var slugAlias="slug:"+e.ObservedSourceId;var slugField=":"+slugAlias+":";var hrefField=":"+e.SourceRef+":";var oldField=":"+e.SourceId+":";var archived=e.SourceId[4..68];var archivedOrdinal=e.SourceId[69..];
             var alias=await db.Database.SqlQuery<string>($"""SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={BulkAliasProvider} AND snapshot_id={e.ObservedSourceId}""").SingleOrDefaultAsync(ct);
             Need(alias is null||alias==CurrentBulkAliasDigest(e),"CURRENT_BULK_ALIAS_CONFLICT");
             Need(!await db.Database.SqlQuery<bool>($"""
-                SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r WHERE workspace_id={w} AND provider IN ({EvidenceReceiptProvider},{FilteredEvidenceReceiptProvider},{HomogeneousEvidenceReceiptProvider}) AND split_part(snapshot_id,':',1)<>{e.TaskId.ToString("D")} AND (split_part(snapshot_id,':',4) IN ({e.ObservedSourceId},{relative},{e.SourceId}) OR strpos(snapshot_id,{hrefField})>0 OR strpos(snapshot_id,{oldField})>0 OR (provider={HomogeneousEvidenceReceiptProvider} AND split_part(snapshot_id,':',4)={archived} AND split_part(snapshot_id,':',5)={archivedOrdinal}))) AS "Value"
+                SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r WHERE workspace_id={w} AND provider IN ('tas-bank-current-source-slug-identity-v1',{BulkAliasProvider}) AND snapshot_id IN ({e.ObservedSourceId},{relative},{slugAlias},{e.SourceRef},{e.SourceId}) AND (provider<>{BulkAliasProvider} OR snapshot_id<>{e.ObservedSourceId} OR manifest_digest<>{CurrentBulkAliasDigest(e)})) AS "Value"
+                """).SingleAsync(ct),"CURRENT_BULK_ALIAS_CONFLICT");
+            Need(!await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" r WHERE workspace_id={w} AND provider IN ({EvidenceReceiptProvider},{FilteredEvidenceReceiptProvider},{HomogeneousEvidenceReceiptProvider}) AND split_part(snapshot_id,':',1)<>{e.TaskId.ToString("D")} AND (split_part(snapshot_id,':',4) IN ({e.ObservedSourceId},{relative},{slugAlias},{e.SourceId}) OR strpos(snapshot_id,{slugField})>0 OR strpos(snapshot_id,{hrefField})>0 OR strpos(snapshot_id,{oldField})>0 OR (provider={HomogeneousEvidenceReceiptProvider} AND split_part(snapshot_id,':',4)={archived} AND split_part(snapshot_id,':',5)={archivedOrdinal}))) AS "Value"
                 """).SingleAsync(ct),"CURRENT_BULK_ALIAS_CONFLICT");
         }
     }
@@ -89,7 +92,7 @@ internal static partial class PracticeBankMetadataBackfill
     private static async Task RequireCurrentBulkMembershipAsync(PlatformDbContext db,Guid w,Guid id,int rev,Evidence evidence,CancellationToken ct)
     {
         var scope=FindBulk(evidence);Need(scope is not null,"CURRENT_BULK_REVIEWED_CORPUS");
-        var p=evidence.CurrentSource!;var href=evidence.SourceRef;var observed=evidence.ObservedSourceId;var relative="/task/"+observed;var oldSource=evidence.SourceId;
+        var p=evidence.CurrentSource!;var href=evidence.SourceRef;var observed=evidence.ObservedSourceId;var relative="/task/"+observed;var slugAlias="slug:"+observed;var oldSource=evidence.SourceId;
         // Exact current statement fingerprint, never expose private fields.
         var content=await db.Database.SqlQuery<string>($"""
             SELECT r.statement::text AS "Value" FROM platform."PracticeTaskRevisions" r
@@ -121,9 +124,9 @@ internal static partial class PracticeBankMetadataBackfill
               AND (NOT EXISTS(SELECT FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" s
                  ON (t.workspace_id,t.id,t.latest_revision)=(s.workspace_id,s.task_id,s.revision)
                  WHERE t.workspace_id={w} AND t.id<>{id} AND s.statement=r.statement))
-              AND NOT EXISTS(SELECT FROM platform."PracticeTasks" t WHERE t.workspace_id={w} AND t.id<>{id} AND t.source_id IN ({href},{observed},{relative},{oldSource}))
-              AND NOT EXISTS(SELECT FROM platform."PracticeTaskRevisions" s WHERE s.workspace_id={w} AND s.task_id<>{id} AND s.source_url IN ({href},{relative},{observed},{oldSource}))
-              AND NOT EXISTS(SELECT FROM platform."PracticeTaskBanks" b WHERE b.workspace_id={w} AND b.task_id<>{id} AND b.source_ref IN ({href},{relative},{observed},{oldSource}))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTasks" t WHERE t.workspace_id={w} AND t.id<>{id} AND t.source_id IN ({href},{observed},{relative},{slugAlias},{oldSource}))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTaskRevisions" s WHERE s.workspace_id={w} AND s.task_id<>{id} AND s.source_url IN ({href},{relative},{observed},{slugAlias},{oldSource}))
+              AND NOT EXISTS(SELECT FROM platform."PracticeTaskBanks" b WHERE b.workspace_id={w} AND b.task_id<>{id} AND b.source_ref IN ({href},{relative},{observed},{slugAlias},{oldSource}))
             """).SingleOrDefaultAsync(ct);
         Need(content is not null,"CURRENT_BULK_CURRENT_SCOPE");
         using var doc=JsonDocument.Parse(content);var statement=doc.RootElement;
