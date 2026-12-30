@@ -52,7 +52,16 @@ internal static partial class PracticeOwnerImportEndpoints
     internal const int MaxManifestBytes=16*1024*1024;
     internal const int MaxExpandedBytes=24*1024*1024;
     internal const int MaxAssetBytes=1024*1024;
-    internal const int MaxTotalPracticeAssetBytes=64*1024*1024;
+    // Default matches the provisioned 1 GB private practice storage budget.
+    // Operators can align this with actual paid capacity, without changing
+    // per-archive/per-file integrity and authorization constraints.
+    internal const long MaxTotalPracticeAssetBytes=1_000_000_000L;
+    internal static long ConfiguredPracticeAssetBudget(IConfiguration config)
+    {
+        var configured=config["PracticeStorage:MaxTotalAssetBytes"];
+        return long.TryParse(configured,NumberStyles.None,CultureInfo.InvariantCulture,out var bytes)
+            &&bytes>0&&bytes<=9_007_199_254_740_991L?bytes:MaxTotalPracticeAssetBytes;
+    }
     internal const int MaxEntries=512;
     private const int BodyLimit=MaxZipBytes+32768;
     internal const string PrimarySite="https://arthur200014-testing-hosting-8c4e.twc1.net";
@@ -209,7 +218,7 @@ internal static partial class PracticeOwnerImportEndpoints
                 // the budget under the catalog transaction lock; a racing
                 // import cannot consume the capacity reported by this plan.
                 var assetBudget=await PracticeImport.ReadAssetBudgetAsync(db,workspace,loaded.Content.Manifest.Assets,
-                    MaxTotalPracticeAssetBytes,lifetime.Token);
+                    ConfiguredPracticeAssetBudget(config),lifetime.Token);
                 var receipt=await PracticeImport.ReadReceiptDigestAsync(db,workspace,loaded.Content,lifetime.Token);
                 var exactRetry=receipt==loaded.Content.Digest;
                 var insertOnly=loaded.Content.Manifest.InsertOnly==true;
@@ -230,7 +239,7 @@ internal static partial class PracticeOwnerImportEndpoints
                     expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds),
                     summary=loaded.Content.Summary,assetsWritable=exactRetry||loaded.Content.Summary.AssetBytes==0||store.WritesTo(workspace),
                     assetBudget,budgetAllowsApply,exactRetry,insertOnly,insertTaskCount=insertOnly?(int?)(exactRetry?0:loaded.Content.Summary.Tasks):null,
-                    maxAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=MaxTotalPracticeAssetBytes});
+                    maxAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=ConfiguredPracticeAssetBudget(config)});
             }
             finally{temp.Delete(true);}
         }
@@ -266,7 +275,7 @@ internal static partial class PracticeOwnerImportEndpoints
                 // This guard is invoked before receipt resolution or any S3/DB write.
                 var result=await PracticeImport.ApplyAsync(db,store,workspace,loaded.Content,MaxAssetBytes,lifetime.Token,
                     authorize:ct=>HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock,"workspace-owner"),
-                    maxTotalAssetBytes:MaxTotalPracticeAssetBytes);
+                    maxTotalAssetBytes:ConfiguredPracticeAssetBudget(config));
                 return Results.Ok(new{archiveSha256=digest,manifestSha256=manifest,summary=result});
             }
             finally{temp.Delete(true);}
