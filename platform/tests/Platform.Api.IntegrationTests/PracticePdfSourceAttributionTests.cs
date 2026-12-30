@@ -565,6 +565,7 @@ public sealed partial class TeacherSessionTests
             b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser().RequireClaim("role","teacher").RequireClaim("workspace_role","owner").AddRequirements(new ActiveTeacherSessionRequirement())));
             b.Services.AddRateLimiter(o=>{o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=1;r.QueueLimit=0;});o.AddConcurrencyLimiter("practice-bank-audit",r=>{r.PermitLimit=1;r.QueueLimit=0;});});
             b.Services.AddSingleton<PracticeImportPlanSigner>();
+            b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
             await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);await app.StartAsync(ct);
             using var client=app.GetTestClient();
             async Task<HttpResponseMessage> Post(string step,object body,string? auth,string? plan=null)
@@ -701,6 +702,7 @@ public sealed partial class TeacherSessionTests
             b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser().RequireClaim("role","teacher").RequireClaim("workspace_role","owner").AddRequirements(new ActiveTeacherSessionRequirement())));
             b.Services.AddRateLimiter(o=>{o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=1;r.QueueLimit=0;});o.AddConcurrencyLimiter("practice-bank-audit",r=>{r.PermitLimit=1;r.QueueLimit=0;});});
             b.Services.AddSingleton<PracticeImportPlanSigner>();
+            b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
             await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);await app.StartAsync(ct);
             using var client=app.GetTestClient();
             async Task<HttpResponseMessage> Post(string step,byte[] bytes,string? auth,string? plan=null)

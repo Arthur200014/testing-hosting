@@ -31,6 +31,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
             });
         PracticeBankCanonicalIdentity.Map(owner);
         PracticeMathEgeRegistration.Map(owner);
+        PracticeReviewedClassification.Map(owner);
         owner.MapPost("/purge/plan",PurgePlan).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("practice-bank-audit");
         owner.MapPost("/purge/apply",PurgeApply).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("file-uploads");
         owner.MapPost("/purge-assets/plan",OrphanPlan).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("practice-bank-audit");

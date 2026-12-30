@@ -208,6 +208,7 @@ internal static class PracticeEndpoints
             SELECT exam AS "Exam",subject AS "Subject",category AS "Category",count(*)::int AS "Count"
             FROM platform."PracticeSkills" WHERE workspace_id={a.Workspace} GROUP BY exam,subject,category ORDER BY exam,subject,category
             """).ToListAsync(ct);
+        difficulties=difficulties.OrderBy(x=>PracticeReviewedClassification.DifficultyOrder(x)).ThenBy(x=>x,StringComparer.Ordinal).ToList();
         return Results.Ok(new {tracks,banks,topics,difficulties,variantCollections,skillCategories});
     }
 

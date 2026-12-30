@@ -108,7 +108,8 @@ public sealed partial class TeacherSessionTests
         b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser().RequireClaim("role","teacher").RequireClaim("workspace_role","owner").AddRequirements(new ActiveTeacherSessionRequirement())));
         b.Services.AddRateLimiter(o=>{o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=1;r.QueueLimit=0;});o.AddConcurrencyLimiter("practice-bank-audit",r=>{r.PermitLimit=1;r.QueueLimit=0;});});
         b.Services.AddSingleton<PracticeImportPlanSigner>();
-        await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);await app.StartAsync(ct);
+        b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
+            await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);await app.StartAsync(ct);
         using var client=app.GetTestClient();const string path="/api/v1/teacher/practice/bank-metadata/typed-proof-export";
         string Body(params Guid[] ids)=>JsonSerializer.Serialize(new{tasks=ids.Select(i=>new{taskId=i,expectedRevision=1,expectedDigest=digest})});
         async Task<HttpResponseMessage> Post(string? token,string body,string? origin=PracticeOwnerImportEndpoints.PrimarySite,string suffix="")
