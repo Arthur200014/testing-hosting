@@ -48,6 +48,10 @@ internal static partial class PracticeBankMetadataBackfill
     private static string SlugText(JsonElement x,string name)=>x.GetProperty(name).GetString()!;
     private static bool SlugFalse(JsonElement x,string name)=>x.GetProperty(name).ValueKind==JsonValueKind.False;
     private static bool SlugTrue(JsonElement x,string name)=>x.GetProperty(name).ValueKind==JsonValueKind.True;
+    // The pinned FINAL independent water/work reviews affirm the literal canonical registry.
+    // Earlier provisional review had false; it is not the compiled witness. Live canonical
+    // registry and all historical/private/UUID fences are unchanged.
+    internal static bool FinalSlugRegistryFlag(JsonElement x)=>x.ValueKind==JsonValueKind.Object&&UniqueKeys(x)&&x.TryGetProperty("rawBankCanonicalVerified",out var v)&&v.ValueKind==JsonValueKind.True;
     private static int SlugInt(JsonElement x,string name)=>x.GetProperty(name).GetInt32();
     private static string[] SlugLines(byte[] bytes,int count)
     {
@@ -110,7 +114,7 @@ internal static partial class PracticeBankMetadataBackfill
             }
             else
             {
-                Need(SlugText(x,"group")==s.Name&&SlugText(x,"rawBankLabel")==s.Label&&SlugText(x,"rawLineSha256")==card.LineSha&&SlugText(x,"rawManifestSha256")==s.Raw&&SlugText(x,"originalPdfSha256")==s.Pdf&&SlugText(x,"sourceReceiptSha256")==s.Observation&&SlugText(x,"sourceConditionLatex")==card.Raw&&SlugText(x,"sourceObservedUtc")==s.Start&&SlugText(x,"sourceExportedUtc")==s.End&&SlugInt(x,"originalOrdinal")>0&&old=="pdf:"+s.Archived+":"+SlugInt(x,"originalOrdinal").ToString(CultureInfo.InvariantCulture)&&SlugInt(x,"originalPage")>0&&SlugTrue(x,"independentPopplerTextEquality")&&SlugFalse(x,"rawBankCanonicalVerified")&&x.GetProperty("reasons").GetArrayLength()==0,"CURRENT_SLUG_WITNESS");
+                Need(SlugText(x,"group")==s.Name&&SlugText(x,"rawBankLabel")==s.Label&&SlugText(x,"rawLineSha256")==card.LineSha&&SlugText(x,"rawManifestSha256")==s.Raw&&SlugText(x,"originalPdfSha256")==s.Pdf&&SlugText(x,"sourceReceiptSha256")==s.Observation&&SlugText(x,"sourceConditionLatex")==card.Raw&&SlugText(x,"sourceObservedUtc")==s.Start&&SlugText(x,"sourceExportedUtc")==s.End&&SlugInt(x,"originalOrdinal")>0&&old=="pdf:"+s.Archived+":"+SlugInt(x,"originalOrdinal").ToString(CultureInfo.InvariantCulture)&&SlugInt(x,"originalPage")>0&&SlugTrue(x,"independentPopplerTextEquality")&&FinalSlugRegistryFlag(x)&&x.GetProperty("reasons").GetArrayLength()==0,"CURRENT_SLUG_WITNESS");
                 blocks=JsonSerializer.SerializeToElement(new[]{x.GetProperty("currentExactStatementBlock")},Json);
             }
             Need(ValidSlugBlocks(blocks)&&SlugText(blocks[0],"text")==card.Stem,"CURRENT_SLUG_WITNESS");var fp=PracticeAliasFingerprintV1.Statement(blocks);Need(fp.StatementExactDigest==exact&&fp.ReadingCandidateDigest==reading&&map.TryAdd(id,new(id,old,rev,digest,slug,href,exact,reading)),"CURRENT_SLUG_WITNESS");

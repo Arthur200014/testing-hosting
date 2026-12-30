@@ -27,6 +27,8 @@ public sealed class PracticeReviewedCurrentSlugSourceTests
     public void LiteralSlugModeIsSeparateAndRejectsClaimsOrAlterations()
     {
         var e=Percent(Guid.NewGuid());var row=Entry(e);var p=e.CurrentSource!;var s=p.SlugDescriptor!;
+        foreach(var (wire,ok) in new[]{("{\"rawBankCanonicalVerified\":true}",true),("{\"rawBankCanonicalVerified\":false}",false),("{}",false),("{\"rawBankCanonicalVerified\":\"true\"}",false),("{\"rawBankCanonicalVerified\":false,\"rawBankCanonicalVerified\":true}",false)})
+        {using var doc=JsonDocument.Parse(wire);Assert.Equal(ok,PracticeBankMetadataBackfill.FinalSlugRegistryFlag(doc.RootElement));}
         Assert.True(PracticeBankMetadataBackfill.CurrentSourceIdentity(e,row));
         Assert.False(PracticeBankMetadataBackfill.CurrentSourceIdentity(e with{CurrentSource=p with{SlugDescriptor=s with{SourceUuidVerified=true}}},row));
         Assert.False(PracticeBankMetadataBackfill.CurrentSourceIdentity(e with{CurrentSource=p with{HistoricalImportOriginVerified=true}},row));
