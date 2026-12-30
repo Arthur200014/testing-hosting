@@ -338,6 +338,8 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
             owner?.PutPracticeAsync(reference,bytes,ct)??Task.FromResult(PracticeAssetWrite.Unavailable);
         public Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct)=>
             owner?.ReadPracticeAsync(reference,ct)??Task.FromResult<byte[]?>(null);
+        public Task<PracticeAssetDelete> DeleteVerifiedAsync(PracticeAssetRef reference,CancellationToken ct)=>
+            owner?.DeletePracticeAsync(reference,ct)??Task.FromResult(PracticeAssetDelete.Unavailable);
     }
 
     private bool IsBound(PracticeAssetRef reference)=>reference.WorkspaceId==workspaceId&&reference.IsValid;
@@ -398,6 +400,49 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
             return verifyingRead?PracticeAssetWrite.ReadAccessDenied:PracticeAssetWrite.WriteAccessDenied;
         return PracticeAssetWrite.Other;
     }
+    // Never use the generic read method's null as proof of absence.
+    private static bool PracticeMissing(AmazonS3Exception e)=>e.StatusCode==HttpStatusCode.NotFound&&
+        e.ErrorCode is "NoSuchKey" or "NotFound";
+
+    private async Task<PracticeAssetDelete> DeletePracticeAsync(PracticeAssetRef reference,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if(!WritesTo(reference.WorkspaceId)||!IsBound(reference)||!writes.Wait(0))return PracticeAssetDelete.Unavailable;
+        using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        attempt.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            // Validate the precise existing object before deletion, or accept
+            // only a provider-confirmed exact-key absence. No lists/prefixes.
+            try
+            {
+                using var before=await reader.GetObjectAsync(new GetObjectRequest{BucketName=bucket,Key=reference.ObjectKey},attempt.Token);
+                if(before.HttpStatusCode!=HttpStatusCode.OK||before.ResponseStream is null||!MatchesIntent(before,Intent(reference))||
+                    await TeacherFileCopyVerifier.VerifyBytesAsync(reference.SizeBytes,reference.Sha256,before.ResponseStream,
+                        capture:null,attempt.Token)!=TeacherFileCopyVerification.Verified)return PracticeAssetDelete.Integrity;
+            }
+            catch(AmazonS3Exception e)when(PracticeMissing(e)){}
+            var deleted=await writer!.DeleteObjectAsync(new DeleteObjectRequest{BucketName=bucket,Key=reference.ObjectKey},attempt.Token);
+            if(deleted.HttpStatusCode!=HttpStatusCode.NoContent)return deleted.HttpStatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized?
+                PracticeAssetDelete.Denied:PracticeAssetDelete.Other;
+            try
+            {
+                using var after=await reader.GetObjectAsync(new GetObjectRequest{BucketName=bucket,Key=reference.ObjectKey},attempt.Token);
+                return PracticeAssetDelete.Integrity;
+            }
+            catch(AmazonS3Exception e)when(PracticeMissing(e)){return PracticeAssetDelete.VerifiedAbsent;}
+        }
+        catch(OperationCanceledException)when(!ct.IsCancellationRequested){return PracticeAssetDelete.Timeout;}
+        catch(AmazonServiceException e)when(!ct.IsCancellationRequested)
+        {
+            return e.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized||
+                e is AmazonS3Exception x&&x.ErrorCode is "AccessDenied" or "InvalidAccessKeyId" or "SignatureDoesNotMatch"?
+                PracticeAssetDelete.Denied:PracticeAssetDelete.Other;
+        }
+        catch(Exception e)when(ProviderFailure(e)&&!ct.IsCancellationRequested){return PracticeAssetDelete.Other;}
+        finally{writes.Release();}
+    }
+
     private async Task<byte[]?> ReadPracticeAsync(PracticeAssetRef reference,CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

@@ -33,6 +33,8 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
         PracticeMathEgeRegistration.Map(owner);
         owner.MapPost("/purge/plan",PurgePlan).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("practice-bank-audit");
         owner.MapPost("/purge/apply",PurgeApply).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("file-uploads");
+        owner.MapPost("/purge-assets/plan",OrphanPlan).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("practice-bank-audit");
+        owner.MapPost("/purge-assets/apply",OrphanApply).WithMetadata(new RequestSizeLimitAttribute(2048)).RequireRateLimiting("file-uploads");
         owner.MapPost("/typed-proof-export",PracticeOwnerTypedProofExport.Export).WithMetadata(new RequestSizeLimitAttribute(PracticeOwnerTypedProofExport.MaxRequestBytes)).RequireRateLimiting("practice-bank-audit");
         owner.MapPost("/plan",Plan).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");
         owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(MaxZipBytes)).RequireRateLimiting("file-uploads");

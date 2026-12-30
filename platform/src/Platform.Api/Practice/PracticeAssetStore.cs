@@ -44,11 +44,13 @@ internal enum PracticeAssetWrite
     Verified, Conflict, Unavailable, WriteAccessDenied, SignatureRejected,
     ReadAccessDenied, Timeout, Integrity, Other
 }
+internal enum PracticeAssetDelete { VerifiedAbsent, Unavailable, Denied, Integrity, Timeout, Other }
 internal interface IPracticeAssetStore
 {
     bool WritesTo(Guid workspace);
     Task<PracticeAssetWrite> PutVerifiedAsync(PracticeAssetRef reference,byte[] bytes,CancellationToken ct);
     Task<byte[]?> ReadVerifiedAsync(PracticeAssetRef reference,CancellationToken ct);
+    Task<PracticeAssetDelete> DeleteVerifiedAsync(PracticeAssetRef reference,CancellationToken ct)=>Task.FromResult(PracticeAssetDelete.Unavailable);
 }
 internal sealed class UnavailablePracticeAssetStore:IPracticeAssetStore
 {
