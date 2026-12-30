@@ -212,9 +212,9 @@ public sealed class PracticeOwnerImportTests
     }
 
     [Fact]
-    public void OwnerImportBudgetUses64MiBTotalAndRetains1MiBPerArchive()
+    public void OwnerImportBudgetUsesProvisioned1GBTotalAndRetains1MiBPerArchive()
     {
-        const long cap=64L*1024*1024;
+        const long cap=1_000_000_000L;
         Assert.Equal(cap,PracticeOwnerImportEndpoints.MaxTotalPracticeAssetBytes);
         Assert.Equal(1024*1024,PracticeOwnerImportEndpoints.MaxAssetBytes);
         var atLimit=PracticeImport.CalculateAssetBudget(cap-19,19,cap);
