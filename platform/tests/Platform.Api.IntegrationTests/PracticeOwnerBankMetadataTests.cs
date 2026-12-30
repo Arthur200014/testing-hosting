@@ -111,7 +111,8 @@ public sealed class PracticeOwnerBankMetadataTests
         b.Services.AddDbContext<PlatformDbContext>();
         b.Services.AddSingleton<PracticeImportPlanSigner>();
         b.Services.AddSingleton(TimeProvider.System);
-        await using var app=b.Build();
+        b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
+            await using var app=b.Build();
         app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);
         await app.StartAsync();using var client=app.GetTestClient();
         foreach(var endpoint in new[]{"plan","apply","classification/plan","classification/apply"})
