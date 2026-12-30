@@ -6,6 +6,7 @@ import {RouteTabs,RouteTabPanel} from '../RouteTabs';
 import {LoadingState,ErrorState,useReadReveal} from '../ReadState';
 import {PracticeMath} from './math';
 import {PracticeBankPurgePanel} from './PracticeBankPurgePanel';
+import {PracticeReviewedClassificationPanel} from './PracticeReviewedClassificationPanel';
 declare const __TAS_TEACHER_BUILD__:boolean;
 import {parseTypedProofSelection,readTypedProofResponse,type TypedProofTask,type TypedProofReader} from './practice-typed-proof-export';
 import {BankChoices,useBankTopics} from './BankChoices';
@@ -292,5 +293,5 @@ function PracticeEntry({api,catalog,role,accountScope,context,contextScope}:{api
 export function PracticeRoute({role,transport,importPackage,auditExport,accountScope,context,contextScope}:{auditExport?:AuditExport;accountScope?:string;contextScope?:string;context?:PracticeContext|null;role:PracticeRole;transport:PracticeTransport;importPackage?:PackageImport}){
  const latest=useRef(transport);latest.current=transport;const api=useMemo(()=>createPracticeApi({request:(p,o)=>latest.current.request(p,o),readAsset:(a,s)=>latest.current.readAsset(a,s)}),[]);
  const [catalogVersion,setCatalogVersion]=useState(0),state=useRead('catalog:'+catalogVersion,s=>api.catalog(s));
- return <section aria-label="Практика" data-practice-role={role} className="practice-route" style={{...layout,color:'var(--tas-ink)',fontFamily:'var(--tas-font)'}}>{role==='teacher'&&importPackage&&<><PracticeImportPanel send={importPackage} audit={auditExport} onImported={()=>setCatalogVersion(v=>v+1)}/>{(typeof __TAS_TEACHER_BUILD__==='undefined'||__TAS_TEACHER_BUILD__)&&<PracticeBankPurgePanel request={transport.request} onImported={()=>setCatalogVersion(v=>v+1)}/>}</>}<ReadView state={state} variant="list">{catalog=><PracticeEntry key={JSON.stringify([role,contextScope??accountScope??'',practiceContextScope(context)])} api={api} catalog={catalog} role={role} accountScope={accountScope} contextScope={contextScope} context={context}/>}</ReadView></section>
+ return <section aria-label="Практика" data-practice-role={role} className="practice-route" style={{...layout,color:'var(--tas-ink)',fontFamily:'var(--tas-font)'}}>{role==='teacher'&&importPackage&&<><PracticeImportPanel send={importPackage} audit={auditExport} onImported={()=>setCatalogVersion(v=>v+1)}/>{(typeof __TAS_TEACHER_BUILD__==='undefined'||__TAS_TEACHER_BUILD__)&&<><PracticeReviewedClassificationPanel request={transport.request} onImported={()=>setCatalogVersion(v=>v+1)}/><PracticeBankPurgePanel request={transport.request} onImported={()=>setCatalogVersion(v=>v+1)}/></>}</>}<ReadView state={state} variant="list">{catalog=><PracticeEntry key={JSON.stringify([role,contextScope??accountScope??'',practiceContextScope(context)])} api={api} catalog={catalog} role={role} accountScope={accountScope} contextScope={contextScope} context={context}/>}</ReadView></section>
 }

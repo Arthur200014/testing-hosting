@@ -107,14 +107,14 @@ public sealed class PracticeOwnerBankMetadataTests
         b.WebHost.UseTestServer();
         b.Services.AddAuthentication("qa").AddScheme<AuthenticationSchemeOptions,QaAuth>("qa",_=>{});
         b.Services.AddAuthorization(o=>o.AddPolicy("workspace-owner",p=>p.RequireAuthenticatedUser().RequireClaim("role","teacher").RequireClaim("workspace_role","owner")));
-        b.Services.AddRateLimiter(o=>o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=2;r.QueueLimit=0;}));
+        b.Services.AddRateLimiter(o=>{o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=2;r.QueueLimit=0;});o.AddConcurrencyLimiter("practice-bank-audit",r=>{r.PermitLimit=1;r.QueueLimit=0;});});
         b.Services.AddDbContext<PlatformDbContext>();
         b.Services.AddSingleton<PracticeImportPlanSigner>();
         b.Services.AddSingleton(TimeProvider.System);
         await using var app=b.Build();
         app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);
         await app.StartAsync();using var client=app.GetTestClient();
-        foreach(var endpoint in new[]{"plan","apply"})
+        foreach(var endpoint in new[]{"plan","apply","classification/plan","classification/apply"})
         foreach(var (role,status) in new (string?,HttpStatusCode)[]{
             (null,HttpStatusCode.Unauthorized),("student",HttpStatusCode.Forbidden),("teacher",HttpStatusCode.Forbidden),("owner",HttpStatusCode.Forbidden)})
         {
