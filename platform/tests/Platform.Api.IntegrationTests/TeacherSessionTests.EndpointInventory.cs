@@ -107,6 +107,7 @@ public sealed partial class TeacherSessionTests
         [
             "GET /api/v1/teacher/practice/import/audit",
             "GET /api/v1/teacher/practice/import/fingerprints",
+            "GET /api/v1/teacher/practice/import/fingerprints/profile-notation-v2",
             "POST /api/v1/teacher/practice/import/plan",
             "POST /api/v1/teacher/practice/import/apply",
             "POST /api/v1/teacher/practice/bank-metadata/plan",

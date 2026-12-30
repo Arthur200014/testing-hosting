@@ -88,9 +88,9 @@ public sealed partial class TeacherSessionTests
         b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();b.Services.AddSingleton<PracticeImportPlanSigner>();
         await using var app=b.Build();app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerImportEndpoints.Map(app);await app.StartAsync(ct);
         using var client=app.GetTestClient();const string path="/api/v1/teacher/practice/import/audit";
-        async Task<HttpResponseMessage> Get(string? token,string suffix="",string? origin=null,bool fingerprints=false)
+        async Task<HttpResponseMessage> Get(string? token,string suffix="",string? origin=null,bool fingerprints=false,bool profileNotation=false)
         {
-            using var req=new HttpRequestMessage(HttpMethod.Get,(fingerprints?"/api/v1/teacher/practice/import/fingerprints":path)+suffix);if(token is not null)req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);if(origin is not null)req.Headers.Add("Origin",origin);return await client.SendAsync(req,ct);
+            using var req=new HttpRequestMessage(HttpMethod.Get,(profileNotation?"/api/v1/teacher/practice/import/fingerprints/profile-notation-v2":fingerprints?"/api/v1/teacher/practice/import/fingerprints":path)+suffix);if(token is not null)req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);if(origin is not null)req.Headers.Add("Origin",origin);return await client.SendAsync(req,ct);
         }
         foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
         {using var denied=await Get(token);Assert.Equal(status,denied.StatusCode);}
@@ -125,6 +125,16 @@ public sealed partial class TeacherSessionTests
             Assert.Contains(catalog,x=>x.GetProperty("bankId").GetString()=="actual-fipi"&&x.GetProperty("title").GetString()=="ФИПИ"&&x.GetProperty("tasks").GetInt32()==1);
             using var footer=JsonDocument.Parse(lines[^1]);Assert.Equal("practiceAliasFingerprints",footer.RootElement.GetProperty("audit").GetString());Assert.Equal(5,footer.RootElement.GetProperty("rows").GetInt32());
         }
+        foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
+        {using var denied=await Get(token,profileNotation:true);Assert.Equal(status,denied.StatusCode);}
+        using(var response=await Get(owner,profileNotation:true))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Equal("application/x-ndjson",response.Content.Headers.ContentType?.MediaType);Assert.True(response.Headers.CacheControl?.NoStore);
+            var text=await response.Content.ReadAsStringAsync(ct);Assert.DoesNotContain("PRIVATE_",text);Assert.DoesNotContain("foreign",text);var line=Assert.Single(text.Split('\n',StringSplitOptions.RemoveEmptyEntries));using var j=JsonDocument.Parse(line);
+            Assert.Equal("practiceProfileNotationCandidates",j.RootElement.GetProperty("audit").GetString());Assert.Equal(0,j.RootElement.GetProperty("rows").GetInt32());Assert.Equal(north.WorkspaceId,j.RootElement.GetProperty("workspaceId").GetGuid());Assert.False(j.RootElement.GetProperty("globalUniquenessVerified").GetBoolean());
+        }
+        using(var crossV2=await Get(owner,origin:"https://example.invalid",profileNotation:true))Assert.Equal(HttpStatusCode.Forbidden,crossV2.StatusCode);
+        using(var injectionV2=await Get(owner,"?workspace="+south.WorkspaceId,profileNotation:true))Assert.Equal(HttpStatusCode.Forbidden,injectionV2.StatusCode);
         using(var cross=await Get(owner,origin:"https://example.invalid",fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
         using(var injection=await Get(owner,"?workspace="+south.WorkspaceId,fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,injection.StatusCode);
         using(var cross=await Get(owner,origin:"https://example.invalid"))Assert.Equal(HttpStatusCode.Forbidden,cross.StatusCode);
