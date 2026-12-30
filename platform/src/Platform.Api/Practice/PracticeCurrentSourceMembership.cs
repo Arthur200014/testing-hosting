@@ -19,13 +19,13 @@ internal static partial class PracticeBankMetadataBackfill
     private const string CurrentSourceWitnessSha="f3a5e4473a08ec0958cabc997427611d9e7b148db7f5952e9676666eaf48225f";
     private const string CurrentSourceObservationSha="0ec0c4e305b4fd322cf7fc570d4e1dcd2ba608e4aa98f659377aaee72de16bc0";
     private const string CurrentSourcePrompt="Найдите значение выражения";
-    internal sealed record CurrentSourceProof(string WitnessFile,string WitnessSha256,string ObservationFile,string ObservationSha256,string StatementExactDigest,string ReadingDigest,[property:JsonRequired] bool HistoricalImportOriginVerified,[property:JsonRequired] bool PrivateContentReviewed);
+    internal sealed record CurrentSourceProof(string WitnessFile,string WitnessSha256,string ObservationFile,string ObservationSha256,string StatementExactDigest,string ReadingDigest,[property:JsonRequired] bool HistoricalImportOriginVerified,[property:JsonRequired] bool PrivateContentReviewed,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] CurrentTextDescriptorProof? TextDescriptor=null);
     private sealed record CurrentSourceCard(string Uuid,string Href,string Key);
     private sealed record CurrentSourceWitness(Guid TaskId,string Provider,string SourceId,string SourceUrl,int Revision,string ContentDigest,JsonElement Statement);
     private static bool IsCurrentSource(Evidence e)=>e.Type==CurrentSourceType;
     private static bool IsMetadataSourceOnly(Evidence e)=>IsAttribution(e)||IsCurrentSource(e);
     internal static bool CurrentSourceIdentity(Evidence e,Entry row)
-        =>IsCurrentSource(e)&&e.TaskId==row.TaskId&&e.Provider==row.Provider&&e.SourceId==row.SourceId&&e.ExpectedRevision==row.ExpectedRevision&&e.ExpectedDigest==row.ExpectedDigest&&e.CurrentSource is {} p&&e.Attribution is null&&e.DirectPdfV3 is null&&e.DirectPdf is null&&e.Filtered is null&&e.Homogeneous is null&&
+        =>IsCurrentTextSource(e)?CurrentTextIdentity(e,row):IsCurrentSource(e)&&e.TaskId==row.TaskId&&e.Provider==row.Provider&&e.SourceId==row.SourceId&&e.ExpectedRevision==row.ExpectedRevision&&e.ExpectedDigest==row.ExpectedDigest&&e.CurrentSource is {} p&&p.TextDescriptor is null&&e.Attribution is null&&e.DirectPdfV3 is null&&e.DirectPdf is null&&e.Filtered is null&&e.Homogeneous is null&&
           e.BankId=="bank-zadach-bank-oge"&&e.RawLabel=="Банк ОГЭ"&&e.MatchKind=="exact-reviewed-current-statement"&&
           e.ReviewStatus=="current-source-membership-only-reviewed"&&e.Reviewer=="TAS source observation agent"&&e.IndependentReviewer=="TAS independent structural reviewer"&&e.EvidencePageUrl==CurrentSourceRoute&&DirectV3SlugIdentity(e,row)&&
           row.SourceId.StartsWith(CurrentSourceOldIdPrefix,StringComparison.Ordinal)&&int.TryParse(row.SourceId[CurrentSourceOldIdPrefix.Length..],out var n)&&n is >=1 and <=19&&row.SourceId==CurrentSourceOldIdPrefix+n.ToString(CultureInfo.InvariantCulture)&&
