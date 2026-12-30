@@ -22,7 +22,7 @@ internal static partial class PracticeBankMetadataBackfill
     private sealed record CurrentTextCard(string Uuid,string Href,string Label,int Ordinal,string Raw,string? LineSha,string[] Blocks);
     private sealed record CurrentTextSelected(Guid TaskId,string SourceId,int Revision,string Digest,string Uuid,string Href,string Label,string Exact,string Reading);
     private sealed record CurrentTextVerifiedCorpus(Dictionary<Guid,CurrentTextSelected> Selected);
-    private static bool IsCurrentTextSource(Evidence e)=>IsCurrentSource(e)&&e.CurrentSource?.TextDescriptor is not null;
+    private static bool IsCurrentTextSource(Evidence e)=>IsCurrentSource(e)&&e.CurrentSource?.TextDescriptor is not null&&e.CurrentSource.SlugDescriptor is null;
     private static CurrentTextScope? FindCurrentText(Evidence e)=>CurrentTextScopes.SingleOrDefault(x=>x.Mode==e.CurrentSource?.TextDescriptor?.Mode);
     private static string? CurrentTextCanonical(string label)=>label switch{"ФИПИ"=>"bank-zadach-fipi","Профиматика"=>"bank-zadach-profimatika",_=>null};
     internal static bool CurrentTextIdentity(Evidence e,Entry row)
