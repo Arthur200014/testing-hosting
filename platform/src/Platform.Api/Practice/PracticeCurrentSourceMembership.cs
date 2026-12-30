@@ -23,7 +23,7 @@ internal static partial class PracticeBankMetadataBackfill
     private sealed record CurrentSourceCard(string Uuid,string Href,string Key);
     private sealed record CurrentSourceWitness(Guid TaskId,string Provider,string SourceId,string SourceUrl,int Revision,string ContentDigest,JsonElement Statement);
     private static bool IsCurrentSource(Evidence e)=>e.Type==CurrentSourceType;
-    private static bool IsMetadataSourceOnly(Evidence e)=>IsAttribution(e)||IsCurrentSource(e);
+    private static bool IsMetadataSourceOnly(Evidence e)=>IsAttribution(e)||IsCurrentSource(e)||IsOriginalOccurrence(e);
     internal static bool CurrentSourceIdentity(Evidence e,Entry row)
         =>IsCurrentBulkSource(e)?CurrentBulkIdentity(e,row):IsCurrentTextSource(e)?CurrentTextIdentity(e,row):IsCurrentSource(e)&&e.TaskId==row.TaskId&&e.Provider==row.Provider&&e.SourceId==row.SourceId&&e.ExpectedRevision==row.ExpectedRevision&&e.ExpectedDigest==row.ExpectedDigest&&e.CurrentSource is {} p&&p.TextDescriptor is null&&p.BulkDescriptor is null&&e.Attribution is null&&e.DirectPdfV3 is null&&e.DirectPdf is null&&e.Filtered is null&&e.Homogeneous is null&&
           e.BankId=="bank-zadach-bank-oge"&&e.RawLabel=="Банк ОГЭ"&&e.MatchKind=="exact-reviewed-current-statement"&&
