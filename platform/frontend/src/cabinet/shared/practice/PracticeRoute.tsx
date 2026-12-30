@@ -170,7 +170,7 @@ function Ready({api,catalog,track,role,accountScope,context,onDirty,memoryKey}:{
 }
 function EmptyPractice({role,accountScope}:{role:PracticeRole;accountScope?:string}){const [tab,setTab]=useState<Tab>('constructor');const prefix='practice-'+role;return <div className="practice-content" style={layout} data-practice-tab={tab}><PracticeTabs prefix={prefix} tab={tab} goto={setTab}/>{tabs.map(t=><RouteTabPanel key={t.id} prefix={prefix} tab={t.id} active={tab===t.id} className="practice-tab-panel">{t.id==='skills'&&<PracticeTrainers accountScope={accountScope}/>}<Empty>Материалы для этого раздела пока не загружены.</Empty></RouteTabPanel>)}</div>}
 type PackageImport=(file:File,plan:string|null,signal:AbortSignal,kind?:'import'|'metadata')=>Promise<unknown>;
-type AuditExport=(signal:AbortSignal,fingerprints?:boolean,quality?:boolean,typed?:{tasks:TypedProofTask[];read:TypedProofReader})=>Promise<Blob>;
+type AuditExport=(signal:AbortSignal,fingerprints?:boolean,quality?:boolean,typed?:{tasks:TypedProofTask[];read:TypedProofReader},profileNotation?:boolean)=>Promise<Blob>;
 type ImportSummary={tasks:number;variants:number;skills:number;assets:number;assetBytes:number;quarantined:number;manual:number;withoutSolutions:number;alreadyCommitted:boolean};
 type ImportAssetBudget={existingBytes:number;newUniqueBytes:number;projectedBytes:number;remainingBytes:number;fits:boolean};
 type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number;insertOnly?:boolean;insertTaskCount?:number|null};
@@ -207,7 +207,7 @@ function readPlan(x:unknown):ImportPlan{
    budgetAllowsApply:v.budgetAllowsApply,exactRetry:v.exactRetry,maxTotalPracticeAssetBytes:cap,insertOnly:v.insertOnly,insertTaskCount:v.insertTaskCount};
 }
 function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImported:()=>void;audit?:AuditExport}){
- const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|'audit'|'quality'|'typed'|null>(null),[selection,setSelection]=useState('');
+ const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|'audit'|'quality'|'typed'|'profileNotation'|null>(null),[selection,setSelection]=useState('');
  const active=useRef<AbortController|null>(null);
  useEffect(()=>()=>{active.current?.abort();},[]);
  async function run(apply:boolean){
@@ -223,9 +223,9 @@ function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImpor
   }catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Операция не подтверждена.');}
   finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
  }
- async function runAudit(fingerprints=false,quality=false,typed?:TypedProofTask[]){
-  if(!audit||active.current)return;const abort=new AbortController();active.current=abort;setBusy(typed?'typed':quality?'quality':'audit');setMessage('');
-  try{const blob=await audit(abort.signal,fingerprints,quality,typed?{tasks:typed,read:readTypedProofResponse}:undefined);if(abort.signal.aborted)return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=typed?'tas-current-typed-proof.json':fingerprints?'tas-bank-alias-fingerprints.jsonl':quality?'tas-bank-quality-audit.jsonl':'tas-bank-provenance-audit.jsonl';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);if(typed)setSelection('');setMessage(typed?'Выбранные карточки скачаны. Банк не изменён.':fingerprints?'Отпечатки задач скачаны. Банк не изменён.':quality?'Скачивание аудита качества начато. Банк не изменён.':'Аудит источников скачан. Банк не изменён.');}
+ async function runAudit(fingerprints=false,quality=false,typed?:TypedProofTask[],profileNotation=false){
+  if(!audit||active.current)return;const abort=new AbortController();active.current=abort;setBusy(typed?'typed':profileNotation?'profileNotation':quality?'quality':'audit');setMessage('');
+  try{const blob=await audit(abort.signal,fingerprints,quality,typed?{tasks:typed,read:readTypedProofResponse}:undefined,profileNotation);if(abort.signal.aborted)return;const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download=typed?'tas-current-typed-proof.json':profileNotation?'tas-profile-public-notation-v2.jsonl':fingerprints?'tas-bank-alias-fingerprints.jsonl':quality?'tas-bank-quality-audit.jsonl':'tas-bank-provenance-audit.jsonl';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);if(typed)setSelection('');setMessage(typed?'Выбранные карточки скачаны. Банк не изменён.':profileNotation?'Профильные отпечатки V2 скачаны. Банк не изменён.':fingerprints?'Отпечатки задач скачаны. Банк не изменён.':quality?'Скачивание аудита качества начато. Банк не изменён.':'Аудит источников скачан. Банк не изменён.');}
   catch(e){if(!abort.signal.aborted)setMessage(typed?'Выборка не подтверждена.':e instanceof Error?e.message:'Аудит не подтверждён.');}
   finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
  }
@@ -235,7 +235,7 @@ function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImpor
  }
  return <Panel style={{gap:10}}><details><summary style={{cursor:'pointer',fontWeight:600}}>Импорт материалов</summary>
   <div style={{...layout,marginTop:12}}><p style={quiet}>Подготовленный ZIP, до 8 МБ. Сначала проверка, затем сохранение в банк задач. Доступно только владельцу.</p>
-   {audit&&<div style={row}><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit()}>{busy==='audit'?'Готовим отчёт…':'Скачать аудит источников'}</Btn><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit(true)}>Скачать отпечатки задач</Btn><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit(false,true)}>{busy==='quality'?'Готовим аудит качества…':'Скачать аудит качества'}</Btn></div>}
+   {audit&&<div style={row}><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit()}>{busy==='audit'?'Готовим отчёт…':'Скачать аудит источников'}</Btn><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit(true)}>Скачать отпечатки задач</Btn><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit(false,false,undefined,true)}>{busy==='profileNotation'?'Готовим отпечатки V2…':'Скачать профильные отпечатки V2'}</Btn><Btn type="button" disabled={busy!==null} onClick={()=>void runAudit(false,true)}>{busy==='quality'?'Готовим аудит качества…':'Скачать аудит качества'}</Btn></div>}
    {audit&&<details><summary style={{cursor:'pointer',fontWeight:600}}>Сверка выбранных задач (владелец)</summary>
     <div style={{...layout,gap:8,marginTop:8}}><p style={quiet}>До 25 задач из аудита источников. По одной строке: ID, ревизия, контрольная сумма. Файл содержит закрытые ответы и решения: только для сверки владельцем, не передавайте ученикам.</p>
     <label style={{...layout,gap:6}}>Выбранные задачи<textarea aria-label="ID, ревизия и контрольная сумма" value={selection} maxLength={8192} rows={4} disabled={busy!==null} autoComplete="off" spellCheck={false} onChange={e=>setSelection(e.currentTarget.value)} style={field}/></label>

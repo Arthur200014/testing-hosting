@@ -1,7 +1,7 @@
 name: TAS multi-bank UX and invisible scrollbar acceptance
 on:
   push:
-    branches: ['tas/bank-union-scrollbars-20261228', 'tas/practice-entry-recovery-20261228']
+    branches: ['tas/bank-union-scrollbars-20261228', 'tas/practice-entry-recovery-20261228', 'tas/profile-notation-v2-1230']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,12 +20,22 @@ jobs:
       - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
-      - name: Validate source, contract and exact release assets
+      - name: Validate source, contract and build release assets
         run: |
           npm --prefix platform/frontend run typecheck
-          node --test platform/frontend/practice-contract.test.mjs
+          node --test platform/frontend/practice-contract.test.mjs platform/frontend/practice-profile-notation-reader.test.mjs
           mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/bank-union-prior-dist"
           node platform/frontend/react-cabinets-build.mjs
+      - name: Preserve exact generated public release assets for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: tas-react-dist-${{ github.sha }}
+          path: platform/frontend/react-cabinets-dist/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Require exact tracked release assets
+        run: |
+          diff -u <(cd "$RUNNER_TEMP/bank-union-prior-dist" && find . -type f | LC_ALL=C sort) <(cd platform/frontend/react-cabinets-dist && find . -type f | LC_ALL=C sort)
           for file in "$RUNNER_TEMP/bank-union-prior-dist"/*; do cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"; done
       - name: Teacher and student bank union, homework, practice and scrolling
         working-directory: platform/frontend
@@ -35,7 +45,7 @@ jobs:
           TAS_PRACTICE_UX_SCREENSHOTS: ${{ runner.temp }}/tas-bank-union/practice-ux
         run: |
           mkdir -p "$TAS_BROWSER_ARTIFACTS"
-          node --test --test-concurrency=1 tas-practice-entry-acceptance.mjs tas-bank-union-browser.mjs practice-ux-browser.mjs saved-sets-shell-browser.mjs invisible-scrollbars-browser.mjs
+          node --test --test-concurrency=1 practice-bank-audit-browser.mjs tas-practice-entry-acceptance.mjs tas-bank-union-browser.mjs practice-ux-browser.mjs saved-sets-shell-browser.mjs invisible-scrollbars-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
