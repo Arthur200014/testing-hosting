@@ -6,6 +6,7 @@ import {RouteTabs,RouteTabPanel} from '../RouteTabs';
 import {LoadingState,ErrorState,useReadReveal} from '../ReadState';
 import {PracticeMath} from './math';
 import {PracticeBankPurgePanel} from './PracticeBankPurgePanel';
+declare const __TAS_TEACHER_BUILD__:boolean;
 import {parseTypedProofSelection,readTypedProofResponse,type TypedProofTask,type TypedProofReader} from './practice-typed-proof-export';
 import {BankChoices,useBankTopics} from './BankChoices';
 import {practiceTextBoundary} from './practice-text';
