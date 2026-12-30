@@ -93,6 +93,7 @@ internal static partial class PracticeBankMetadataBackfill
         var manifest=m!;
         var evidence=new Dictionary<Guid,Evidence[]>();var verifiedPdfs=new Dictionary<string,(string Sha,int Length)>(StringComparer.Ordinal);
         var attributionCorpora=new Dictionary<string,VerifiedAttributionCorpus>(StringComparer.Ordinal);
+        var currentTextCorpora=new Dictionary<string,CurrentTextVerifiedCorpus>(StringComparer.Ordinal);
         var attributionCaptures=new Dictionary<string,byte[]>(StringComparer.Ordinal);
         foreach(var row in manifest.Entries)
         {
@@ -117,10 +118,11 @@ internal static partial class PracticeBankMetadataBackfill
                     !string.Equals(review.Reviewer,review.IndependentReviewer,StringComparison.OrdinalIgnoreCase)&&
                     ValidHash(review.CaptureSha256)&&(review.Year is null or >=1900 and <=2200)&&ValidDate(review.SourceDate,review.Year),"EVIDENCE_IDENTITY");
                 byte[] capture;
-                if(IsAttribution(review)&&attributionCaptures.TryGetValue(review!.CaptureSha256,out var cached))capture=cached;
-                else {capture=await Bytes(SafeFile(root,review!.CaptureFile),8*1024*1024,ct);if(IsAttribution(review)){Need(attributionCaptures.Count<32,"ATTRIBUTION_CORPUS");attributionCaptures.Add(review.CaptureSha256,capture);}}
+                if((IsAttribution(review)||IsCurrentTextSource(review))&&attributionCaptures.TryGetValue(review!.CaptureSha256,out var cached))capture=cached;
+                else {capture=await Bytes(SafeFile(root,review!.CaptureFile),8*1024*1024,ct);if(IsAttribution(review)||IsCurrentTextSource(review)){Need(attributionCaptures.Count<32,"ATTRIBUTION_CORPUS");attributionCaptures.Add(review.CaptureSha256,capture);}}
                 Need(Hash(capture)==review.CaptureSha256&&review.CaptureSha256!=bank.EvidenceSha256,"CAPTURE_DIGEST");
-                if(IsCurrentSource(review))await ValidateCurrentSourceAsync(root,row,review,capture,ct);
+                if(IsCurrentTextSource(review))await ValidateCurrentTextAsync(root,row,review,capture,verifiedPdfs,currentTextCorpora,ct);
+                else if(IsCurrentSource(review))await ValidateCurrentSourceAsync(root,row,review,capture,ct);
                 else if(IsAttribution(review))await ValidateAttributionAsync(root,row,review,capture,verifiedPdfs,attributionCorpora,ct);
                 else if(IsFiltered(review))await ValidateFilteredAsync(root,row,review,capture,verifiedPdfs,ct);
                 else if(IsDirectPdfV2(review))await ValidateDirectPdfV2Async(root,row,review,capture,verifiedPdfs,ct);
@@ -143,7 +145,8 @@ internal static partial class PracticeBankMetadataBackfill
         Need(direct.Length==0||filtered.Length==0,"MIXED_PROOF_TYPES");
         var directProofs=direct.SelectMany(x=>x).ToArray();
         var currentSources=directProofs.Where(IsCurrentSource).ToArray();
-        Need(currentSources.Length==0||currentSources.Length==manifest.Entries.Length&&currentSources.Length==directProofs.Length&&currentSources.Length<=19,"CURRENT_SOURCE_BATCH");
+        Need(currentSources.Length==0||currentSources.Length==manifest.Entries.Length&&currentSources.Length==directProofs.Length&&(currentSources.All(IsCurrentTextSource)||currentSources.All(x=>!IsCurrentTextSource(x))&&currentSources.Length<=19),"CURRENT_SOURCE_BATCH");
+        RequireCurrentTextBatch(directProofs,manifest.Entries.Length);
         var attribution=directProofs.Where(IsAttribution).ToArray();
         RequireOgePreservedSolutionBatch(directProofs,manifest.Entries.Length);
         RequireMixedInlineBatch(directProofs,manifest.Entries.Length);
@@ -155,13 +158,14 @@ internal static partial class PracticeBankMetadataBackfill
         RequireComparisonFreshBatch(directProofs,manifest.Entries.Length);
         RequireOfferFreshBatch(directProofs,manifest.Entries.Length);
         RequireReviewedDescriptorBatch(directProofs,manifest.Entries.Length);
+        RequireDescriptorV2Batch(directProofs,manifest.Entries.Length);
         Need(attribution.Length==0||attribution.Length==manifest.Entries.Length&&attribution.Length==directProofs.Length&&attribution.Length<=100,"ATTRIBUTION_BATCH");
         Need(attribution.Select(x=>(x.Attribution!.SourcePdfSha256,x.Attribution!.SourcePdfOrdinal)).Distinct().Count()==attribution.Length,"ATTRIBUTION_DUPLICATE");
         Need(directProofs.All(IsDirectPdfV3)||directProofs.All(IsDirectPdfV2)||directProofs.All(x=>!IsDirectPdfV2(x)&&!IsDirectPdfV3(x)),"MIXED_PROOF_TYPES");
         Need(directProofs.All(IsMixedDirect)||directProofs.All(x=>!IsMixedDirect(x)),"MIXED_PROOF_TYPES");
         var identityDirect=direct.Where(x=>!HomogeneousAttribution(x[0])).ToArray();
         Need(identityDirect.Select(x=>x[0].ObservedSourceId).Distinct(StringComparer.Ordinal).Count()==identityDirect.Length,"AMBIGUOUS_ALIAS");
-        var slugProofs=direct.Select(x=>x[0]).Where(x=>IsDirectV3Slug(x)||IsOgeSlugNative(x)||IsProfileNativeSlug(x)||IsCurrentSource(x)).ToArray();
+        var slugProofs=direct.Select(x=>x[0]).Where(x=>IsDirectV3Slug(x)||IsOgeSlugNative(x)||IsProfileNativeSlug(x)||DescriptorV2Slug(x)||IsCurrentSource(x)).ToArray();
         Need(slugProofs.Select(x=>x.SourceRef).Distinct(StringComparer.Ordinal).Count()==slugProofs.Length,"AMBIGUOUS_SLUG");
         Need(filtered.Select(x=>OccurrenceKey(x.Filtered!)).Distinct(StringComparer.Ordinal).Count()==filtered.Length,"AMBIGUOUS_FILTERED_OCCURRENCE");
         return new(manifest,Hash(bytes),evidence);
@@ -193,14 +197,22 @@ internal static partial class PracticeBankMetadataBackfill
             var priorCorpus=await db.Database.SqlQuery<string>($"""
                 SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={AttributionCorpusReceiptProvider} AND snapshot_id={group.Key}
                 """).SingleOrDefaultAsync(ct);
-            if(IsDescriptorContinuation(group.First()))await RequireDescriptorContinuationReceiptAsync(db,w,group.First(),priorCorpus,ct);
+            if(DescriptorV2Continuation(group.First()))await RequireDescriptorV2ContinuationAsync(db,w,group.First(),priorCorpus,ct);
+            else if(IsDescriptorContinuation(group.First()))await RequireDescriptorContinuationReceiptAsync(db,w,group.First(),priorCorpus,ct);
             else Need(priorCorpus is null||priorCorpus==hashes[0],"ATTRIBUTION_CORPUS_CONFLICT");
         }
         await RequireUniqueCurrentStructuresAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         await RequireReviewedTextUniqueAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         await RequireReviewedNativeUniqueAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
         var hasCurrentSource=input.Evidence.Values.SelectMany(x=>x).Any(IsCurrentSource);
-        if(hasCurrentSource)
+        var currentTextSource=input.Evidence.Values.SelectMany(x=>x).FirstOrDefault(IsCurrentTextSource);
+        if(currentTextSource is not null)
+        {
+            Need(input.Evidence.Values.SelectMany(x=>x).All(IsCurrentTextSource),"CURRENT_TEXT_BATCH");
+            await RequireCurrentTextReceiptAsync(db,w,currentTextSource,ct);
+            await RequireCurrentTextUniqueAsync(db,w,input.Evidence.Values.SelectMany(x=>x),ct);
+        }
+        else if(hasCurrentSource)
         {
             var priorSource=await db.Database.SqlQuery<string>($"""
                 SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={CurrentSourceReceiptProvider} AND snapshot_id={CurrentSourceCaptureSha}
@@ -254,7 +266,8 @@ internal static partial class PracticeBankMetadataBackfill
                   SELECT EXISTS(SELECT 1 FROM platform."PracticeImportReceipts" p WHERE p.workspace_id={w} AND p.provider={EvidenceReceiptProvider}
                     AND split_part(p.snapshot_id,':',1)={id.ToString("D")}) AS "Value"
                   """).SingleAsync(ct),"CURRENT_SOURCE_PRIOR_PROOF");
-                await RequireCurrentSourceMembershipAsync(db,w,id,rev,input.Evidence[id][0],ct);
+                if(IsCurrentTextSource(input.Evidence[id][0]))await RequireCurrentTextMembershipAsync(db,w,id,rev,input.Evidence[id][0],ct);
+                else await RequireCurrentSourceMembershipAsync(db,w,id,rev,input.Evidence[id][0],ct);
             }
             if(attributionProof)
             {
@@ -328,7 +341,7 @@ internal static partial class PracticeBankMetadataBackfill
                       OR (split_part(r.snapshot_id,':',1)={id.ToString("D")} AND split_part(r.snapshot_id,':',4)<>{observedId})))) AS "Value"
                 """).SingleAsync(ct);
             Need(HomogeneousAttribution(input.Evidence[id][0])||!aliasExists,"AMBIGUOUS_ALIAS");
-            if(IsDirectV3Slug(input.Evidence[id][0])||IsOgeSlugNative(input.Evidence[id][0])||IsProfileNativeSlug(input.Evidence[id][0])||currentSourceProof)
+            if(IsDirectV3Slug(input.Evidence[id][0])||IsOgeSlugNative(input.Evidence[id][0])||IsProfileNativeSlug(input.Evidence[id][0])||DescriptorV2Slug(input.Evidence[id][0])||currentSourceProof)
             {
                 var href=input.Evidence[id][0].SourceRef;
                 var slug=href["https://bank-zadach.ru/task/".Length..];
@@ -446,7 +459,7 @@ internal static partial class PracticeBankMetadataBackfill
                 var receipts=new List<(string,string)>{("review",e.ReviewSha256),("capture",e.CaptureSha256)};
                 if(filtered){receipts.Add(("original-pdf",e.OriginalPdfSha256!));receipts.Add(("filtered-pdf",e.FilteredPdfSha256!));receipts.Add(("source-observation",e.SourceObservationSha256!));}
                 else if(e.Type==AttributionType&&e.Attribution is {} attribution){receipts.Add(("attribution-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(attribution,Json))));receipts.Add(("attribution-source-pdf",attribution.SourcePdfSha256));receipts.Add(("attribution-witness",attribution.WitnessSha256));if(homogeneousAttribution)receipts.Add(("map",attribution.WitnessSha256));if(attribution.PreservedSolutionAssets is {} preserved){receipts.Add(("private-solution-assets-preserved-v2",Hash(JsonSerializer.SerializeToUtf8Bytes(preserved,Json))));receipts.Add(("private-solution-shape",preserved.ShapeSha256));}if(attribution.MixedInlineSelection is {} mixedInline)receipts.Add(("mixed-inline-selected-review",mixedInline.SelectionSha256));if(attribution.NumberedTextSelection is {} numberedText)receipts.Add(("numbered-text-selected-review",numberedText.SelectionSha256));if(attribution.ProfileNativeSelection is not null)receipts.Add(("profile-native-public-review",attribution.WitnessSha256));if(attribution.FormulaProseSelection is {} formula)receipts.Add(("formula-prose-selected-review",formula.SelectionSha256));if(attribution.ReviewedDescriptorSelection is {} descriptor)receipts.Add(("reviewed-descriptor-selected-review",descriptor.SelectionSha256));if(attribution.CompactNonfigureSelection is {} compact){receipts.Add(("compact-nonfigure-subset-selected-review",compact.SelectionSha256));receipts.Add(("compact-nonfigure-original-map",compact.CompactMapSha256));receipts.Add(("compact-nonfigure-decoded-map",compact.DecodedMapSha256));}if(attribution.ConstructTextSelection is {} construct)receipts.Add(("construct-text-selected-review",construct.SelectionSha256));if(attribution.ComparisonFreshSelection is {} comparison){receipts.Add(("comparison-fresh-selected-review",comparison.SelectionSha256));receipts.Add(("comparison-original-uuid-map",comparison.OriginalMapSha256));receipts.Add(("comparison-fresh-normalized-rows",comparison.FreshRowsSha256));receipts.Add(("comparison-fresh-normalized-compact",comparison.FreshCompactSha256));receipts.Add(("comparison-fresh-literal-badges",comparison.FreshBadgeSha256));}if(attribution.OfferFreshSelection is {} offer){receipts.Add(("offer-original-compact-map",offer.OriginalMapSha256));receipts.Add(("offer-original-decoded-map",offer.OriginalMapDecodedSha256));receipts.Add(("offer-original-svg-path-map",offer.SvgPathMapSha256));receipts.Add(("offer-original-svg-path-decoded",offer.SvgPathMapDecodedSha256));receipts.Add(("offer-fresh-source-review",offer.FreshSourceReviewSha256!));receipts.Add(("offer-original-svg-capture",offer.SvgCaptureSha256));}}
-                else if(e.Type==CurrentSourceType&&e.CurrentSource is {} currentSource){receipts.Add(("current-source-proof-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(currentSource,Json))));receipts.Add(("current-source-observation",currentSource.ObservationSha256));receipts.Add(("current-source-witness",currentSource.WitnessSha256));}
+                else if(e.Type==CurrentSourceType&&e.CurrentSource is {} currentSource){receipts.Add(("current-source-proof-v1",Hash(JsonSerializer.SerializeToUtf8Bytes(currentSource,Json))));receipts.Add(("current-source-observation",currentSource.ObservationSha256));receipts.Add(("current-source-witness",currentSource.WitnessSha256));if(currentSource.TextDescriptor?.SourcePdfSha256 is {} reexport)receipts.Add(("current-source-reexport-pdf",reexport));}
                 else if(e.Type==DirectPdfV2Type){receipts.Add(("original-pdf",e.OriginalPdfSha256!));}
                 else if(e.Type==DirectPdfV3Type)
                 {
@@ -487,10 +500,11 @@ internal static partial class PracticeBankMetadataBackfill
         foreach(var group in attributionScopes)
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at)
-                VALUES({w},{(IsDescriptorContinuation(group.First())?DescriptorContinuationReceiptProvider:AttributionCorpusReceiptProvider)},{group.Key},{AttributionCorpusDigest(group.First())},{DateTimeOffset.UtcNow})
+                VALUES({w},{(DescriptorV2Continuation(group.First())?DescriptorV2ReceiptProvider:IsDescriptorContinuation(group.First())?DescriptorContinuationReceiptProvider:AttributionCorpusReceiptProvider)},{group.Key},{AttributionCorpusDigest(group.First())},{DateTimeOffset.UtcNow})
                 ON CONFLICT DO NOTHING
                 """,ct);
-        if(hasCurrentSource)await db.Database.ExecuteSqlInterpolatedAsync($"""
+        if(currentTextSource is not null)await InsertCurrentTextReceiptAsync(db,w,currentTextSource,ct);
+        else if(hasCurrentSource)await db.Database.ExecuteSqlInterpolatedAsync($"""
                 INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at)
                 VALUES({w},{CurrentSourceReceiptProvider},{CurrentSourceCaptureSha},{CurrentSourceObservationSha},{DateTimeOffset.UtcNow})
                 ON CONFLICT DO NOTHING

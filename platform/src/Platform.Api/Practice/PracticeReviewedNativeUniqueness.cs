@@ -14,11 +14,11 @@ internal static partial class PracticeBankMetadataBackfill
     // fields are selected. Caller holds the common catalogue advisory lock.
     internal static async Task RequireReviewedNativeUniqueAsync(PlatformDbContext db,Guid w,IEnumerable<Evidence> evidence,CancellationToken ct)
     {
-        var selected=evidence.Where(x=>IsProfileNative(x)||IsFormulaProseSource(x)||IsReviewedDescriptor(x)).ToArray();if(selected.Length==0)return;
-        bool profile=IsProfileNative(selected[0]),descriptor=IsReviewedDescriptor(selected[0]);Need(selected.All(x=>profile?IsProfileNative(x):descriptor?IsReviewedDescriptor(x):IsFormulaProseSource(x)),"MIXED_PROOF_TYPES");
-        var prefix=profile?"ATTRIBUTION_PROFILE_NATIVE_":descriptor?"ATTRIBUTION_DESCRIPTOR_":"ATTRIBUTION_FORMULA_PROSE_";
+        var selected=evidence.Where(x=>IsProfileNative(x)||IsFormulaProseSource(x)||IsReviewedDescriptor(x)||IsReviewedDescriptorV2(x)).ToArray();if(selected.Length==0)return;
+        bool profile=IsProfileNative(selected[0]),descriptor=IsReviewedDescriptor(selected[0]),descriptorV2=IsReviewedDescriptorV2(selected[0]);Need(selected.All(x=>profile?IsProfileNative(x):descriptor?IsReviewedDescriptor(x):descriptorV2?IsReviewedDescriptorV2(x):IsFormulaProseSource(x)),"MIXED_PROOF_TYPES");
+        var prefix=profile?"ATTRIBUTION_PROFILE_NATIVE_":descriptor?"ATTRIBUTION_DESCRIPTOR_":descriptorV2?"ATTRIBUTION_DESCRIPTOR_V2_":"ATTRIBUTION_FORMULA_PROSE_";
         var exact=new Dictionary<string,Guid>(StringComparer.Ordinal);var reading=new Dictionary<string,Guid>(StringComparer.Ordinal);
-        foreach(var item in selected)Need(exact.TryAdd(item.Attribution!.StatementExactDigest,item.TaskId)&&reading.TryAdd(profile?item.Attribution!.ProfileNativeSelection!.ReadingCandidateDigest:descriptor?item.Attribution!.ReviewedDescriptorSelection!.ReadingCandidateDigest:item.Attribution!.FormulaProseSelection!.ReadingCandidateDigest,item.TaskId),prefix+"AMBIGUOUS_CURRENT");
+        foreach(var item in selected)Need(exact.TryAdd(item.Attribution!.StatementExactDigest,item.TaskId)&&reading.TryAdd(profile?item.Attribution!.ProfileNativeSelection!.ReadingCandidateDigest:(descriptor||descriptorV2)?item.Attribution!.ReviewedDescriptorSelection!.ReadingCandidateDigest:item.Attribution!.FormulaProseSelection!.ReadingCandidateDigest,item.TaskId),prefix+"AMBIGUOUS_CURRENT");
         var rows=db.Database.SqlQuery<ReviewedNativePublicRow>($"""
             SELECT t.id AS "TaskId", CASE WHEN octet_length(r.statement::text)<=16384 THEN r.statement::text ELSE 'null' END AS "Statement"
             FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
