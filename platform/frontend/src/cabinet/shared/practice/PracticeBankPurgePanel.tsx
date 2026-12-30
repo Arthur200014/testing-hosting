@@ -31,5 +31,34 @@ export function PracticeBankPurgePanel({request,onImported}:{request:Request;onI
    {plan.snapshot.canApply?<><label>Для подтверждения введите «{confirmation}»<input value={phrase} onChange={e=>setPhrase(e.target.value)} disabled={busy} autoComplete="off" style={{width:'100%',minHeight:44,boxSizing:'border-box'}}/></label><Button type="button" variant="primary" disabled={busy||phrase!==confirmation||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void run(true)}>Безвозвратно удалить банк задач</Button></>:<p>Удаление недоступно: банк пуст или есть защищённые связи.</p>}
   </div>}
   {message&&<p role="status" style={{margin:0,color:'var(--tas-muted)'}}>{message}</p>}
+ <PracticeOrphanPanel request={request}/>
  </div></details>;
+}
+
+type OrphanPlan={schema:string;snapshot:{digest:string;totalCount:number;totalBytes:number;batchCount:number;batchBytes:number};storageConfigured:boolean;plan:string|null;expiresAt:string};
+const orphanConfirmation='УДАЛИТЬ НЕИСПОЛЬЗУЕМЫЕ ФАЙЛЫ БАНКА';
+function PracticeOrphanPanel({request}:{request:Request}){
+ const [p,setP]=useState<OrphanPlan|null>(null),[phrase,setPhrase]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const ref=useRef<AbortController|null>(null);useEffect(()=>()=>ref.current?.abort(),[]);
+ async function run(apply:boolean){
+  if(ref.current||apply&&(!p?.plan||phrase!==orphanConfirmation||Date.parse(p.expiresAt)<=Date.now()))return;
+  const abort=new AbortController();ref.current=abort;setBusy(true);setMessage('');
+  try{
+   if(!apply){setP(null);setPhrase('');const v=await request('practice/bank-metadata/purge-assets/plan',{body:{},signal:abort.signal}) as OrphanPlan;const s=v?.snapshot;
+    if(v?.schema!=='tas-practice-purge-orphans-v1'||!s||!hash.test(s.digest)||![s.totalCount,s.totalBytes,s.batchCount,s.batchBytes].every(count)||s.batchCount>s.totalCount||s.batchBytes>s.totalBytes||v.plan&&v.plan.split(':')[2]!==s.digest)throw Error('План очистки не подтверждён.');
+    if(!abort.signal.aborted)setP(v);
+   }else{const old=p!;const v=await request('practice/bank-metadata/purge-assets/apply',{body:{snapshotDigest:old.snapshot.digest,plan:old.plan,confirmation:phrase},signal:abort.signal}) as {schema:string;snapshotDigest:string;deletedAssets:number;deletedBytes:number;remainingAssets:number;remainingBytes:number;failure:string|null};
+    if(v?.schema!=='tas-practice-purge-orphans-v1'||v.snapshotDigest!==old.snapshot.digest||![v.deletedAssets,v.deletedBytes,v.remainingAssets,v.remainingBytes].every(count)||v.deletedAssets+v.remainingAssets!==old.snapshot.totalCount||v.deletedBytes+v.remainingBytes!==old.snapshot.totalBytes)throw Error('Результат очистки не подтверждён.');
+    if(!abort.signal.aborted){setP(null);setPhrase('');setMessage(`Удалено файлов: ${v.deletedAssets}; осталось: ${v.remainingAssets}.${v.failure?' Остановлено: '+v.failure+'.':''}`);}
+   }
+  }catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Очистка не подтверждена.');}
+  finally{if(ref.current===abort){ref.current=null;if(!abort.signal.aborted)setBusy(false);}}
+ }
+ return <div style={{display:'grid',gap:8}}><strong>Файлы старого банка без связей</strong>
+  <Button disabled={busy} onClick={()=>void run(false)}>Проверить неиспользуемые файлы</Button>
+  {p&&<><p>Осталось без связей: {p.snapshot.totalCount}, {p.snapshot.totalBytes.toLocaleString('ru-RU')} байт. В этой партии: {p.snapshot.batchCount}.</p>
+   {p.plan&&<><label>Введите «{orphanConfirmation}»<input value={phrase} onChange={e=>setPhrase(e.target.value)} disabled={busy} autoComplete="off" style={{width:'100%'}}/></label><Button variant="danger" disabled={busy||phrase!==orphanConfirmation||Date.parse(p.expiresAt)<=Date.now()} onClick={()=>void run(true)}>Удалить проверенную партию файлов</Button></>}
+   {!p.storageConfigured&&<p>Запись в хранилище недоступна.</p>}</>}
+  {message&&<p role="status">{message}</p>}
+ </div>;
 }

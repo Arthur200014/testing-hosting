@@ -113,6 +113,8 @@ public sealed partial class TeacherSessionTests
             "POST /api/v1/teacher/practice/bank-metadata/apply",
             "POST /api/v1/teacher/practice/bank-metadata/purge/plan",
             "POST /api/v1/teacher/practice/bank-metadata/purge/apply",
+            "POST /api/v1/teacher/practice/bank-metadata/purge-assets/plan",
+            "POST /api/v1/teacher/practice/bank-metadata/purge-assets/apply",
             "POST /api/v1/teacher/practice/bank-metadata/typed-proof-export",
             "POST /api/v1/teacher/practice/bank-metadata/identity/inspect",
             "POST /api/v1/teacher/practice/bank-metadata/identity/plan",

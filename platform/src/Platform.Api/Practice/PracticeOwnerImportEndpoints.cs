@@ -52,6 +52,9 @@ internal static partial class PracticeOwnerImportEndpoints
     internal const int MaxManifestBytes=16*1024*1024;
     internal const int MaxExpandedBytes=24*1024*1024;
     internal const int MaxAssetBytes=1024*1024;
+    // Aggregate per-upload budget follows the existing bounded ZIP size; the
+    // 1 MiB individual-asset check and expanded ZIP limit remain intact.
+    internal const int MaxArchiveAssetBytes=MaxZipBytes;
     // Default matches the provisioned 1 GB private practice storage budget.
     // Operators can align this with actual paid capacity, without changing
     // per-archive/per-file integrity and authorization constraints.
@@ -174,7 +177,7 @@ internal static partial class PracticeOwnerImportEndpoints
                 throw new PracticeImportRejected("PRACTICE_ARCHIVE_ENTRY_REJECTED");
             var cap=manifest?MaxManifestBytes:MaxAssetBytes;
             if(entry.Length is <=0||entry.Length>cap||entry.CompressedLength<0||entry.CompressedLength>bytes.Length||
-                (expanded+=entry.Length)>MaxExpandedBytes||!manifest&&(assets+=entry.Length)>MaxAssetBytes)
+                (expanded+=entry.Length)>MaxExpandedBytes||!manifest&&(assets+=entry.Length)>MaxArchiveAssetBytes)
                 throw new PracticeImportRejected("PRACTICE_ARCHIVE_SIZE");
             // Canonical regex ensures this path is exactly two components and
             // under our random private directory. No path supplied by client is
@@ -192,7 +195,7 @@ internal static partial class PracticeOwnerImportEndpoints
         var used=loaded.Manifest.Assets.Select(a=>a.File).ToHashSet(StringComparer.Ordinal);used.Add("manifest.json");
         if(loaded.Manifest.Assets.Any(a=>a.File!="assets/"+a.Id+PracticeAssetRef.Extension(a.MediaType)))
             throw new PracticeImportRejected("PRACTICE_ARCHIVE_MANIFEST_MISMATCH");
-        if(!names.SetEquals(used)||loaded.Summary.AssetBytes!=assets||loaded.Summary.AssetBytes>MaxAssetBytes||
+        if(!names.SetEquals(used)||loaded.Summary.AssetBytes!=assets||loaded.Summary.AssetBytes>MaxArchiveAssetBytes||
            loaded.Summary.Quarantined!=0)throw new PracticeImportRejected("PRACTICE_ARCHIVE_MANIFEST_MISMATCH");
         return new(Convert.ToHexStringLower(SHA256.HashData(bytes)),loaded);
     }
@@ -239,7 +242,7 @@ internal static partial class PracticeOwnerImportEndpoints
                     expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds),
                     summary=loaded.Content.Summary,assetsWritable=exactRetry||loaded.Content.Summary.AssetBytes==0||store.WritesTo(workspace),
                     assetBudget,budgetAllowsApply,exactRetry,insertOnly,insertTaskCount=insertOnly?(int?)(exactRetry?0:loaded.Content.Summary.Tasks):null,
-                    maxAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=ConfiguredPracticeAssetBudget(config)});
+                    maxAssetBytes=MaxArchiveAssetBytes,maxSingleAssetBytes=MaxAssetBytes,maxTotalPracticeAssetBytes=ConfiguredPracticeAssetBudget(config)});
             }
             finally{temp.Delete(true);}
         }
@@ -273,7 +276,7 @@ internal static partial class PracticeOwnerImportEndpoints
                 if(loaded.Content.Digest!=manifest)return Error(409,"PRACTICE_IMPORT_PLAN_MISMATCH");
                 // Recheck the live owner session inside the import transaction.
                 // This guard is invoked before receipt resolution or any S3/DB write.
-                var result=await PracticeImport.ApplyAsync(db,store,workspace,loaded.Content,MaxAssetBytes,lifetime.Token,
+                var result=await PracticeImport.ApplyAsync(db,store,workspace,loaded.Content,MaxArchiveAssetBytes,lifetime.Token,
                     authorize:ct=>HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock,"workspace-owner"),
                     maxTotalAssetBytes:ConfiguredPracticeAssetBudget(config));
                 return Results.Ok(new{archiveSha256=digest,manifestSha256=manifest,summary=result});
