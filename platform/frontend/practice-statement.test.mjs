@@ -45,3 +45,10 @@ test('legacy embedded finance lists split without changing glyphs or splitting a
 test('standalone unit exponent is native MathML and stays adjacent to prose',()=>{
  const b=m('^{-1}'); assert.equal(space(t(' с'),b),'');assert.ok(parse('{}'+b.latex)); assert.deepEqual(invariant([t('частота в с'),b,t('.')]).flatMap(x=>x.blocks),[t('частота в с'),b,t('.')]);
 });
+
+// Solution paragraphs respect explicit display flags; only presentation changes.
+test('solution paragraphs split subparts without changing content or implicit math display',()=>{
+ const original=[t('а) Решаем. б) Подставляем.'),t('Уравнение:'),m('x^2=1'),t('.'),{...m('x=1'),display:true},t(' Ответ.')];
+ const before=JSON.stringify(original),result=lines(original,true);assert.equal(JSON.stringify(original),before);assert.equal(result.filter(x=>x.kind==='display').length,1);assert.equal(result.find(x=>x.kind==='display').blocks[0].latex,'x=1');assert.equal(result[0].blocks[0].text,'а) Решаем.');assert.match(result[1].blocks[0].text,/б\) Подставляем/);
+ const compact=xs=>xs.flatMap(x=>x.type==='text'?x.text.replace(/\s/g,''):[x.latex]).join('');assert.equal(compact(result.flatMap(x=>x.blocks)),compact(original));
+});

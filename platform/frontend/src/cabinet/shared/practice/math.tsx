@@ -67,7 +67,7 @@ class Parser{
  if(cmd==='overline'||cmd==='bar'||cmd==='vec'||cmd==='hat'||cmd==='widehat')return m('mover',[this.group(),m('mo',[cmd==='vec'?'→':cmd==='hat'||cmd==='widehat'?'^':'¯'])],{accent:'true'});
  if(cmd==='overrightarrow')return m('mover',[this.group(),m('mo',['→'],{stretchy:'true'})],{accent:'true'});
  if(cmd==='pmod')return m('mrow',[m('mo',['(']),m('mi',['mod'],{mathvariant:'normal'}),m('mspace',[],{width:'0.2em'}),this.group(),m('mo',[')'])]);
- if(cmd==='xrightarrow')return m('mover',[m('mo',['⟶'],{stretchy:'true'}),this.group()]);
+ if(cmd==='xrightarrow'){this.space();if(this.peek()!=='{')throw Error();return m('mover',[m('mo',['⟶'],{stretchy:'true'}),this.group()]);}
  if(cmd==='tag'){const n=this.rawGroup();if(!/^\d{1,3}$/.test(n))throw Error();return m('mtext',['('+n+')']);}
  if(cmd==='boxed')return m('menclose',[this.group()],{notation:'box'});
  if(cmd==='cancel')return m('menclose',[this.group()],{notation:'updiagonalstrike'});

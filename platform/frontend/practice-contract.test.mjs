@@ -440,5 +440,5 @@ test('native solution congruences, arrows, numeric tags and grouped colors',()=>
  assert.deepEqual(parsePracticeMath(String.raw`\tag{12}`).children,['(12)']);
  assert.equal(parsePracticeMath(String.raw`\color{orange}{x}`).attrs.mathcolor,'orange');
  for(const [cmd,sym] of Object.entries({vdots:'⋮',nearrow:'↗',searrow:'↘',Longrightarrow:'⟹',longrightarrow:'⟶',cong:'≅',mapsto:'↦'}))assert.deepEqual(parsePracticeMath('\\'+cmd).children,[sym]);
- for(const expr of [String.raw`\tag{evil}`,String.raw`\tag{1234}`,String.raw`\color{url(javascript:evil)}{x}`,String.raw`\color{orange}{\href{https://evil.test}{x}}`,String.raw`\xrightarrow{\href{https://evil.test}{x}}`])assert.equal(parsePracticeMath(expr),null);
+ for(const expr of [String.raw`\tag{evil}`,String.raw`\tag{1234}`,String.raw`\color{url(javascript:evil)}{x}`,String.raw`\color{orange}{\href{https://evil.test}{x}}`,String.raw`\xrightarrow{\href{https://evil.test}{x}}`,String.raw`\xrightarrow[below]{above}`,String.raw`\xrightarrow x`])assert.equal(parsePracticeMath(expr),null);
 });
