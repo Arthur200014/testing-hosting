@@ -27,6 +27,12 @@ internal static class StudioEndpoints
             limiter.PermitLimit = 8;
             limiter.QueueLimit = 0;
         }));
+        if (StudioLessonActivationEndpoints.Enabled(builder.Environment,builder.Configuration))
+            builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter(StudioLessonActivationEndpoints.ReadLimiter, limiter =>
+            {
+                limiter.PermitLimit = 12;
+                limiter.QueueLimit = 0;
+            }));
         builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter("sa10-studio-media-reads", limiter =>
         {
             limiter.PermitLimit = 4;

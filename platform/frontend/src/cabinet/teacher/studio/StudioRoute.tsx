@@ -5,6 +5,7 @@ import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
 import {RouteSearch} from '../route-search';
 import {StudioGenerationDialog} from './StudioGenerationDialog';
+import {StudioPlanDialog} from './StudioPlanDialog';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
@@ -44,7 +45,7 @@ function StudioDialog({title,children,onClose,busy=false,drawer=false}:{title:st
 
 const cataloguePageSize=12;
 type Starter='explain'|'check'|'parameter';
-function StudioCatalogue({api,onOpen,onNew,onGenerate,onLibrary,query,page,onQuery,onPage}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:Starter)=>void;onGenerate:()=>void;onLibrary:()=>void;query:string;page:number;onQuery:(value:string)=>void;onPage:(value:number)=>void}){
+function StudioCatalogue({api,onOpen,onNew,onGenerate,onLibrary,onPlan,query,page,onQuery,onPage}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:Starter)=>void;onGenerate:()=>void;onLibrary:()=>void;onPlan:()=>void;query:string;page:number;onQuery:(value:string)=>void;onPage:(value:number)=>void}){
  const [state,setState]=useState<ReadState<StudioLessonRow[]>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -68,6 +69,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,onLibrary,query,page,onQue
      <Button aria-label="Сгенерировать урок" onClick={onGenerate}>Сгенерировать урок</Button>
      <Button aria-label="Настроить сопоставление" onClick={()=>onNew('check')}>Проверить понимание</Button>
      <Button onClick={onLibrary}>Библиотека сцен</Button>
+     <Button onClick={onPlan}>Собрать по плану</Button>
     </section>
     <section aria-label="Предметные примеры"><Button aria-label="Урок с параметром" onClick={()=>onNew('parameter')}>Урок с параметром</Button></section>
    </div>}
@@ -308,7 +310,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
 export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController;context?:StudioContext|null}){
  const api=useMemo(()=>createStudioApi(host.authorizedRequest),[host]);
  const [catalogueQuery,setCatalogueQuery]=useState(''),[cataloguePage,setCataloguePage]=useState(0);
- const [selected,setSelected]=useState<Selected|null>(null),[generation,setGeneration]=useState(false),[presetsOpen,setPresetsOpen]=useState(false),[generationBusy,setGenerationBusy]=useState(false),[room,setRoom]=useState(()=>studioSessionId(location.hash));
+ const [selected,setSelected]=useState<Selected|null>(null),[generation,setGeneration]=useState(false),[planOpen,setPlanOpen]=useState(false),[planBusy,setPlanBusy]=useState(false),[presetsOpen,setPresetsOpen]=useState(false),[generationBusy,setGenerationBusy]=useState(false),[room,setRoom]=useState(()=>studioSessionId(location.hash));
  useEffect(()=>{
   const sync=()=>setRoom(studioSessionId(location.hash));
   window.addEventListener('hashchange',sync);
@@ -330,10 +332,11 @@ export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController
   setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});
  }
  return <div data-tas-studio data-tas-nested-page={room?'studio-live:'+room:selected?'studio:'+(selected.kind==='new'?selected.draft.id:selected.id):undefined} className="tas-studio">
-  {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)} onLibrary={()=>setPresetsOpen(true)} query={catalogueQuery} page={cataloguePage} onQuery={value=>{setCatalogueQuery(value);setCataloguePage(0);}} onPage={setCataloguePage}/>:selected.kind==='new'?
+  {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)} onLibrary={()=>setPresetsOpen(true)} onPlan={()=>setPlanOpen(true)} query={catalogueQuery} page={cataloguePage} onQuery={value=>{setCatalogueQuery(value);setCataloguePage(0);}} onPage={setCataloguePage}/>:selected.kind==='new'?
    <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back} context={context}/>:
    <OpenStudioDraft key={selected.kind+':'+selected.id} api={api} lessonId={selected.id} copy={selected.kind==='copy'} host={host} onBack={back} context={context}/>}
   {presetsOpen&&!room&&!selected&&<StudioDialog drawer title="Библиотека сцен" onClose={()=>setPresetsOpen(false)}><StudioPresetLibrary onChoose={start}/></StudioDialog>}
+  {planOpen&&!room&&!selected&&<StudioDialog drawer title="Сборка по плану" busy={planBusy} onClose={()=>setPlanOpen(false)}><StudioPlanDialog host={host} onBusy={setPlanBusy} onOpen={document=>{setPlanOpen(false);setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});}}/></StudioDialog>}
   {generation&&!room&&!selected&&<StudioDialog drawer title="Создание по шаблону" busy={generationBusy} onClose={()=>setGeneration(false)}><StudioGenerationDialog host={host} onBusy={setGenerationBusy} onOpen={id=>{setGeneration(false);setSelected({kind:'saved',id});}}/></StudioDialog>}
  </div>;
 }

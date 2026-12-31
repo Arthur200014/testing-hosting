@@ -186,5 +186,5 @@ export function createStudioRealtime(options:StudioRuntimeOptions){
   for(const release of releases.splice(0))release();
   transport.leave();listeners.clear();publish();
  }
- return {start,setPage,setParameter,setDrawing,dispose,subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn);};},getSnapshot:()=>snapshot};
+ return {start,setPage,setParameter,setDrawing,dispose,canDispose:()=>!running&&!pending.size&&!optimistic.size,subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn);};},getSnapshot:()=>snapshot};
 }

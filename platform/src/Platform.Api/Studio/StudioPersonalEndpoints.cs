@@ -59,6 +59,9 @@ internal static class StudioPersonalEndpoints
             .RequireRateLimiting("sa10-studio-writes");
         students.MapPost("/{id:guid}/maze/{blockId}", ReplayMaze)
             .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
+        students.MapGet("/{id:guid}/maze/{blockId}/progress", ReadMazeProgress);
+        students.MapPost("/{id:guid}/maze/{blockId}/progress", SaveMazeProgress)
+            .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
     }
 
     private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -206,6 +209,72 @@ internal static class StudioPersonalEndpoints
         if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
         var state = StudioGameRegistry.Replay(block, commands);
         return state is null ? Results.BadRequest(new { code = "invalid_maze_history" }) : Results.Ok(state);
+    }
+
+    private static bool ValidMazeId(Guid id, string blockId) => id != Guid.Empty && blockId.Length is >= 1 and <= 64 &&
+        char.IsAsciiLetterOrDigit(blockId[0]) && blockId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+
+    private static JsonElement MazeBlock(JsonElement validated, string blockId) => validated.GetProperty("pages").EnumerateArray()
+        .SelectMany(page => page.GetProperty("blocks").EnumerateArray())
+        .SingleOrDefault(item => item.GetProperty("id").ValueEquals(blockId) && item.GetProperty("type").ValueEquals("maze"));
+
+    private static async Task<IResult> ReadMazeProgress(Guid id, string blockId, ClaimsPrincipal p,
+        PlatformDbContext db, CancellationToken ct)
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        if (!ValidMazeId(id, blockId)) return BadRequest();
+        var row = await StudioPersonalStore.ReadStudent(db, w, member, student, id, ct);
+        if (row is null || !await ClassBoardAccess.CanAccessAsync(p, "student", row.ClassKind, row.ClassId, db, ct))
+            return Results.NotFound();
+        if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
+        var block = MazeBlock(validated, blockId);
+        if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
+        var stored = await StudioFormativeGameStore.Read(db, w, row, blockId, ct);
+        var history = stored is null ? [] : stored.Read();
+        if (history is null || StudioGameRegistry.Replay(block, history) is not { } state || state.Steps != history.Length)
+            return Unavailable();
+        return Results.Ok(new StudioFormativeProgress(history, state));
+    }
+
+    private static async Task<IResult> SaveMazeProgress(Guid id, string blockId, HttpRequest http,
+        ClaimsPrincipal p, PlatformDbContext db, TimeProvider clock, CancellationToken ct)
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        if (!ValidMazeId(id, blockId)) return BadRequest();
+        var body = await ReadBody<StudioMazeReplayInput>(http, ct);
+        if (body.Error is { } error) return error;
+        if (body.Value?.Commands is not { Length: > 0 and <= StudioGameRegistry.MaximumMoves } commands) return BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await HttpWriteAuthorization.LockStudentAsync(p, db, w, clock, ct)) return Results.Unauthorized();
+        var row = await StudioPersonalStore.ReadStudent(db, w, member, student, id, ct);
+        if (row is null) return Results.NotFound();
+        try
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            var pg = (NpgsqlTransaction)tx.GetDbTransaction();
+            await RestrictedTeacherClassWrite.LockClassAsync(connection, pg, w, row.ClassId, row.ClassKind, ct);
+            await RestrictedTeacherClassWrite.RequireParticipantsAsync(connection, pg, w, row.ClassId, row.ClassKind, [member], ct);
+        }
+        catch (HubException e) when (e.Message == "ACCESS_DENIED") { return Results.NotFound(); }
+        if (!await StudioPersonalStore.LockAssignment(db, w, row, ct)) return Results.NotFound();
+        if (await StudioPersonalStore.ReadAttempt(db, w, row, ct) is { SubmittedAt: not null })
+            return Results.Conflict(new { code = "already_submitted" });
+        if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
+        var block = MazeBlock(validated, blockId);
+        if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
+        var stored = await StudioFormativeGameStore.Read(db, w, row, blockId, ct);
+        var history = stored is null ? [] : stored.Read();
+        if (history is null || StudioGameRegistry.Replay(block, history) is not { } current || current.Steps != history.Length)
+            return Unavailable();
+        var kind = StudioFormativeGameStore.Classify(history, commands);
+        if (kind == StudioGameAppend.Invalid) return BadRequest();
+        if (kind == StudioGameAppend.Conflict) return Results.Conflict(new { code = "maze_revision_conflict" });
+        if (kind == StudioGameAppend.Retry) return Results.Ok(current);
+        if (StudioGameRegistry.Replay(block, commands) is not { } state || state.Steps != commands.Length)
+            return Results.BadRequest(new { code = "invalid_maze_history" });
+        await StudioFormativeGameStore.Save(db, w, row, blockId, commands.Select(c => c!).ToArray(), stored, Timestamp(clock), ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(state);
     }
 
     private static async Task<IResult> Save(Guid id, HttpRequest http, ClaimsPrincipal p, PlatformDbContext db,

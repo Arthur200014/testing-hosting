@@ -8,9 +8,9 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "teacher-studio-CU9HsdLL.mjs",
+      "studio": "teacher-studio-BiewsAbs.mjs",
       "practice": "teacher-practice-DO7o4Fd3.mjs",
-      "studioStylesheet": "teacher-studio-C8lL-Cw7.css",
+      "studioStylesheet": "teacher-studio-DV_-BzkC.css",
       "homework": "teacher-homework-BIIt0GA3.mjs",
       "homeworkStylesheet": "teacher-homework-4uKSJ0R3.css"
     },
@@ -21,7 +21,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "student-studio-q2upCvF9.mjs",
+      "studio": "student-studio-Dz-PVAOP.mjs",
       "practice": "student-practice-BWZ0t9Qi.mjs",
       "homework": "student-homework-BCK_QjbL.mjs",
       "homeworkStylesheet": "student-homework-BMTslBIV.css"
@@ -168,14 +168,14 @@
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 425681,
-      "sha256": "0911eaf1872c7ea6e7dc2a285ab47fec4189851391879db9c5644bbbe9bfbb4a",
+      "bytes": 426946,
+      "sha256": "f39ea9310e843fb48222b4f664ecf091003fee3c225cc6be89ce6ad0cc768f0c",
       "kind": "script"
     },
     {
-      "fileName": "student-studio-q2upCvF9.mjs",
-      "bytes": 84679,
-      "sha256": "68d0c5df3260f41928bad3e3e8d3cd56b02235aeedfe0c9bb479d860bd7e8275",
+      "fileName": "student-studio-Dz-PVAOP.mjs",
+      "bytes": 90126,
+      "sha256": "321a0e799d642a95a54b5a70f39a61eef187f0002a0bab9205c76054ad36b9fc",
       "kind": "studio-script"
     },
     {
@@ -204,28 +204,28 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 995204,
-      "sha256": "7d241751f9eea24dbc0d626a52c5d643b34aa075d83f4f0d0ff33d4b6f6f4079",
+      "bytes": 995395,
+      "sha256": "3584ab43b959af584ed00b97fa5ccc2e7e13458e2ae1fd7f20ff43d8526c76a8",
       "kind": "script"
     },
     {
-      "fileName": "teacher-studio-C8lL-Cw7.css",
-      "bytes": 7643,
-      "sha256": "c7176e1f6d9f2c1a0e8e85a283836f45c7046aa4a0e4655f0f6ac0bc66d3828d",
-      "kind": "studio-css"
+      "fileName": "teacher-studio-BiewsAbs.mjs",
+      "bytes": 228735,
+      "sha256": "2be787478bf585dcab3498ac56cd9c5f8b9651ec75768e6757143419b42db2dc",
+      "kind": "studio-script"
     },
     {
-      "fileName": "teacher-studio-CU9HsdLL.mjs",
-      "bytes": 193857,
-      "sha256": "e528eb523358192635d57dfcd10df5e8ba793db4d0b5b05aeb8554a1dabb8e6f",
-      "kind": "studio-script"
+      "fileName": "teacher-studio-DV_-BzkC.css",
+      "bytes": 8275,
+      "sha256": "d247cc2aa92fa2b45ce2353d3d120fd605188ace7106c62c3c14c257c3acbfdd",
+      "kind": "studio-css"
     }
   ],
   "dependencies": [
     {
       "fileName": "lesson-board-ui.mjs",
-      "bytes": 25234,
-      "sha256": "88de04bbbda192662c4bac142eed723917e71e63c7d3f0c4f24f8ef8e15315d2"
+      "bytes": 25254,
+      "sha256": "74c0f5fd3ee33d3bbbf773f35174a2e5f46af04cf0d801b598c90b76b89a97fe"
     },
     {
       "fileName": "lesson-video-call.css",

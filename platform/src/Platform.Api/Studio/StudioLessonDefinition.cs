@@ -6,7 +6,7 @@ namespace TestingHosting.Platform.Studio;
 
 internal sealed record StudioCompositionStep(string Id, int Minutes, string Kind, JsonElement Content);
 internal sealed record StudioCompositionPlan(string Title, int Minutes, IReadOnlyList<StudioCompositionStep> Steps, string DefinitionSha256);
-internal sealed record StudioCompositionPin(string StepId, string Kind, Guid SourceId, int Revision, string Sha256, int? ChunkIndex = null, string? Grading = null);
+internal sealed record StudioCompositionPin(string StepId, string Kind, Guid SourceId, int? Revision, string Sha256, int? ChunkIndex = null, string? Grading = null, int? BlockIndex = null, string? BlockSha256 = null);
 internal sealed record StudioCompositionFragment(JsonElement Document, StudioCompositionPin Pin);
 internal sealed record StudioCompositionResult(JsonElement Document, string DefinitionSha256, string DocumentSha256, int Minutes, IReadOnlyList<StudioCompositionPin> SourcePins);
 
@@ -79,6 +79,9 @@ internal static class StudioLessonDefinition
                         GuidField(row.GetProperty("taskId"), out _) && Integer(row.GetProperty("revision"), 1, int.MaxValue, out _): break;
                     case "studio-version" when Shape(row, "id", "minutes", "kind", "lessonId", "version") &&
                         GuidField(row.GetProperty("lessonId"), out _) && Integer(row.GetProperty("version"), 1, StudioLessonStore.VersionLimit, out _): break;
+                    case "skill-theory" when Shape(row, "id", "minutes", "kind", "skillId", "contentDigest", "blockIndex", "blockSha256") &&
+                        GuidField(row.GetProperty("skillId"), out _) && Digest(row.GetProperty("contentDigest")) &&
+                        Integer(row.GetProperty("blockIndex"), 0, StudioSkillTheory.MaximumBlocks - 1, out _) && Digest(row.GetProperty("blockSha256")): break;
                     case "private-source" when Shape(row, "id", "minutes", "kind", "materialId", "revision", "fileSha256", "chunkIndex") &&
                         GuidField(row.GetProperty("materialId"), out _) && Integer(row.GetProperty("revision"), 1, int.MaxValue, out _) &&
                         Digest(row.GetProperty("fileSha256")) && Integer(row.GetProperty("chunkIndex"), 0, StudioPrivateSource.MaximumChunks - 1, out _): break;
@@ -130,7 +133,7 @@ internal static class StudioLessonDefinition
                     {
                         if (++blockCounter > 128) return (null, "composition_limit");
                         if (block.GetProperty("type").ValueEquals("media")) return (null, "unsupported_media");
-                        if (step.Kind is "practice-task" or "private-source" && !block.GetProperty("type").ValueEquals("theory"))
+                        if (step.Kind is "practice-task" or "private-source" or "skill-theory" && !block.GetProperty("type").ValueEquals("theory"))
                             return (null, "invalid_fragment");
                         // Remap only the global page/block IDs. Intrinsic geometry,
                         // matching and proof identifiers are local to their block.
@@ -154,6 +157,10 @@ internal static class StudioLessonDefinition
     private static bool PinMatches(StudioCompositionStep step, StudioCompositionPin pin)
     {
         if (pin.StepId != step.Id || pin.Kind != step.Kind) return false;
+        if (step.Kind == "skill-theory") return pin.SourceId == step.Content.GetProperty("skillId").GetGuid() &&
+            pin.Revision is null && pin.ChunkIndex is null && pin.Sha256 == step.Content.GetProperty("contentDigest").GetString() &&
+            pin.BlockIndex == step.Content.GetProperty("blockIndex").GetInt32() && pin.BlockSha256 == step.Content.GetProperty("blockSha256").GetString();
+        if (pin.BlockIndex is not null || pin.BlockSha256 is not null) return false;
         var field = step.Kind switch { "practice-task" => "taskId", "studio-version" => "lessonId", "private-source" => "materialId", _ => "" };
         if (field == "" || step.Content.GetProperty(field).GetGuid() != pin.SourceId ||
             step.Content.GetProperty(step.Kind == "studio-version" ? "version" : "revision").GetInt32() != pin.Revision ||

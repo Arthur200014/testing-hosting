@@ -67,3 +67,11 @@
 @media (max-width:480px){.tas-studio-compose-maze-choice{grid-template-columns:minmax(0,1fr) auto}.tas-studio-compose-maze-choice>.tas-studio-check{grid-column:1/-1}}
 
 .tas-studio-compose-catalogue-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+.tas-studio-compose-plan,.tas-studio-compose-source{display:grid;gap:12px;min-inline-size:0}
+.tas-studio-compose-plan-list{display:flex;gap:6px;flex-wrap:wrap}
+.tas-studio-compose-plan-list [aria-current=step]{border-color:var(--tas-focus);background:var(--tas-selected)}
+.tas-studio-compose-source-part{padding:10px 12px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);min-inline-size:0}
+.tas-studio-compose-source-part p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.tas-studio-plan-fields{padding:0;border:0;min-inline-size:0}
+.tas-studio-compose-plan :is(textarea,input){max-inline-size:100%}

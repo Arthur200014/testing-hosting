@@ -39,7 +39,7 @@ function EndStudioDialog({busy,error,onCancel,onConfirm}:{busy:boolean;error:str
  </dialog>;
 }
 type StudioRoomHost=Pick<TeacherCabinetController,'enginePort'|'authorizedRequest'|'registerLeaveGuard'|'readStudioMedia'>;
-export function TeacherStudioRoom({host,room,onBack,onBusy,embedded=false}:{host:StudioRoomHost;room:StudioSession;onBack:()=>void;onBusy?:(busy:boolean)=>void;embedded?:boolean}){
+export function TeacherStudioRoom({host,room,onBack,onBusy,embedded=false,registerSharedExitGuard,hideStudentLink=false}:{host:StudioRoomHost;room:StudioSession;onBack:()=>void;onBusy?:(busy:boolean)=>void;embedded?:boolean;hideStudentLink?:boolean;registerSharedExitGuard?:(guard:()=>boolean)=>()=>void}){
  const transport=useMemo(()=>host.enginePort(),[host]);
  const [ended,setEnded]=useState(room.status==='ended'),[endedAt,setEndedAt]=useState(room.endedAt);
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -92,8 +92,8 @@ export function TeacherStudioRoom({host,room,onBack,onBusy,embedded=false}:{host
    <Button disabled={busy} onClick={onBack}>{embedded?'К интерактивам занятия':'Выйти из урока'}</Button>
    <Button variant="danger" disabled={busy} onClick={()=>{setConfirm(true);setError('');}}>{embedded?'Завершить интерактив':'Завершить урок'}</Button>
   </div>
-  <StudioStudentLink key={'link:'+room.id} roomId={room.id}/>
-  <StudioLiveWorkspace key={'workspace:'+room.id} room={room} role="teacher" transport={transport} onEnded={remoteEnded} readMedia={(blockId,type,signal)=>host.readStudioMedia({kind:'session',sessionId:room.id,blockId},type,signal)}/>
+  {!hideStudentLink&&<StudioStudentLink key={'link:'+room.id} roomId={room.id}/>}
+  <StudioLiveWorkspace key={'workspace:'+room.id} room={room} role="teacher" transport={transport} onEnded={remoteEnded} registerExitGuard={registerSharedExitGuard} readMedia={(blockId,type,signal)=>host.readStudioMedia({kind:'session',sessionId:room.id,blockId},type,signal)}/>
   {confirm&&<EndStudioDialog busy={busy} error={error} onCancel={()=>setConfirm(false)} onConfirm={()=>void end()}/>}
  </section>;
 }

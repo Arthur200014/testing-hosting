@@ -8,8 +8,8 @@ import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
 import {createStudioGenerationApi,generationError,validGenerationSpec,type GenerationCapabilities,type GenerationSpec,type GenerationStatus,type GenerationTemplate} from './studio-generation-api';
 
-type Fields={levels:string[];width:string;height:string;depth:string;side:string;radius:string;intro:string;pairs:{term:string;definition:string}[]};
-const initial=(template:GenerationTemplate):Fields=>({levels:['-2','0','2'],width:'3',height:template==='square-pyramid'?'6':'4',depth:'5',side:'4',radius:'3',intro:'',pairs:[{term:'',definition:''},{term:'',definition:''}]});
+export type Fields={levels:string[];width:string;height:string;depth:string;side:string;radius:string;intro:string;pairs:{term:string;definition:string}[]};
+export const initial=(template:GenerationTemplate):Fields=>({levels:['-2','0','2'],width:'3',height:template==='square-pyramid'?'6':'4',depth:'5',side:'4',radius:'3',intro:'',pairs:[{term:'',definition:''},{term:'',definition:''}]});
 const number=(raw:string)=>raw.trim()!==''&&/^-?\d+$/.test(raw)?Number(raw):NaN;
 export function generationSpec(template:GenerationTemplate,title:string,fields:Fields):GenerationSpec{
  const shared={schemaVersion:1 as const,title:title.trim()};
@@ -28,7 +28,7 @@ type Page={items:GenerationStatus[];nextOffset:number|null};
 const labels={queued:'В очереди',running:'Создаём урок',ready:'Готов к просмотру',failed:'Создание не удалось',cancelled:'Отменён'} as const;
 const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const active=(value:GenerationStatus|null)=>value?.state==='queued'||value?.state==='running';
-function TemplateFields({template,value,onChange}:{template:GenerationTemplate;value:Fields;onChange:(value:Fields)=>void}){
+export function TemplateFields({template,value,onChange}:{template:GenerationTemplate;value:Fields;onChange:(value:Fields)=>void}){
  const num=(key:'width'|'height'|'depth'|'side'|'radius',label:string,min=1,max=20,step=1)=><label>{label}<input required type="number" step={step} min={min} max={max} value={value[key]} onChange={e=>onChange({...value,[key]:e.target.value})}/></label>;
  if(template==='parameter-level')return <div>
   <p>Выберите от одного до пяти разных целых уровней a от −10 до 10. Урок объяснит, сколько решений имеет x² = a.</p>

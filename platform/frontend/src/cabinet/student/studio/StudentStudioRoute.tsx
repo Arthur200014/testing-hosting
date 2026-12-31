@@ -1,4 +1,4 @@
-import type {MazeChecker} from '../../shared/studio/maze-model';
+import type {MazeChecker,MazeProgressReader} from '../../shared/studio/maze-model';
 import {BackButton} from '../../shared/BackButton';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
@@ -16,7 +16,7 @@ import {StudentStudioLiveList} from './StudentStudioLiveList';
 type RegisterExitGuard=(guard:()=>boolean)=>()=>void;
 /** Shared delivery can supply its synchronized view. This component remains the
  * sole private attempt reader/writer, regardless of lesson presentation mode. */
-export type StudioAttemptRenderArgs={readMedia:StudioMediaReader;checkMaze:MazeChecker;document:StudioPublishedView;version:number;answerValues:Readonly<Record<string,string>>;onAnswerChange:(blockId:string,rawText:string)=>void;readOnly:boolean};
+export type StudioAttemptRenderArgs={readMedia:StudioMediaReader;checkMaze:MazeChecker;readMaze:MazeProgressReader;document:StudioPublishedView;version:number;answerValues:Readonly<Record<string,string>>;onAnswerChange:(blockId:string,rawText:string)=>void;readOnly:boolean};
 type RenderLesson=(args:StudioAttemptRenderArgs)=>ReactNode;
 
 type Read<T>={phase:'loading'}|{phase:'ready';value:T}|{phase:'error';message:string};
@@ -135,7 +135,7 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
   }catch{if(alive.current)setError('Не удалось обновить сохранённую попытку.');}
   finally{running.current=false;if(alive.current)setBusy(false);}
  }
- const renderArgs:StudioAttemptRenderArgs={checkMaze:(blockId,history,signal)=>api.checkMaze(item,blockId,history,signal),readMedia:(blockId,type,signal)=>api.readMedia(item.id,blockId,type,signal),document:item.document,version:item.version,answerValues:values,readOnly:finished||busy||uncertain||conflict,onAnswerChange:(blockId,raw)=>{
+ const renderArgs:StudioAttemptRenderArgs={readMaze:(blockId,signal)=>api.readMaze(item,blockId,signal),checkMaze:(blockId,history,signal)=>api.checkMaze(item,blockId,history,signal),readMedia:(blockId,type,signal)=>api.readMedia(item.id,blockId,type,signal),document:item.document,version:item.version,answerValues:values,readOnly:finished||busy||uncertain||conflict,onAnswerChange:(blockId,raw)=>{
   if(!running.current&&!finished&&!uncertain&&!conflict&&questions.includes(blockId)){setValues(prev=>({...prev,[blockId]:raw}));setError('');setNotice('');}
  }};
  return <div data-tas-studio-assignment-id={item.id} data-tas-nested-page={'studio-attempt:'+item.id} className="tas-studio-editor">
@@ -152,7 +152,7 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
    <p>Сдано {dateLabel(item.attempt!.submittedAt!)}. Ответы открыты только для просмотра.</p>
   </section>}
   <section data-tas-surface className="tas-studio-panel" aria-label="Материалы урока">
-   {renderLesson?renderLesson(renderArgs):<StudioRenderer document={item.document} mode="student" readMedia={renderArgs.readMedia} checkMaze={renderArgs.checkMaze} answerValues={renderArgs.answerValues} readOnly={renderArgs.readOnly} onAnswerChange={renderArgs.onAnswerChange}/>}
+   {renderLesson?renderLesson(renderArgs):<StudioRenderer document={item.document} mode="student" readMedia={renderArgs.readMedia} checkMaze={renderArgs.checkMaze} readMaze={renderArgs.readMaze} answerValues={renderArgs.answerValues} readOnly={renderArgs.readOnly} onAnswerChange={renderArgs.onAnswerChange}/>}
   </section>
   {!finished&&<div className="tas-studio-actions">
    {uncertain?<Button variant="primary" disabled={busy} onClick={()=>void save(operation.current?.submit??false)}>Повторить сохранение</Button>:<>

@@ -84,18 +84,21 @@ async function dispatch(route){
   }
   if(path.startsWith(pupilRoot+'/')){
    const [aid,operation,...rest]=path.slice(pupilRoot.length+1).split('/');
-   if(method==='POST'&&operation==='maze'){
-    if(!assignments.has(aid)||rest.length!==1||rest[0]!==mazeBlock||attempt?.status==='submitted')return reply(404,{code:'not_found'});
+   if(operation==='maze'&&rest.length===2&&rest[0]===mazeBlock&&rest[1]==='progress'){
+    if(!assignments.has(aid))return reply(404,{code:'not_found'});
+    const states=[['q-1',false,[],null],['c-1',false,[],'wrong'],['q-1',false,[],'continued'],['q-2',false,['q-1'],'correct'],['exit',true,['q-1','q-2'],'correct']];
+    const stateAt=count=>{const [nodeId,completed,solved,lastResult]=states[count];return {nodeId,completed,solved,steps:count,lastResult};};
+    if(method==='GET')return reply(200,{commands:mazeCalls.at(-1)?.commands??[],state:stateAt(mazeCalls.length)});
+    if(method!=='POST'||attempt?.status==='submitted')return reply(404,{code:'not_found'});
     const body=q.postDataJSON();assert.deepEqual(Object.keys(body),['commands']);
     const commands=body.commands;
     const expected=[['q-1','answer','5'],['c-1','continue',undefined],['q-1','answer','6,0'],['q-2','answer','b']];
     assert.equal(commands.length,mazeCalls.length+1);
     assert.deepEqual(commands.map(x=>[x.nodeId,x.kind,x.answer]),expected.slice(0,commands.length));
+    assert.deepEqual(commands.slice(0,-1),mazeCalls.at(-1)?.commands??[]);
     assert.equal(new Set(commands.map(c=>c.operationId)).size,commands.length);
     assert(commands.every(c=>exactId(c.operationId)&&Object.keys(c).every(k=>['operationId','nodeId','kind','answer'].includes(k))));
-    const [nodeId,completed,solved,lastResult]=[['c-1',false,[],'wrong'],['q-1',false,[],'continued'],['q-2',false,['q-1'],'correct'],['exit',true,['q-1','q-2'],'correct']][mazeCalls.length];
-    mazeCalls.push(clone(body));
-    return reply(200,{nodeId,completed,solved,steps:commands.length,lastResult});
+    mazeCalls.push(clone(body));return reply(200,stateAt(commands.length));
    }
    assert.deepEqual(rest,[]);
    const row=assignments.get(aid);if(!row)return reply(404,{code:'not_found'});
@@ -209,6 +212,8 @@ try{
  detail=p.locator('[data-tas-studio-assignment-id="'+assignment.id+'"]');
  await detail.getByRole('heading',{name:title,exact:true}).last().waitFor();
  assert.equal(await detail.getByText(futureTitle,{exact:true}).count(),0);
+ await detail.locator('[data-studio-block=maze]').getByText('Путь пройден!',{exact:true}).waitFor();
+ assert.equal(mazeCalls.length,4,'restoring route must not resubmit moves');
  const restored=detail.getByRole('textbox',{name:question,exact:true});
  assert.equal(Number((await restored.inputValue()).replace(',','.')),1,'durable draft restores numerical response');
  assert.equal(writes.length,2,'open/reload does not emit a write');
@@ -220,6 +225,8 @@ try{
  await detail.getByRole('heading',{name:'Результат: 1 из 1',exact:true}).waitFor();
  await p.reload();
  await detail.getByRole('heading',{name:title,exact:true}).last().waitFor();
+ await detail.locator('[data-studio-block=maze]').getByText('Путь пройден!',{exact:true}).waitFor();
+ assert.equal(mazeCalls.length,4,'submitted route stays restored and intact');
  assert.deepEqual(attempt,final);assert.equal(writes.length,3,'read-only submitted reopen');
  await detail.getByRole('heading',{name:'Результат: 1 из 1',exact:true}).waitFor();
  assert.equal(await button(detail,'Сдать урок').count(),0,'cannot submit again');

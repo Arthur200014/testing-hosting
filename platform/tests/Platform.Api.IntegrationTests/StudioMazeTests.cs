@@ -70,6 +70,23 @@ public sealed class StudioMazeTests
     }
 
     [Fact]
+    public void Formative_history_appends_exactly_one_and_rejects_rewrites_or_duplicate_ids()
+    {
+        var wrong = Answer("q1", "5");
+        var correction = Continue("c1");
+        Assert.Equal(StudioGameAppend.Invalid, StudioFormativeGameStore.Classify([], []));
+        Assert.Equal(StudioGameAppend.Append, StudioFormativeGameStore.Classify([], [wrong]));
+        Assert.Equal(StudioGameAppend.Retry, StudioFormativeGameStore.Classify([wrong], [wrong]));
+        Assert.Equal(StudioGameAppend.Conflict, StudioFormativeGameStore.Classify([wrong], [wrong with { Answer = "6" }]));
+        Assert.Equal(StudioGameAppend.Invalid, StudioFormativeGameStore.Classify([wrong], [wrong,wrong]));
+        Assert.Equal(StudioGameAppend.Append, StudioFormativeGameStore.Classify([wrong], [wrong,correction]));
+        Assert.Equal(StudioGameAppend.Conflict, StudioFormativeGameStore.Classify([], [wrong,correction]));
+        Assert.Equal(StudioGameAppend.Conflict, StudioFormativeGameStore.Classify([wrong,correction], [wrong]));
+        Assert.Equal(StudioGameAppend.Invalid, StudioFormativeGameStore.Classify([], [null]));
+        Assert.Equal(StudioGameAppend.Invalid, StudioFormativeGameStore.Classify([], [wrong with {OperationId=Guid.Empty}]));
+    }
+
+    [Fact]
     public void Numeric_choice_correction_and_exact_duplicate_commands()
     {
         var block = MazeBlock();

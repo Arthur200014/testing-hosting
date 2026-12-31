@@ -32,6 +32,8 @@ internal static class StudioCompositionEndpoints
             .RequireRateLimiting("sa10-studio-writes");
         routes.MapPost("/source-preview", SourcePreview).WithMetadata(new RequestSizeLimitAttribute(SourceBodyLimit))
             .RequireRateLimiting("sa10-studio-writes");
+        routes.MapPost("/skill-source-preview", SkillSourcePreview).WithMetadata(new RequestSizeLimitAttribute(SourceBodyLimit))
+            .RequireRateLimiting("sa10-studio-writes");
     }
 
     private static async Task<IResult> Preview(HttpRequest http, ClaimsPrincipal principal, PlatformDbContext db,
@@ -64,6 +66,17 @@ internal static class StudioCompositionEndpoints
                 if (StudioDocument.Validate(doc).Count != 0) return null;
                 return new(doc, new(step.Id, step.Kind, id, version, StudioLessonDefinition.Hash(StudioDocument.CanonicalJson(doc))));
             }
+            if (step.Kind == "skill-theory")
+            {
+                var id = content.GetProperty("skillId").GetGuid();
+                var digest = content.GetProperty("contentDigest").GetString();
+                var index = content.GetProperty("blockIndex").GetInt32();
+                var expectedBlockDigest = content.GetProperty("blockSha256").GetString();
+                var source = await StudioSkillTheory.Read(db, actor, id, digest, token);
+                var block = source?.Blocks.SingleOrDefault(x => x.BlockIndex == index && x.BlockSha256 == expectedBlockDigest);
+                return source is null || block is null ? null : new(StudioLessonDefinition.Theory(block.Text),
+                    new(step.Id, step.Kind, id, null, source.Source.ContentDigest, BlockIndex: index, BlockSha256: block.BlockSha256));
+            }
             if (step.Kind == "private-source")
             {
                 var id = content.GetProperty("materialId").GetGuid(); var revision = content.GetProperty("revision").GetInt32();
@@ -83,8 +96,15 @@ internal static class StudioCompositionEndpoints
         // Refuse the whole composition rather than leak a now-inaccessible chunk.
         foreach (var pin in compiled.Result.SourcePins.Where(x => x.Kind == "private-source"))
         {
-            var current = await SourceMetadata(principal, actor, db, pin.SourceId, pin.Revision, ct);
+            if (pin.Revision is not int revision) return Error(404, "source_unavailable");
+            var current = await SourceMetadata(principal, actor, db, pin.SourceId, revision, ct);
             if (current is null || current.Sha256 != pin.Sha256) return Error(404, "source_unavailable");
+        }
+        foreach (var pin in compiled.Result.SourcePins.Where(x => x.Kind == "skill-theory"))
+        {
+            var current = await StudioSkillTheory.Read(db, actor, pin.SourceId, pin.Sha256, ct);
+            if (current is null || !current.Blocks.Any(x => x.BlockIndex == pin.BlockIndex && x.BlockSha256 == pin.BlockSha256))
+                return Error(404, "source_unavailable");
         }
         return Results.Ok(compiled.Result);
     }
@@ -176,6 +196,38 @@ internal static class StudioCompositionEndpoints
             var chunks = StudioPrivateSource.Search(source, query, offset);
             return Results.Ok(new { source.MaterialId, source.Revision, source.FileSha256, chunks, offset,
                 hasMore = chunks.Count > 0 && offset + chunks.Count < StudioPrivateSource.MaximumChunks && StudioPrivateSource.Search(source, query, offset + chunks.Count).Count > 0 });
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+        { return Error(400, "invalid_source_request"); }
+    }
+
+    private static async Task<IResult> SkillSourcePreview(HttpRequest http, ClaimsPrincipal p, PlatformDbContext db,
+        IAuthorizationService authorization, CancellationToken ct)
+    {
+        if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
+        var body = await ReadBody(http, SourceBodyLimit, ct);
+        if (body.Error is { } error) return error;
+        try
+        {
+            using var json = JsonDocument.Parse(body.Bytes!, new JsonDocumentOptions { MaxDepth = 4 });
+            var root = json.RootElement;
+            if (!(StudioLessonDefinition.Shape(root, "skillId", "query") ||
+                StudioLessonDefinition.Shape(root, "skillId", "query", "offset")) ||
+                !StudioLessonDefinition.GuidField(root.GetProperty("skillId"), out var skillId) ||
+                root.GetProperty("query").ValueKind != JsonValueKind.String ||
+                root.GetProperty("query").GetString() is not { Length: <= 200 } query || query.Any(char.IsControl))
+                return Error(400, "invalid_source_request");
+            int offset = 0;
+            if (root.TryGetProperty("offset", out var page) && !StudioLessonDefinition.Integer(page, 0, StudioSkillTheory.MaximumBlocks - 1, out offset))
+                return Error(400, "invalid_source_request");
+            var source = await StudioSkillTheory.Read(db, actor, skillId, null, ct);
+            if (source is null) return Error(404, "source_unavailable");
+            if (!(await authorization.AuthorizeAsync(p, null, "teacher")).Succeeded) return Results.Forbid();
+            var chunks = StudioSkillTheory.Search(source, query, offset);
+            var row = source.Source;
+            return Results.Ok(new { skillId=row.Id, row.Title, row.Exam, row.Subject, row.Category, row.Provider, row.SourceId, row.SourceUrl,
+                row.ContentDigest, reviewStatus="bank-imported", requiresTeacherReview=true, source.UnsupportedBlocks, chunks, offset,
+                hasMore = chunks.Count > 0 && offset + chunks.Count < StudioSkillTheory.MaximumBlocks && StudioSkillTheory.Search(source, query, offset + chunks.Count).Count > 0 });
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         { return Error(400, "invalid_source_request"); }
