@@ -17,10 +17,11 @@ test('native skills: both role chunks are lazy, exact linked and gallery trainer
    const context=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
    try{
     await context.addCookies([{name:role==='teacher'?'qa_teacher':'qa_student',value:role==='teacher'?'north':'1',url:fixture.origin,httpOnly:true}]);
-    const errors=[],writes=[],chunks=[];
+    const errors=[],writes=[],chunks=[],ownerChunks=[];
     await context.route('**/*',async r=>{
      const u=new URL(r.request().url());if(u.origin!==fixture.origin)return r.abort();
      if(/practice-trainer-.*\.mjs$/.test(u.pathname))chunks.push(u.pathname.split('/').pop());
+     if(/practice-owner-.*\.mjs$/.test(u.pathname))ownerChunks.push(u.pathname.split('/').pop());
      if(r.request().method()!=='GET'&&/\/practice\//.test(u.pathname)){writes.push(u.pathname);return r.fulfill({status:403,body:'forbidden in fixture'});}
      if(u.pathname.endsWith('/practice/catalog'))return json(r,{tracks:[track],banks:[],topics:[],difficulties:[],variantCollections:[],skillCategories:[{...track,category,count:3}]});
      if(u.pathname.endsWith('/practice/tasks'))return json(r,{items:[],total:0,offset:0,limit:10});
@@ -52,7 +53,7 @@ test('native skills: both role chunks are lazy, exact linked and gallery trainer
      await detail.getByRole('button',{name:'← К навыкам',exact:true}).click();await gallery.waitFor();
     }
     await gallery.getByRole('button',{name:'Начать: Свойства логарифмов',exact:true}).click();await root.getByRole('region',{name:'Настройка: Свойства логарифмов'}).waitFor();await root.getByRole('button',{name:'← К тренажёрам',exact:true}).click();await gallery.waitFor();
-    const metric=await page.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));assert.ok(metric.scroll<=width+1&&metric.body<=width+1);assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(chunks,[manifest.roles[role].practiceTrainer]);
+    const metric=await page.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));assert.ok(metric.scroll<=width+1&&metric.body<=width+1);assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);assert.deepEqual(chunks,[manifest.roles[role].practiceTrainer]);assert.deepEqual(ownerChunks,[],'nonprimary owner and student must not request owner maintenance');assert.equal(await root.getByText('Привязка ФИПИ',{exact:true}).count(),0);
     console.log('PASS',role,width,'2 linked trainers, retained gallery 10, native array, keyboard/back/focus, no writes',metric);
    }finally{await context.close();}
   }
