@@ -10,9 +10,9 @@ import {useNativeDialog} from '../../shared/useNativeDialog';
 import {validateBankItems,bankUnits,editBankUnit,isLinkedBankTask} from './homework-data';
 import './native-homework.css';
 
-const exams=['ЕГЭ (профильный уровень)','ЕГЭ (профильный уровень, сборник Ященко 2027)','ЕГЭ (базовый уровень)','ОГЭ'];
+const exams=['ЕГЭ (профильный уровень)','ЕГЭ (профильный уровень, сборник Ященко 2027)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, 2027)'];
 const linked=isLinkedBankTask;
-const examShort=(exam:string)=>exam===exams[0]?'ЕГЭ · профиль':exam===exams[1]?'ЕГЭ · Ященко 2027':exam===exams[2]?'ЕГЭ · база':exam;
+const examShort=(exam:string)=>exam===exams[0]?'ЕГЭ · профиль':exam===exams[1]?'ЕГЭ · Ященко 2027':exam===exams[2]?'ЕГЭ · база':exam===exams[4]?'ЕГЭ · профиль 2027':exam;
 const shortSource=(source:string)=>source.length>16?'…'+source.slice(-15):source;
 const levelLabel=(level:string)=>level==='easy'?'Лёгкая':level==='medium'?'Средняя':level==='hard'?'Сложная':/^\d+$/.test(level)?'Ур. '+level:level;
 // Show an honest text excerpt, not a cropped condition/image or a raw LaTeX string.

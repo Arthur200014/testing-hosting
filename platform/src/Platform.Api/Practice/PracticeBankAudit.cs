@@ -17,7 +17,7 @@ internal static class PracticeBankAudit
     internal const string Command="--practice-audit-bank-provenance";
     private const int MaxRows=50_000,MaxRowBytes=256*1024,MaxOutputBytes=32*1024*1024;
     private const int TimeoutSeconds=120;
-    private static readonly string[] Exams=["ОГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam];
+    private static readonly string[] Exams=["ОГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam];
     private static readonly Regex SensitiveReference=new(@"(?:^|[?&#])(?:token|access[_-]?token|refresh[_-]?token|session|signature|secret|password|access[_-]?key|api[_-]?key|x-amz-credential|x-amz-signature|x-amz-security-token)=|authorization\s*:\s*bearer",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50));
     private static void Need(bool condition,string code){if(!condition)throw new PracticeBankAuditRejected(code);}
     internal static (Guid Workspace,string Exam) ParseArgs(string[] args)

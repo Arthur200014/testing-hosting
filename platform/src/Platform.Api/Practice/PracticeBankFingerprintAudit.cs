@@ -13,7 +13,7 @@ internal static class PracticeBankFingerprintAudit
 {
     internal const string Name="practiceAliasFingerprints",Version="tas-alias-fingerprint-v1";
     private const int MaxBankCatalogRows=5000,MaxRows=50_000,MaxRowBytes=256*1024,MaxOutputBytes=32*1024*1024,MaxInputRowBytes=1024*1024;
-    private static readonly string[] Exams=["ОГЭ","ЕГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam];
+    private static readonly string[] Exams=["ОГЭ","ЕГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam];
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web);
     // Fixed exact literal labels only. Includes orphan/other-subject IDs that
     // are intentionally invisible in the existing mathematics bank catalog.

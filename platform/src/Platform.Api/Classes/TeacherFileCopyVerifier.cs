@@ -44,12 +44,17 @@ internal static class TeacherFileCopyVerifier
 
     // Shared byte-only verifier for server-authorized references in distinct storage
     // namespaces. It does not interpret asset ownership or permit arbitrary keys.
-    internal static async Task<TeacherFileCopyVerification> VerifyBytesAsync(long length,
-        string? sourceDigest, Stream candidate, Stream? capture, CancellationToken ct)
+    internal static Task<TeacherFileCopyVerification> VerifyBytesAsync(long length,
+        string? sourceDigest, Stream candidate, Stream? capture, CancellationToken ct)=>
+        VerifyBoundedAsync(length,sourceDigest,candidate,capture,TeacherFileService.MaxFileBytes,ct);
+    internal static Task<TeacherFileCopyVerification> VerifySourcePdfBytesAsync(long length,string? sourceDigest,Stream candidate,CancellationToken ct)=>
+        VerifyBoundedAsync(length,sourceDigest,candidate,null,TestingHosting.Platform.Practice.PracticeSourcePdfRef.MaxBytes,ct);
+    private static async Task<TeacherFileCopyVerification> VerifyBoundedAsync(long length,
+        string? sourceDigest, Stream candidate, Stream? capture,int cap,CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(candidate);
         ct.ThrowIfCancellationRequested();
-        if (length is < 1 or > TeacherFileService.MaxFileBytes || sourceDigest?.Length != DigestHexLength)
+        if (length<1||length>cap||sourceDigest?.Length!=DigestHexLength)
             return TeacherFileCopyVerification.InvalidSourceMetadata;
 
         byte[] expected;

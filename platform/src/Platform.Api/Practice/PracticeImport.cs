@@ -24,7 +24,7 @@ internal sealed record PracticeImportPdfEvidence(string PdfSha256,int Ordinal,st
 internal sealed record PracticeImportTask(string SourceId,string? SourceUrl,string Exam,string Subject,int Number,string Topic,string Subtopic,
     string? FamilyId,string? Difficulty,PracticeImportBank[] Memberships,PracticeImportBlock[] Statement,
     PracticeImportAnswer Answer,PracticeImportSolution[] Solutions,PracticeImportClassification[]? Classifications,
-    string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null,PracticeImportAuthorPdfEvidence? AuthorPdfEvidence=null,PracticeImportAuthorCorpusEvidence? AuthorCorpusEvidence=null);
+    string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null,PracticeImportAuthorPdfEvidence? AuthorPdfEvidence=null,PracticeImportAuthorCorpusEvidence? AuthorCorpusEvidence=null,PracticeImportUserPdfEvidence? UserPdfEvidence=null);
 internal sealed record PracticeImportAsset(string Id,string Sha256,string MediaType,string File,int Bytes);
 internal sealed record PracticeImportTaskRef(string Provider,string SourceId);
 internal sealed record PracticeImportVariant(string SourceId,string Title,string Exam,string Subject,string[]? TaskSourceIds,
@@ -34,7 +34,7 @@ internal sealed record PracticeImportVariantPin(Guid Id,int Revision,string Exam
 internal sealed record PracticeImportSkill(string SourceId,string Title,string Exam,string Subject,string Category,string[] TaskSourceIds,
     PracticeImportBlock[] Theory,string? TrainerRef,string? SourceUrl);
 internal sealed record PracticeImportManifest(int SchemaVersion,PracticeImportSource Source,PracticeImportTask[] Tasks,
-    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts,bool? InsertOnly=null,PracticeImportAuthorVectorPage[]? AuthorVectorPages=null);
+    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts,bool? InsertOnly=null,PracticeImportAuthorVectorPage[]? AuthorVectorPages=null,PracticeImportUserPdfSource? UserPdfSource=null);
 internal sealed record PracticeImportResult(int Tasks,int Variants,int Skills,int Assets,long AssetBytes,int Quarantined,int Manual,
     int WithoutSolutions,bool AlreadyCommitted=false);
 internal sealed record PracticeImportAssetBudgetCounts(long ExistingBytes,long NewUniqueBytes);
@@ -294,6 +294,7 @@ internal static class PracticeImport
             (manifest.Quarantine is null or {ValueKind:JsonValueKind.Null or JsonValueKind.Array}),
             "PRACTICE_IMPORT_INSERT_ONLY_QUARANTINE");
         PracticeAuthorPdfProvenance.Validate(manifest,Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        PracticeUserPdfProof.Validate(manifest);
         var summary=new PracticeImportResult(manifest.Tasks.Length,manifest.Variants.Length,manifest.Skills.Length,
             manifest.Assets.Length,mediaBytes,quarantine,manifest.Tasks.Count(x=>x.Answer.Kind=="manual"),
             manifest.Tasks.Count(x=>x.Solutions.Length==0));
@@ -342,8 +343,8 @@ internal static class PracticeImport
         var sizes=assets.Select(a=>(long)a.Bytes).ToArray();
         var counts=await db.Database.SqlQuery<PracticeImportAssetBudgetCounts>($"""
             SELECT
-              (SELECT COALESCE(SUM(size_bytes),0)::bigint FROM platform."PracticeAssets"
-                WHERE workspace_id={workspace}) AS "ExistingBytes",
+              ((SELECT COALESCE(SUM(size_bytes),0)::bigint FROM platform."PracticeAssets" WHERE workspace_id={workspace})+
+               (SELECT COALESCE(SUM(size_bytes),0)::bigint FROM platform."PracticeSourceCorpora" WHERE workspace_id={workspace})) AS "ExistingBytes",
               (SELECT COALESCE(SUM(input.bytes),0)::bigint
                 FROM unnest({ids}::text[],{sizes}::bigint[]) AS input(id,bytes)
                 WHERE NOT EXISTS (SELECT 1 FROM platform."PracticeAssets" a
@@ -494,11 +495,13 @@ internal static class PracticeImport
         {
             Need(receipt==loaded.Digest,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
             await PracticeAuthorPdfProvenance.VerifyReplayAsync(db,workspace,loaded,ct);
+            await PracticeUserPdfProof.VerifyReplayAsync(db,workspace,loaded,ct);
             return loaded.Summary with {AlreadyCommitted=true};
         }
         Need(await AssetSchemaReadyAsync(db,loaded,ct),"PRACTICE_IMPORT_MIGRATION_REQUIRED");
         await RequireInsertOnlyAsync(db,workspace,m,ct);
         await PracticeAuthorPdfProvenance.RequireFreshAsync(db,workspace,loaded,ct);
+        await PracticeUserPdfProof.RequireFreshAsync(db,workspace,loaded,ct);
         await RequireRepairedBankPreservationAsync(db,workspace,provider,m.Tasks,ct);
         await PracticeOfficialFipiMembership.RequireNoOfficialAliasImport(db,workspace,provider,m.Tasks,ct);
         await PracticeReviewedSelectedBankMembership.RequireNoAliasImport(db,workspace,provider,m.Tasks,ct);
@@ -603,6 +606,7 @@ internal static class PracticeImport
                     """,ct);
             await PracticeAuthorPdfProvenance.RecordAsync(db,workspace,id,revision,digest,task.AuthorPdfEvidence,ct);
             await PracticeAuthorCorpusProof.RecordAsync(db,workspace,id,revision,digest,task,ct);
+            await PracticeUserPdfProof.RecordAsync(db,workspace,id,revision,digest,task,ct);
             pins.Add(task.SourceId,new(id,revision));
         }
         async Task<PracticeTaskPin> Pin(string sourceId)

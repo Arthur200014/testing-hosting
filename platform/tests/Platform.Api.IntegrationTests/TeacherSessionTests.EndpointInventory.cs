@@ -132,6 +132,8 @@ public sealed partial class TeacherSessionTests
             "GET /api/v1/teacher/practice/import/fingerprints",
             "POST /api/v1/teacher/practice/import/plan",
             "POST /api/v1/teacher/practice/import/apply",
+            "POST /api/v1/teacher/practice/import/source/plan",
+            "POST /api/v1/teacher/practice/import/source/apply",
             "POST /api/v1/teacher/practice/bank-metadata/plan",
             "POST /api/v1/teacher/practice/bank-metadata/apply",
             "POST /api/v1/teacher/practice/bank-metadata/purge/plan",
@@ -229,6 +231,11 @@ public sealed partial class TeacherSessionTests
                 new{includePersonalVariants=false,confirmation=""});
             Assert.True(response.StatusCode==HttpStatusCode.Forbidden,
                 $"{route}: owner without primary host/origin got {response.StatusCode}");
+        }
+        foreach(var route in new[]{"source/plan","source/apply"})
+        {
+            using var response=await ownerClient.PostAsJsonAsync("/api/v1/teacher/practice/import/"+route,new{});
+            Assert.Equal(HttpStatusCode.Forbidden,response.StatusCode);
         }
         using var invalidPermit=await anonymous.PostAsJsonAsync("/api/v1/board-prototype/access",new{token="invalid"});
         Assert.Equal(HttpStatusCode.NotFound,invalidPermit.StatusCode);
