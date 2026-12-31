@@ -10,7 +10,7 @@ const bundle=await build({stdin:{resolveDir:root,loader:'ts',contents:`export {v
 const {validPlan,validateStudioDocument}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].contents).toString('base64'));
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const f=await makeIntegrationFixture(),hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
-const calls=[],writes=[],errors=[],bad=[],bankReads=[],publishes=[];let browser,compiled,bankLessonId;
+const calls=[],writes=[],errors=[],bad=[],bankReads=[],bankRequests=[],publishes=[];let browser,compiled,bankLessonId;
 const bankTitle='QA линейное неравенство из банка',bankStatement='Решите неравенство 7x − 3 > 18.';
 const bankTask={id:'11111111-2222-4333-8444-555555555555',revision:2,exam:'ЕГЭ (профильный уровень)',subject:'Математика',sourceId:'qa-linear-inequality',number:13,topic:'Неравенства',subtopic:'Линейные',familyId:null,difficulty:'basic',banks:[{bankId:'qa-math',title:'Синтетический банк',sourceRef:'qa-13',year:2026}],statement:[{type:'text',text:bankStatement}],answerKind:'manual',choices:[]};
 const imageTask={...bankTask,id:'11111111-2222-4333-8444-666666666666',sourceId:'qa-image',statement:[{type:'text',text:'Задание с рисунком'},{type:'image',assetId:'a'.repeat(64),alt:'График'}]};
@@ -24,7 +24,10 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
  await ctx.addCookies([{name:'qa_teacher',value:'north',url:f.origin,httpOnly:true}]);
- await ctx.route('**/*',async r=>{const q=r.request(),u=new URL(q.url()),path=u.pathname.replace(/^(?:\/board-pilot)?\/api\/v1\//,''),method=q.method();if(u.origin!==f.origin){if(!['fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))bad.push(u.origin);return r.abort();}if(path==='practice/tasks'&&method==='GET'){
+ await ctx.route('**/*',async r=>{const q=r.request(),u=new URL(q.url()),path=u.pathname.replace(/^(?:\/board-pilot)?\/api\/v1\//,''),method=q.method();if(u.origin!==f.origin){if(!['fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))bad.push(u.origin);return r.abort();}if(path.includes('practice/tasks')){
+  bankRequests.push({path,method,query:Object.fromEntries(u.searchParams)});
+  if(path!=='teacher/practice/tasks'||method!=='GET'){bad.push('Unexpected practice task request '+method+' '+path);return r.fulfill({status:500,json:{code:'fixture_contract'}});}
+
   try{assert.equal(q.headers().authorization,'Bearer synthetic-qa-north');assert.equal(u.searchParams.get('exam'),bankTask.exam);assert.equal(u.searchParams.get('subject'),bankTask.subject);assert.equal(u.searchParams.get('number'),'13');assert.equal(u.searchParams.get('search'),'неравенство');assert.equal(u.searchParams.get('offset'),'0');assert.equal(u.searchParams.get('limit'),'10');bankReads.push(u.search);
    return r.fulfill({json:{items:[bankTask,imageTask,stimulusTask],total:3,offset:0,limit:10}});}
   catch(e){bad.push(String(e));return r.fulfill({status:500,json:{code:'fixture_contract'}});}
@@ -72,12 +75,14 @@ try{
  await btn(studio,'К списку уроков').click();await quick.waitFor();await quick.getByLabel('Тема урока',{exact:true}).fill('Непроверенная тема: неизвестная');await btn(quick,'Собрать урок').click();await dialog.waitFor();await dialog.getByLabel('Тема урока',{exact:true}).waitFor();assert.equal(await dialog.getByLabel('Тема урока',{exact:true}).inputValue(),'Непроверенная тема: неизвестная');assert.equal(await btn(dialog,'Открыть черновик').count(),0,'unsupported topic has no manufactured candidate');assert.equal(calls.length,1,'unsupported topic requires explicit manual stage selection rather than automatic fake preview');assert.equal(writes.length,1);await btn(dialog,'Закрыть').click();
  await quick.getByLabel('Тема урока',{exact:true}).fill(title);await chooseSelect(quick.getByLabel('Программа',{exact:true}),'ЕГЭ (профильный уровень)');await btn(quick,'Из банка').click();await btn(quick,'Собрать урок').click();const bank=dialog.getByRole('region',{name:'Выбрать задание из банка',exact:true});await bank.waitFor();assert.match(await bank.getByLabel('Экзамен',{exact:true}).innerText(),/ЕГЭ профиль|ЕГЭ.*профиль/);assert.equal(calls.length,1,'selected optional bank requires real source selection, no fabricated pins');assert.equal(await btn(dialog,'Открыть черновик').count(),0);await btn(dialog,'Закрыть').click();
  // Use a manual topic and real bank UI rather than constructing a plan via test-only JavaScript.
- await quick.getByLabel('Тема урока',{exact:true}).fill(bankTitle);await btn(quick,'45 мин').click();
+ await quick.getByLabel('Тема урока',{exact:true}).fill(bankTitle);await chooseSelect(quick.getByLabel('Программа',{exact:true}),bankTask.exam);await btn(quick,'45 мин').click();
  // Explicitly ensure the source toggle remains selected, even if the form remounts.
  if(await btn(quick,'Из банка').getAttribute('aria-pressed')!=='true')await btn(quick,'Из банка').click();
  await btn(quick,'Собрать урок').click();await bank.waitFor();
  await bank.getByLabel('Номер задания',{exact:true}).fill('13');await bank.getByLabel('Поиск по банку',{exact:true}).fill('неравенство');
- await btn(bank,'Найти задания').click();await bank.getByText(bankStatement,{exact:true}).waitFor();assert.equal(bankReads.length,1);
+ const bankResponse=await Promise.all([p.waitForResponse(res=>new URL(res.url()).pathname.endsWith('/teacher/practice/tasks')&&res.request().method()==='GET'),btn(bank,'Найти задания').click()]).then(([res])=>res);
+ assert.equal(bankResponse.status(),200,'authorized bank task search must return the fixture catalog');assert.equal(bankReads.length,1);
+ await bank.getByText(bankStatement,{exact:true}).waitFor();
  assert.equal(await btn(bank,'Добавить условие').count(),1,'only an eligible full text condition is selectable');
  assert.equal(await bank.getByText('Задание с рисунком',{exact:true}).count(),0);assert.equal(await bank.getByText('Задание со связанным условием',{exact:true}).count(),0);
  await btn(bank,'Добавить условие').click();await dialog.getByText(/версия 2/).waitFor();
@@ -93,4 +98,4 @@ try{
  await btn(studio,'Опубликовать').click();const publish=p.getByRole('dialog',{name:'Публикация урока',exact:true});await btn(publish,'Опубликовать версию').click();
  await studio.getByText('Опубликована версия 1.',{exact:true}).waitFor();assert.equal(publishes.length,1);assert.equal(publishes[0].document.pages[0].blocks[0].config.text,bankStatement);
  assert.deepEqual(errors,[]);assert.deepEqual(bad,[]);assert.deepEqual(f.failures,[]);console.log('STUDIO_QUICK_REDESIGN_BROWSER_PASS: all 12 themes, responsive 320/390/768/1440, exact four-step deterministic compile, explicit human review/save with matching receipt, unsupported topic manual. Synthetic authenticated cabinet only.');
-}catch(e){console.error('Studio quick contract diagnostics:',{errors,bad,compileCalls:calls.length,draftWrites:writes.length});throw e;}finally{await browser?.close();await f.close();}
+}catch(e){console.error('Studio quick contract diagnostics:',{errors,bad,bankRequests,bankReads:bankReads.length,compileCalls:calls.length,draftWrites:writes.length,publishes:publishes.length});throw e;}finally{await browser?.close();await f.close();}
