@@ -10,10 +10,12 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const composition=process.env.TAS_COMPOSITION_ROOM==='1';
 const activation=composition&&process.env.TAS_COMPOSITION_ACTIVATION==='1';
 const annotations=activation&&process.env.TAS_COMPOSITION_ANNOTATION==='1';
-let pointerRevision=0,pointerSession=null;const pointerWrites=[];
+const puzzle=activation&&process.env.TAS_COMPOSITION_PUZZLE==='1';
+const singleScene=puzzle&&annotations&&process.env.TAS_COMPOSITION_SINGLE_SCENE==='1';
+let pointerRevision=0,pointerSession=null,pickerRevoked=false,pickerDelay=null;const pointerWrites=[];
 const f=await makeIntegrationFixture(), address=composition?'https://127.0.0.1:18083':'https://tas-studio-fixture.invalid';
 const classKind=composition?'individual':'group';let lessonId=null;
-const title='QA: живой урок Studio',date='2026-12-24T00:00:00Z';
+const title=singleScene?'QA: самостоятельная игра Лабиринт':'QA: живой урок Studio',date='2026-12-24T00:00:00Z';
 const uid=n=>String(n).padStart(8,'0')+'-0000-4000-8000-'+String(n).padStart(12,'0');
 const publishedLesson=uid(9900), teacherMember=uid(9901), seats=composition?[dimensions.memberId]:[dimensions.memberId,uid(23)];
 const graphId='curve',drawingId='ink';
@@ -28,6 +30,7 @@ if(annotations)document.pages.push({id:'p2',blocks:[{id:'maze',type:'maze',versi
  {id:'exit',kind:'finish',text:'Путь пройден!' }]}}]});
 const teacherDoc=structuredClone(document);
 if(annotations)teacherDoc.pages[2].blocks[0].rubric={answers:[{nodeId:'q-1',kind:'numeric',correctAnswer:6,tolerance:0}]};teacherDoc.pages[0].blocks.find(b=>b.type==='numeric-question').rubric={correctAnswer:1,tolerance:0};
+if(singleScene){document.pages=[document.pages[2]];teacherDoc.pages=[teacherDoc.pages[2]];}
 const classId=composition?teacherRows.north.classId:dimensions.groupId, materialId='studio:'+publishedLesson.replaceAll('-','');
 const teacherLessons='teacher/studio/lessons';
 const apiPath=u=>u.pathname.replace(/^(?:\/board-pilot)?\/api\/v1\//,'');
@@ -49,7 +52,7 @@ function assertNoTeacherKeys(value){assert.doesNotMatch(JSON.stringify(value),/"
 async function http(route,label){
  const request=route.request(),u=new URL(request.url()),method=request.method(),path=apiPath(u);
  if(u.origin!==address)return route.abort('blockedbyclient');
- if(composition&&u.pathname==='/board-pilot/board/')return route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset=utf-8><title>Synthetic board mount probe</title><textarea aria-label="Board probe"></textarea><p id=status>Сохранено</p><script>window.__TAS_BOARD_HAS_PENDING=()=>false;window.addEventListener('message',e=>{if(e.origin===location.origin&&e.data?.type==='tas:open-lesson-board'){document.documentElement.dataset.lesson=e.data.session.lessonId;document.documentElement.dataset.role=e.data.session.role;}});</script>`});
+ if(composition&&u.pathname==='/board-pilot/board/')return route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset=utf-8><title>Synthetic board mount probe</title><textarea aria-label="Board probe"></textarea><p id=status>Сохранено</p><script>window.__TAS_BOARD_HAS_PENDING=()=>false;window.addEventListener('message',e=>{if(e.origin===location.origin&&e.data?.type==='tas:open-lesson-board'){document.documentElement.dataset.lesson=e.data.session.lessonId;document.documentElement.dataset.role=e.data.session.role;if(e.data.nativeStudio===true&&!document.querySelector('#puzzle')){const b=document.createElement('button');b.id='puzzle';b.setAttribute('aria-label','Интерактивы');b.textContent='Интерактивы';b.onclick=()=>parent.postMessage({type:'tas:open-native-studio'},location.origin);document.body.append(b);}}});</script>`});
  const reply=(status,json)=>{
   if(label!=='teacher')assertNoTeacherKeys(json);
   return route.fulfill({status,json,headers:{'cache-control':'no-store'}});
@@ -59,7 +62,7 @@ async function http(route,label){
    if(!activation)return reply(404,{code:'not_found'});
    const role=label==='teacher'?'teacher':'student';assert.equal(path,role+'/lessons/'+lessonId+'/studio-active-material');
    assert.equal(request.headers().authorization,'Bearer '+tokenFor(label));
-   if(label===3)return reply(404,{code:'not_found'});
+   if(label===3||pickerRevoked&&label==='teacher')return reply(404,{code:'not_found'});
    if(method==='PUT'){
     assert.equal(label,'teacher');const command=request.postDataJSON();
     assert.deepEqual(Object.keys(command).sort(),['expectedRevision','operationId','sessionId']);
@@ -76,7 +79,7 @@ async function http(route,label){
    if(path.startsWith('teacher/')&&label!=='teacher')return reply(403,{code:'forbidden'});
    if(path.startsWith('student/')&&label==='teacher')return reply(403,{code:'forbidden'});
    if(method==='GET'&&/^(?:teacher|student)\/studio\/assignments\/[a-f0-9-]{36}\/bank-assessment$/.test(path))return reply(404,{code:'bank_assessment_unavailable'});
-   if(path===teacherLessons&&method==='GET')return reply(200,[{id:publishedLesson,title,draftRevision:1,latestVersion:1,updatedAt:date}]);
+   if(path===teacherLessons&&method==='GET'){if(pickerDelay)await pickerDelay;return reply(200,[{id:publishedLesson,title,draftRevision:1,latestVersion:1,updatedAt:date}]);}
    if(path===teacherLessons+'/'+publishedLesson&&method==='GET')return reply(200,{id:publishedLesson,title,draftRevision:1,latestVersion:1,updatedAt:date,document:teacherDoc});
    if(path===roomPath(label)&&method==='GET'){
     const list=label===3?[]:[...rooms.values()].filter(room=>label==='teacher'||!room.endedAt).sort((a,b)=>Number(!!a.endedAt)-Number(!!b.endedAt)).map(summary);
@@ -289,8 +292,22 @@ try{
    return frame;
   };
   const tb=await boardProbe(t,td,'teacher');await tb.getByRole('textbox',{name:'Board probe'}).fill('teacher preserved');
-  await button(td,'Интерактивы').click();const tp=td.locator('[data-lesson-studio-pane="teacher"]');
-  await chooseSelect(tp.getByRole('combobox',{name:'Материал'}),publishedLesson);
+  if(puzzle){
+   // Forged top-level message cannot open the trusted iframe's picker.
+   await t.evaluate(()=>window.postMessage({type:'tas:open-native-studio'},location.origin));await tb.getByRole('button',{name:'Интерактивы',exact:true}).waitFor();
+   assert.equal(await td.locator('[data-workspace-view="board"]').count(),1);
+   let unblock;pickerDelay=new Promise(resolve=>unblock=resolve);
+   await tb.getByRole('button',{name:'Интерактивы',exact:true}).click();await td.locator('[data-workspace-view="interactive-picker"]').waitFor();
+   assert(await td.locator('iframe').isVisible(),'board visible behind native selector');
+   await td.getByText('Загружаем интерактивы…',{exact:true}).waitFor();
+   await td.getByRole('button',{name:'Закрыть',exact:true}).click();await td.locator('[data-workspace-view="board"]').waitFor();assert(await tb.locator('#puzzle').evaluate(e=>document.activeElement===e),'close during loading restores focus');
+   unblock();pickerDelay=null;
+   await tb.getByRole('button',{name:'Интерактивы',exact:true}).click();await td.locator('[data-workspace-view="interactive-picker"]').waitFor();await t.keyboard.press('Escape');await td.locator('[data-workspace-view="board"]').waitFor();assert(await tb.locator('#puzzle').evaluate(e=>document.activeElement===e),'Escape restores actual iframe focus');
+   await tb.getByRole('button',{name:'Интерактивы',exact:true}).click();await td.locator('[data-workspace-view="interactive-picker"]').waitFor();
+  }else await button(td,'Интерактивы').click();
+  const tp=td.locator('[data-lesson-studio-pane="teacher"]');
+  if(puzzle){await tp.getByRole('textbox',{name:'Поиск готового урока'}).fill('QA:');if(process.env.TAS_STUDIO_QA_ARTIFACTS)await t.screenshot({path:process.env.TAS_STUDIO_QA_ARTIFACTS+'/puzzle-native-drawer.png'});await tp.getByRole('button',{name:title+' Версия 1',exact:true}).click();}
+  else await chooseSelect(tp.getByRole('combobox',{name:'Материал'}),publishedLesson);
   assert.equal(await tp.getByText('QA unrelated scheduled room',{exact:true}).count(),0);
   assert.equal(await tp.getByText('QA unscheduled room',{exact:true}).count(),0);
   const ca=await makeContext(1,{width:1440,height:900});let a,ad,al,ab,link;
@@ -301,10 +318,10 @@ try{
    assert.equal(link.origin,address);assert.equal(link.hash,'#lesson-room='+lessonId);
    a=await open(1,ca,link.hash);ad=a.locator('dialog.tas-react-lesson-dialog');al=live(a,'student');await ad.waitFor();
    ab=await boardProbe(a,ad,'student');await ab.getByRole('textbox',{name:'Board probe'}).fill('pupil preserved');
-   assert.equal(await al.count(),0);assert.equal(pointerRevision,0);
+   assert.equal(await al.count(),0);assert.equal(pointerRevision,0);if(puzzle)assert.equal(await ab.getByRole('button',{name:'Интерактивы',exact:true}).count(),0,'pupil cannot open teacher launcher');
    await t.bringToFront();
   }
-  await button(tp,'Открыть интерактив').click();const tl=live(t,'teacher');await connected(tl);
+  await button(tp,'Открыть интерактив').click();const tl=live(t,'teacher');await connected(tl);if(puzzle){await td.locator('[data-workspace-view="interactives"]').waitFor();if(process.env.TAS_STUDIO_QA_ARTIFACTS)await t.screenshot({path:process.env.TAS_STUDIO_QA_ARTIFACTS+'/puzzle-native-stage.png'});}
   if(activation){
    await eventually(()=>pointerRevision===1&&rooms.has(pointerSession),'teacher launch did not publish active pointer');
    await a.bringToFront();await connected(al); // NO learner link click or manual tab open.
@@ -321,6 +338,18 @@ try{
   else await x.getByRole('alert').filter({hasText:'В этом кабинете совместный урок недоступен.'}).waitFor();
   assert.equal(await x.locator('dialog.tas-react-lesson-dialog iframe').count(),0);
   assert.equal(await live(x,'student').count(),0);assert(!joins.some(j=>j.label===3));await denied.close();
+  if(singleScene){
+   const teacherMaze=tl.locator('[data-studio-block="maze"]'),pupilMaze=al.locator('[data-studio-block="maze"]');
+   await teacherMaze.waitFor();await pupilMaze.waitFor();
+   assert.equal(await tl.locator('[data-studio-block]').count(),1);assert.equal(await al.locator('[data-studio-block]').count(),1);
+   await a.bringToFront();await pupilMaze.getByRole('textbox',{name:'Ваш ответ'}).fill('6');await button(pupilMaze,'Проверить и пройти').click();await pupilMaze.locator('[data-maze-node="exit"]').waitFor();
+   await t.bringToFront();await button(tp,'Показать доску всем').click();await eventually(()=>pointerRevision===2&&pointerSession===null,'standalone game board pointer not published');
+   await a.bringToFront();await ab.getByRole('textbox',{name:'Board probe'}).waitFor();assert.equal(await ab.getByRole('textbox',{name:'Board probe'}).inputValue(),'pupil preserved');
+   await t.bringToFront();await tb.getByRole('button',{name:'Интерактивы',exact:true}).click();await td.locator('[data-workspace-view="interactive-picker"]').waitFor();await td.getByRole('button',{name:'Продолжить: '+title,exact:true}).click();
+   await eventually(()=>pointerRevision===3&&pointerSession===pointerWrites[0].sessionId,'standalone game must restore same published room');
+   await a.bringToFront();await connected(al);await pupilMaze.locator('[data-maze-node="exit"]').waitFor();
+   assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);console.log('PASS published standalone one-scene game search, native open, existing pupil link, private Maze answer, return to board and resume same room/progress. Synthetic browser transport.');
+  }else{
   await t.bringToFront();await slider(tl).press('ArrowRight');await a.bringToFront();await expectLevel(al,1);
   const answer=al.getByRole('textbox',{name:'Сколько пересечений при a = 0?',exact:true});await answer.fill('1');
   if(annotations){
@@ -363,7 +392,7 @@ try{
    await a.bringToFront();await ab.getByRole('textbox',{name:'Board probe'}).waitFor();
    assert.equal(await ab.getByRole('textbox',{name:'Board probe'}).inputValue(),'pupil preserved');
    assert.ok(await a.evaluate(()=>window.qaOriginalBoard===document.querySelector('dialog.tas-react-lesson-dialog iframe')));
-   await t.bringToFront();await button(td,'Интерактивы').click();await button(tp,'Показать ученикам').click();
+   await t.bringToFront();if(puzzle){await tb.getByRole('button',{name:'Интерактивы',exact:true}).click();await td.locator('[data-workspace-view="interactive-picker"]').waitFor();await td.getByRole('button',{name:'Продолжить: '+title,exact:true}).click();}else{await button(td,'Интерактивы').click();await button(tp,'Показать ученикам').click();}
    await eventually(()=>pointerRevision===3&&pointerSession===pointerWrites[0].sessionId,'same material pointer not restored');
    await a.bringToFront();await connected(al);await expectLevel(al,1);assert.equal(await answer.inputValue(),'1');assert.equal(joins.length,joinCount);
   }
@@ -376,8 +405,10 @@ try{
   await button(a,'Сдать урок').click();await button(a,'Подтвердить сдачу').click();await a.getByRole('heading',{name:'Результат: 1 из 1',exact:true}).waitFor();
   assert.equal(writes.filter(w=>w.label===1&&(!annotations||w.kind!=='ink'||w.stream!=='personal'||!w.target.startsWith('studio:annotation:'))).length,0,'private answer never emitted to shared journal');
   assert.equal(requests.filter(r=>r.path.endsWith('/attempt')).length,1);
+  if(puzzle){await t.bringToFront();await button(td,'Доска').click();await tb.getByRole('button',{name:'Интерактивы',exact:true}).click();await td.locator('[data-workspace-view="interactive-picker"]').waitFor();pickerRevoked=true;await td.getByText('Занятие больше недоступно.',{exact:true}).waitFor({timeout:15000});assert.equal(await td.getByRole('button',{name:'Открыть интерактив',exact:true}).count(),0);await td.getByRole('button',{name:'Закрыть',exact:true}).click();await td.locator('[data-workspace-view="board"]').waitFor();assert(await tb.locator('#puzzle').evaluate(e=>document.activeElement===e));assert.equal(pointerRevision,3);}
   assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);
-  console.log('PASS scheduled teacher/student cabinet'+(activation?', one-link teacher-controlled pointer three revisions':'')+', board mount probe, graph and private attempt preserved across scenes; synthetic journal/board, not DB or live media proof.'+(annotations?' Shared/personal overlay, responsive coordinates and distinct Maze scenes also PASS.':''));
+  console.log('PASS scheduled teacher/student cabinet'+(puzzle?', trusted teacher puzzle + native drawer + selected published card':'')+(activation?', one-link teacher-controlled pointer three revisions':'')+', board mount probe, graph and private attempt preserved across scenes; synthetic journal/board, not DB or live media proof.'+(annotations?' Shared/personal overlay, responsive coordinates and distinct Maze scenes also PASS.':''));
+  }
  }else{
  const room=await startRoom(t,'teacher-led'), tl=live(t,'teacher');await connected(tl);
  const joinLink=await t.getByRole('textbox',{name:'Ссылка для учеников',exact:true}).inputValue();

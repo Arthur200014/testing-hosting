@@ -88,18 +88,20 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     frame.title = 'Рабочая область доски';
     frame.allowFullscreen = true;
     frame.style.cssText = 'display:block;width:100%;height:calc(100% - 52px);border:0;';
+    const canCompose=!independent&&!classTarget&&typeof mountInteractiveWorkspace==='function'&&typeof mountPresentation==='function';
+    const nativeStudio=role==='teacher'&&canCompose;
     frame.src = editorPath;
     frame.addEventListener('load', () => {
       const editor = frame.contentDocument;
       if (editor?.URL !== new URL(editorPath, location.origin).href) return;
       editor.addEventListener('keydown', exitByShortcut, true);
       frame.contentWindow.postMessage({
-        type:'tas:open-lesson-board', relay, display,
+        type:'tas:open-lesson-board', relay, display, ...(canCompose?{nativeStudio,lessonFullscreen:true}:{}),
         session:{ apiBase, accessToken:accessToken(), role, ...(classTarget ? {classId:lessonId,classKind:classTarget} : independent ? {boardId:lessonId} : {lessonId}), ...(personalPreview ? {personalPreview:true} : {}) }
       }, location.origin);
     });
 
-    let pendingExit, flushingPreview = false;
+    let pendingExit, flushingPreview = false, closePicker = () => false;
     let interactiveExitGuard = () => true;
     const registerInteractiveExitGuard = guard => {
       interactiveExitGuard = guard;
@@ -173,9 +175,10 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
       if (!event.repeat) requestClose();
     }
     dialog.addEventListener('keydown', exitByShortcut, true);
+    dialog.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&closePicker()){event.preventDefault();event.stopPropagation();}});
     dialog.addEventListener('cancel', event => {
       event.preventDefault();
-      requestClose();
+      if(!closePicker())requestClose();
     });
     if (typeof mountPresentation === 'function') {
       try {
@@ -185,10 +188,40 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
           ...(mountCompanion && typeof mountWorkspaceContent === 'function'
             ? {mountWorkspace: host => mountWorkspaceContent(lessonId,host,requestClose)} : {}),
           ...(!independent && !classTarget && typeof mountInteractiveWorkspace === 'function'
-            ? {mountInteractiveWorkspace: (host,showView) => mountInteractiveWorkspace(lessonId,host,registerInteractiveExitGuard,showView)} : {})});
+            ? {mountInteractiveWorkspace: (host,showView) => mountInteractiveWorkspace(lessonId,host,registerInteractiveExitGuard,showView,!!mountCompanion)} : {})});
         if (!presentation || typeof presentation.activate !== 'function' || typeof presentation.dispose !== 'function')
           throw new Error('Invalid board presentation');
-        releasePresentation = () => presentation.dispose();
+        const owner=dialog, doc=owner.ownerDocument, fullRoot=doc.documentElement;
+        let ownsFull=false, requestingFull=false, released=false, wasPicking=false;
+        closePicker=()=>presentation.closeInteractivePicker?.()===true;
+        const focusBoardPuzzle=()=>{
+          const picking=!!owner.querySelector('[data-workspace-view="interactive-picker"]');
+          if(wasPicking&&!picking&&owner.querySelector('[data-workspace-view="board"]')){
+            const editor=frame.contentDocument;
+            const puzzle=editor?.URL===new URL(editorPath,location.origin).href&&[...editor.querySelectorAll('button[aria-label="Интерактивы"]')].find(button=>button.getClientRects().length&&!button.disabled);
+            if(puzzle){frame.contentWindow.focus();puzzle.focus();}
+          }
+          wasPicking=picking;
+        };
+        const fullChange=()=>{if(doc.fullscreenElement!==fullRoot)ownsFull=false;};
+        const exitOwned=async()=>{if(ownsFull&&doc.fullscreenElement===fullRoot){ownsFull=false;try{await doc.exitFullscreen();}catch{}}};
+        const toggleFullscreen=async()=>{
+          if(requestingFull||released)return;
+          if(doc.fullscreenElement){await exitOwned();return;}
+          if(!doc.fullscreenEnabled||typeof fullRoot.requestFullscreen!=='function')return;
+          requestingFull=true;
+          try{await fullRoot.requestFullscreen();ownsFull=doc.fullscreenElement===fullRoot;if(released)await exitOwned();}
+          catch{}finally{requestingFull=false;}
+        };
+        doc.addEventListener('tas:lesson-backdrop-change',focusBoardPuzzle);
+        doc.addEventListener('fullscreenchange',fullChange);
+        const onBoardIntent=event=>{
+          if(!canCompose||dialog!==owner||!owner.open||pendingExit?.open||!accessToken()||event.origin!==location.origin||event.source!==frame.contentWindow||frame.contentDocument?.URL!==new URL(editorPath,location.origin).href||Object.keys(event.data??{}).length!==1)return;
+          if(nativeStudio&&event.data?.type==='tas:open-native-studio')presentation.openInteractivePicker?.();
+          else if(event.data?.type==='tas:toggle-lesson-fullscreen')void toggleFullscreen();
+        };
+        window.addEventListener('message',onBoardIntent);
+        releasePresentation = () => {released=true;closePicker=()=>false;doc.removeEventListener('fullscreenchange',fullChange);doc.removeEventListener('tas:lesson-backdrop-change',focusBoardPuzzle);window.removeEventListener('message',onBoardIntent);void exitOwned();presentation.dispose();};
         document.body.append(dialog);
         dialog.showModal();
         presentation.activate();
@@ -363,4 +396,35 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     if(dialog?.classList.contains('tas-board-with-companion'))close();
   }
   return { enabled, callEnabled, open, openCallBoard, closeCallWorkspace, openClass, openPersonal, restoreClass, close, updateToken };
+}
+
+// Pure board chrome rendered by the caller's single React runtime. Keeping the
+// existing admitted board dependency as the home of board-specific markup does
+// not move hook state, ref lifecycle, permissions, or transport ownership.
+const lessonViewLabels={room:'Комната',board:'Доска',materials:'Материалы',tasks:'Задания',interactives:'Интерактивы'};
+const lessonViewControls={room:'tas-lesson-workspace-call',board:'tas-lesson-workspace-board',materials:'tas-lesson-workspace-content',tasks:'tas-lesson-workspace-content',interactives:'tas-lesson-workspace-interactives'};
+export function renderLessonShell(h,Fragment,{input,combined,view,collapsed,tabs,slots,choose,toggleCollapsed}){
+  const bind=key=>node=>{slots.current[key]=node;};
+  const collapseLabel=collapsed?'Развернуть верхнюю полосу':'Свернуть верхнюю полосу';
+  return h('div',{className:'tas-react-lesson-shell','data-lesson-combined':combined,'data-header-collapsed':!combined&&collapsed},
+    h('header',{className:'tas-board-header tas-react-lesson-header'},
+      h('button',{ref:bind('back'),className:'secondary tas-react-lesson-back',type:'button','data-board-back':true,'aria-label':input.backLabel,title:input.backLabel,'aria-keyshortcuts':'Alt+Shift+ArrowUp',onClick:()=>input.requestClose()},
+        h('span',{className:'tas-board-back-full'},input.backLabel),h('span',{className:'tas-board-back-short','aria-hidden':'true'},'Назад')),
+      combined?h('div',{className:'tas-board-workspace-views',role:'group','aria-label':'Вид занятия'},
+        tabs.map(tab=>h('button',{type:'button',className:'secondary',key:tab,'aria-controls':lessonViewControls[tab],'aria-pressed':tab===view||tab==='interactives'&&view==='interactive-picker',onClick:()=>choose(tab)},lessonViewLabels[tab]))):
+        h('span',{className:'tas-board-header-tab',hidden:collapsed},'Доска'),
+      h('span',{'data-testid':'board-context-title',className:'tas-board-header-context',title:input.contextTitle?input.contextKind+' · '+input.contextTitle:input.contextKind,hidden:!combined&&collapsed},input.contextTitle||input.contextKind),
+      !combined&&h(Fragment,null,
+        h('kbd',{className:'tas-board-header-shortcut','aria-hidden':'true',hidden:collapsed},'Alt+Shift+↑'),
+        h('button',{className:'secondary tas-react-lesson-collapse',type:'button','aria-label':collapseLabel,title:collapseLabel,'aria-expanded':!collapsed,onClick:toggleCollapsed},
+          h('svg',{viewBox:'0 0 24 24',width:'18',height:'18',fill:'none',stroke:'currentColor',strokeLinecap:'round',strokeLinejoin:'round',strokeWidth:'1.7','aria-hidden':'true'},
+            h('path',{d:collapsed?'m6 9 6 6 6-6':'m6 15 6-6 6 6'}))))),
+    h('div',{className:'tas-board-work-area tas-react-lesson-area','data-workspace-view':view},
+      h('div',{className:'tas-react-lesson-frame-host',ref:bind('frame'),hidden:view!=='board'&&view!=='interactive-picker'}),
+      input.mountCompanion&&h(Fragment,null,
+        h('div',{id:'tas-lesson-workspace-call',className:'tas-board-companion',ref:bind('companion')}),
+        h('div',{id:'tas-lesson-workspace-content',className:'tas-board-workspace-content',hidden:view!=='materials'&&view!=='tasks',ref:bind('content')})),
+      view==='interactive-picker'&&h('button',{type:'button',className:'secondary tas-picker-close',autoFocus:true,onClick:()=>choose('board')},'Закрыть'),
+      input.mountInteractiveWorkspace&&h('div',{id:'tas-lesson-workspace-interactives',className:'tas-board-workspace-content tas-lesson-composition-content',hidden:view!=='interactives'&&view!=='interactive-picker',ref:bind('interactives')})),
+    input.mountCompanion&&h('footer',{className:'tas-board-workspace-footer','aria-label':'Управление звонком',ref:bind('footer')}));
 }

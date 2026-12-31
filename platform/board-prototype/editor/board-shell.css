@@ -216,3 +216,13 @@ html,body,#root,.tas-board{margin:0;width:100%;height:100%;overflow:hidden}
  .tas-board>:is(.tas-popover,#files){scrollbar-width:auto}
  .tas-board>:is(.tas-popover,#files)::-webkit-scrollbar{display:initial;width:auto;height:auto}
 }
+
+/* Same quick-tool lane, no new overlay owner. Keep the compact shortcut visible
+   when the pen presets collapse; both variants use a single semantic action. */
+.tas-studio-puzzle{min-width:44px;min-height:44px;border-top:1px solid var(--tas-border);border-radius:8px}
+.tas-studio-puzzle-compact{display:none}
+@media(max-width:400px){
+ .tas-pens .tas-studio-puzzle{display:none}
+ .tas-studio-puzzle-compact{display:inline-flex;position:absolute;z-index:20;right:62px;bottom:121px;width:48px;height:48px;background:white;border:1px solid var(--tas-border);box-shadow:var(--tas-shadow)}
+ .tas-board:has(.tas-pens[data-compact-open=true])>.tas-studio-puzzle-compact{display:none}
+}

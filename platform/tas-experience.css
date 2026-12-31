@@ -954,3 +954,27 @@ html[data-tas-react-role="student"] .tas-entry-loading-screen{max-width:none;mar
 [data-studio-live-status=ready]{border:1px solid var(--tas-ok);border-radius:99px;padding:5px 12px;background:var(--tas-ok-bg);color:var(--tas-ok)!important;font-size:.875em}
 @media (max-width:480px){[data-studio-game-surface] [data-sort-deck]>button{min-block-size:54px}[data-studio-scene-navigation] nav button{padding-inline:10px!important;font-size:.875em}}
 @media (prefers-reduced-motion:no-preference){[data-tas-appearance]:is([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) [data-sort-new=true]{animation:tas-sort-place 220ms var(--tas-motion-ease,ease-out) both}@keyframes tas-sort-place{from{opacity:.5;transform:translateY(-7px)}to{opacity:1;transform:none}}}
+
+/* The selector is the same native pane, temporarily docked at the right of the
+   existing board. The actual board and call nodes remain mounted. */
+.tas-react-lesson-area[data-workspace-view=interactive-picker]{position:relative;display:grid;min-height:0}
+.tas-react-lesson-area[data-workspace-view=interactive-picker] .tas-react-lesson-frame-host{grid-area:1/1;min-width:0;pointer-events:none}
+.tas-react-lesson-area[data-workspace-view=interactive-picker]>#tas-lesson-workspace-interactives{grid-area:1/1;justify-self:end;width:min(420px,100%);height:100%;min-height:0;z-index:3;overflow:auto;background:var(--tas-surface);border-inline-start:1px solid var(--tas-line);box-shadow:-12px 0 32px #0002;padding:16px;box-sizing:border-box}
+[data-workspace-view=interactive-picker] .tas-lesson-material-cards{display:grid;gap:8px;max-height:42vh;overflow:auto;padding:2px}
+.tas-lesson-material-cards button{display:grid;text-align:start;gap:3px;min-height:60px;padding:10px 12px;color:var(--tas-ink);background:var(--tas-surface-raised,var(--tas-dialog));border:1px solid var(--tas-line);border-radius:var(--tas-radius-control,10px);white-space:normal;overflow-wrap:anywhere}
+.tas-lesson-material-cards button[aria-pressed=true]{border-color:var(--tas-accent);background:var(--tas-selected)}
+.tas-lesson-material-cards small{color:var(--tas-muted)}
+@media (prefers-reduced-motion:no-preference){:where([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) .tas-react-lesson-area[data-workspace-view=interactive-picker]>#tas-lesson-workspace-interactives{animation:tas-picked-material-in 220ms var(--tas-motion-ease,ease-out) both}@keyframes tas-picked-material-in{from{transform:translateX(100%);opacity:.85}to{transform:none;opacity:1}}}
+/* One visible entry while an admitted call already offers its own board action. */
+.tas-scheduled-entry:has([data-call-state=connected])>.tas-direct-composition,.tas-scheduled-entry:has([data-call-state=reconnecting])>.tas-direct-composition{display:none}
+/* The legacy board shell has bright secondary controls; keep the native drawer
+   within the cabinet's current 12-theme palette instead of inheriting them. */
+[data-workspace-view=interactive-picker] .tas-lesson-material-cards button.secondary,[data-workspace-view=interactive-picker] .tas-select-trigger,[data-workspace-view=interactive-picker] input[aria-label="Поиск готового урока"]{background:var(--tas-field,#24323e)!important;color:var(--tas-ink,#f4f8fc)!important;border:1px solid var(--tas-line,#415262)!important;border-radius:var(--tas-radius-control,10px)!important}
+[data-workspace-view=interactive-picker] .tas-lesson-material-cards button.secondary[aria-pressed=true]{background:var(--tas-selected,#344a5d)!important;border-color:var(--tas-accent,#b4d9f0)!important}
+[data-workspace-view=interactive-picker] .tas-lesson-material-cards small{color:var(--tas-muted,#bad0e0)!important}
+[data-workspace-view=interactive-picker] .tas-studio-panel label{color:var(--tas-ink,#f4f8fc)}
+
+[data-lesson-studio-pane][hidden]{display:none!important}
+
+[data-workspace-view=interactive-picker] .tas-picker-close{position:absolute;inset-block-start:12px;inset-inline-end:12px;z-index:4;min-height:44px;background:var(--tas-field);color:var(--tas-ink)}
+[data-workspace-view=interactive-picker]>#tas-lesson-workspace-interactives{padding-top:62px}

@@ -12,6 +12,10 @@ on:
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/frontend/src/cabinet/**'
       - 'platform/frontend/*studio*'
+      - 'platform/board-prototype/board-native-studio-toolbar-*'
+      - 'platform/board-prototype/editor/**'
+      - 'platform/lesson-board-ui.mjs'
+      - 'platform/tas-experience.css'
       - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioMazeTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioDetectiveNativeTests.cs'
@@ -45,6 +49,10 @@ on:
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/frontend/src/cabinet/**'
       - 'platform/frontend/*studio*'
+      - 'platform/board-prototype/board-native-studio-toolbar-*'
+      - 'platform/board-prototype/editor/**'
+      - 'platform/lesson-board-ui.mjs'
+      - 'platform/tas-experience.css'
       - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioMazeTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioDetectiveNativeTests.cs'
@@ -180,6 +188,7 @@ jobs:
       - name: Studio native renderer and shared session browser flows
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          TAS_STUDIO_QA_ARTIFACTS: ${{ runner.temp }}/tas-studio-qa
         run: |
           node platform/frontend/studio-lesson-composition-browser.mjs
           node platform/frontend/studio-scheduled-call-browser.mjs
@@ -188,6 +197,14 @@ jobs:
           TAS_COMPOSITION_ROOM=1 node platform/frontend/studio-live-browser.mjs
           TAS_COMPOSITION_ROOM=1 TAS_COMPOSITION_ACTIVATION=1 node platform/frontend/studio-live-browser.mjs
           TAS_COMPOSITION_ROOM=1 TAS_COMPOSITION_ACTIVATION=1 TAS_COMPOSITION_ANNOTATION=1 node platform/frontend/studio-live-browser.mjs
+          TAS_COMPOSITION_ROOM=1 TAS_COMPOSITION_ACTIVATION=1 TAS_COMPOSITION_ANNOTATION=1 TAS_COMPOSITION_PUZZLE=1 node platform/frontend/studio-live-browser.mjs
+          TAS_COMPOSITION_ROOM=1 TAS_COMPOSITION_ACTIVATION=1 TAS_COMPOSITION_ANNOTATION=1 TAS_COMPOSITION_PUZZLE=1 TAS_COMPOSITION_SINGLE_SCENE=1 node platform/frontend/studio-live-browser.mjs
+      - name: Native interactive entry from actual board toolbar
+        env:
+          TAS_STUDIO_QA_ARTIFACTS: ${{ runner.temp }}/tas-studio-qa
+        run: |
+          npm ci --prefix platform/board-prototype
+          node platform/board-prototype/board-native-studio-toolbar-browser.mjs
       - name: Teacher Studio assignment history, pinned results and lazy formative summary
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
@@ -268,5 +285,8 @@ jobs:
             ${{ runner.temp }}/tas-studio-qa/student-proof-selection-mobile.png
             ${{ runner.temp }}/tas-studio-qa/student-bank-assessment.png
             ${{ runner.temp }}/tas-studio-qa/teacher-bank-cancelled.png
+            ${{ runner.temp }}/tas-studio-qa/puzzle-native-drawer.png
+            ${{ runner.temp }}/tas-studio-qa/puzzle-native-stage.png
+            ${{ runner.temp }}/tas-studio-qa/puzzle-toolbar-*.png
           if-no-files-found: warn
           retention-days: 7

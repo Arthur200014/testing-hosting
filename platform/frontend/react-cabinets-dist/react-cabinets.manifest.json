@@ -8,7 +8,7 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "teacher-studio-Dm6LjwaL.mjs",
+      "studio": "teacher-studio-mGxq8i-P.mjs",
       "practice": "teacher-practice-DO7o4Fd3.mjs",
       "studioStylesheet": "teacher-studio-CeLBiygW.css",
       "studioAuthor": "teacher-studio-author-rUrxHFlf.mjs",
@@ -171,8 +171,8 @@
     },
     {
       "fileName": "student-react.mjs",
-      "bytes": 430763,
-      "sha256": "80b5a6358b55faf2f7dfb3835b704e2badaef092cb96e833a9e71d48f3d4d6c5",
+      "bytes": 428587,
+      "sha256": "8875aa71478dc1a48cbb3f2f751ad43baf50f544f86b9a76ed73f6daa0200098",
       "kind": "script"
     },
     {
@@ -213,8 +213,8 @@
     },
     {
       "fileName": "teacher-react.mjs",
-      "bytes": 999649,
-      "sha256": "cd38bc66f49e189cf09b4b32950262c00c6244f21bf241384d6676dd24aec0b6",
+      "bytes": 999062,
+      "sha256": "23e06ff477300a7b8efcf7953e1919f81c8ad0430088ea02c4d4e3d53f1eff3f",
       "kind": "script"
     },
     {
@@ -224,16 +224,16 @@
       "kind": "studio-css"
     },
     {
-      "fileName": "teacher-studio-Dm6LjwaL.mjs",
-      "bytes": 239960,
-      "sha256": "7b7f730df21879956d824f6271a3819f15c388ec9f5d3111c2fa779c4a31dc93",
-      "kind": "studio-script"
-    },
-    {
       "fileName": "teacher-studio-author-rUrxHFlf.mjs",
       "bytes": 97317,
       "sha256": "37a63f7f1212828109d9b7d4e70763d2c1a8f7f5d072fc6d913eb37ac3a292a7",
       "kind": "studio-author-script"
+    },
+    {
+      "fileName": "teacher-studio-mGxq8i-P.mjs",
+      "bytes": 239602,
+      "sha256": "57adcda3cbbce25ff275490a7980bce66708d50ee40df67430437fca1b31eb2a",
+      "kind": "studio-script"
     },
     {
       "fileName": "teacher-studio-player-Afx4mJ0c.mjs",
@@ -245,8 +245,8 @@
   "dependencies": [
     {
       "fileName": "lesson-board-ui.mjs",
-      "bytes": 25853,
-      "sha256": "c0d7f85b8f78260bf4fa94d8f7b775aefc06b971c92a5f3f46ab267cbb5ef512"
+      "bytes": 32680,
+      "sha256": "c5137949e8fedc114f182e6e85d41767618cbd29d907b025dafca977dc958e25"
     },
     {
       "fileName": "lesson-video-call.css",
@@ -255,8 +255,8 @@
     },
     {
       "fileName": "lesson-video-call.mjs",
-      "bytes": 45107,
-      "sha256": "9e5031cc6b279475bdd835a00c262b0ccef03575c31f5c1f9b67e1f201dc2111"
+      "bytes": 45676,
+      "sha256": "cc5ff2a1ed8f6005e60713fbbfbc2696359828671624cc95c978a09082603c4a"
     },
     {
       "fileName": "lesson-video-livekit-2-18-6.mjs",
