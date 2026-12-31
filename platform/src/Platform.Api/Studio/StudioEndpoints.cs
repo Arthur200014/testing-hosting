@@ -163,12 +163,16 @@ internal static class StudioEndpoints
         // for its new revision. For new publication of a sourced draft, recheck
         // live source metadata (not the original bytes) while preserving old
         // published versions and their historical receipts.
-        var receipt=await StudioCompositionProvenanceStore.Read(db,actor,id,revision,ct);
+        var provenanceSchema=await StudioSchemaReadiness.Provenance(db,ct);
+        if(provenanceSchema==StudioSchemaReadiness.State.Partial)
+            return Results.Json(new {code="composition_schema_unavailable"},statusCode:503);
+        var receipt=provenanceSchema==StudioSchemaReadiness.State.Ready?
+            await StudioCompositionProvenanceStore.Read(db,actor,id,revision,ct):null;
         if (receipt is not null)
         {
             if (!receipt.MatchesDocument(draft.Json)) return Results.Conflict(new { code="composition_changed" });
             var pins=receipt.Pins();
-            if (pins.Any(x=>x.Kind=="private-source")) await TeacherMaterialManagement.LockAsync(db,actor.Workspace,ct);
+            if (pins.Any(x=>x.Kind is "private-source" or StudioLessonDefinition.PdfTranscriptKind)) await TeacherMaterialManagement.LockAsync(db,actor.Workspace,ct);
             if (!await StudioCompositionEndpoints.RecheckPins(pins,p,actor,db,ct))
                 return Results.Conflict(new { code="composition_source_unavailable" });
         }

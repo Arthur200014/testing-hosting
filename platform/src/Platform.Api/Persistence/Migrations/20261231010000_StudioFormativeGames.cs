@@ -32,6 +32,7 @@ public sealed class StudioFormativeGames : Migration
         """);
 
     protected override void Down(MigrationBuilder m) => m.Sql("""
+        LOCK TABLE platform."StudioFormativeGames" IN ACCESS EXCLUSIVE MODE;
         DO $studio$ BEGIN
             IF EXISTS (SELECT 1 FROM platform."StudioFormativeGames") THEN
                 RAISE EXCEPTION 'Cannot remove saved formative game progress';

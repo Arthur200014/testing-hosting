@@ -19,7 +19,7 @@ class AuthorBoundary extends Component<{children:ReactNode},{error:boolean}>{
 const Frame=({children}:{children:ReactNode})=><AuthorBoundary><Suspense fallback={<LoadingState>Открываем инструмент Studio…</LoadingState>}>{children}</Suspense></AuthorBoundary>;
 export function StudioBlockFields(props:Omit<ComponentProps<typeof Fields>,'shared'>){return <Frame><Fields {...props} shared={studioAuthorBridge}/></Frame>;}
 export function StudioGenerationDialog(props:Omit<ComponentProps<typeof Generation>,'shared'>){return <Frame><Generation {...props} shared={studioAuthorBridge}/></Frame>;}
-export function StudioPlanDialog(props:Omit<ComponentProps<typeof Plan>,'shared'>){return <Frame><Plan {...props} shared={studioAuthorBridge}/></Frame>;}
+export function StudioPlanDialog(props:Omit<ComponentProps<typeof Plan>,'shared'|'GameFields'>){return <Frame><Plan {...props} shared={studioAuthorBridge} GameFields={StudioBlockFields}/></Frame>;}
 export function StudioPresetLibrary(props:Omit<ComponentProps<typeof Library>,'shared'>){return <Frame><Library {...props} shared={studioAuthorBridge}/></Frame>;}
 export function StudioProvenance(props:Omit<ComponentProps<typeof Receipt>,'shared'>){
  const [open,setOpen]=useState(props.auto??false);

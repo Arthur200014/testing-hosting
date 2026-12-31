@@ -72,6 +72,7 @@ async function dispatch(route){
  try{
   if(path.startsWith('teacher/')&&!north&&!south)return reply(403,{code:'forbidden'});
   if(path.startsWith('student/')&&!learner)return reply(403,{code:'forbidden'});
+  if(method==='GET'&&/^(?:teacher|student)\/studio\/assignments\/[a-f0-9-]{36}\/bank-assessment$/.test(path))return reply(404,{code:'bank_assessment_unavailable'});
   if(method==='GET')reads.push({path,side:north?'north':south?'south':'student'});
   if(method==='GET'&&path===lessonRoot)return reply(200,north?[{id,title:latest===1?title:futureTitle,draftRevision:latest,latestVersion:latest,updatedAt:date}]:[]);
   if(method==='GET'&&path===lessonRoot+'/'+id&&north)return reply(200,{id,title:latest===1?title:futureTitle,draftRevision:latest,latestVersion:latest,updatedAt:date,document:{...published,title:latest===1?title:futureTitle}});
@@ -280,7 +281,13 @@ try{
  await maze.getByRole('textbox',{name:'Ваш ответ'}).fill('6,0');
  await maze.getByRole('textbox',{name:'Ваш ответ'}).press('Enter');
  await maze.locator('[data-maze-node="q-2"]').waitFor();
- if(process.env.TAS_STUDIO_QA_ARTIFACTS){const dir=process.env.TAS_STUDIO_QA_ARTIFACTS;await mkdir(dir,{recursive:true});await maze.screenshot({path:join(dir,'student-maze.png'),animations:'disabled'});}
+ if(process.env.TAS_STUDIO_QA_ARTIFACTS){
+  const dir=process.env.TAS_STUDIO_QA_ARTIFACTS;await mkdir(dir,{recursive:true});
+  const viewport=p.viewportSize();await p.setViewportSize({width:1280,height:1050});
+  await maze.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));
+  await p.screenshot({path:join(dir,'student-maze.png'),animations:'disabled'});
+  if(viewport)await p.setViewportSize(viewport);
+ }
  await button(maze,'−6').click();
  await maze.getByText('Путь пройден!',{exact:true}).waitFor();
  assert.equal(mazeCalls.length,4);assert.equal(writes.length,1);assert.equal(attempt,null);
@@ -331,7 +338,14 @@ try{
  await safeAnswer('eq','4');await safe.locator('[data-safe-fragment="eq"]').filter({hasText:'7'}).waitFor();
  await safeAnswer('sign','6');await safe.locator('[data-safe-phase="remedial"]').waitFor();
  await safeAnswer('frac','1');await safe.locator('[data-safe-fragment="frac"]').filter({hasText:'8'}).waitFor();
- if(process.env.TAS_STUDIO_QA_ARTIFACTS){const dir=process.env.TAS_STUDIO_QA_ARTIFACTS;await mkdir(dir,{recursive:true});await safe.locator('[data-safe-pocket="sign"]').click();await safe.locator('[data-safe-phase="remedial"]').waitFor();await safe.screenshot({path:join(dir,'student-safe-quest.png'),animations:'disabled'});}
+ if(process.env.TAS_STUDIO_QA_ARTIFACTS){
+  const dir=process.env.TAS_STUDIO_QA_ARTIFACTS;await mkdir(dir,{recursive:true});
+  await safe.locator('[data-safe-pocket="sign"]').click();await safe.locator('[data-safe-phase="remedial"]').waitFor();
+  const viewport=p.viewportSize();await p.setViewportSize({width:1280,height:1050});
+  await safe.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));
+  await p.screenshot({path:join(dir,'student-safe-quest.png'),animations:'disabled'});
+  if(viewport)await p.setViewportSize(viewport);
+ }
  await safeAnswer('sign','-2');await safe.locator('[data-safe-phase="primary"]').waitFor();
  await safeAnswer('sign','-6');await safe.locator('[data-safe-fragment="sign"]').filter({hasText:'2'}).waitFor();
  await safe.getByRole('textbox',{name:'Код сейфа'}).fill('827');await button(safe,'Открыть сейф').click();await safe.getByText('Сейф открыт! Все задания освоены.',{exact:true}).waitFor();

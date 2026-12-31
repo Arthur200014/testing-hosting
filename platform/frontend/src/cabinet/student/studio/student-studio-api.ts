@@ -6,6 +6,7 @@ import {mazeMaximumMoves,readMazeState,readMazeProgress,type MazeCommand} from '
 import {validateStudioPublishedView,type StudioPublishedView,type StudioMediaType} from '../../shared/studio/document';
 import {validStudentId} from '../session-controller';
 import type {StudentSessionAdapter} from '../contracts';
+import {readBankAssessment,type BankSubmit} from '../../shared/studio/bank-assessment';
 
 type Answer={blockId:string;value:number};
 export type StudentStudioStatus='assigned'|'draft'|'submitted';
@@ -46,6 +47,8 @@ function readAttempt(payload:unknown,questions:readonly string[]):StudentStudioA
 const path=(id:string)=>{if(!validStudentId(id))throw malformed();return base+'/'+id;};
 export function createStudentStudioApi(session:StudentSessionAdapter){
  return {
+  async bankAssessment(id:string,signal:AbortSignal){return readBankAssessment(await session.request(path(id)+'/bank-assessment',undefined,{signal}),id,'student');},
+  async submitBankAssessment(id:string,input:BankSubmit,signal:AbortSignal){return readBankAssessment(await session.request(path(id)+'/bank-assessment/submit',input,{signal}),id,'student');},
   async readMedia(id:string,blockId:string,type:StudioMediaType,signal:AbortSignal){
    if(!session.readStudioMedia)throw Error('Материал недоступен.');
    return session.readStudioMedia(id,blockId,type,signal);

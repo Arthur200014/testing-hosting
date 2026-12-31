@@ -8,6 +8,15 @@ public sealed class Sa10StudioCompositionProvenanceTests
 {
     private static object Definition(int minutes=1) => new { schemaVersion=1,title="Теория",minutes,steps=new[] {
         new {id="theory",kind="theory",text="Решим пример.",minutes} }};
+    [Theory]
+    [InlineData(false,false,false,"Absent")]
+    [InlineData(true,true,true,"Ready")]
+    [InlineData(false,true,false,"Partial")]
+    [InlineData(true,false,true,"Partial")]
+    [InlineData(true,true,false,"Partial")]
+    public void Provenance_and_game_schema_only_allow_real_pre_feature_or_complete_state(bool present,bool applied,bool columns,string expected)
+        =>Assert.Equal(expected,StudioSchemaReadiness.Classify(present,applied,columns).ToString());
+
     [Fact]
     public void Reviewed_save_admits_only_definition_and_expected_digest()
     {

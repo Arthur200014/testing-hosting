@@ -64,6 +64,40 @@ public sealed class StudioFormativeKnowledgeTests
     }
 
     [Fact]
+    public void ActualPaperFactoryStoreRetainsFirstPrimaryAndFlagsLaterGuidedOrders()
+    {
+        var row=Row(StudioPaperFactoryNativeTests.Block());var wrong=StudioPaperFactoryNativeTests.Answer("cut","11");
+        var remediation=StudioPaperFactoryNativeTests.Answer("cut","6","remedial");var retry=StudioPaperFactoryNativeTests.Answer("cut","10");
+        var next=StudioPaperFactoryNativeTests.Answer("pack","4");
+        var cues=StudioFormativeHistoryEvidence.InspectCommitted(Scope,row,"factory-a",Stored(wrong,remediation,retry,next));
+        Assert.Collection(cues, first=>{Assert.Equal(wrong.OperationId,first.OperationId);Assert.Equal("cut",first.ChallengeId);Assert.False(first.Correct);Assert.False(first.RecordedHint);},
+            second=>{Assert.Equal(next.OperationId,second.OperationId);Assert.Equal("pack",second.ChallengeId);Assert.True(second.Correct);Assert.True(second.RecordedHint);});
+        var (receipt,pin)=SyntheticReceipt(cues[1]);Assert.Null(StudioFormativeHistoryEvidence.Promote(cues[1],receipt,pin));
+        Assert.Empty(StudioFormativeHistoryEvidence.InspectCommitted(Scope,row,"factory-a",Stored(wrong,retry)));
+    }
+
+    [Fact]
+    public void ActualProofBridgeStoreExcludesHintsFinishAndGuidedOrRepeatedClaims()
+    {
+        var row=Row(StudioProofBridgeNativeTests.Block());var rules=StudioProofBridgeNativeTests.Fixture().Rules.ToDictionary(r=>r.Id);
+        var early=new StudioProofBridgeCommand(Guid.NewGuid(),"finish");
+        var wrong=StudioProofBridgeNativeTests.Prove(rules["d04"]);var hint=new StudioProofBridgeCommand(Guid.NewGuid(),"hint");
+        var initial=StudioFormativeHistoryEvidence.InspectCommitted(Scope,row,"bridge-a",Stored(wrong));
+        Assert.False(Assert.Single(initial).Correct);Assert.False(initial[0].RecordedHint);
+        var guided=StudioFormativeHistoryEvidence.InspectCommitted(Scope,row,"bridge-a",Stored(early,wrong,hint));
+        var first=Assert.Single(guided);Assert.Equal(wrong.OperationId,first.OperationId);Assert.True(first.RecordedHint);Assert.False(first.Correct);
+        var (receipt,pin)=SyntheticReceipt(first);Assert.Null(StudioFormativeHistoryEvidence.Promote(first,receipt,pin));
+        Assert.Empty(StudioFormativeHistoryEvidence.InspectCommitted(Scope,row,"bridge-a",Stored(early,hint)));
+        Assert.Empty(StudioFormativeHistoryEvidence.InspectCommitted(Scope,row,"bridge-a",Stored(wrong,wrong)));
+        var ratio=StudioProofBridgeNativeTests.Prove(rules["d02"]);var half=StudioProofBridgeNativeTests.Prove(rules["d03"]);
+        var midpoint=StudioProofBridgeNativeTests.Prove(rules["d01"]);var retry=StudioProofBridgeNativeTests.Prove(rules["d04"]);
+        var finish=new StudioProofBridgeCommand(Guid.NewGuid(),"finish");
+        var repaired=StudioFormativeHistoryEvidence.InspectCommitted(Scope,row,"bridge-a",Stored(early,wrong,hint,ratio,half,midpoint,retry,finish));
+        Assert.Equal(new[]{wrong.OperationId,ratio.OperationId,half.OperationId,midpoint.OperationId},repaired.Select(c=>c.OperationId));
+        Assert.False(repaired[0].Correct);Assert.All(repaired,c=>Assert.True(c.RecordedHint));
+    }
+
+    [Fact]
     public void NoReceiptNoMasteryAndSyntheticExactReceiptIsIdempotentNotOfficialGrade()
     {
         var row=Row(StudioMazeTests.MazeBlock());var wrong=Answer("q1","5");

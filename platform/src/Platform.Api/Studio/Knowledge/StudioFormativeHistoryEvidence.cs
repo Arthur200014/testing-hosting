@@ -101,6 +101,34 @@ internal static class StudioFormativeHistoryEvidence
                     Add(id,command.OperationId,i+1,states[i+1].LastOutcome=="correct",hinted.Contains(id));
             }
         }
+        else if(mechanic=="paper-factory")
+        {
+            if(!Prefixes(StudioFormativeGameAdapters.PaperFactory,block,stored,out var history,out var states))return [];
+            for(var i=0;i<history.Length;i++)
+            {
+                var command=history[i];var before=states[i];var after=states[i+1];
+                // The shared stimulus and cumulative resource ledger connect
+                // stages. Corrective material from an earlier order may help
+                // later orders: conservatively mark such cues assisted.
+                if(command.Kind=="answer" && before.Stage==command.Stage && before.Phase=="primary" &&
+                    after.LastResult is "order_completed" or "factory_completed" or "remedial_required")
+                    Add(command.Stage,command.OperationId,i+1,after.LastResult is "order_completed" or "factory_completed",before.Errors>0);
+            }
+        }
+        else if(mechanic=="proof-bridge")
+        {
+            if(!Prefixes(StudioFormativeGameAdapters.ProofBridge,block,stored,out var history,out var states))return [];
+            for(var i=0;i<history.Length;i++)
+            {
+                var command=history[i];var before=states[i];var after=states[i+1];
+                // Hints and wrong-step/early-finish feedback guide the shared
+                // proof graph globally, including later claims. No hint or
+                // finish action itself is a knowledge response. A repaired
+                // claim never replaces its first erroneous attempt.
+                if(command.Kind=="prove" && command.ClaimId is {} claim && after.LastOutcome is "correct" or "wrong")
+                    Add(claim,command.OperationId,i+1,after.LastOutcome=="correct",before.HintsUsed>0||before.Mistakes>0);
+            }
+        }
         return result;
     }
 

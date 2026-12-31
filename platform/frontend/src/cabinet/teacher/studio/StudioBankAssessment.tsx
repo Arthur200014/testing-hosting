@@ -1,0 +1,64 @@
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {Button} from '../../shared/Button';
+import {ErrorState} from '../../shared/ReadState';
+import {createPracticeApi} from '../../shared/practice/practice-api';
+import {bankCode,bankStatus,readBankAssessment,validBankPins,type BankAssessment,type BankPin,type TeacherBankItem} from '../../shared/studio/bank-assessment';
+import type {TeacherCabinetController} from '../mount-controller';
+import {createStudioPlanApi} from './studio-plan-api';
+import type {StudioHistoryRow} from './studio-history-api';
+
+type Pin=BankPin&{sha256:string;prompt:string;label:string};
+type State={kind:'hidden'}|{kind:'loading'}|{kind:'choose';pins:Pin[]}|{kind:'assessment';value:BankAssessment<TeacherBankItem>}|{kind:'error';message:string};
+const label=(code:unknown)=>code==='bank_task_already_protected'?'Одна из задач уже защищена другой проверкой этого ученика.':code==='bank_assessment_conflict'?'Для назначения уже настроена другая проверка. Обновите состояние.':code==='lesson_already_submitted'?'Ученик уже сдал урок; активировать проверку нельзя.':code==='reviewed_bank_pins_required'||code==='pinned_bank_unavailable'?'Проверенные редакции банка недоступны. Проверьте опубликованную версию.':'Не удалось подтвердить активацию. Повторите с тем же выбором или обновите состояние.';
+export function StudioBankAssessment({host,row}:{host:TeacherCabinetController;row:StudioHistoryRow}){
+ const [state,setState]=useState<State>({kind:'loading'}),[selected,setSelected]=useState<string[]>([]),[reviewed,setReviewed]=useState(false),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0);
+ const plan=useMemo(()=>createStudioPlanApi(host.authorizedRequest),[host]),practice=useMemo(()=>createPracticeApi({request:host.authorizedRequest,readAsset:host.readPracticeAsset}),[host]);
+ const active=useRef<AbortController|null>(null),running=useRef(false),pending=useRef<BankPin[]|null>(null);
+ const endpoint='studio/assignments/'+row.id+'/bank-assessment';
+ useEffect(()=>{
+  const ctrl=new AbortController();active.current=ctrl;setState({kind:'loading'});setSelected([]);setReviewed(false);setMessage('');setUncertain(false);pending.current=null;
+  async function load(){
+   try{const assessment=readBankAssessment(await host.authorizedRequest(endpoint,{signal:ctrl.signal}),row.id,'teacher');if(!ctrl.signal.aborted)setState({kind:'assessment',value:assessment});return;}
+   catch(e){if(ctrl.signal.aborted)return;if(bankStatus(e)===404&&bankCode(e)!=='bank_assessment_not_activated'||bankCode(e)==='lesson_already_submitted'){setState({kind:'hidden'});return;}
+    if(bankCode(e)!=='bank_assessment_not_activated'){setState({kind:'error',message:'Не удалось загрузить учебную проверку.'});return;}}
+   if(row.status==='submitted'){setState({kind:'hidden'});return;}
+   try{
+    const receipt=await plan.receipt(row.studioLessonId,'versions',row.version,ctrl.signal);if(ctrl.signal.aborted)return;
+    if(!receipt){setState({kind:'hidden'});return;}
+    const unique=new Map<string,typeof receipt.sourcePins[number]>();for(const p of receipt.sourcePins)if(p.kind==='practice-task'&&p.grading==='native-practice'&&p.revision!==null&&!unique.has(p.sourceId))unique.set(p.sourceId,p);
+    if(!unique.size){setState({kind:'hidden'});return;}
+    const pins:Pin[]=[];
+    for(const p of unique.values()){
+     const task=await practice.task({id:p.sourceId,revision:p.revision!},ctrl.signal);
+     if(task.subject!=='Математика'||task.stimulusId||task.exam==='ОГЭ'&&task.number<=5||!['exact','manual'].includes(task.answerKind)||task.statement.some(b=>b.type!=='text'))continue;
+     const prompt=task.statement.map(b=>b.type==='text'?b.text:'').join('\n');if(!prompt.trim()||prompt.length>8000)continue;
+     pins.push({taskId:task.id,revision:task.revision,sha256:p.sha256,prompt,label:`№ ${task.number} · ${task.topic} · версия ${task.revision}`});
+    }
+    if(!ctrl.signal.aborted)setState(pins.length?{kind:'choose',pins}:{kind:'hidden'});
+   }catch(e){if(!ctrl.signal.aborted)setState(bankStatus(e)===404?{kind:'hidden'}:{kind:'error',message:'Не удалось сверить опубликованные источники.'});}
+  }
+  void load();return()=>{ctrl.abort();if(active.current===ctrl)active.current=null;};
+ },[host,row.id,row.studioLessonId,row.version,row.status,endpoint,plan,practice,refresh]);
+ async function activate(){
+  if(running.current||state.kind!=='choose'||!reviewed||!active.current)return;
+  const chosen=state.pins.filter(p=>selected.includes(p.taskId)),pins=pending.current??chosen.map(({taskId,revision})=>({taskId,revision}));if(!validBankPins(pins))return;
+  const ctrl=active.current;running.current=true;pending.current=pins;setBusy(true);setMessage('');
+  try{const response=readBankAssessment(await host.authorizedRequest(endpoint,{method:'PUT',body:{reviewed:true,pins},signal:ctrl.signal}),row.id,'teacher');
+   if(response.items.length!==pins.length||response.items.some((p,i)=>p.taskId!==pins[i]!.taskId||p.taskRevision!==pins[i]!.revision||p.statementSha256!==chosen[i]?.sha256||p.prompt!==chosen[i]?.prompt))throw Error('Несовместимая квитанция.');
+   if(!ctrl.signal.aborted){setState({kind:'assessment',value:response});pending.current=null;setUncertain(false);}}
+  catch(e){if(!ctrl.signal.aborted){const status=bankStatus(e);setUncertain(typeof status!=='number'||status>=500);setMessage(label(bankCode(e)));if(typeof status==='number'&&status<500)pending.current=null;}}
+  finally{running.current=false;if(!ctrl.signal.aborted)setBusy(false);}
+ }
+ if(state.kind==='hidden'||state.kind==='loading')return null;
+ if(state.kind==='error')return <section className="tas-studio-panel" aria-label="Учебная проверка из банка"><ErrorState>{state.message} <Button onClick={()=>setRefresh(n=>n+1)}>Повторить</Button></ErrorState></section>;
+ const locked=busy||uncertain;
+ return <section className="tas-studio-panel" aria-label="Учебная проверка из банка" data-studio-bank-teacher>
+  <h3>Учебная проверка из банка</h3><p>Отдельно от результатов Studio и домашней работы. Не официальный балл экзамена, не оценка знаний модели.</p>
+  {state.kind==='choose'?<><p>Выберите до 10 точных заданий из проверенной опубликованной версии {row.version}. После активации ученик получает отдельную работу с одной окончательной сдачей.</p>
+   <ul className="tas-studio-rows">{state.pins.map(p=><li key={p.taskId}><label className="tas-studio-check"><input type="checkbox" checked={selected.includes(p.taskId)} disabled={locked||selected.length>=10&&!selected.includes(p.taskId)} onChange={e=>{setSelected(s=>e.target.checked?[...s,p.taskId]:s.filter(id=>id!==p.taskId));setReviewed(false);}}/>{p.label}</label><p>{p.prompt}</p></li>)}</ul>
+   <label className="tas-studio-check"><input type="checkbox" disabled={locked||!selected.length} checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>Я проверил условия и хочу открыть эту отдельную проверку ученику</label>
+   <div className="tas-studio-actions"><Button variant="primary" disabled={busy||!reviewed||!selected.length} onClick={()=>void activate()}>{uncertain?'Повторить активацию':'Активировать проверку'}</Button><Button disabled={busy} onClick={()=>setRefresh(n=>n+1)}>Обновить состояние</Button></div>
+   {message&&<ErrorState>{message}</ErrorState>}
+  </>:<><p role="status">{state.value.status==='submitted'?'Сдано':'Активировано · ожидает сдачи'}</p><ul className="tas-studio-rows">{state.value.items.map(p=><li key={p.itemId}><strong>{p.position}. {p.prompt}</strong>{p.result&&<><p>{p.result.text||'Ответ не введён'}</p><p>{p.result.correct===true?'Совпадает с ответом банка':p.result.correct===false?'Не совпадает с ответом банка':p.result.text?'Требуется ручная проверка':'Не проверено'}</p></>}</li>)}</ul><Button disabled={busy} onClick={()=>setRefresh(n=>n+1)}>Обновить проверку</Button></>}
+ </section>;
+}

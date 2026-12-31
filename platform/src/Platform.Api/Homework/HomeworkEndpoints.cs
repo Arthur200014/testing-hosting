@@ -100,8 +100,9 @@ internal static class HomeworkEndpoints
     {
         NativeHomeworkReviewEndpoints.Map(app);
         NativeHomeworkAttachmentEndpoints.Map(app);
-        app.MapGet("/api/v1/homework/native/assignments/{id:guid}/work",async(Guid id,ClaimsPrincipal p,NativeHomeworkService service,IAuthorizationService auth,CancellationToken ct)=>
+        app.MapGet("/api/v1/homework/native/assignments/{id:guid}/work",async(Guid id,ClaimsPrincipal p,HttpContext http,NativeHomeworkService service,IAuthorizationService auth,CancellationToken ct)=>
         {
+            http.Response.Headers.CacheControl="private, no-store";
             var result=await service.StructuredRead(p,id,false,ct);
             if(result.Status==200&&!(await auth.AuthorizeAsync(p,"student")).Succeeded)return Results.Unauthorized();
             return StructuredWrite(result);
@@ -212,10 +213,14 @@ internal static class HomeworkEndpoints
                 : await db.IsRestrictedTeacherAsync(principal,ct) ? await homework.GradeAssignedAsync(principal,request,authorization,ct)
                 : await homework.GradeAsync(Guid.Parse(principal.FindFirstValue("workspace_id")!), request, ct)))
             .RequireAuthorization("teacher").WithMetadata(RestrictedAccessPilot.Covered);
-        app.MapGet("/api/v1/homework/native/assignments", async (ClaimsPrincipal principal,
-            NativeHomeworkService homework, CancellationToken ct) =>
-            await homework.StudentAssignmentsAsync(principal, ct) is { } items ? Results.Ok(items) : Results.Unauthorized())
-            .RequireAuthorization("student");
+        app.MapGet("/api/v1/homework/native/assignments", async (ClaimsPrincipal principal,HttpContext http,
+            NativeHomeworkService homework,IAuthorizationService auth,CancellationToken ct) =>
+        {
+            http.Response.Headers.CacheControl="private, no-store";
+            var items=await homework.StudentAssignmentsAsync(principal,ct);
+            return items is not null&&(await auth.AuthorizeAsync(principal,"student")).Succeeded?
+                Results.Ok(items):Results.Unauthorized();
+        }).RequireAuthorization("student");
         app.MapPost("/api/v1/homework/native/submissions", async (SubmitNativeAnswerRequest request,
             ClaimsPrincipal principal, NativeHomeworkService homework, CancellationToken ct) =>
             NativeWrite(await homework.SubmitAsync(principal, request, ct)))

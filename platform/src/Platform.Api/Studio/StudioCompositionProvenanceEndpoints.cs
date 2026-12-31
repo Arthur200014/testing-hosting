@@ -54,6 +54,8 @@ internal static partial class StudioCompositionEndpoints
         var body=await ReadBody(http,SaveCompositionBodyLimit,ct);
         if (body.Error is { } e) return e;
         if (ParseSaveComposition(body.Bytes!) is not { } request) return Error(400,"invalid_request");
+        if(await StudioSchemaReadiness.Provenance(db,ct)!=StudioSchemaReadiness.State.Ready)
+            return Error(503,"composition_schema_unavailable");
         // Resolve authorized files outside a database transaction: the native S3
         // reader may open an identity recheck transaction. Then fence all source
         // metadata and writes in the actual native lesson transaction.
@@ -72,7 +74,7 @@ internal static partial class StudioCompositionEndpoints
         // creator of another lesson. Existing native owner editing is unchanged.
         var ownLesson=actor with { Owner=false };
         var stored=await StudioLessonStore.Read(db,ownLesson,lessonId,true,ct);
-        if (compiled.SourcePins.Any(x=>x.Kind=="private-source")) await TeacherMaterialManagement.LockAsync(db,actor.Workspace,ct);
+        if (compiled.SourcePins.Any(x=>x.Kind is "private-source" or StudioLessonDefinition.PdfTranscriptKind)) await TeacherMaterialManagement.LockAsync(db,actor.Workspace,ct);
         if (!await RecheckPins(compiled.SourcePins,p,actor,db,ct)) return Error(404,"source_unavailable");
         var now=clock.GetUtcNow();
         if (stored is null)
@@ -111,6 +113,8 @@ internal static partial class StudioCompositionEndpoints
         if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
         var draft=await StudioLessonStore.Read(db,actor,lessonId,false,ct);
         if (draft is null || revision>draft.DraftRevision) return AbsentReceipt();
+        if(await StudioSchemaReadiness.Provenance(db,ct)!=StudioSchemaReadiness.State.Ready)
+            return Error(503,"composition_schema_unavailable");
         var row=await StudioCompositionProvenanceStore.Read(db,actor,lessonId,revision,ct);
         if (row is null || (draft.DraftRevision==revision && !row.MatchesDocument(draft.Json))) return AbsentReceipt();
         return Results.Ok(row.Response(null));
@@ -121,6 +125,8 @@ internal static partial class StudioCompositionEndpoints
         if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
         var published=await StudioLessonStore.ReadVersion(db,actor,lessonId,version,ct);
         if (published is null) return AbsentReceipt();
+        if(await StudioSchemaReadiness.Provenance(db,ct)!=StudioSchemaReadiness.State.Ready)
+            return Error(503,"composition_schema_unavailable");
         var row=await StudioCompositionProvenanceStore.Read(db,actor,lessonId,published.SourceDraftRevision,ct);
         return row is not null && row.MatchesDocument(published.Json) ? Results.Ok(row.Response(version)) : AbsentReceipt();
     }

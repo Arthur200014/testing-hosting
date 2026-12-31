@@ -30,6 +30,7 @@ async function intercept(route){
  try{
   assert.equal(method,'GET','History is read only');
   assert.equal(q.headers().authorization,'Bearer synthetic-qa-north');
+  if(method==='GET'&&/^(?:teacher|student)\/studio\/assignments\/[a-f0-9-]{36}\/bank-assessment$/.test(path))return reply(404,{code:'bank_assessment_unavailable'});
   reads.push(path+u.search);
   if(path==='teacher/studio/lessons')return reply(200,[{id,title:latestName,draftRevision:2,latestVersion:2,updatedAt:date}]);
   if(path==='teacher/studio/lessons/'+id)return reply(200,{id,title:latestName,draftRevision:2,latestVersion:2,updatedAt:date,document:document(2)});

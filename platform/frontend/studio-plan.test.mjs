@@ -6,9 +6,9 @@ import {fileURLToPath} from 'node:url';
 const root=dirname(fileURLToPath(import.meta.url));
 const built=await build({stdin:{resolveDir:root,loader:'ts',contents:`
 export * from './src/cabinet/teacher/studio/studio-plan-api';
-export {createStudioDocument} from './src/cabinet/shared/studio/document';
+export {createStudioDocument,createStudioBlock} from './src/cabinet/shared/studio/document';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {createStudioPlanApi,validPlan,planError,sameStudioDocument,createStudioDocument}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
+const {createStudioPlanApi,validPlan,planError,sameStudioDocument,createStudioDocument,createStudioBlock,isNativeGameBlock}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
 const materialId='11111111-2222-4333-8444-555555555555',fileSha256='a'.repeat(64),documentSha256='b'.repeat(64),definitionSha256='c'.repeat(64);
 const document=createStudioDocument('page-1','block-1','Площади');document.pages[0].blocks[0].config.text='Площадь квадрата равна квадрату стороны.';
 const step={id:'txt-1',kind:'private-source',minutes:5,materialId,revision:2,fileSha256,chunkIndex:3};
@@ -88,4 +88,30 @@ test('teacher-only exact draft/version receipts are validated and nonexistence d
  const unavailable={status:404,code:'composition_provenance_unavailable'};assert.equal(await createStudioPlanApi(async()=>{throw unavailable;}).receipt(lessonId,'draft',1),null);
  await assert.rejects(createStudioPlanApi(async()=>{throw {status:404};}).receipt(lessonId,'draft',1));
  for(const changed of [{...receipt,version:2},{...receipt,draftRevision:2},{...receipt,reviewedAt:null},{...receipt,sourcePins:[{...pin,sha256:'f'.repeat(64)}]}])await assert.rejects(createStudioPlanApi(async()=>changed).receipt(lessonId,'draft',1));
+});
+
+
+test('all five explicit authored native game stages validate, unknown blocks or extra code reject before preview',async()=>{
+ const types=['maze','error-detective','safe-quest','proof-bridge','paper-factory'];
+ const steps=types.map((type,i)=>({id:'g'+i,kind:'native-game',minutes:5,block:createStudioBlock(type,'authored-'+i)}));
+ const nativePlan={schemaVersion:1,title:'Игровые этапы',minutes:25,steps};assert.equal(validPlan(nativePlan),true);
+ assert(steps.every(s=>isNativeGameBlock(s.block)));
+ const composed={schemaVersion:1,title:nativePlan.title,pages:steps.map((s,i)=>({id:'page-'+(i+1),blocks:[{...s.block,id:'block-'+(i+1)}]}))};
+ const nativeResult={document:composed,documentSha256,definitionSha256,minutes:25,sourcePins:[]};let calls=[];
+ const api=createStudioPlanApi(async(path,options)=>{calls.push({path,body:options.body});return nativeResult;});assert.deepEqual(await api.preview(nativePlan),nativeResult);assert.deepEqual(calls,[{path:'studio/compositions/preview',body:nativePlan}]);
+ for(const block of [createStudioBlock('theory','no'),{...steps[0].block,type:'dynamic-js'},{...steps[0].block,version:2},{...steps[0].block,script:'x'},{...steps[0].block,rubric:{}}])assert.equal(validPlan({schemaVersion:1,title:'Игры',minutes:5,steps:[{...steps[0],block}]}),false);
+ assert.equal(validPlan({schemaVersion:1,title:'Игры',minutes:5,steps:[{...steps[0],code:'x'}]}),false);
+ await assert.rejects(createStudioPlanApi(async()=>({...nativeResult,sourcePins:[{stepId:'g0',kind:'native-game',sourceId:materialId,revision:1,sha256:fileSha256}]})).preview(nativePlan));
+});
+test('published native game pin binds exact lesson/version and bounded block digest, no fake grading or extra source chunk',async()=>{
+ const lessonId='55555555-2222-4333-8444-555555555555',step={id:'reuse',kind:'native-game-version',minutes:5,lessonId,version:2,blockId:'factory-a'};
+ const reusePlan={schemaVersion:1,title:'Повтор игры',minutes:5,steps:[step]};assert.equal(validPlan(reusePlan),true);
+ const reused={schemaVersion:1,title:reusePlan.title,pages:[{id:'page-1',blocks:[createStudioBlock('paper-factory','block-1')]}]};
+ const reusedPin={stepId:step.id,kind:step.kind,sourceId:lessonId,revision:2,sha256:fileSha256,blockIndex:3,blockSha256:'d'.repeat(64),chunkIndex:null,grading:null};
+ const previewResult={document:reused,documentSha256,definitionSha256,minutes:5,sourcePins:[reusedPin]};
+ assert.deepEqual(await createStudioPlanApi(async()=>previewResult).preview(reusePlan),previewResult);
+ for(const wrong of [{...reusedPin,revision:1},{...reusedPin,sourceId:materialId},{...reusedPin,blockIndex:128},{...reusedPin,blockSha256:'x'},{...reusedPin,chunkIndex:0},{...reusedPin,grading:'native-practice'}])await assert.rejects(createStudioPlanApi(async()=>({...previewResult,sourcePins:[wrong]})).preview(reusePlan));
+ for(const changed of [{...step,version:0},{...step,blockId:'../wrong'},{...step,lessonId:'00000000-0000-0000-0000-000000000000'},{...step,block:{}}])assert.equal(validPlan({...reusePlan,steps:[changed]}),false);
+ const receipt={lessonId,draftRevision:1,version:null,definition:reusePlan,definitionSha256,documentSha256,sourcePins:[reusedPin],reviewedAt:'2026-12-31T00:00:00Z',reviewedByMembershipId:materialId};
+ assert.deepEqual(await createStudioPlanApi(async()=>receipt).receipt(lessonId,'draft',1),receipt);
 });

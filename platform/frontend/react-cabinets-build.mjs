@@ -164,7 +164,7 @@ async function buildRole(role,config,homeworkEnabled) {
       // These small shared Practice helpers are reused by the homework route.
       // Anchor them in the teacher entry (one React runtime and no uncontrolled
       // shared Rollup chunk). The exact named exports are schema5-only.
-      if(homeworkEnabled&&role==='teacher'&&id===join(root,config.source))return {code:code+"\nexport {createPracticeApi,practiceVariantErrorMessage} from './shared/practice/practice-api';\nexport {PracticeMath} from './shared/practice/math';\nexport {practiceTextBoundary} from './shared/practice/practice-text';\nexport {BankChoices,useBankTopics} from './shared/practice/BankChoices';\nexport {groupPracticeNumbers,practiceTaxonomyOptions} from './shared/practice/practice-presets';\n",map:null};
+      if(homeworkEnabled&&role==='teacher'&&id===join(root,config.source))return {code:code+"\nexport {createPracticeApi,practiceVariantErrorMessage} from './shared/practice/practice-api';\nexport {PracticeMath} from './shared/practice/math';\nexport {practiceTextBoundary} from './shared/practice/practice-text';\nexport {BankChoices,useBankTopics} from './shared/practice/BankChoices';\nexport {groupPracticeNumbers,practiceTaxonomyOptions} from './shared/practice/practice-presets';\nexport {extractPdfText} from './teacher/homework/pdf-text';\nexport {PdfPreview} from './teacher/library/pdf-preview';\n",map:null};
       return null;
     },buildEnd(error){
       if(!error)assertSingleReactRuntime(this.getModuleIds(),role);

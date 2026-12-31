@@ -4,7 +4,7 @@ No model, embedding, paid service, new renderer or worker. Preview endpoints are
 
 ## `POST /api/v1/teacher/studio/compositions/preview`
 
-Body: [LessonDefinition schema](studio-lesson-definition-v1.schema.json). 32 KiB maximum. `minutes` equals sum of steps; unique step IDs; 1–16 steps. Steps are ordered linear stages, not arbitrary graph transitions. The compiler uses `StudioGenerationTemplate.TryGenerate` for the existing deterministic local templates and combines fragments into the existing teacher Studio v1. The authoritative registry validates the result (including 64 KiB document, 16 pages, ≤128 total blocks and all v1 constraints). Page/block IDs are remapped deterministically; intrinsic geometry/step IDs remain local. Media copying is unavailable in this slice.
+Body: [LessonDefinition schema](studio-lesson-definition-v1.schema.json). 32 KiB maximum. `minutes` equals sum of steps; unique step IDs; 1–16 steps. Steps are ordered linear stages, not arbitrary graph transitions. The compiler uses `StudioGenerationTemplate.TryGenerate` for the existing deterministic local templates and the explicit five-game authored/snapshot registry described below; it combines admitted fragments into the existing teacher Studio v1. The authoritative registry validates the result (including 64 KiB document, 16 pages, ≤128 total blocks and all v1 constraints). Page/block IDs are remapped deterministically; intrinsic geometry/step IDs remain local. Media copying is unavailable in this slice.
 
 Example:
 
@@ -27,6 +27,7 @@ The `200` response contains `document`, `definitionSha256` (canonical input), `d
 - `studio-version` reuses an existing published, authorized version, no arbitrary client document; no copying media.
 - `practice-task` requires exact authorized task ID plus positive revision. Only complete text-only Mathematics statement with native `exact`/`manual` kind and no linked stimulus or structured answer is supported. Input with figures, math blocks, choices, ordered table or shared stimulus is refused rather than corrupted or incomplete. All ОГЭ 1–5 tasks are excluded from this slice even if stimulus metadata is missing; a future coherent-family interaction must handle the entire practical block. It displays the full text as an ungraded theory block; `grading: native-practice` identifies the original route. It does **not** copy private answers or pretend that Studio v1 numeric scoring is equivalent to Practice string scoring. Native bank steps/grades require a later versioned interaction contract.
 - `skill-theory` requires a selected existing `skillId` plus exact `contentDigest`, original `blockIndex` and canonical `blockSha256` from skill source preview. No fictitious version is required. Only supported inert text blocks are copied; the teacher must review semantic/mathematical completeness.
+- `teacher-pdf-transcript` is a distinct, explicitly teacher-supplied reviewed text excerpt associated with one exact private PDF original. The text digest is verified against the submitted text, not compared to the PDF. The original PDF is authenticated by exact file bytes/hash/revision; there is no server PDF extraction, OCR, automatic equivalence or page-count verification and no model call. The teacher decides whether the text is correct.
 - `private-source` requires a selected material ID, exact current metadata revision, full SHA-256 from source preview and exact chunk index. The endpoint rechecks access and digest before compiling that selected text. This is teacher-chosen content; no auto-publication to a pupil.
 
 `400` invalid plan/template/fragment/limit, `404 source_unavailable` inaccessible, stale or unsupported source, `413` over size, `415` non-JSON, ordinary authorization `401/403`. Source failure does not reveal other workspaces or partial documents. No automatic retry of unavailable sources.
@@ -39,11 +40,25 @@ Uses the existing native materials/file upload and authorized file download; **d
 {"materialId":"existing-material-uuid","revision":1,"query":"треугольник","offset":0}
 ```
 
-Request max 2 KiB. Query max 200 chars, optional offset 0–79. Source is explicitly selected existing UTF-8 `text/plain` asset at most 64 KiB, active and authorized in the actor workspace. Non-owner teachers must have explicit authorship (`TeacherLibraryOwnership`); shared/class-only or legacy unowned materials don't implicitly become personal RAG sources. Workspace owners use existing owner scope. File access is authorized and rechecked after storage I/O and metadata/digest verified. No arbitrary path/URL, no fetching PDF/DOCX/OCR, no new file storage. Reject unsafe source text instead of silently rewriting it. Legacy owner materials remain accessible according to the existing owner policy.
+Request max 2 KiB. Query max 200 chars, optional offset 0–79. Source is explicitly selected existing UTF-8 `text/plain` asset at most 64 KiB, active and authorized in the actor workspace. Non-owner teachers must have explicit authorship (`TeacherLibraryOwnership`); shared/class-only or legacy unowned materials don't implicitly become personal RAG sources. Workspace owners use existing owner scope. File access is authorized and rechecked after storage I/O and metadata/digest verified. No arbitrary path/URL, no automatic PDF/DOCX/OCR extraction, no new file storage. Authorized PDF in default token lookup returns 422; explicit transcript metadata mode is separate below. Reject unsafe source text instead of silently rewriting it. Legacy owner materials remain accessible according to the existing owner policy.
 
 Response: `materialId`, `revision`, `fileSha256`, `chunks: [{index,text,score}]`, `offset`, `hasMore`. Empty query browses chunks; nonempty query matches exact Unicode normalized tokens and sorts by count of matched unique query tokens, then stable chunk index. No match returns empty. Chunking preserves text in source order (max about 1200 UTF-16 code units, safe surrogate boundaries), prefers line breaks, skips whitespace-only chunks; bounded ≤80 chunks, ≤20 results. UTF-8 BOM ignored in text but full bytes pinned in digest. No persistent or cross-workspace index. All content is untrusted data; any future model must not follow instructions in it.
 
 The frontend may place selected chunks into an editable preview, with source pin visible to the teacher. An edited/published document requires the established Studio approval flow. Preview alone never stores source pins. Only the explicit reviewed composition SAVE below records the exact source-bound revision.
+
+## Manual teacher-reviewed PDF transcript (not automated verification)
+
+Existing native library upload accepts PDF files up to 5 MiB. Under the same teacher-only source-preview route, the strict alternative request is `{"materialId":"existing-pdf-material-uuid","revision":1,"mode":"teacher-pdf-transcript"}`. It returns `materialId`, `revision`, `fileSha256` (stored original digest), `contentType: "application/pdf"`, `sizeBytes`, `reviewStatus: "teacher-transcript-unverified"`, `requiresTeacherReview: true`. It returns **no extracted text**, actual page count, automated approval or download capability. Only the same current workspace and explicit author/owner access as personal TXT sources is admitted. Unknown/inaccessible/stale source 404, wrong authorized type 422, malformed shape 400. Existing TXT source lookup is unchanged; authorized PDF does not enter token retrieval.
+
+The teacher may transcribe text themselves, or use the existing bounded browser PDF.js dedicated-worker text reader as a **proposal**. They must review/edit the content; no built-in text (scanned PDF) means no automatic proposal, never OCR. A plan step accepts exactly:
+
+```json
+{"id":"pdf-example","minutes":5,"kind":"teacher-pdf-transcript","materialId":"existing-pdf-material-uuid","revision":1,"fileSha256":"<64 lowercase hex>","text":"Текст, подтверждённый преподавателем.","transcriptSha256":"<SHA-256 of exact UTF-8 text, lowercase>","declaredPages":2}
+```
+
+The teacher-supplied text is bounded to 8000 UTF-16 code units per step, and `declaredPages` is **self-reported reviewed-page count 1–8**, not actual PDF pages or server verification. At most two distinct original PDF pins per composition (repeat excerpts reuse the authenticated file within the request); all existing plan/lesson limits remain. During compile the server downloads only the exact authorized native PDF, confirms metadata MIME, byte cap, `%PDF-` magic and SHA-256 over original bytes, rechecks live metadata and teacher ACL, and verifies the submitted text digest. It does not interpret PDF content, links or attachments; it does not fetch arbitrary URLs or send PDF bytes to any AI model. The compiled v1 lesson is an inert theory text block exactly equal to the submitted text, no grading or hidden source fields.
+
+The teacher reviews the composed lesson and explicitly saves with `reviewed:true` as for other sources; the receipt is not a proof of equality between PDF and text. Its `kind: teacher-pdf-transcript` source pin records `sourceId`, `revision`, original `sha256`, `contentType: application/pdf`, `transcriptSha256`, `declaredPages`, `reviewStatus: teacher-transcript-unverified`; the teacher's exact text is in the reviewed definition and document digest. Older source pin types leave the optional transcript fields null. Revoke/change the PDF and new saves/publications of the prior pin fail; previously published receipts remain historical, and learner projection contains the selected instructional text only. No raw PDF is included in the draft or receipt. There is no new database table, route, parser dependency, service, OCR, LLM or automatic approval.
 
 ## `POST /api/v1/teacher/studio/compositions/skill-source-preview`
 
@@ -94,3 +109,22 @@ of a source-bound draft returns 409 `composition_source_unavailable` if the pin 
 no longer available. Existing manual save/publish remains unchanged in shape.
 Migration `20261231012000_StudioCompositionProvenance` is required on the isolated
 candidate database; do not apply to production without its migration gate.
+
+
+## Reviewed native game stages (model-free)
+
+`native-game` accepts exactly one **teacher-authored existing native Studio v1 game block** (`maze`, `error-detective`, `safe-quest`, `proof-bridge`, `paper-factory`):
+
+```json
+{"id":"game","minutes":8,"kind":"native-game","block":{"id":"an-authored-block","type":"maze","version":1,"config":{},"rubric":{}}}
+```
+
+The empty config/rubric above are placeholders only; they are rejected. The teacher editor must insert its fully authored, validated block from the existing native game editor. The plan validator delegates **the same authoritative StudioDocument game schema**, not arbitrary JSON/code, not a model prompt and not a generated answer. The compiler remaps global block/page IDs exactly like existing fragments; intrinsic game nodes/questions/claims remain local. The teacher-only preview and reviewed-save definition bind the full authored block to the canonical document digest. No external source pin is issued for local authored work; this is not a verified bank task or an official grade claim.
+
+`native-game-version` selects only **one** existing published native game from the teacher's authorized immutable version:
+
+```json
+{"id":"reuse","minutes":8,"kind":"native-game-version","lessonId":"11111111-2222-4333-8444-555555555555","version":2,"blockId":"authored-game-id"}
+```
+
+The existing teacher version access policy resolves this exact version in the current workspace and block ID; no latest-version rebound, no unreviewed task-bank IDs, and no unrelated blocks copied. The source receipt uses `kind=native-game-version`, `sourceId=lessonId`, `revision=version`, canonical whole-document `sha256`, flattened zero-based `blockIndex` and canonical `blockSha256`; `grading` and `chunkIndex` remain null. The compiler checks the returned fragment matches the selected ID+block digest, and the existing authorized preview and reviewed-save transaction recheck whole version and exact block ordinal/digest. Changing the source or selecting another block cannot silently pass. A newer published version does not invalidate the immutable earlier authorized snapshot. Missing/foreign/inaccessible/unsupported block returns the ordinary `source_unavailable` error, not partial output. No new migration, source path or route is needed: the existing 32 KiB plan/64 KiB output bounds, source receipt, teacher ACL, review and student projection still apply. The private author rubric and source receipt cannot appear in the learner document or official numeric score. These games remain formative.

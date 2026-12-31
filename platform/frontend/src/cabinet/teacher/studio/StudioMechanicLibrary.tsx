@@ -24,7 +24,7 @@ export function StudioMechanicPreview({preset,available,shared}:{shared:StudioAu
  return <section className="tas-mechanic-preview" aria-label="Демонстрация механики" data-studio-mechanic-preview={preset.id}>
   <header><small>{preset.category==='Игра'?'Учебная игра':'Инструмент сцены'}</small><h3>{preset.title}</h3><p>{shared.mechanismPurpose[preset.id]}</p></header>
   {!available?<div className="tas-mechanic-unavailable"><MechanicThumbnail preset={preset}/><strong>Запланировано</strong><p>Механика ещё не подключена к движку. Создание и запуск недоступны.</p></div>
-  :demo?<><div className="tas-mechanic-demo-frame" key={preset.id+':'+reset}><shared.StudioRenderer document={demo} mode="teacher-preview"/></div><div className="tas-studio-actions"><small>Учебный пример. Ответы не сохраняются.</small><Button onClick={()=>setReset(n=>n+1)}>Начать демо заново</Button></div></>
+  :demo?<><div className="tas-mechanic-demo-frame tas-scroll-region" tabIndex={0} role="region" aria-label="Интерактивный пример" key={preset.id+':'+reset}><shared.StudioRenderer document={demo} mode="teacher-preview"/></div><div className="tas-studio-actions"><small>Учебный пример. Ответы не сохраняются.</small><Button onClick={()=>setReset(n=>n+1)}>Начать демо заново</Button></div></>
   :<div className="tas-mechanic-unavailable"><MechanicThumbnail preset={preset}/><p>{preset.id==='material'?'Файл будет выбран в новом уроке из вашей библиотеки. Здесь нет вымышленного документа.':'Для этой механики пока нет проверенного демонстрационного примера.'}</p></div>}
  </section>;
 }
@@ -37,8 +37,9 @@ export function StudioPresetLibrary({document,onChoose,shared}:{shared:StudioAut
    {([['all','Все'],['tools','Сцены и инструменты'],['games','Игры']] as const).map(([id,label])=><Button key={id} aria-pressed={filter===id} onClick={()=>setFilter(id)}>{label}</Button>)}
    <details><summary>Поиск</summary><label>Найти механику<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Название или действие"/></label></details>
   </div>
+  <p className="tas-mechanic-list-hint" aria-hidden="true">Листайте механики · {rows.length} вариантов</p>
   <div className="tas-mechanic-layout">
-   <nav className="tas-mechanic-list tas-scroll-region" aria-label="Механики">
+   <nav className="tas-mechanic-list tas-scroll-region" aria-label="Механики" tabIndex={0}>
     {rows.map(({preset,available})=>{
      const eligible=available&&(!document||shared.mayAppendBlocks(document,preset.slots));
      return <article className="tas-mechanic-row" data-active={checked?.preset.id===preset.id||undefined} key={preset.id}>
