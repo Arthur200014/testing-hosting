@@ -9,7 +9,7 @@
         "../lesson-video-call.mjs"
       ],
       "studio": "teacher-studio-CJ10RMml.mjs",
-      "practice": "teacher-practice-DO7o4Fd3.mjs",
+      "practice": "teacher-practice-BN3SXPXh.mjs",
       "studioStylesheet": "teacher-studio-By00jVte.css",
       "studioAuthor": "teacher-studio-author-rUrxHFlf.mjs",
       "studioPlayer": "teacher-studio-player-Afx4mJ0c.mjs",
@@ -200,9 +200,9 @@
       "kind": "homework-script"
     },
     {
-      "fileName": "teacher-practice-DO7o4Fd3.mjs",
-      "bytes": 159904,
-      "sha256": "b9d1146f35762c4a4e0ee4dec2c7b6b73979a6cd77c3d6ece54c38f9d9158a1d",
+      "fileName": "teacher-practice-BN3SXPXh.mjs",
+      "bytes": 167158,
+      "sha256": "05bb857fb1779c31fe3a5b2bae78f4167c0c5788dfc07d42960ac037a3d7cd08",
       "kind": "practice-script"
     },
     {
@@ -214,7 +214,7 @@
     {
       "fileName": "teacher-react.mjs",
       "bytes": 999062,
-      "sha256": "962edfd413ad7ef80c433a1fc9a7a24dcf3b44c9396a888ef4e5b55bc3f0418c",
+      "sha256": "814e5e4e088d2625428e3058a9e3cac56abe27027cbee2ecc91151176d736511",
       "kind": "script"
     },
     {
