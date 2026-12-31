@@ -171,7 +171,7 @@ public sealed partial class TeacherSessionTests
         var migration=new TestingHosting.Platform.Persistence.Migrations.StudioCompositionProvenance();
         var down=Assert.Single(migration.DownOperations.OfType<SqlOperation>());
         Assert.False(down.SuppressTransaction);
-        Assert.True(down.Sql.TrimStart().StartsWith("LOCK TABLE",StringComparison.Ordinal));
+        Assert.StartsWith("LOCK TABLE",down.Sql.TrimStart(),StringComparison.Ordinal);
         using var budget=CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(25));var token=budget.Token;
         await using var writer=await writerDb.Database.BeginTransactionAsync(token);
