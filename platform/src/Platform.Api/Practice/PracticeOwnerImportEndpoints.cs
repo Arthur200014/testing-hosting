@@ -229,15 +229,18 @@ internal static partial class PracticeOwnerImportEndpoints
                 {
                     if(receipt is not null)return Error(409,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
                     if(insertOnly)await PracticeImport.RequireInsertOnlyAsync(db,workspace,loaded.Content.Manifest,lifetime.Token);
+                    await PracticeAuthorPdfProvenance.RequireFreshAsync(db,workspace,loaded.Content,lifetime.Token);
                     // Preview a new snapshot without authorizing any loss of
                     // already-confirmed bank memberships. Apply repeats the
                     // same guard under the catalog lock.
                     await PracticeImport.RequireRepairedBankPreservationAsync(db,workspace,loaded.Content.Manifest.Source.Provider,
                         loaded.Content.Manifest.Tasks,lifetime.Token);
+                    await PracticeReviewedSelectedBankMembership.RequireNoAliasImport(db,workspace,loaded.Content.Manifest.Source.Provider,loaded.Content.Manifest.Tasks,lifetime.Token);
                     await PracticeReviewedClassification.RequireOrdinaryImportPreservationAsync(db,workspace,loaded.Content.Manifest.Source.Provider,loaded.Content.Manifest.Tasks,lifetime.Token);
                     await PracticeReviewedSolutions.RequireOrdinaryImportPreservationAsync(db,workspace,loaded.Content.Manifest.Source.Provider,loaded.Content.Manifest.Tasks,lifetime.Token);
                     await PracticeCatalogSuppression.GuardImports(db,workspace,loaded.Content.Manifest.Source.Provider,loaded.Content.Manifest.Tasks,lifetime.Token);
                 }
+                if(exactRetry)await PracticeAuthorPdfProvenance.VerifyReplayAsync(db,workspace,loaded.Content,lifetime.Token);
                 var budgetAllowsApply=exactRetry||loaded.Content.Summary.AssetBytes==0||assetBudget.Fits;
                 var now=clock.GetUtcNow();
                 return Results.Ok(new{archiveSha256=loaded.ArchiveDigest,manifestSha256=loaded.Content.Digest,
@@ -295,7 +298,7 @@ internal static partial class PracticeOwnerImportEndpoints
     private static IResult Rejected(PracticeImportRejected ex)=>ex.Message switch{
         "PRACTICE_IMPORT_OWNER_REVOKED"=>Results.Forbid(),
         "PRACTICE_IMPORT_MIGRATION_REQUIRED" or "PRACTICE_IMPORT_INSERT_ONLY_EXISTING_TASK" or "PRACTICE_IMPORT_INSERT_ONLY_OCCUPIED_POSITION" or
-        "PRACTICE_IMPORT_REPAIRED_ALIAS_CONFLICT" or "PRACTICE_IMPORT_REPAIRED_BANK_REGRESSION" or "PRACTICE_IMPORT_SNAPSHOT_CONFLICT"=>Error(409,ex.Message),
+        "PRACTICE_AUTHOR_PDF_BANK_CONFLICT" or "PRACTICE_AUTHOR_PDF_DUPLICATE_CONDITION" or "PRACTICE_AUTHOR_PDF_REPLAY_MISMATCH" or "PRACTICE_IMPORT_REPAIRED_ALIAS_CONFLICT" or "PRACTICE_IMPORT_REPAIRED_BANK_REGRESSION" or "PRACTICE_IMPORT_SNAPSHOT_CONFLICT"=>Error(409,ex.Message),
         "PRACTICE_ARCHIVE_SIZE" or "PRACTICE_IMPORT_BUDGET_REJECTED"=>Error(413,ex.Message),
         "PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE" or "PRACTICE_IMPORT_PRIVATE_STORE_READ_FAILED" or
          "PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED" or
