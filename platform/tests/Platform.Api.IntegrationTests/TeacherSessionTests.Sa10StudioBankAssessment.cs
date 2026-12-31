@@ -97,7 +97,20 @@ public sealed partial class TeacherSessionTests
             .ConfigureServices(services=>services.AddSingleton<IPracticeAssetStore>(storage)));
         using var teacher=host.CreateClient();using var outside=host.CreateClient();using var learner=host.CreateClient();using var learnerPeer=host.CreateClient();
         async Task Teach(HttpClient client,string slug){using var reply=await LoginAsync(client,slug,slug+"@example.invalid",Password);reply.EnsureSuccessStatusCode();client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await reply.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct))!.AccessToken);}
-        async Task Learn(HttpClient client,string code){using var reply=await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace=north,code},ct);reply.EnsureSuccessStatusCode();client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await reply.Content.ReadFromJsonAsync<StudentSessionResponse>(ct))!.AccessToken);}
+        async Task Learn(HttpClient client,string code)
+        {
+            // Structured history and progress intentionally require a real
+            // revocable browser session; the legacy direct token is excluded.
+            using var reply=await client.PostAsJsonAsync("/api/v1/student-sessions",new{workspace=north,code,persistent=true},ct);
+            reply.EnsureSuccessStatusCode();
+            var token=Assert.IsType<StudentSessionResponse>(await reply.Content.ReadFromJsonAsync<StudentSessionResponse>(ct)).AccessToken;
+            var parsed=new JwtSecurityTokenHandler().ReadJwtToken(token);
+            var principal=new ClaimsPrincipal(new ClaimsIdentity(parsed.Claims,"Bearer"));
+            Assert.True(StudentCabinetReadIdentity.TryCreate(principal,out var identity));
+            Assert.Equal(n.WorkspaceId,identity.WorkspaceId);
+            Assert.Equal(codes.Single(x=>x.Item2==code).Item1,identity.MembershipId);
+            client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",token);
+        }
         await Teach(teacher,north);await Teach(outside,south);await Learn(learner,codes[0].Item2);await Learn(learnerPeer,codes[1].Item2);
         const string comp="/api/v1/teacher/studio/compositions";const string lessons="/api/v1/teacher/studio/lessons";const string teacherAssignments="/api/v1/teacher/studio/assignments";const string studentAssignments="/api/v1/student/studio/assignments";
         const string practice="/api/v1/student/practice";const string teacherPractice="/api/v1/teacher/practice";
