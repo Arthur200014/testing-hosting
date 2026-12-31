@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../../shared/practice/math';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import type {SafeTask,SafePrivatePocket,StudioSafeQuest} from '../../shared/studio/safe-quest-model';
@@ -24,7 +25,7 @@ export function StudioSafeQuestFields({block,onChange,NumberField}:{block:Studio
   <label>Название сейфа<input required value={block.config.label} maxLength={140} onChange={e=>onChange({...block,config:{...block.config,label:e.target.value}})}/></label>
   <p>Порядок отсеков определяет позиции цифр в коде. Ученик выбирает задания в любом порядке. Коррекция после ошибки обязательна, но цифру даёт только правильное основное задание. Здесь используются авторские задачи.</p>
   {block.config.pockets.map((p,i)=>{const r=block.rubric.pockets.find(x=>x.id===p.id);if(!r)return <p key={p.id} role="alert">Не хватает настроек отсека.</p>;return <details key={p.id} className="tas-studio-compose-maze-node" open={i===0||undefined}>
-   <summary><strong>Отсек {i+1}</strong><span>{p.label}</span></summary>
+   <summary><strong>Отсек {i+1}</strong><span>{math(p.label)}</span></summary>
    <div className="tas-studio-actions"><span>Позиция цифры</span><div className="tas-studio-compose-slot-actions"><IconButton icon="left" label={'Сдвинуть отсек '+(i+1)+' раньше'} disabled={i===0} onClick={()=>move(i,-1)}/><IconButton icon="right" label={'Сдвинуть отсек '+(i+1)+' позже'} disabled={i===block.config.pockets.length-1} onClick={()=>move(i,1)}/><IconButton icon="trash" tone="danger" label={'Удалить отсек '+(i+1)} disabled={block.config.pockets.length<=3} onClick={()=>onChange({...block,config:{...block.config,pockets:block.config.pockets.filter(x=>x.id!==p.id)},rubric:{pockets:block.rubric.pockets.filter(x=>x.id!==p.id)}})}/></div></div>
    <label>Название отсека<input required maxLength={100} value={p.label} onChange={e=>onChange({...block,config:{...block.config,pockets:block.config.pockets.map(x=>x.id===p.id?{...x,label:e.target.value}:x)}})}/></label>
    <label>Секретная цифра · позиция {i+1}<TasSelect aria-label={'Секретная цифра '+(i+1)} value={r.fragment} onChange={e=>replace(p.id,x=>({...x,fragment:e.target.value}))}>{Array.from({length:10},(_,n)=><option key={n} value={String(n)}>{n}</option>)}</TasSelect></label>

@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../practice/math';
 import type {StudioGeometryConfig} from './document';
 
 const width=640,height=380,pad=48;
@@ -26,7 +27,7 @@ export function projectStudioGeometry(config:StudioGeometryConfig){
 export function StudioGeometryFigure({config}:{config:StudioGeometryConfig}){
  const scene=projectStudioGeometry(config);
  return <figure data-studio-block="geometry" style={{margin:0,minWidth:0,padding:'clamp(12px, 3vw, 22px)',display:'grid',gap:12,border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel, 16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',overflowWrap:'anywhere'}}>
-  <figcaption style={{fontWeight:650}}>{config.label}</figcaption>
+  <figcaption style={{fontWeight:650}}>{math(config.label)}</figcaption>
   <svg role="img" aria-label={config.label} viewBox={scene.viewBox}
    style={{display:'block',width:'100%',maxHeight:390,borderRadius:12,background:'var(--tas-surface-raised, var(--tas-dialog))'}}>
    {scene.circles.map(({center,radius},i)=><circle key={i} data-studio-geometry-circle cx={center.x} cy={center.y} r={radius}

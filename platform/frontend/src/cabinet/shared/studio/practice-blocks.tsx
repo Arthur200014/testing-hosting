@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../practice/math';
 import {useState,type CSSProperties} from 'react';
 import {Button} from '../Button';
 import {TasSelect} from '../TasSelect';
@@ -26,18 +27,18 @@ export function StudioProofPracticeBlock({block,values,onChange,readOnly,style}:
  return <section data-studio-block="proof-practice" aria-label="Практика доказательства" style={{...style,...stack}}>
   <h4 style={{margin:0}}>Доказательство</h4>
   <div style={stack}>
-   <p style={paragraph}><strong>Дано: </strong>{given}</p>
-   <p style={paragraph}><strong>Доказать: </strong>{goal}</p>
+   <p style={paragraph}><strong>Дано: </strong>{math(given)}</p>
+   <p style={paragraph}><strong>Доказать: </strong>{math(goal)}</p>
   </div>
   <p style={note}>Личные записи без отправки и оценки. При закрытии или обновлении урока они удаляются. Обсудите решение с преподавателем.</p>
   <ol style={{...stack,margin:0,paddingInlineStart:'1.4em'}}>
    {steps.map((step,i)=><li key={step.id} style={{paddingBlockStart:6,minWidth:0}}>
     <div style={stack}>
-     <label style={field}><span style={paragraph}>{step.label}</span>
+     <label style={field}><span style={paragraph}>{math(step.label)}</span>
       <textarea aria-label={'Обоснование шага '+(i+1)} value={values.get(step.id)??''} maxLength={700} readOnly={readOnly} rows={3}
        placeholder="Запишите обоснование" style={input} onChange={event=>{if(!readOnly)onChange(editValue(values,step.id,event.currentTarget.value.slice(0,700)));}}/>
      </label>
-     {step.hint&&<details><summary>Подсказка к шагу {i+1}</summary><p style={paragraph}>{step.hint}</p></details>}
+     {step.hint&&<details><summary>Подсказка к шагу {i+1}</summary><p style={paragraph}>{math(step.hint)}</p></details>}
     </div>
    </li>)}
   </ol>
@@ -59,12 +60,12 @@ export function StudioMatchingBlock({block,values,onChange,readOnly,style}:Studi
  const correct=complete&&pairs.every(pair=>values.get(pair.id)===pair.id);
  return <section data-studio-block="matching" aria-label="Сопоставление" style={{...style,...stack}}>
   <h4 style={{margin:0}}>Сопоставление</h4>
-  <p style={paragraph}>{prompt}</p>
+  <p style={paragraph}>{math(prompt)}</p>
   <p style={note}>Выберите пары. Самопроверка без баллов и отправки.</p>
   <div style={stack}>
    {pairs.map(pair=><div key={pair.id} style={field}>
-    <label style={field}><span style={paragraph}>{pair.left}</span>
-     <TasSelect aria-label={'Соответствие: '+pair.left} disabled={readOnly} value={values.get(pair.id)??''}
+    <label style={field}><span style={paragraph}>{math(pair.left)}</span>
+     <TasSelect renderLabel={math} aria-label={'Соответствие: '+pair.left} disabled={readOnly} value={values.get(pair.id)??''}
       onChange={event=>{
        if(readOnly)return;
        const next=event.target.value;

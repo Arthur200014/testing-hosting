@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../../shared/practice/math';
 import './studio-composition.css';
 import './studio-quick.css';
 import './studio-editor-redesign.css';
@@ -280,7 +281,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
          <IconButton icon="right" label={'Переместить блок '+(i+1)+' позже'} disabled={i===page.blocks.length-1} onClick={()=>moveBlock(i,i+1)}/>
          <IconButton icon="trash" tone="danger" label={'Удалить блок '+(i+1)} disabled={page.blocks.length<=1} onClick={()=>{const remaining=page.blocks.filter(b=>b.id!==block.id);if(expanded)setBlockId(remaining[Math.max(0,i-1)]!.id);setBlocks(remaining);}}/>
         </div></div>
-        {!expanded&&<p className="tas-studio-compose-slot-summary">{slotSummary(block)}</p>}
+        {!expanded&&<p className="tas-studio-compose-slot-summary">{math(slotSummary(block),120)}</p>}
         <div id={'studio-block-fields-'+block.id} hidden={!expanded} className="tas-studio-compose-fields">
          <StudioBlockFields block={block} host={host} onBusy={value=>mediaState(block.id,value)} onChange={value=>{
           setDoc(current=>({...current,pages:current.pages.map(p=>({...p,blocks:p.blocks.map(b=>b.id===value.id?value:b)}))}));

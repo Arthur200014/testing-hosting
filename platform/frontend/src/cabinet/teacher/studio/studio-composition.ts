@@ -65,8 +65,8 @@ export function slotName(type:PresetBlockType):string{
 export function slotSummary(block:StudioBlock):string{
  // A short content summary never displays private numeric keys or pair answers.
  const config=block.config as Record<string,unknown>;
- const value=typeof config.prompt==='string'?config.prompt:typeof config.text==='string'?config.text:typeof config.label==='string'?config.label:typeof config.title==='string'?config.title:typeof config.given==='string'?config.given:'';
- return value.trim().replace(/\s+/g,' ').slice(0,120)||'Заполните содержимое';
+ const value=[config.prompt,config.text,config.label,config.title,config.given].find((v):v is string=>typeof v==='string');
+ return value?.trim().replace(/\s+/g,' ')||'Заполните содержимое';
 }
 function blockTotals(document:StudioDocument){
  const all=document.pages.flatMap(p=>p.blocks);

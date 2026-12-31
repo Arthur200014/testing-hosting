@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../../shared/practice/math';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import type {DetectiveChoice,DetectiveCase,DetectiveRubric,StudioDetective} from '../../shared/studio/detective-model';
@@ -26,16 +27,16 @@ function CaseFields({item,rubric,replace}:{item:DetectiveCase;rubric:DetectiveRu
  return <>
   <label>Исходное условие<textarea required maxLength={1600} rows={3} value={item.statement} onChange={e=>config({statement:e.target.value})}/></label>
   <ChoiceFields title="Строки черновика" items={item.steps} min={2} max={6} limit={480} locked={new Set([rubric.errorStepId])} onChange={steps=>config({steps})}/>
-  <label>Единственная неверная строка<TasSelect value={rubric.errorStepId} onChange={e=>rule({errorStepId:e.target.value})}>{options(item.steps)}</TasSelect></label>
+  <label>Единственная неверная строка<TasSelect renderLabel={math} value={rubric.errorStepId} onChange={e=>rule({errorStepId:e.target.value})}>{options(item.steps)}</TasSelect></label>
   <ChoiceFields title="Типы ошибки" items={item.errorTypes} min={2} max={6} limit={200} locked={new Set([rubric.errorTypeId])} onChange={errorTypes=>config({errorTypes})}/>
-  <label>Математическая причина ошибки<TasSelect value={rubric.errorTypeId} onChange={e=>rule({errorTypeId:e.target.value})}>{options(item.errorTypes)}</TasSelect></label>
+  <label>Математическая причина ошибки<TasSelect renderLabel={math} value={rubric.errorTypeId} onChange={e=>rule({errorTypeId:e.target.value})}>{options(item.errorTypes)}</TasSelect></label>
   <label>Задание на исправление<textarea required maxLength={800} rows={2} value={item.repairPrompt} onChange={e=>config({repairPrompt:e.target.value})}/></label>
   <ChoiceFields title="Карточки исправления" items={item.repairTokens} min={3} max={16} limit={100} locked={used} onChange={repairTokens=>config({repairTokens})}/>
   <fieldset className="tas-studio-compose-maze-choices"><legend>Допустимые исправления в точном порядке (только учителю)</legend>
    <p>Выбери карточки слева направо. Можно задать до трёх равнозначных решений. Карточку из ключа можно удалить после изменения ключа.</p>
    {accepted.map((sequence,index)=><div key={index} style={{display:'grid',gap:6,borderBottom:'1px solid var(--tas-line)',paddingBlock:8}}>
     <strong>Решение {index+1}</strong>
-    {sequence.map((id,i)=><div key={i} className="tas-studio-actions"><label style={{flex:1,minWidth:0}}>Позиция {i+1}<TasSelect value={id} onChange={e=>setSequence(index,sequence.map((old,j)=>j===i?e.target.value:old))}>{options(item.repairTokens.filter(c=>c.id===id||!sequence.includes(c.id)))}</TasSelect></label>
+    {sequence.map((id,i)=><div key={i} className="tas-studio-actions"><label style={{flex:1,minWidth:0}}>Позиция {i+1}<TasSelect renderLabel={math} value={id} onChange={e=>setSequence(index,sequence.map((old,j)=>j===i?e.target.value:old))}>{options(item.repairTokens.filter(c=>c.id===id||!sequence.includes(c.id)))}</TasSelect></label>
      <IconButton icon="trash" tone="danger" label={'Убрать позицию '+(i+1)} disabled={sequence.length<=2} onClick={()=>setSequence(index,sequence.filter((_,j)=>j!==i))}/>
     </div>)}
     <div className="tas-studio-actions"><Button disabled={sequence.length>=Math.min(12,item.repairTokens.length)} onClick={()=>{const next=item.repairTokens.find(c=>!sequence.includes(c.id));if(next)setSequence(index,[...sequence,next.id]);}}>Добавить позицию</Button>
@@ -56,7 +57,7 @@ export function StudioDetectiveFields({block,onChange,shared}:Props){
   {config.cases.map((item,index)=>{
    const key=rubric.cases.find(r=>r.caseId===item.id);
    return <details key={item.id} className="tas-studio-compose-maze-node" open={index===0||undefined}>
-    <summary><strong>Дело {index+1}</strong><span>{item.statement.slice(0,50)||'Новое дело'}</span></summary>
+    <summary><strong>Дело {index+1}</strong><span>{math(item.statement||'Новое дело',50)}</span></summary>
     {key?<CaseFields item={item} rubric={key} replace={(c,r)=>replace(item.id,c,r)}/>:<p role="alert">Отсутствует ключ дела. Сохранение недоступно.</p>}
     <Button disabled={config.cases.length<=1} onClick={()=>commit(config.cases.filter(c=>c.id!==item.id),rubric.cases.filter(r=>r.caseId!==item.id))}>Удалить дело</Button>
    </details>;

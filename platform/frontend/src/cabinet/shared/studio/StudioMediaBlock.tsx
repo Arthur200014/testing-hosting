@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../practice/math';
 import {useEffect,useRef,useState,type CSSProperties} from 'react';
 import {Button} from '../Button';
 import type {StudioVisibleMedia,StudioMediaType} from './document';
@@ -33,7 +34,7 @@ export function StudioMediaBlock({block,read,style}:{block:StudioVisibleMedia;re
   finally{if(active.current===controller)active.current=null;}
  }
  return <section data-studio-block="media" aria-label="Учебный материал" style={{...style,display:'grid',gap:12}}>
-  <strong>{label}</strong>
+  <strong>{math(label)}</strong>
   {!read?<p>Материал недоступен.</p>:<div style={{display:'flex',flexWrap:'wrap',gap:8}}>
    <Button disabled={phase==='loading'} onClick={()=>{if(url){release();setUrl('');setPhase('ready');}else void open();}}>
     {phase==='loading'?'Загружаем…':isPdf?'Скачать PDF':url?'Скрыть изображение':'Показать изображение'}

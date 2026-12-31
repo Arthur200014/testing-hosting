@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../practice/math';
 import {useEffect,useId,useRef,useState,type CSSProperties} from 'react';
 import type {StudioNativePlayerRuntime} from './StudioNativePlayerRuntime';
 import type {MazeChecker,MazeProgressReader,MazeProgress,MazeCommand,MazeQuestion,MazeState,StudioVisibleMaze,StudioMaze} from './maze-model';
@@ -62,7 +63,7 @@ export function StudioMazeBlock({block,rubric,checker,reader,progress,change,rea
   finally{studioFeedback.cancel(sound);if(request.current===controller){request.current=null;if(active.current)setBusy(false);}}
  }
  return <section data-studio-block="maze" aria-label={block.config.label} style={panel}>
-  <header style={{display:'grid',gap:4}}><h3 style={compact}>{block.config.label}</h3>
+  <header style={{display:'grid',gap:4}}><h3 style={compact}>{math(block.config.label)}</h3>
    <progress aria-label="Пройденные ворота" max={nodes.length} value={state.solved.length}/><p style={subdued}>Проверено {state.solved.length} из {nodes.length} · {rubric?'Предпросмотр, результаты не сохраняются':reader?'Маршрут сохраняется отдельно от оценки урока':'Тренировка, отдельная от оценки урока'}</p>
   </header>
   <div aria-label="Маршрут лабиринта" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:10}}>
@@ -82,7 +83,7 @@ export function StudioMazeBlock({block,rubric,checker,reader,progress,change,rea
   <div data-maze-node={node.id} style={{display:'grid',gap:12,padding:'clamp(10px,2vw,18px)',border:'1px solid var(--tas-line)',borderRadius:12}}>
    <h4 ref={heading} tabIndex={-1} style={{margin:0}}>{node.kind==='question'?('Задание '+(nodes.findIndex(n=>n.id===node.id)+1)):node.kind==='correction'?'Остановка для разбора':'Маршрут завершён'}</h4>
    {node.kind==='question'?<>
-    <p style={compact}>{node.prompt}</p>
+    <p style={compact}>{math(node.prompt)}</p>
     <div style={{...cell,justifySelf:'center',minWidth:116,minHeight:48,borderColor:'var(--tas-accent)',fontWeight:700}}>● Ты здесь</div>
     <div aria-hidden="true" style={routeArrow}>↓</div>
     {node.answerKind==='numeric'?<form style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'end'}} onSubmit={event=>{event.preventDefault();void apply('answer',value);}}>
@@ -93,14 +94,14 @@ export function StudioMazeBlock({block,rubric,checker,reader,progress,change,rea
     </form>:<div role="group" aria-label="Соседние клетки с ответами" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,100px),1fr))',gap:10}}>
      {node.options?.map(option=><div key={option.id} style={{display:'grid',gap:6,minWidth:0}}>
       <div aria-hidden="true" style={{...routeArrow,borderTop:'1px dashed var(--tas-line)',paddingTop:4}}>↓</div>
-      <button type="button" data-maze-gate={option.id} data-tas-button="secondary" disabled={disabled} style={gate} onClick={()=>void apply('answer',option.id)}>{option.label}</button>
+      <button type="button" data-maze-gate={option.id} data-tas-button="secondary" disabled={disabled} style={gate} onClick={()=>void apply('answer',option.id)}>{math(option.label)}</button>
      </div>)}
     </div>}
     <p style={subdued}>Вычисли ответ и выбери проход. Только проверенный ход откроет следующие ворота.</p>
    </>:node.kind==='correction'?<>
-    <p style={compact}>{node.text}</p>
+    <p style={compact}>{math(node.text)}</p>
     <button type="button" data-tas-button="primary" disabled={disabled} style={{minHeight:44,justifySelf:'start'}} onClick={()=>void apply('continue')}>Вернуться к заданию</button>
-   </>:<p style={compact}>{node.text}</p>}
+   </>:<p style={compact}>{math(node.text)}</p>}
    {state.lastResult&&<p role="status" data-studio-game-outcome={state.lastResult} style={subdued}>{state.lastResult==='wrong'?'Неверный ответ. Пройдите разбор.':state.lastResult==='correct'?'Верно! Путь открыт.':'Попробуйте ещё раз.'}</p>}
    {error&&<p role="alert" style={compact}>{error}</p>}
    {loading&&<p role="status" style={subdued}>Восстанавливаем маршрут…</p>}

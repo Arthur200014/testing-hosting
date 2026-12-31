@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../practice/math';
 import {useEffect,useRef,useState,type PointerEvent,type KeyboardEvent} from 'react';
 import {Button} from '../Button';
 
@@ -84,7 +85,7 @@ export function StudioDrawingPractice({config,disabled=false,control,statusLabel
   if(current.length)commit(current.slice(0,-1),false);
  }
  return <section data-studio-block="drawing" aria-label={config.label} style={{display:'grid',gap:12,minWidth:0,padding:16,border:'1px solid var(--tas-line)',borderRadius:16,background:'var(--tas-surface)',color:'var(--tas-ink)'}}>
-  <strong>{config.label}</strong><p style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{config.prompt}</p>
+  <strong>{math(config.label)}</strong><p style={{margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{math(config.prompt)}</p>
   {erasable&&!disabled&&<div role="group" aria-label="Инструменты рисования" style={{display:'flex',flexWrap:'wrap',gap:8}}>
    <Button variant={erasing?'secondary':'primary'} aria-pressed={!erasing} onClick={()=>selectTool('pen')}>Карандаш</Button>
    <Button variant={erasing?'primary':'secondary'} aria-pressed={erasing} onClick={()=>selectTool('erase')}>Ластик</Button>

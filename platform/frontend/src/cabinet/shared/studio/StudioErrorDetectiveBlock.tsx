@@ -1,13 +1,12 @@
 import type {StudioNativePlayerRuntime} from './StudioNativePlayerRuntime';
-import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
-import {PracticeMath} from '../practice/math';
+import {useEffect,useRef,useState,type CSSProperties} from 'react';
+import {renderPracticeMathText as math} from '../practice/math';
 import type {DetectiveChecker,DetectiveCommand,DetectiveProgress,DetectiveProgressReader,StudioDetective,StudioVisibleDetective} from './detective-model';
 
 const card:CSSProperties={minWidth:0,padding:'clamp(16px,4vw,28px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel,16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',display:'grid',gap:16,overflowWrap:'anywhere'};
 const row:CSSProperties={display:'flex',alignItems:'center',flexWrap:'wrap',gap:8};
 const field:CSSProperties={padding:'12px 16px',border:'1px solid var(--tas-line)',borderRadius:12,background:'var(--tas-surface-raised,var(--tas-dialog))',overflowWrap:'anywhere'};
 const button:CSSProperties={minHeight:44,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',lineHeight:1.45};
-const math=(s:string):ReactNode=>s.split(/(\$[^$\n]+\$)/g).map((part,i)=>part.startsWith('$')&&part.endsWith('$')?<PracticeMath key={i} latex={part.slice(1,-1)}/>:part);
 const phases=['find','classify','repair','review'] as const;
 const names=['Найти','Объяснить','Исправить','Проверить'];
 type Props={runtime:StudioNativePlayerRuntime;block:StudioDetective|StudioVisibleDetective;checker?:DetectiveChecker;reader?:DetectiveProgressReader;readOnly?:boolean;onAnnotationScene?:(index:number)=>void};
@@ -16,7 +15,7 @@ type Props={runtime:StudioNativePlayerRuntime;block:StudioDetective|StudioVisibl
  * Only assigned, authenticated students can run the durable reducer. */
 export function StudioErrorDetectiveBlock({block,checker,reader,readOnly,onAnnotationScene,runtime}:Props){
  if('rubric' in block)return <section data-studio-block="error-detective" aria-label="Детектив ошибок" style={card}>
-  <header><h2 style={{margin:0}}>{block.config.title}</h2><p>Предпросмотр учителя · {block.config.cases.length} дел</p></header>
+  <header><h2 style={{margin:0}}>{math(block.config.title)}</h2><p>Предпросмотр учителя · {block.config.cases.length} дел</p></header>
   <p>Ученик последовательно находит неверную строку, определяет причину и собирает исправление. Проверка доступна в персональном назначении.</p>
   {block.config.cases.map(item=><details key={item.id} style={field}><summary>{math(item.statement)}</summary><ol>{item.steps.map(step=><li key={step.id}>{math(step.label)}</li>)}</ol><p>{math(item.repairPrompt)}</p></details>)}
  </section>;
@@ -75,7 +74,7 @@ function DetectivePlayer({block,reader,checker,readOnly,onAnnotationScene,runtim
  return <section data-studio-block="error-detective" data-detective-phase={state?.phase??'loading'} aria-label="Детектив ошибок" style={card}>
   <header style={{display:'grid',gap:6}}>
    <div style={{...row,justifyContent:'space-between',color:'var(--tas-muted)',fontSize:'.875em'}}><span>ДЕЛО {caseNumber} / {config.caseCount}</span><span>{state?.completedCases.length??0} раскрыто</span></div>
-   <h2 style={{margin:0}}>{config.title}</h2>
+   <h2 style={{margin:0}}>{math(config.title)}</h2>
    <progress aria-label="Дела раскрыты" max={config.caseCount} value={state?.completedCases.length??0} style={{width:'100%',accentColor:'var(--tas-accent)'}}/>
   </header>
   {state&&!state.completed&&<ol aria-label="Этапы расследования" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(110px,1fr))',gap:6,listStyle:'none',padding:0,margin:0}}>

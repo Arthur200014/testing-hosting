@@ -4,7 +4,7 @@ export {mountStudentCabinet} from './student/mount';
 
 // Shared components remain in the sole cabinet entry so Studio, Practice and
 // native homework reuse them without an unadmitted common lazy chunk.
-export {PracticeMath} from './shared/practice/math';
+export {PracticeMath,renderPracticeMathText} from './shared/practice/math';
 export {practiceTextBoundary} from './shared/practice/practice-text';
 export {OrderedTableAnswer} from './shared/practice/OrderedTableAnswer';
 export {blankOrderedTable,parseOrderedTableSpec} from './shared/practice/practice-ordered-table';
