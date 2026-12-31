@@ -146,7 +146,11 @@ public sealed partial class TeacherSessionTests
             "POST /api/v1/teacher/practice/bank-metadata/registration/plan",
             "POST /api/v1/teacher/practice/bank-metadata/registration/apply",
             "POST /api/v1/teacher/practice/bank-metadata/classification/plan",
-            "POST /api/v1/teacher/practice/bank-metadata/classification/apply"
+            "POST /api/v1/teacher/practice/bank-metadata/classification/apply",
+            "POST /api/v1/teacher/practice/bank-metadata/reviewed-solutions/plan",
+            "POST /api/v1/teacher/practice/bank-metadata/reviewed-solutions/apply",
+            "POST /api/v1/teacher/practice/bank-metadata/duplicate-suppression/plan",
+            "POST /api/v1/teacher/practice/bank-metadata/duplicate-suppression/apply"
         ];
         foreach(var endpoint in endpoints)
         {
@@ -213,12 +217,12 @@ public sealed partial class TeacherSessionTests
         Assert.True(scopedRoutes>40);
         using var ownerResponse=await ownerClient.GetAsync("/api/v1/teacher/workspace-access");
         Assert.Equal(HttpStatusCode.OK,ownerResponse.StatusCode);
-        // These four maintenance routes are reviewed owner-only operations:
+        // These maintenance routes are reviewed owner-only operations:
         // a real owner session is still insufficient on this unauthorized
         // non-primary test host (no ExactOrigin / primary binding). Exercise
         // denial with a bindable request, without a signed plan, confirmation,
         // primary workspace config or external storage credentials.
-        foreach(var route in new[]{"purge/plan","purge/apply","purge-assets/plan","purge-assets/apply"})
+        foreach(var route in new[]{"purge/plan","purge/apply","purge-assets/plan","purge-assets/apply","reviewed-solutions/plan","reviewed-solutions/apply","duplicate-suppression/plan","duplicate-suppression/apply"})
         {
             using var response=await ownerClient.PostAsJsonAsync(
                 "/api/v1/teacher/practice/bank-metadata/"+route,
