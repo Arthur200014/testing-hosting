@@ -235,6 +235,8 @@ internal static partial class PracticeOwnerImportEndpoints
                     await PracticeImport.RequireRepairedBankPreservationAsync(db,workspace,loaded.Content.Manifest.Source.Provider,
                         loaded.Content.Manifest.Tasks,lifetime.Token);
                     await PracticeReviewedClassification.RequireOrdinaryImportPreservationAsync(db,workspace,loaded.Content.Manifest.Source.Provider,loaded.Content.Manifest.Tasks,lifetime.Token);
+                    await PracticeReviewedSolutions.RequireOrdinaryImportPreservationAsync(db,workspace,loaded.Content.Manifest.Source.Provider,loaded.Content.Manifest.Tasks,lifetime.Token);
+                    await PracticeCatalogSuppression.GuardImports(db,workspace,loaded.Content.Manifest.Source.Provider,loaded.Content.Manifest.Tasks,lifetime.Token);
                 }
                 var budgetAllowsApply=exactRetry||loaded.Content.Summary.AssetBytes==0||assetBudget.Fits;
                 var now=clock.GetUtcNow();

@@ -56,7 +56,7 @@ internal static partial class StudioCompositionEndpoints
 
     private static async Task<(StudioCompositionResult? Result, string? Issue)> CompileAuthorized(StudioCompositionPlan plan,
         ClaimsPrincipal principal, StudioTeacher actor, PracticeActor practice, PlatformDbContext db,
-        TeacherFileService files, IAuthorizationService authorization, CancellationToken ct)
+        TeacherFileService files, IAuthorizationService authorization, CancellationToken ct,bool allowHistoricalReplay=false)
     {
         // Bound repeated source reads by the plan cap; no user-supplied path, URL,
         // workspace, credential or storage owner passes the controller. Repeated
@@ -68,6 +68,7 @@ internal static partial class StudioCompositionEndpoints
             if (step.Kind == "practice-task")
             {
                 var id = content.GetProperty("taskId").GetGuid(); var revision = content.GetProperty("revision").GetInt32();
+                if(!allowHistoricalReplay&&!await PracticeCatalogSuppression.IsSelectable(db,practice.Workspace,[id],token))return null;
                 var task = await PracticeEndpoints.ReadTask(db, practice, id, revision, token);
                 return task is null ? null : PracticeFragment(step, task);
             }

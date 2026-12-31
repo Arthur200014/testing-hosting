@@ -118,7 +118,7 @@ internal static class PracticeImport
             File.Exists(path),"PRACTICE_IMPORT_MISSING_ASSET");
         return path;
     }
-    private static bool Blocks(PracticeImportBlock[]? blocks,HashSet<string> referenced,bool allowEmpty=false)
+    internal static bool Blocks(PracticeImportBlock[]? blocks,HashSet<string> referenced,bool allowEmpty=false)
     {
         if(blocks is null||blocks.Length>1024||!allowEmpty&&blocks.Length==0)return false;
         foreach(var b in blocks)
@@ -499,6 +499,8 @@ internal static class PracticeImport
         await RequireRepairedBankPreservationAsync(db,workspace,provider,m.Tasks,ct);
         await PracticeOfficialFipiMembership.RequireNoOfficialAliasImport(db,workspace,provider,m.Tasks,ct);
         await PracticeReviewedClassification.RequireOrdinaryImportPreservationAsync(db,workspace,provider,m.Tasks,ct);
+        await PracticeReviewedSolutions.RequireOrdinaryImportPreservationAsync(db,workspace,provider,m.Tasks,ct);
+        await PracticeCatalogSuppression.GuardImports(db,workspace,provider,m.Tasks,ct);
         await RequireCanonicalBankImportsAsync(db,workspace,provider,m,ct);
         Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
         // The owner HTTP path has a separate bounded cumulative budget. CLI
@@ -601,7 +603,7 @@ internal static class PracticeImport
         {
             if(pins.TryGetValue(sourceId,out var p))return p;
             var stored=await db.Database.SqlQuery<PracticeTaskPin>($"""
-                SELECT id AS "Id",latest_revision AS "Revision" FROM platform."PracticeTasks" WHERE workspace_id={workspace}
+                SELECT id AS "Id",latest_revision AS "Revision" FROM platform."PracticeCatalogTasks" WHERE workspace_id={workspace}
                     AND provider={provider} AND source_id={sourceId}
                 """).SingleOrDefaultAsync(ct);
             Need(stored is not null,"PRACTICE_IMPORT_MISSING_TASK_REFERENCE");
@@ -613,7 +615,7 @@ internal static class PracticeImport
             // catalog transaction lock after task writes, and require the latest primary track.
             var stored=await db.Database.SqlQuery<PracticeImportVariantPin>($"""
                 SELECT t.id AS "Id",t.latest_revision AS "Revision",r.exam AS "Exam",r.subject AS "Subject"
-                FROM platform."PracticeTasks" t
+                FROM platform."PracticeCatalogTasks" t
                 JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
                 WHERE t.workspace_id={workspace} AND t.provider={reference.Provider} AND t.source_id={reference.SourceId}
                 """).SingleOrDefaultAsync(ct);

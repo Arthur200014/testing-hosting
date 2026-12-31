@@ -228,6 +228,7 @@ jobs:
           node --test platform/frontend/practice-trainers.test.mjs platform/frontend/practice-contract.test.mjs platform/frontend/practice-statement.test.mjs
           node --test platform/frontend/practice-native-skill-trainers-browser.mjs
           node --test platform/frontend/practice-text-boundaries-browser.mjs
+          node platform/frontend/practice-ordered-table-browser.mjs
       - name: Studio drawing SDK and session termination
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright

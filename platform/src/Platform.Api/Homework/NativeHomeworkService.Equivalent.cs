@@ -27,7 +27,7 @@ public sealed partial class NativeHomeworkService
             var linked=task.Exam=="ОГЭ"&&task.Number is >=1 and <=5;
             var rows=await db.Database.SqlQuery<EquivalentCandidate>($"""
                 SELECT t.id AS "Id",r.revision AS "Revision",t.provider AS "Provider",r.stimulus_id AS "StimulusId",r.stimulus_position AS "Position"
-                FROM platform."PracticeTasks" t
+                FROM platform."PracticeCatalogTasks" t
                 JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision)
                 JOIN platform."PracticeTaskAnswers" ans ON (ans.workspace_id,ans.task_id,ans.revision)=(r.workspace_id,r.task_id,r.revision)
                 WHERE t.workspace_id={workspace} AND r.exam={task.Exam} AND r.subject={task.Subject}
@@ -35,7 +35,7 @@ public sealed partial class NativeHomeworkService
                     AND r.difficulty={task.Difficulty} AND r.answer_kind={task.AnswerKind}
                     AND ({familyKey}='' OR r.family_id={familyKey})
                     AND (NOT {linked} OR (r.stimulus_id IS NOT NULL AND r.stimulus_position=r.number AND EXISTS (
-                        SELECT 1 FROM platform."PracticeTasks" ft
+                        SELECT 1 FROM platform."PracticeCatalogTasks" ft
                         JOIN platform."PracticeTaskRevisions" fr ON (ft.workspace_id,ft.id,ft.latest_revision)=(fr.workspace_id,fr.task_id,fr.revision)
                         WHERE ft.workspace_id=t.workspace_id AND ft.provider=t.provider AND fr.stimulus_id=r.stimulus_id
                             AND fr.exam=r.exam AND fr.subject=r.subject

@@ -157,10 +157,10 @@ internal static class PracticeEndpoints
         if(!TryBanks(bankId,bankIds,out var selectedBanks))return Invalid();
         var tracks=await db.Database.SqlQuery<PracticeTrack>($"""
             SELECT DISTINCT exam AS "Exam", subject AS "Subject"
-              FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+              FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
                 ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
              WHERE t.workspace_id={a.Workspace}
-            UNION SELECT c.exam,c.subject FROM platform."PracticeTaskClassifications" c JOIN platform."PracticeTasks" t ON
+            UNION SELECT c.exam,c.subject FROM platform."PracticeTaskClassifications" c JOIN platform."PracticeCatalogTasks" t ON
                (c.workspace_id,c.task_id,c.revision)=(t.workspace_id,t.id,t.latest_revision) WHERE c.workspace_id={a.Workspace}
             UNION SELECT exam,subject FROM platform."PracticeVariants" WHERE workspace_id={a.Workspace} AND owner_role IS NULL
             UNION SELECT exam,subject FROM platform."PracticeSkills" WHERE workspace_id={a.Workspace}
@@ -173,14 +173,14 @@ internal static class PracticeEndpoints
             SELECT exam AS "Exam",subject AS "Subject",number AS "Number",topic AS "Topic",subtopic AS "Subtopic",count(*)::int AS "Count"
             FROM (
               SELECT r.task_id,r.exam,r.subject,r.number,r.topic,r.subtopic
-              FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+              FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
                 ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
               WHERE t.workspace_id={a.Workspace} AND ({selectedBanks.Length}=0 OR EXISTS(
                 SELECT 1 FROM platform."PracticeTaskBanks" m
                 WHERE (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision)
                   AND m.bank_id=ANY({selectedBanks})))
               UNION SELECT c.task_id,c.exam,c.subject,c.number,c.topic,c.subtopic
-              FROM platform."PracticeTasks" t JOIN platform."PracticeTaskClassifications" c
+              FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskClassifications" c
                 ON (c.workspace_id,c.task_id,c.revision)=(t.workspace_id,t.id,t.latest_revision)
               WHERE t.workspace_id={a.Workspace} AND ({selectedBanks.Length}=0 OR EXISTS(
                 SELECT 1 FROM platform."PracticeTaskBanks" m
@@ -190,7 +190,7 @@ internal static class PracticeEndpoints
             GROUP BY exam,subject,number,topic,subtopic ORDER BY exam,subject,number,topic,subtopic
             """).ToListAsync(ct);
         var difficulties=await db.Database.SqlQuery<string>($"""
-            SELECT DISTINCT r.difficulty AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+            SELECT DISTINCT r.difficulty AS "Value" FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
                 ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
             WHERE t.workspace_id={a.Workspace} AND r.difficulty IS NOT NULL AND r.difficulty<>''
               AND ({selectedBanks.Length}=0 OR EXISTS(
@@ -239,7 +239,7 @@ internal static class PracticeEndpoints
                       SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE
                         (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)
                         AND c.exam={PracticeMathBlueprint.ProfileCollectionExam} AND c.subject={s}))) AS related_match
-                FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
                     ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
                 WHERE t.workspace_id={a.Workspace}
                     AND ({d}='' OR r.difficulty={d}) AND ({q}='' OR strpos(lower(t.source_id),lower({q}))>0 OR
@@ -322,7 +322,7 @@ internal static class PracticeEndpoints
                    FROM platform."PracticeTaskClassifications" c
                    WHERE (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision)),'[]'::jsonb)::text AS "ClassificationsJson",
               (count(*) OVER())::int AS "Total"
-            FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+            FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
               ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
             WHERE t.workspace_id={a.Workspace} AND ((((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
               AND ({n}=0 OR r.number={n}) AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
@@ -340,7 +340,7 @@ internal static class PracticeEndpoints
             ORDER BY r.exam,r.subject,r.number,r.topic,r.subtopic,t.id LIMIT {l} OFFSET {o}
             """).ToListAsync(ct);
         var total=rows.FirstOrDefault()?.Total??(o==0?0:await db.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+            SELECT count(*)::int AS "Value" FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
               ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
             WHERE t.workspace_id={a.Workspace} AND ((((({e}='' OR r.exam={e}) AND ({s}='' OR r.subject={s})
               AND ({n}=0 OR r.number={n}) AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
@@ -655,7 +655,7 @@ internal static class PracticeEndpoints
                 ), requested AS (
                     SELECT number,topic,subtopic FROM jsonb_to_recordset(CAST({requestsJson} AS jsonb)) AS x(number int,topic text,subtopic text)
                 ), families AS (
-                    SELECT t.provider,r.stimulus_id FROM platform."PracticeTasks" t
+                    SELECT t.provider,r.stimulus_id FROM platform."PracticeCatalogTasks" t
                     JOIN platform."PracticeTaskRevisions" r
                         ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
                     WHERE t.workspace_id={a.Workspace} AND r.exam={e} AND r.subject={s}
@@ -679,7 +679,7 @@ internal static class PracticeEndpoints
                 )
                 SELECT t.provider AS "Provider",r.stimulus_id AS "StimulusId",r.number AS "Number",
                        r.stimulus_position AS "Position",t.id AS "Id",r.revision AS "Revision"
-                FROM families f JOIN platform."PracticeTasks" t ON t.provider=f.provider AND t.workspace_id={a.Workspace}
+                FROM families f JOIN platform."PracticeCatalogTasks" t ON t.provider=f.provider AND t.workspace_id={a.Workspace}
                 JOIN platform."PracticeTaskRevisions" r
                     ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
                     AND r.stimulus_id=f.stimulus_id AND r.exam={e} AND r.subject={s}
@@ -704,7 +704,7 @@ internal static class PracticeEndpoints
             // variant contains at most 50 slots. Matching over these bounded pools
             // finds a solution even for overlapping broad and specific selectors.
             var rows=await db.Database.SqlQuery<PracticeTaskPin>($"""
-                SELECT t.id AS "Id",r.revision AS "Revision" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r
+                SELECT t.id AS "Id",r.revision AS "Revision" FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
                     ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
                 WHERE t.workspace_id={a.Workspace} AND ((r.exam={e} AND r.subject={s} AND r.number={rule.Number}
                   AND ({t}='' OR r.topic={t}) AND ({st}='' OR r.subtopic={st})) OR EXISTS (
