@@ -70,7 +70,7 @@ try{
  assert.equal(writes.length,0,'manual authoring and duplication are local');
  await button(studio,'Предпросмотр').click();const preview=page.getByRole('dialog',{name:'Предпросмотр урока',exact:true});await preview.locator('[data-studio-renderer=teacher-preview]').waitFor();
  assert.equal(await preview.locator('[data-studio-page]').getAttribute('data-studio-page'),duplicatePage,'preview starts on selected scene');
- await button(preview,'Страница 1').click();await field(preview,'Вычислите 2 + 3.').fill('5');await button(preview,'Проверить ответ').click();await preview.getByText('Верно. Это проверка в предпросмотре.',{exact:true}).waitFor();
+ await preview.getByLabel('Этапы урока').selectOption({index:0});await field(preview,'Вычислите 2 + 3.').fill('5');await button(preview,'Проверить ответ').click();await preview.getByText('Верно. Это проверка в предпросмотре.',{exact:true}).waitFor();
  await button(preview,'Закрыть').click();assert.equal(writes.length,0,'preview is not a write');
  const response=page.waitForResponse(r=>r.request().method()==='PUT'&&pathOf(new URL(r.url())).endsWith('/draft'));
  await button(studio,'Сохранить черновик').click();assert((await response).ok());await studio.getByText('Черновик сохранён.',{exact:true}).waitFor();assert.equal(writes.length,1);

@@ -428,3 +428,14 @@ export function renderLessonShell(h,Fragment,{input,combined,view,collapsed,tabs
       input.mountInteractiveWorkspace&&h('div',{id:'tas-lesson-workspace-interactives',className:'tas-board-workspace-content tas-lesson-composition-content',hidden:view!=='interactives'&&view!=='interactive-picker',ref:bind('interactives')})),
     input.mountCompanion&&h('footer',{className:'tas-board-workspace-footer','aria-label':'Управление звонком',ref:bind('footer')}));
 }
+
+/** Stateless teacher-only preview controls; no transport, storage or lesson mutations. */
+export function studioPreviewNavigation(h,pages,pageId,go,sceneName){
+  const i=Math.max(0,pages.findIndex(page=>page.id===pageId));
+  const step=(delta)=>{const page=pages[i+delta];if(page)go(page.id);};
+  const button=(name,delta,disabled)=>h('button',{type:'button','data-tas-button':delta>0?'primary':'secondary',disabled,onClick:()=>step(delta),children:name});
+  return h('footer',{'data-studio-preview-nav':'',children:[
+    button('← Назад',-1,i===0),
+    h('div',{children:[h('select',{'aria-label':'Этапы урока',value:pages[i]?.id,onChange:e=>go(e.target.value),children:pages.map((page,index)=>h('option',{value:page.id,children:`${index+1}/${pages.length} · ${sceneName(page)}`},page.id))}),h('progress',{'aria-label':'Позиция в уроке',value:i+1,max:pages.length})]}),
+    button('Далее →',1,i===pages.length-1)]});
+}

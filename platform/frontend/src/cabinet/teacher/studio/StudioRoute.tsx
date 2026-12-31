@@ -20,6 +20,9 @@ import {TasSelect} from '../../shared/TasSelect';
 import {useNativeDialog} from '../../shared/useNativeDialog';
 import {createParameterLesson,createStudioBlock,createStudioDocument,validateStudioDocument,type StudioBlock,type StudioBlockType,type StudioDocument} from '../../shared/studio/document';
 import {StudioRenderer} from '../../shared/studio/renderer';
+import {jsxs} from 'react/jsx-runtime';
+// @ts-expect-error Native, stateless preview navigation presentation.
+import {studioPreviewNavigation} from '../../../../../lesson-board-ui.mjs';
 import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
 import {createStudioApi,studioError,type StudioApi,type StudioDraft,type StudioLessonRow,type StudioVersion} from './studio-api';
@@ -130,6 +133,10 @@ function previewReader(host:TeacherCabinetController,document:StudioDocument):St
   return host.readStudioMedia({kind:'file',fileId:block.config.fileId,sha256:block.config.sha256},type,signal);
  };
 }
+function PreviewBody({doc,host,initial,children}:{doc:StudioDocument;host:TeacherCabinetController;initial?:string;children?:ReactNode}){
+ const [pageId,setPage]=useState(initial);
+ return <><section tabIndex={0} aria-label="Содержимое урока">{children}<StudioRenderer document={doc} mode="teacher-preview" pageId={pageId} onPage={setPage} readMedia={previewReader(host,doc)}/></section>{studioPreviewNavigation(jsxs,doc.pages,pageId,setPage,sceneName)}</>;
+}
 function PublishedPreview({api,host,lessonId,number}:{api:StudioApi;host:TeacherCabinetController;lessonId:string;number:number}){
  const [state,setState]=useState<ReadState<StudioVersion>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
@@ -144,10 +151,9 @@ function PublishedPreview({api,host,lessonId,number}:{api:StudioApi;host:Teacher
  },[api,lessonId,number,attempt]);
  if(state.status==='loading')return <LoadingState variant="list" rows={3}>Загружаем опубликованную версию…</LoadingState>;
  if(state.status==='error')return <ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>;
- return <><p>Опубликовано {moscowDate.format(new Date(state.value.publishedAt))}. Эта версия не меняется вместе с черновиком.</p>
+ return <PreviewBody doc={state.value.document} host={host}><p>Опубликовано {moscowDate.format(new Date(state.value.publishedAt))}. Эта версия не меняется вместе с черновиком.</p>
   <StudioProvenance host={host} lessonId={lessonId} kind="versions" revision={number}/>
-  <StudioRenderer document={state.value.document} mode="teacher-preview" readMedia={previewReader(host,state.value.document)}/>
- </>;
+ </PreviewBody>;
 }
 
 function issueLabel(path:string){
@@ -172,9 +178,10 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
  const [composition,setComposition]=useState(initial.composition??null),[reviewed,setReviewed]=useState(false),[sourceBound,setSourceBound]=useState(false),[manualSource,setManualSource]=useState(false);
  const firstPage=initial.document.pages.find(p=>p.id===initial.initialPageId)??initial.document.pages[0]!;
  const [doc,setDoc]=useState(initial.document),[saved,setSaved]=useState(initial),[pageId,setPageId]=useState(firstPage.id);
- const [blockId,setBlockId]=useState(firstPage.blocks[0]!.id),[previewPageId,setPreviewPageId]=useState(firstPage.id);
+ const [blockId,setBlockId]=useState(firstPage.blocks[0]!.id);
  const [busy,setBusy]=useState<'save'|'publish'|'reload'|null>(null),[conflict,setConflict]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[issues,setIssues]=useState<readonly {code:string;path:string}[]>([]);
  const [modal,setModal]=useState<Modal|null>(null),[assignBusy,setAssignBusy]=useState(false),[sharedBusy,setSharedBusy]=useState(false),[newType,setNewType]=useState<StudioBlockType>('theory'),[versionGroup,setVersionGroup]=useState(0);
+ const closeModal=()=>setModal(null);
  // A compiled plan opens as a scene, not a long configuration form.
  const [editing,setEditing]=useState(initial.draftRevision===0&&!initial.composition);
  const [mediaBusy,setMediaBusy]=useState(false),mediaPending=useRef(new Set<string>());
@@ -247,7 +254,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
     <label className="tas-studio-editor-title"><input aria-label="Название урока" required value={doc.title} disabled={blocked} maxLength={140} onChange={e=>update({...doc,title:e.target.value})}/></label><p>{saved.draftRevision===0?'Новый черновик':dirty?'Есть несохранённые изменения':'Черновик сохранён'}{latest?' · Опубликована версия '+latest:''} · Этапов: {doc.pages.length}{pinned&&composition?' · '+composition.definition.minutes+' мин':''}</p>
    </div>
    <div className="tas-studio-actions tas-studio-editor-command">
-    <Button disabled={blocked} onClick={()=>{if(valid()){setPreviewPageId(page.id);setModal('preview');}}}>Предпросмотр</Button>
+    <Button disabled={blocked} onClick={()=>{if(valid()){setModal('preview');}}}>Предпросмотр</Button>
     <Button variant="primary" disabled={blocked||!dirty||conflict||pinned&&!reviewed} onClick={()=>void write('save')}>{busy==='save'?'Сохраняем…':pinned?'Проверено, сохранить':'Сохранить черновик'}</Button>
     <Button disabled={blocked||dirty||conflict||saved.draftRevision===0} onClick={()=>{setError('');setModal('publish');}}>Опубликовать</Button>
    </div>
@@ -311,33 +318,33 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
     </div>}
    </div>}
   </section>
-  {modal==='preview'&&<StudioDialog title="Предпросмотр урока" onClose={()=>setModal(null)}>
-   <p>Ответы в предпросмотре не сохраняются.</p><StudioRenderer document={doc} mode="teacher-preview" pageId={previewPageId} onPage={setPreviewPageId} readMedia={previewReader(host,doc)}/>
+  {modal==='preview'&&<StudioDialog title="Предпросмотр урока" onClose={closeModal}>
+   <PreviewBody doc={doc} host={host} initial={page.id}/>
   </StudioDialog>}
-  {(modal==='presets'||modal==='replace')&&<StudioDialog drawer title={modal==='replace'?'Заменить сцену':'Добавить сцену'} onClose={()=>setModal(null)}>{modal==='replace'&&<p>Содержимое текущего этапа черновика будет заменено.</p>}<StudioPresetLibrary document={modal==='replace'?replacementDoc():doc} onChoose={addPreset}/></StudioDialog>}
-  {modal==='publish'&&<StudioDialog title="Публикация урока" busy={busy==='publish'} onClose={()=>setModal(null)}>
+  {(modal==='presets'||modal==='replace')&&<StudioDialog drawer title={modal==='replace'?'Заменить сцену':'Добавить сцену'} onClose={closeModal}>{modal==='replace'&&<p>Содержимое текущего этапа черновика будет заменено.</p>}<StudioPresetLibrary document={modal==='replace'?replacementDoc():doc} onChoose={addPreset}/></StudioDialog>}
+  {modal==='publish'&&<StudioDialog title="Публикация урока" busy={busy==='publish'} onClose={closeModal}>
    <p>Создаётся неизменяемая версия без отправки ученикам.</p>
    <footer><Button disabled={blocked} onClick={()=>setModal(null)}>Отмена</Button>
     <Button variant="primary" disabled={blocked} onClick={()=>void write('publish')}>{busy==='publish'?'Публикуем…':'Опубликовать версию'}</Button>
    </footer>
   </StudioDialog>}
-  {modal==='history'&&latest>0&&<StudioDialog title="Назначения и результаты" onClose={()=>setModal(null)}>
+  {modal==='history'&&latest>0&&<StudioDialog title="Назначения и результаты" onClose={closeModal}>
    <StudioHistory host={host} studioLessonId={saved.id}/>
   </StudioDialog>}
-  {modal==='assign'&&latest>0&&<StudioDialog drawer title="Назначить урок ученику" busy={assignBusy} onClose={()=>setModal(null)}>
+  {modal==='assign'&&latest>0&&<StudioDialog drawer title="Назначить урок ученику" busy={assignBusy} onClose={closeModal}>
    <StudioAssign host={host} context={context} studioLessonId={saved.id} latestVersion={latest} onBusy={setAssignBusy} onAssigned={version=>{setAssignBusy(false);setModal(null);setNotice('Урок назначен. Версия '+version+'.');setError('');}}/>
   </StudioDialog>}
-  {modal==='shared'&&latest>0&&<StudioDialog drawer title="Совместный урок Studio" busy={sharedBusy} onClose={()=>setModal(null)}>
+  {modal==='shared'&&latest>0&&<StudioDialog drawer title="Совместный урок Studio" busy={sharedBusy} onClose={closeModal}>
    <StudioSharedTeacherLauncher host={host} context={context} studioLessonId={saved.id} latestVersion={latest} onBusy={setSharedBusy}/>
   </StudioDialog>}
-  {modal&&typeof modal==='object'&&'removePage' in modal&&<StudioDialog title="Удалить страницу?" onClose={()=>setModal(null)}>
+  {modal&&typeof modal==='object'&&'removePage' in modal&&<StudioDialog title="Удалить страницу?" onClose={closeModal}>
    <p>Удаление из черновика. Опубликованные версии не изменятся.</p>
    <footer><Button onClick={()=>setModal(null)}>Отмена</Button>
     <Button variant="primary" onClick={()=>{const next=doc.pages.filter(p=>p.id!==modal.removePage);if(next.length&&next.length!==doc.pages.length){
      const revised={...doc,pages:next};update(revised);selectPage(next[Math.max(0,pageIndex-1)]!.id,revised);
     }setModal(null);}}>Удалить страницу</Button></footer>
   </StudioDialog>}
-  {modal&&typeof modal==='object'&&'version' in modal&&<StudioDialog title={'Опубликованная версия '+modal.version} onClose={()=>setModal(null)}>
+  {modal&&typeof modal==='object'&&'version' in modal&&<StudioDialog title={'Опубликованная версия '+modal.version} onClose={closeModal}>
    <PublishedPreview api={api} host={host} lessonId={saved.id} number={modal.version}/>
   </StudioDialog>}
  </div>;

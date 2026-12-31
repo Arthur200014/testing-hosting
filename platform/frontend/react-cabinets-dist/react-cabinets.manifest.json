@@ -8,9 +8,9 @@
         "../lesson-board-ui.mjs",
         "../lesson-video-call.mjs"
       ],
-      "studio": "teacher-studio-mGxq8i-P.mjs",
+      "studio": "teacher-studio-CJ10RMml.mjs",
       "practice": "teacher-practice-DO7o4Fd3.mjs",
-      "studioStylesheet": "teacher-studio-CeLBiygW.css",
+      "studioStylesheet": "teacher-studio-By00jVte.css",
       "studioAuthor": "teacher-studio-author-rUrxHFlf.mjs",
       "studioPlayer": "teacher-studio-player-Afx4mJ0c.mjs",
       "homework": "teacher-homework-BIIt0GA3.mjs",
@@ -214,26 +214,26 @@
     {
       "fileName": "teacher-react.mjs",
       "bytes": 999062,
-      "sha256": "23e06ff477300a7b8efcf7953e1919f81c8ad0430088ea02c4d4e3d53f1eff3f",
+      "sha256": "962edfd413ad7ef80c433a1fc9a7a24dcf3b44c9396a888ef4e5b55bc3f0418c",
       "kind": "script"
     },
     {
-      "fileName": "teacher-studio-CeLBiygW.css",
-      "bytes": 24267,
-      "sha256": "c63c99d2d9490d44d0e0ca1fc6985ed19ff7d424789e042b66a093a78cede0b0",
+      "fileName": "teacher-studio-By00jVte.css",
+      "bytes": 24970,
+      "sha256": "cdd0d1268239fa8b500ba6e41941774d318bdd537f18fdd4cd40a92280ff255d",
       "kind": "studio-css"
+    },
+    {
+      "fileName": "teacher-studio-CJ10RMml.mjs",
+      "bytes": 239690,
+      "sha256": "b7ab070a92d7046c4556b2220247909766f0b648968ced85eec438ca204b97b4",
+      "kind": "studio-script"
     },
     {
       "fileName": "teacher-studio-author-rUrxHFlf.mjs",
       "bytes": 97317,
       "sha256": "37a63f7f1212828109d9b7d4e70763d2c1a8f7f5d072fc6d913eb37ac3a292a7",
       "kind": "studio-author-script"
-    },
-    {
-      "fileName": "teacher-studio-mGxq8i-P.mjs",
-      "bytes": 239602,
-      "sha256": "57adcda3cbbce25ff275490a7980bce66708d50ee40df67430437fca1b31eb2a",
-      "kind": "studio-script"
     },
     {
       "fileName": "teacher-studio-player-Afx4mJ0c.mjs",
@@ -245,8 +245,8 @@
   "dependencies": [
     {
       "fileName": "lesson-board-ui.mjs",
-      "bytes": 32680,
-      "sha256": "c5137949e8fedc114f182e6e85d41767618cbd29d907b025dafca977dc958e25"
+      "bytes": 33640,
+      "sha256": "45d9f30c887c3b868cb19d9a0d84a3ebab6dca8aa67b231cc4c36d855631d77d"
     },
     {
       "fileName": "lesson-video-call.css",
