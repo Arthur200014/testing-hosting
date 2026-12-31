@@ -6,6 +6,7 @@ import {RouteTabs,RouteTabPanel} from '../RouteTabs';
 import {LoadingState,ErrorState,useReadReveal} from '../ReadState';
 import {PracticeMath} from './math';
 import {PracticeStatement} from './practice-statement';
+import {PracticeBankIdentityInspect} from './PracticeBankIdentityInspect';
 declare const __TAS_TEACHER_BUILD__:boolean;
 import {parseTypedProofSelection,readTypedProofResponse,type TypedProofTask,type TypedProofReader} from './practice-typed-proof-export';
 import {BankChoices,useBankTopics} from './BankChoices';
@@ -179,7 +180,7 @@ type PackageImport=(file:File,plan:string|null,signal:AbortSignal,kind?:'import'
 type AuditExport=(signal:AbortSignal,fingerprints?:boolean,quality?:boolean,typed?:{tasks:TypedProofTask[];read:TypedProofReader})=>Promise<Blob>;
 type ImportSummary={tasks:number;variants:number;skills:number;assets:number;assetBytes:number;quarantined:number;manual:number;withoutSolutions:number;alreadyCommitted:boolean};
 type ImportAssetBudget={existingBytes:number;newUniqueBytes:number;projectedBytes:number;remainingBytes:number;fits:boolean};
-type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number;insertOnly?:boolean;insertTaskCount?:number|null};
+type ImportPlan={archiveSha256:string;manifestSha256:string;plan:string;expiresAt:string;summary:ImportSummary;assetsWritable:boolean;assetBudget:ImportAssetBudget;budgetAllowsApply:boolean;exactRetry:boolean;maxTotalPracticeAssetBytes:number;insertOnly?:boolean;insertTaskCount?:number|null;authorReviewRegistrationRequired?:boolean;};
 function importSummary(x:unknown):ImportSummary{
  const o=x as Partial<ImportSummary>|null;if(!o||typeof o!=='object')throw Error('Сервер не подтвердил число материалов.');
  const fields=['tasks','variants','skills','assets','assetBytes','quarantined','manual','withoutSolutions'] as const;
@@ -209,23 +210,25 @@ function readPlan(x:unknown):ImportPlan{
  if(v.insertOnly!==undefined&&typeof v.insertOnly!=='boolean'||v.insertOnly===true&&(
    v.insertTaskCount!==(v.exactRetry?0:digests.summary.tasks)||!digests.summary.tasks||digests.summary.variants!==0||digests.summary.skills!==0)||
    v.insertOnly!==true&&v.insertTaskCount!=null)throw Error('Сервер не подтвердил режим добавления задач.');
+ if(v.authorReviewRegistrationRequired!==undefined&&typeof v.authorReviewRegistrationRequired!=='boolean'||v.authorReviewRegistrationRequired===true&&(v.insertOnly!==true||v.exactRetry||digests.summary.alreadyCommitted||digests.summary.quarantined!==0))throw Error('Сервер не подтвердил регистрацию источника.');
  return {...digests,plan:v.plan,expiresAt:v.expiresAt,assetsWritable:v.assetsWritable,assetBudget:budget,
-   budgetAllowsApply:v.budgetAllowsApply,exactRetry:v.exactRetry,maxTotalPracticeAssetBytes:cap,insertOnly:v.insertOnly,insertTaskCount:v.insertTaskCount};
+   budgetAllowsApply:v.budgetAllowsApply,exactRetry:v.exactRetry,maxTotalPracticeAssetBytes:cap,insertOnly:v.insertOnly,insertTaskCount:v.insertTaskCount,authorReviewRegistrationRequired:v.authorReviewRegistrationRequired};
 }
 function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImported:()=>void;audit?:AuditExport}){
  const [file,setFile]=useState<File|null>(null),[plan,setPlan]=useState<ImportPlan|null>(null),[message,setMessage]=useState(''),[busy,setBusy]=useState<'plan'|'apply'|'audit'|'quality'|'typed'|null>(null),[selection,setSelection]=useState('');
  const active=useRef<AbortController|null>(null);
  useEffect(()=>()=>{active.current?.abort();},[]);
  async function run(apply:boolean){
-  if(!file||active.current||apply&&(!plan||!plan.assetsWritable||!plan.budgetAllowsApply||plan.summary.quarantined!==0))return;
+  if(!file||active.current||apply&&(!plan||!plan.authorReviewRegistrationRequired&&(!plan.assetsWritable||!plan.budgetAllowsApply)||plan.summary.quarantined!==0||Date.parse(plan.expiresAt)<=Date.now()))return;
   const abort=new AbortController();active.current=abort;setBusy(apply?'apply':'plan');setMessage('');
   if(!apply)setPlan(null);
   try{
    const result=await send(file,apply?plan!.plan:null,abort.signal);if(abort.signal.aborted)return;
    if(apply){const receipt=importDigests(result);if(receipt.archiveSha256!==plan!.archiveSha256||receipt.manifestSha256!==plan!.manifestSha256)throw Error('Пакет не совпадает с проверенным.');
     if(receipt.summary.quarantined!==0||receipt.summary.tasks!==plan!.summary.tasks||receipt.summary.variants!==plan!.summary.variants||receipt.summary.skills!==plan!.summary.skills||receipt.summary.assets!==plan!.summary.assets||receipt.summary.assetBytes!==plan!.summary.assetBytes)throw Error('Состав пакета изменился.');
+    const registered=(result as {authorReviewRegistered?:unknown}).authorReviewRegistered;if(plan!.authorReviewRegistrationRequired){if(registered!==true||receipt.summary.alreadyCommitted)throw Error('Регистрация источника не подтверждена.');setPlan(null);setMessage('Источник зарегистрирован. Задачи ещё не добавлены. Проверьте пакет повторно.');return;}if(registered!==undefined)throw Error('Получен неожиданный ответ регистрации.');
     setMessage(receipt.summary.alreadyCommitted?'Этот пакет уже был сохранён.':'Пакет сохранён.');setPlan(null);onImported();}
-   else {setPlan(readPlan(result));setMessage('Пакет проверен. Изменения ещё не внесены.');}
+   else {const next=readPlan(result);setPlan(next);setMessage(next.authorReviewRegistrationRequired?'Источник проверен. Подтвердите его регистрацию; задачи ещё не будут добавлены.':'Пакет проверен. Изменения ещё не внесены.');}
   }catch(e){if(!abort.signal.aborted)setMessage(e instanceof Error?e.message:'Операция не подтверждена.');}
   finally{if(active.current===abort){active.current=null;if(!abort.signal.aborted)setBusy(null);}}
  }
@@ -249,15 +252,15 @@ function PracticeImportPanel({send,onImported,audit}:{send:PackageImport;onImpor
    <label style={{...layout,gap:6}}>ZIP с подготовленным пакетом<input type="file" accept=".zip,application/zip" disabled={busy!==null}
     onChange={e=>{const selected=e.currentTarget.files?.[0]??null;setPlan(null);if(!selected||!selected.size||selected.size>8*1024*1024){setFile(null);setMessage(selected?'Файл должен быть не больше 8 МБ.':'');return;}setFile(selected);setMessage('');}} style={field}/></label>
    <div style={row}><Btn type="button" disabled={!file||busy!==null} onClick={()=>void run(false)}>{busy==='plan'?'Проверяем…':'Проверить пакет'}</Btn>
-    {plan&&<Btn type="button" primary disabled={busy!==null||!plan.assetsWritable||!plan.budgetAllowsApply||plan.summary.quarantined!==0||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void run(true)}>{busy==='apply'?'Сохраняем…':'Сохранить проверенный пакет'}</Btn>}</div>
+    {plan&&<Btn type="button" primary disabled={busy!==null||!plan.authorReviewRegistrationRequired&&(!plan.assetsWritable||!plan.budgetAllowsApply)||plan.summary.quarantined!==0||Date.parse(plan.expiresAt)<=Date.now()} onClick={()=>void run(true)}>{busy==='apply'?'Сохраняем…':plan.authorReviewRegistrationRequired?'Подтвердить проверку источника':'Сохранить проверенный пакет'}</Btn>}</div>
    {plan&&<div role="status" style={layout}><p style={quiet}>Задач: {plan.summary.tasks} · Вариантов: {plan.summary.variants} · Навыков: {plan.summary.skills} · Вложений: {plan.summary.assets}</p>
-    {plan.insertOnly&&<p>Только новые задачи: {plan.insertTaskCount}. Существующие задачи не изменятся.</p>}
+    {plan.insertOnly&&!plan.authorReviewRegistrationRequired&&<p>Только новые задачи: {plan.insertTaskCount}. Существующие задачи не изменятся.</p>}
     <p style={quiet}>Объём вложений: {plan.summary.assetBytes.toLocaleString('ru-RU')} байт. Карантина: {plan.summary.quarantined}.</p>
     <p style={quiet}>Уже в банке: {plan.assetBudget.existingBytes.toLocaleString('ru-RU')} байт · Новых: {plan.assetBudget.newUniqueBytes.toLocaleString('ru-RU')} байт.</p>
-    <p style={quiet}>После сохранения: {plan.assetBudget.projectedBytes.toLocaleString('ru-RU')} из {plan.maxTotalPracticeAssetBytes.toLocaleString('ru-RU')} байт. Останется: {plan.assetBudget.remainingBytes.toLocaleString('ru-RU')} байт.</p>
-    {!plan.budgetAllowsApply&&<p role="alert" style={quiet}>Пакет превышает доступный объём банка задач. Изменения не будут внесены.</p>}
+    <p style={quiet}>{plan.authorReviewRegistrationRequired?'При будущей загрузке:':'После сохранения:'} {plan.assetBudget.projectedBytes.toLocaleString('ru-RU')} из {plan.maxTotalPracticeAssetBytes.toLocaleString('ru-RU')} байт. Останется: {plan.assetBudget.remainingBytes.toLocaleString('ru-RU')} байт.</p>
+    {!plan.budgetAllowsApply&&<p role="alert" style={quiet}>{plan.authorReviewRegistrationRequired?'Для последующей загрузки задач пока не хватает места.':'Пакет превышает доступный объём банка задач. Изменения не будут внесены.'}</p>}
     {plan.exactRetry&&<p style={quiet}>Пакет уже сохранён. Повторная проверка не создаст новые файлы.</p>}
-    {!plan.assetsWritable&&<p role="alert" style={quiet}>Хранилище недоступно для записи.</p>}</div>}
+    {!plan.assetsWritable&&<p role="alert" style={quiet}>Хранилище недоступно для записи.{plan.authorReviewRegistrationRequired?' Регистрации источника это не мешает.':''}</p>}</div>}
    {message&&<p role="status" style={quiet}>{message}</p>}
   </div></details></Panel>;
 }
@@ -297,5 +300,5 @@ function PracticeEntry({api,catalog,role,accountScope,context,contextScope}:{api
 export function PracticeRoute({role,transport,importPackage,auditExport,accountScope,context,contextScope}:{auditExport?:AuditExport;accountScope?:string;contextScope?:string;context?:PracticeContext|null;role:PracticeRole;transport:PracticeTransport;importPackage?:PackageImport}){
  const latest=useRef(transport);latest.current=transport;const api=useMemo(()=>createPracticeApi({request:(p,o)=>latest.current.request(p,o),readAsset:(a,s)=>latest.current.readAsset(a,s)}),[]);
  const [catalogVersion,setCatalogVersion]=useState(0),state=useRead('catalog:'+catalogVersion,s=>api.catalog(s));
- return <section aria-label="Практика" data-practice-role={role} className="practice-route" style={{...layout,color:'var(--tas-ink)',fontFamily:'var(--tas-font)'}}>{role==='teacher'&&importPackage&&<><PracticeImportPanel send={importPackage} audit={auditExport} onImported={()=>setCatalogVersion(v=>v+1)}/>{loadOwnerMaintenance&&<StudioModuleGate label="управление банком" load={loadOwnerMaintenance} render={({default:OwnerMaintenance})=><OwnerMaintenance send={importPackage} request={transport.request} onImported={()=>setCatalogVersion(v=>v+1)}/>}/>}</>}<ReadView state={state} variant="list">{catalog=><PracticeEntry key={JSON.stringify([role,contextScope??accountScope??'',practiceContextScope(context)])} api={api} catalog={catalog} role={role} accountScope={accountScope} contextScope={contextScope} context={context}/>}</ReadView></section>
+ return <section aria-label="Практика" data-practice-role={role} className="practice-route" style={{...layout,color:'var(--tas-ink)',fontFamily:'var(--tas-font)'}}>{role==='teacher'&&importPackage&&<><PracticeImportPanel send={importPackage} audit={auditExport} onImported={()=>setCatalogVersion(v=>v+1)}/>{(typeof __TAS_TEACHER_BUILD__==='undefined'||__TAS_TEACHER_BUILD__)&&<PracticeBankIdentityInspect request={transport.request}/>}{loadOwnerMaintenance&&<StudioModuleGate label="управление банком" load={loadOwnerMaintenance} render={({default:OwnerMaintenance})=><OwnerMaintenance send={importPackage} request={transport.request} onImported={()=>setCatalogVersion(v=>v+1)}/>}/>}</>}<ReadView state={state} variant="list">{catalog=><PracticeEntry key={JSON.stringify([role,contextScope??accountScope??'',practiceContextScope(context)])} api={api} catalog={catalog} role={role} accountScope={accountScope} contextScope={contextScope} context={context}/>}</ReadView></section>
 }

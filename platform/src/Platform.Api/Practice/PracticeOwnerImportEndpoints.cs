@@ -22,15 +22,15 @@ internal sealed class PracticeImportPlanSigner
 {
     private readonly byte[] key=RandomNumberGenerator.GetBytes(32);
     internal const int LifetimeSeconds=600;
-    internal string Create(Guid workspace,Guid member,string archive,string manifest,DateTimeOffset now)
+    internal string Create(Guid workspace,Guid member,string archive,string manifest,DateTimeOffset now,bool authorReview=false)
     {
         var expires=now.ToUnixTimeSeconds()+LifetimeSeconds;
         var body=FormattableString.Invariant($"{expires}:{archive}:{manifest}");
-        return body+":"+Mac(workspace,member,body);
+        return body+":"+Mac(workspace,member,body,authorReview);
     }
-    private string Mac(Guid workspace,Guid member,string body)=> Convert.ToHexStringLower(HMACSHA256.HashData(key,
-        Encoding.UTF8.GetBytes(FormattableString.Invariant($"tas-practice-import-v1:{workspace:D}:{member:D}:{body}"))));
-    internal bool Verify(string? token,Guid workspace,Guid member,string archive,DateTimeOffset now,out string? manifest)
+    private string Mac(Guid workspace,Guid member,string body,bool authorReview)=> Convert.ToHexStringLower(HMACSHA256.HashData(key,
+        Encoding.UTF8.GetBytes(FormattableString.Invariant($"{(authorReview?"tas-practice-author-register-v2":"tas-practice-import-v1")}:{workspace:D}:{member:D}:{body}"))));
+    internal bool Verify(string? token,Guid workspace,Guid member,string archive,DateTimeOffset now,out string? manifest,bool authorReview=false)
     {
         manifest=null;
         if(token is null||token.Length>220||!PracticeAssetRef.ValidDigest(archive))return false;
@@ -39,7 +39,7 @@ internal sealed class PracticeImportPlanSigner
             expires<now.ToUnixTimeSeconds()||expires>now.ToUnixTimeSeconds()+LifetimeSeconds||
             parts[1]!=archive||!PracticeAssetRef.ValidDigest(parts[2])||!PracticeAssetRef.ValidDigest(parts[3]))return false;
         var body=string.Join(':',parts.Take(3));
-        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(parts[3]),Convert.FromHexString(Mac(workspace,member,body))))return false;
+        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(parts[3]),Convert.FromHexString(Mac(workspace,member,body,authorReview))))return false;
         manifest=parts[2];return true;
     }
 }
@@ -225,11 +225,12 @@ internal static partial class PracticeOwnerImportEndpoints
                 var receipt=await PracticeImport.ReadReceiptDigestAsync(db,workspace,loaded.Content,lifetime.Token);
                 var exactRetry=receipt==loaded.Content.Digest;
                 var insertOnly=loaded.Content.Manifest.InsertOnly==true;
+                var registrationRequired=!exactRetry&&PracticeAuthorCorpusProof.IsV2(loaded.Content.Manifest)&&!await PracticeAuthorCorpusProof.RegisteredAsync(db,workspace,loaded.Content,lifetime.Token);
                 if(!exactRetry)
                 {
                     if(receipt is not null)return Error(409,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
                     if(insertOnly)await PracticeImport.RequireInsertOnlyAsync(db,workspace,loaded.Content.Manifest,lifetime.Token);
-                    await PracticeAuthorPdfProvenance.RequireFreshAsync(db,workspace,loaded.Content,lifetime.Token);
+                    await PracticeAuthorPdfProvenance.RequireFreshAsync(db,workspace,loaded.Content,lifetime.Token,reviewPlan:registrationRequired);
                     // Preview a new snapshot without authorizing any loss of
                     // already-confirmed bank memberships. Apply repeats the
                     // same guard under the catalog lock.
@@ -244,7 +245,7 @@ internal static partial class PracticeOwnerImportEndpoints
                 var budgetAllowsApply=exactRetry||loaded.Content.Summary.AssetBytes==0||assetBudget.Fits;
                 var now=clock.GetUtcNow();
                 return Results.Ok(new{archiveSha256=loaded.ArchiveDigest,manifestSha256=loaded.Content.Digest,
-                    plan=signer.Create(workspace,owner,loaded.ArchiveDigest,loaded.Content.Digest,now),
+                    plan=signer.Create(workspace,owner,loaded.ArchiveDigest,loaded.Content.Digest,now,registrationRequired),authorReviewRegistrationRequired=registrationRequired,
                     expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds),
                     summary=loaded.Content.Summary,assetsWritable=exactRetry||loaded.Content.Summary.AssetBytes==0||store.WritesTo(workspace),
                     assetBudget,budgetAllowsApply,exactRetry,insertOnly,insertTaskCount=insertOnly?(int?)(exactRetry?0:loaded.Content.Summary.Tasks):null,
@@ -273,13 +274,15 @@ internal static partial class PracticeOwnerImportEndpoints
             if(!await Migrated(db,lifetime.Token))return Error(409,"PRACTICE_IMPORT_MIGRATION_REQUIRED");
             var zip=await ReadArchive(http.Request,lifetime.Token);
             var digest=Convert.ToHexStringLower(SHA256.HashData(zip));
-            if(!signer.Verify(tokens[0],workspace,owner,digest,clock.GetUtcNow(),out var manifest))
+            var registration=signer.Verify(tokens[0],workspace,owner,digest,clock.GetUtcNow(),out var manifest,authorReview:true);
+            if(!registration&&!signer.Verify(tokens[0],workspace,owner,digest,clock.GetUtcNow(),out manifest))
                 return Error(409,"PRACTICE_IMPORT_PLAN_MISMATCH");
             var temp=Directory.CreateTempSubdirectory("tas-practice-");
             try
             {
                 var loaded=await LoadZipAsync(zip,temp.FullName,lifetime.Token);
                 if(loaded.Content.Digest!=manifest)return Error(409,"PRACTICE_IMPORT_PLAN_MISMATCH");
+                if(registration){var replay=await PracticeAuthorCorpusProof.RegisterAsync(db,workspace,owner,loaded.Content,ct=>HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock,"workspace-owner"),lifetime.Token);return Results.Ok(new{archiveSha256=digest,manifestSha256=manifest,summary=loaded.Content.Summary,authorReviewRegistered=true,registrationAlreadyCommitted=replay});}
                 // Recheck the live owner session inside the import transaction.
                 // This guard is invoked before receipt resolution or any S3/DB write.
                 var result=await PracticeImport.ApplyAsync(db,store,workspace,loaded.Content,MaxArchiveAssetBytes,lifetime.Token,
@@ -298,7 +301,7 @@ internal static partial class PracticeOwnerImportEndpoints
     private static IResult Rejected(PracticeImportRejected ex)=>ex.Message switch{
         "PRACTICE_IMPORT_OWNER_REVOKED"=>Results.Forbid(),
         "PRACTICE_IMPORT_MIGRATION_REQUIRED" or "PRACTICE_IMPORT_INSERT_ONLY_EXISTING_TASK" or "PRACTICE_IMPORT_INSERT_ONLY_OCCUPIED_POSITION" or
-        "PRACTICE_AUTHOR_PDF_BANK_CONFLICT" or "PRACTICE_AUTHOR_PDF_DUPLICATE_CONDITION" or "PRACTICE_AUTHOR_PDF_REPLAY_MISMATCH" or "PRACTICE_IMPORT_REPAIRED_ALIAS_CONFLICT" or "PRACTICE_IMPORT_REPAIRED_BANK_REGRESSION" or "PRACTICE_IMPORT_SNAPSHOT_CONFLICT"=>Error(409,ex.Message),
+        "PRACTICE_AUTHOR_CORPUS_CORPUS_CONFLICT" or "PRACTICE_AUTHOR_CORPUS_REGISTRATION_CONFLICT" or "PRACTICE_AUTHOR_CORPUS_REGISTRATION_REQUIRED" or "PRACTICE_AUTHOR_PDF_CORPUS_REGISTRATION_REQUIRED" or "PRACTICE_AUTHOR_CORPUS_REPLAY_MISMATCH" or "PRACTICE_AUTHOR_PDF_BANK_CONFLICT" or "PRACTICE_AUTHOR_PDF_DUPLICATE_CONDITION" or "PRACTICE_AUTHOR_PDF_REPLAY_MISMATCH" or "PRACTICE_IMPORT_REPAIRED_ALIAS_CONFLICT" or "PRACTICE_IMPORT_REPAIRED_BANK_REGRESSION" or "PRACTICE_IMPORT_SNAPSHOT_CONFLICT"=>Error(409,ex.Message),
         "PRACTICE_ARCHIVE_SIZE" or "PRACTICE_IMPORT_BUDGET_REJECTED"=>Error(413,ex.Message),
         "PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE" or "PRACTICE_IMPORT_PRIVATE_STORE_READ_FAILED" or
          "PRACTICE_IMPORT_PRIVATE_STORE_WRITE_FAILED" or
