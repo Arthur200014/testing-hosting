@@ -210,7 +210,7 @@ internal static partial class StudioCompositionEndpoints
         var statement = string.Join("\n", parts);
         if (!StudioLessonDefinition.SafeTheory(statement)) return null;
         return new(StudioLessonDefinition.Theory(statement), new(step.Id, step.Kind, task.Id, task.Revision,
-            StudioLessonDefinition.Hash(StudioDocument.CanonicalJson(root.RootElement)), Grading: "native-practice"));
+            StudioLessonDefinition.Hash(StudioDocument.CanonicalPracticeBankJson(root.RootElement)), Grading: "native-practice"));
     }
 
     private sealed record SourceFile(Guid FileId, int Revision, string Sha256, long SizeBytes,string ContentType);

@@ -296,6 +296,33 @@ public sealed partial class TeacherSessionTests
         var openCheck=await Require(learner.PostAsJsonAsync($"{practice}/tasks/{task:D}/check",new{revision=1,answer="0,5"},ct),HttpStatusCode.OK);Assert.True(openCheck.GetProperty("correct").GetBoolean());
         Assert.Equal(HttpStatusCode.OK,(await learner.PostAsJsonAsync(learnerPath+"/submit",Submit(op,itemId,"0,5"),ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await learner.PostAsJsonAsync(learnerPath+"/submit",Submit(op,itemId,"wrong"),ct)).StatusCode);
+        // An omitted answer and an explicit null are the same normalized
+        // final submission, not an exception or an invented correctness.
+        var blankAssignment=Guid.NewGuid();
+        await Require(teacher.PutAsJsonAsync($"{teacherAssignments}/{blankAssignment:D}",Assign(pupil),ct),HttpStatusCode.Created);
+        var blankTeacherPath=$"{teacherAssignments}/{blankAssignment:D}/bank-assessment";
+        var blankLearnerPath=$"{studentAssignments}/{blankAssignment:D}/bank-assessment";
+        var blankActive=await Require(teacher.PutAsJsonAsync(blankTeacherPath,Activate(1),ct),HttpStatusCode.OK);
+        var blankItem=blankActive.GetProperty("items")[0].GetProperty("itemId").GetGuid();var blankOp=Guid.NewGuid();
+        var blank=await Require(learner.PostAsJsonAsync(blankLearnerPath+"/submit",new{operationId=blankOp,answers=Array.Empty<object>()},ct),HttpStatusCode.OK);
+        var blankResult=blank.GetProperty("items")[0].GetProperty("result");
+        Assert.Equal(JsonValueKind.Null,blankResult.GetProperty("correct").ValueKind);
+        Assert.Equal(JsonValueKind.Null,blankResult.GetProperty("text").ValueKind);
+        var explicitNull=await Require(learner.PostAsJsonAsync(blankLearnerPath+"/submit",
+            new{operationId=blankOp,answers=new[]{new{itemId=blankItem,answer=(string?)null}}},ct),HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null,explicitNull.GetProperty("items")[0].GetProperty("result").GetProperty("correct").ValueKind);
+        Assert.Equal(HttpStatusCode.Conflict,(await learner.PostAsJsonAsync(blankLearnerPath+"/submit",Submit(blankOp,blankItem,""),ct)).StatusCode);
+        await using(var blankScope=factory.Services.CreateAsyncScope())
+        {
+            var blankDb=blankScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await blankDb.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM platform."StudioBankAssessmentAnswers"
+                WHERE workspace_id={n.WorkspaceId} AND assignment_id={blankAssignment} AND answer IS NULL AND correct IS NULL
+                """).SingleAsync(ct));
+            Assert.Equal(0,await blankDb.Database.SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM platform."StudioAttempts" WHERE workspace_id={n.WorkspaceId} AND assignment_id={blankAssignment}
+                """).SingleAsync(ct));
+        }
         // Preserve the existing native homework statement route, but fence
         // known solution-only hashes and alternate task revisions until its
         // own policy permits disclosure. All rows here are synthetic fixtures.

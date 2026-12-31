@@ -271,16 +271,23 @@ internal static partial class StudioDocument
     internal static string CanonicalJson(JsonElement document) =>
         Encoding.UTF8.GetString(EncodeCanonical(document).WrittenSpan);
 
-    private static ArrayBufferWriter<byte> EncodeCanonical(JsonElement document)
+    // Only the admitted Practice bank source/rubric and sidecar receipt
+    // formats contain meaningful nullable properties. Keep null explicit in a
+    // private digest (not omission/sentinel); the strict Studio document and
+    // LessonDefinition callers still use CanonicalJson/EncodeCanonical default.
+    internal static string CanonicalPracticeBankJson(JsonElement value) =>
+        Encoding.UTF8.GetString(EncodeCanonical(value, allowNull: true).WrittenSpan);
+
+    private static ArrayBufferWriter<byte> EncodeCanonical(JsonElement document, bool allowNull = false)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        WriteCanonical(writer, document);
+        WriteCanonical(writer, document, allowNull);
         writer.Flush();
         return buffer;
     }
 
-    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
+    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value, bool allowNull)
     {
         switch (value.ValueKind)
         {
@@ -289,13 +296,13 @@ internal static partial class StudioDocument
                 foreach (var property in value.EnumerateObject().OrderBy(property => property.Name, StringComparer.Ordinal))
                 {
                     writer.WritePropertyName(property.Name);
-                    WriteCanonical(writer, property.Value);
+                    WriteCanonical(writer, property.Value, allowNull);
                 }
                 writer.WriteEndObject();
                 break;
             case JsonValueKind.Array:
                 writer.WriteStartArray();
-                foreach (var item in value.EnumerateArray()) WriteCanonical(writer, item);
+                foreach (var item in value.EnumerateArray()) WriteCanonical(writer, item, allowNull);
                 writer.WriteEndArray();
                 break;
             case JsonValueKind.String:
@@ -308,6 +315,9 @@ internal static partial class StudioDocument
             case JsonValueKind.True:
             case JsonValueKind.False:
                 writer.WriteBooleanValue(value.GetBoolean());
+                break;
+            case JsonValueKind.Null when allowNull:
+                writer.WriteNullValue();
                 break;
             default:
                 throw new InvalidOperationException("Unsupported Studio document scalar.");
