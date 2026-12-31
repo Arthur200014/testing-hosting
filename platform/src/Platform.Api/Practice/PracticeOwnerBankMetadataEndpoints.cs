@@ -145,6 +145,14 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
             string? expected=null;
             if(apply&&!signer.Verify(http.Request.Headers[Header][0],workspace,owner,PlanBinding(digest),clock.GetUtcNow(),out expected))
                 return Error(409,"PRACTICE_BANK_METADATA_PLAN_MISMATCH");
+            var official=await PracticeOfficialFipiMembership.TryLoadAsync(bytes,ct);
+            if(official is not null)
+            {
+                if(official.Request.WorkspaceId!=workspace)return Results.Forbid();
+                var result=await PracticeOfficialFipiMembership.ExecuteAsync(db,official,apply,expected,token=>HttpWriteAuthorization.TeacherAsync(p,db,authorization,token,clock,"workspace-owner"),ct);
+                if(apply)return Results.Ok(new{archiveSha256=digest,manifestSha256=result.ManifestDigest,result});
+                var now=clock.GetUtcNow();return Results.Ok(new{archiveSha256=digest,manifestSha256=result.ManifestDigest,result,plan=signer.Create(workspace,owner,PlanBinding(digest),result.ManifestDigest,now),expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds)});
+            }
             var dir=Directory.CreateTempSubdirectory("tas-bank-metadata-");
             try
             {
@@ -164,8 +172,9 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
         }
         catch(PracticeImportRejected error)
         {
-            if(error.Message=="PRACTICE_BANK_METADATA_OWNER_REVOKED")return Results.Forbid();
+            if(error.Message is "PRACTICE_BANK_METADATA_OWNER_REVOKED" or "PRACTICE_FIPI_MEMBERSHIP_OWNER_REVOKED")return Results.Forbid();
             return Error(error.Message switch {
+                "PRACTICE_FIPI_MEMBERSHIP_STALE" or "PRACTICE_FIPI_MEMBERSHIP_PLAN_MISMATCH" or "PRACTICE_FIPI_MEMBERSHIP_REPLAY_MISMATCH" or "PRACTICE_FIPI_MEMBERSHIP_AMBIGUOUS_CURRENT" or "PRACTICE_FIPI_MEMBERSHIP_AMBIGUOUS_SOURCE" or "PRACTICE_FIPI_MEMBERSHIP_BANK_ALREADY_PRESENT"=>409,
                 "PRACTICE_BANK_METADATA_STALE" or "PRACTICE_BANK_METADATA_SNAPSHOT_CONFLICT" or "PRACTICE_BANK_METADATA_BANK_LABEL_CONFLICT" or "PRACTICE_BANK_METADATA_FILTERED_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_AMBIGUOUS_FILTERED_OCCURRENCE" or "PRACTICE_BANK_METADATA_MIXED_PROOF_TYPES" or "PRACTICE_BANK_METADATA_DIRECT_PDF_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_DIRECT_PDF_DOWNGRADE" or "PRACTICE_BANK_METADATA_DIRECT_PDF_V3_DOWNGRADE" or "PRACTICE_BANK_METADATA_DIRECT_PDF_V3_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_HOMOGENEOUS_CURRENT_CONTENT_MISMATCH" or "PRACTICE_BANK_METADATA_HOMOGENEOUS_MAP_CONFLICT" =>409,
                 "PRACTICE_BANK_METADATA_ATTRIBUTION_CURRENT_SCOPE" or "PRACTICE_BANK_METADATA_ATTRIBUTION_CURRENT_STATEMENT" or "PRACTICE_BANK_METADATA_ATTRIBUTION_PRIOR_PROOF" or "PRACTICE_BANK_METADATA_ATTRIBUTION_KNOWN_BANK" or "PRACTICE_BANK_METADATA_ATTRIBUTION_CORPUS_CONFLICT" or "PRACTICE_BANK_METADATA_ATTRIBUTION_HOMOGENEOUS_MAP_CONFLICT"=>409,
                 "PRACTICE_BANK_METADATA_ATTRIBUTION_BATCH" or "PRACTICE_BANK_METADATA_ARCHIVE_SIZE" or "PRACTICE_ARCHIVE_SIZE"=>413,_=>400},error.Message);
