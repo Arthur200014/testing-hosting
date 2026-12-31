@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 using Npgsql;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.VideoConferencing;
+using TestingHosting.Platform.Studio;
 
 namespace TestingHosting.Platform.Boards;
 
@@ -162,8 +163,13 @@ internal static class HostedSignalRBoard
                 app.Services.GetService<ILessonVideoPreviewLane>() is not null &&
                 new[] { "lesson-video-call.mjs", "lesson-video-call.css", "lesson-video-livekit-2-18-6.mjs", "lesson-video-livekit-license.mjs" }
                     .All(file => File.Exists(System.IO.Path.Combine(root, file))))
+            {
+                var composition = reactTeacher && reactStudent &&
+                    StudioLessonActivationEndpoints.ProductionCallEnabled(app.Environment, app.Configuration)
+                    ? StudioLessonActivationEndpoints.ScheduledCallMarker : "";
                 html = html.Replace(charset, charset + LessonVideoPreviewCabinet.Marker +
-                    LessonVideoPreviewCabinet.ProductionAccessMarker, StringComparison.OrdinalIgnoreCase);
+                    LessonVideoPreviewCabinet.ProductionAccessMarker + composition, StringComparison.OrdinalIgnoreCase);
+            }
             if (cabinet && name == "teacher.html" && reactTeacher)
                 html = html.Replace(charset, charset + "<meta name=\"tas-react-teacher\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             if (cabinet && name == "teacher.html" && printedOcr is not null)

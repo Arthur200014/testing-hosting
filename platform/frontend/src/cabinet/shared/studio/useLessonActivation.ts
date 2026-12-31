@@ -20,7 +20,8 @@ export function useLessonActivation({lessonId,valid,read,interval=2000}:{lessonI
     if(request===controller&&alive()&&!controller.signal.aborted){observe(parseLessonActivation(wire,lessonId));setAvailable(true);setDenied(false);setError('');}
    }catch(caught){
     if(request===controller&&alive()){
-     if((caught as {status?:number})?.status===404){const hadAccess=newest.current!==null;newest.current=null;setState(null);setAvailable(false);setDenied(hadAccess);setError(hadAccess?'Общий экран этого занятия больше недоступен.':'');stopped=true;}
+     const status=(caught as {status?:number})?.status;
+     if(status===401||status===403||status===404){const hadAccess=status!==404||newest.current!==null||!!document.head.querySelector('meta[name="tas-studio-call-composition"][content="1"]');newest.current=null;setState(null);setAvailable(false);setDenied(hadAccess);setError(hadAccess?'Общий экран этого занятия больше недоступен.':'');stopped=true;}
      else setError('Не удалось обновить общий экран. Повторяем подключение.');
     }
    }finally{

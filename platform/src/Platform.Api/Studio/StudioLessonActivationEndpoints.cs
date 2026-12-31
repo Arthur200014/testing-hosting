@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,7 @@ using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.InteractiveLessons;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.VideoConferencing;
 
 namespace TestingHosting.Platform.Studio;
 
@@ -28,7 +30,18 @@ internal static class StudioLessonActivationEndpoints
     internal const int MaximumRevision = 10000;
     private const int BodyLimit = 1024;
     internal const string ReadLimiter = "sa10-studio-activation-reads";
-    internal static bool Enabled(IHostEnvironment env, IConfiguration config) => !env.IsProduction() && config.GetValue<bool>("Studio:LessonActivationEnabled");
+    internal const string ScheduledCallMarker = "<meta name=\"tas-studio-call-composition\" content=\"1\">";
+    // Existing isolated gate remains unchanged. Production additionally needs the explicit
+    // scheduled composition rollout and the exact already-admitted video cabinet lane.
+    internal static bool ProductionCallEnabled(IHostEnvironment env, IConfiguration config) =>
+        env.IsProduction() && config.GetValue<bool>("Studio:LessonActivationEnabled") &&
+        config.GetValue<bool>("Studio:ScheduledCallCompositionEnabled") &&
+        config.GetValue<bool>("ReactCabinet:TeacherEnabled") && config.GetValue<bool>("ReactCabinet:StudentEnabled") &&
+        VideoPreviewOptions.TryRead(env, config) is { ObservedCabinetOrigin: not null };
+    internal static bool Enabled(IHostEnvironment env, IConfiguration config) =>
+        !env.IsProduction() && config.GetValue<bool>("Studio:LessonActivationEnabled") || ProductionCallEnabled(env, config);
+    internal static bool WorkspaceEnabled(IHostEnvironment env, IConfiguration config, Guid workspace) =>
+        Enabled(env, config) && (!env.IsProduction() || VideoPreviewOptions.TryRead(env, config)?.Workspaces.Contains(workspace)==true);
     private static readonly JsonSerializerOptions Input = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -40,8 +53,7 @@ internal static class StudioLessonActivationEndpoints
 
     internal static void Map(WebApplication app)
     {
-        // Deliberately disabled by default, including all production hosts.
-        // The schema/feature must be reviewed independently before activation.
+        // Default off. Production accepts only the separately admitted scheduled-call lane.
         if (!Enabled(app.Environment, app.Configuration)) return;
         var teacher = app.MapGroup("/api/v1/teacher/lessons/{lessonId:guid}/studio-active-material")
             .RequireAuthorization("teacher").RequireCors("studio-browser")
@@ -96,11 +108,25 @@ internal static class StudioLessonActivationEndpoints
         var workspace = InteractiveEndpoints.Workspace(p); var member = InteractiveEndpoints.Member(p);
         if (workspace == Guid.Empty || member == Guid.Empty) return Results.Forbid();
         if (lessonId == Guid.Empty) return Invalid();
+        var env = http.RequestServices.GetRequiredService<IHostEnvironment>();
+        if (!WorkspaceEnabled(env, config, workspace)) return Results.NotFound();
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(TimeSpan.FromSeconds(5)); var token = budget.Token;
         try
         {
+            // Production requires the ordinary video lane's exact current authorization too.
+            // No provider join/token, or Studio identifier masquerading as a scheduled lesson.
+            if (env.IsProduction())
+            {
+                var lane = http.RequestServices.GetService<ILessonVideoPreviewLane>();
+                var origin = lane?.ObservedCabinetOrigin;
+                if (lane is null || !lane.Allows(workspace) || origin is null || origin != LessonVideoPreviewCabinet.ReadOrigin(env, config) || !http.Request.IsHttps ||
+                    !string.Equals(http.Request.Host.Value, origin.Authority, StringComparison.OrdinalIgnoreCase)) return Results.NotFound();
+                var auth = http.RequestServices.GetRequiredService<IAuthorizationService>();
+                var mediaAccess = LessonCallAccessPolicy.TryCreate(db, auth, p, role);
+                if (mediaAccess is null || await mediaAccess.ResolveAsync(mediaAccess.Actor, lessonId, token) is null) return Results.NotFound();
+            }
             // Resolve typed class from the authoritative lesson, never the request.
             var lesson = await db.Lessons.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == lessonId &&
                 x.CompletedAt == null).Select(x => new { x.IndividualClassId, x.GroupClassId }).SingleOrDefaultAsync(token);

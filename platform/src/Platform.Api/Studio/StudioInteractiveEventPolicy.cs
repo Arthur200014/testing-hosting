@@ -19,7 +19,7 @@ internal static class StudioInteractiveEventPolicy
             StudioDeliveryDocument.Read(binding.Document) is not { } doc)
             throw new HubException("ACCESS_DENIED");
         if (request.Kind=="ink" && request.Target.StartsWith(StudioAnnotationSurface.Prefix,StringComparison.Ordinal) &&
-            (!journal.StudioAnnotationsEnabled || binding.ScheduledLessonId is null))
+            (!journal.StudioAnnotationsEnabled(workspace) || binding.ScheduledLessonId is null))
             throw new HubException("INVALID_EVENT");
         ValidateDocument(doc, session.Mode, role, member, stream, request);
         return new(0, false);

@@ -163,6 +163,7 @@ jobs:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
           node platform/frontend/studio-lesson-composition-browser.mjs
+          node platform/frontend/studio-scheduled-call-browser.mjs
           node platform/frontend/studio-realtime-renderer-browser.mjs
           node platform/frontend/studio-live-browser.mjs
           TAS_COMPOSITION_ROOM=1 node platform/frontend/studio-live-browser.mjs

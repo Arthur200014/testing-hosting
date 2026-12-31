@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TestingHosting.Platform.Boards;
 using TestingHosting.Platform.Configuration;
@@ -67,6 +68,17 @@ internal sealed class InteractiveHub(JwtOptions jwt, PlatformDbContext db, IAuth
             var binding=await StudioSessionAccess.Read(b.Principal,b.Role,b.Workspace,b.Member,session,db,journal,Context.ConnectionAborted);
             if(binding is null)throw new HubException("ACCESS_DENIED");
             if(binding.EndedAt.HasValue)throw new HubException("ROOM_ENDED");
+            // Live scheduled entitlement is separate from the assigned immutable material.
+            // A removed pupil must not pull shared ink/replay/checkpoints through an old
+            // socket (including after a rollout rollback). Assignment HTTP stays intact.
+            // Check is called before and after every journal read, as well as Join.
+            if(b.Role=="student" && binding.ScheduledLessonId is Guid scheduled &&
+                (!Guid.TryParse(b.Principal.FindFirstValue("sub"),out var student) || student==Guid.Empty ||
+                 !await db.Lessons.AsNoTracking().AnyAsync(l=>l.WorkspaceId==b.Workspace && l.Id==scheduled && l.CompletedAt==null &&
+                    (session.ClassKind=="individual" ? l.IndividualClassId==session.ClassId && l.GroupClassId==null
+                      : l.GroupClassId==session.ClassId && l.IndividualClassId==null) &&
+                    l.Participants.Any(p=>p.WorkspaceId==b.Workspace && p.MembershipId==b.Member && p.StudentId==student && p.Membership.ProgramId==p.ProgramId),Context.ConnectionAborted)))
+                throw new HubException("ACCESS_DENIED");
         }
         else if(!await canary.Allows(b.Workspace,db,Context.ConnectionAborted) ||
             !await ClassBoardAccess.CanAccessAsync(b.Principal,b.Role,session.ClassKind,session.ClassId,db,Context.ConnectionAborted) ||

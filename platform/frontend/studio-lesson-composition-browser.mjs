@@ -18,8 +18,8 @@ const bundle=await build({stdin:{resolveDir:root,loader:'tsx',contents:`
  const stats=window.stats={mediaMount:0,mediaDispose:0,mediaJoin:0,paneMount:0,paneDispose:0,closes:0},dialog=document.createElement('dialog'),frame=document.createElement('iframe');
  frame.src='/board';frame.title='Board probe';
  function Probe(){const [value,setValue]=useState(0);useEffect(()=>{stats.paneMount++;return()=>{stats.paneDispose++;}},[]);return <button onClick={()=>setValue(x=>x+1)} data-count={value}>Состояние интерактива</button>;}
- const following=location.search.includes('follow'),lessonId='11111111-2222-4333-8444-000000000001',valid=()=>true,pointerRead=signal=>fetch('/pointer',{signal}).then(r=>r.json());
- function Follow({showView}){const last=useRef('');const state=useLessonActivation({lessonId,valid,read:pointerRead,interval:100}).state;useEffect(()=>{if(state&&state.revision&&last.current!==activationKey(state)){last.current=activationKey(state);showView(state.sessionId?'interactives':'board');}},[state,showView]);return <Probe/>;}
+ const following=location.search.includes('follow'),lessonId='11111111-2222-4333-8444-000000000001',valid=()=>true,pointerRead=signal=>fetch('/pointer',{signal}).then(r=>{if(!r.ok)throw Object.assign(Error('denied'),{status:r.status});return r.json();});
+ function Follow({showView}){const last=useRef('');const activation=useLessonActivation({lessonId,valid,read:pointerRead,interval:100}),state=activation.state;useEffect(()=>{if(state&&state.revision&&last.current!==activationKey(state)){last.current=activationKey(state);showView(state.sessionId?'interactives':'board');}},[state,showView]);return activation.denied?<p role="alert">Доступ закрыт</p>:<Probe/>;}
  const mount=createCompositionMount((_id,_guard,showView)=>following?<Follow showView={showView}/>:<Probe/>,following);
  const input={dialog,frame,contextTitle:'Fixture lesson',contextKind:'Занятие',backLabel:'Назад к занятию',requestClose:()=>{stats.closes++;presentation.dispose();dialog.close();dialog.remove();return true;},mountCompanion:(slot,footer)=>{stats.mediaMount++;stats.mediaJoin++;const handle={muted:false};const audio=document.createElement('audio'),dock=document.createElement('button');dock.textContent='Микрофон';dock.setAttribute('aria-pressed','true');dock.onclick=()=>{handle.muted=!handle.muted;audio.muted=handle.muted;dock.setAttribute('aria-pressed',String(!handle.muted));};slot.hidden=false;footer.hidden=false;slot.append(audio);footer.append(dock);window.original={frame,audio,dock,handle};return()=>{stats.mediaDispose++;audio.remove();dock.remove();};},mountWorkspace:host=>{host.textContent='Материалы probe';return {select:()=>{},dispose:()=>{host.replaceChildren();}};},...(isolatedLessonCompositionEnabled()?{mountInteractiveWorkspace:(host,showView)=>mount(lessonId,host,()=>()=>{},showView)}:{})};
  if(location.search.includes('direct')){delete input.mountCompanion;delete input.mountWorkspace;input.initialView='interactives';}
@@ -27,13 +27,13 @@ const bundle=await build({stdin:{resolveDir:root,loader:'tsx',contents:`
  document.body.append(dialog);dialog.showModal();presentation.activate();
  `},bundle:true,jsx:'automatic',format:'esm',outdir:'out',write:false,define:{'process.env.NODE_ENV':'"production"'}});
 const js=bundle.outputFiles.find(f=>f.path.endsWith('.js')).contents,css=bundle.outputFiles.find(f=>f.path.endsWith('.css')).contents;
-let pointer={lessonId:'11111111-2222-4333-8444-000000000001',revision:0,sessionId:null},reads=0;
+let pointer={lessonId:'11111111-2222-4333-8444-000000000001',revision:0,sessionId:null},reads=0,pointerStatus=200;
 const server=createServer((req,res)=>{
- if(req.url==='/pointer'){reads++;res.setHeader('content-type','application/json');return res.end(JSON.stringify(pointer));}
+ if(req.url==='/pointer'){reads++;res.statusCode=pointerStatus;res.setHeader('content-type','application/json');return res.end(JSON.stringify(pointer));}
  if(req.url==='/board'){res.setHeader('content-type','text/html');return res.end('<title>Board</title><textarea id="notes"></textarea>');}
  if(req.url==='/model.js'){res.setHeader('content-type','text/javascript');return res.end(js);}
  if(req.url==='/model.css'){res.setHeader('content-type','text/css');return res.end(css);}
- res.setHeader('content-type','text/html');res.end('<!doctype html><meta charset="utf-8">'+(req.url.includes('enabled')?'<meta name="tas-lesson-composition" content="1">':'')+'<link rel="stylesheet" href="/model.css"><script type="module" src="/model.js"></script>');
+ res.setHeader('content-type','text/html');res.end('<!doctype html><meta charset="utf-8">'+(req.url.includes('enabled')?'<meta name="tas-lesson-composition" content="1">':'')+(req.url.includes('required')?'<meta name="tas-studio-call-composition" content="1">':'')+'<link rel="stylesheet" href="/model.css"><script type="module" src="/model.js"></script>');
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
 const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--no-sandbox']});
@@ -76,7 +76,9 @@ try{
  const deadline=Date.now()+5000;while(reads<prior+2&&Date.now()<deadline)await new Promise(r=>setTimeout(r,50));assert.ok(reads>=prior+2,'bounded observer continued polling');
  assert.equal(await followDialog.getByRole('button',{name:'Доска',exact:true}).getAttribute('aria-pressed'),'true','stale pointer cannot navigate');
  pointer={...pointer,revision:3,sessionId:active};await followProbe.waitFor();assert.equal(await followProbe.getAttribute('data-count'),'1');
- assert.equal(await follow.evaluate(()=>window.stats.mediaJoin),1);assert.equal(await follow.evaluate(()=>window.stats.paneMount),1);await follow.close();
+ assert.equal(await follow.evaluate(()=>window.stats.mediaJoin),1);assert.equal(await follow.evaluate(()=>window.stats.paneMount),1);
+ pointerStatus=403;await followDialog.getByRole('alert').filter({hasText:'Доступ закрыт'}).waitFor();assert.equal(await followProbe.count(),0);assert.equal(await follow.evaluate(()=>window.stats.mediaJoin),1);await follow.close();
+ for(const status of [401,403,404]){pointerStatus=status;const denied=await browser.newPage();await denied.goto(origin+'/enabled?follow&required');const shell=denied.locator('dialog[open]');await shell.getByRole('button',{name:'Интерактивы',exact:true}).click();await shell.getByText('Доступ закрыт',{exact:true}).waitFor();assert.equal(await shell.getByRole('button',{name:'Состояние интерактива'}).count(),0);await denied.close();}pointerStatus=200;
  const page=await browser.newPage();await page.goto(origin+'/disabled');await page.locator('dialog[open]').waitFor();
  assert.equal(await page.getByRole('button',{name:'Интерактивы',exact:true}).count(),0,'default off');await page.close();
  console.log('LESSON_COMPOSITION_BROWSER_PASS: mounted React shell, single fake media/board owner and lazy pane, retained state, keyboard, three viewports, default-off.');

@@ -12,6 +12,11 @@ export function isolatedLessonCompositionEnabled(doc:Document=document){
  return ['127.0.0.1','localhost'].includes(location.hostname)&&
   doc.head.querySelector('meta[name="tas-lesson-composition"][content="1"]')!==null;
 }
+/** The existing admitted media lane is the only production entry. No query or hash override. */
+export function scheduledCallCompositionEnabled(doc:Document=document){
+ const l=doc.defaultView!.location,flag=(name:string)=>doc.head.querySelector(`meta[name="${name}"][content="1"]`)!==null;
+ return l.origin==='https://arthur200014-testing-hosting-8c4e.twc1.net'&&/^\/board-pilot\/cabinet\/(teacher|student)\.html$/.test(l.pathname)&&flag('tas-video-production-access')&&flag('tas-video-call-preview')&&flag('tas-studio-call-composition');
+}
 export type ShowCompositionView=(view:'board'|'interactives')=>void;
 export function createCompositionMount(content:(lessonId:string,registerExitGuard:RegisterCompositionExitGuard,showView:ShowCompositionView)=>ReactNode,eager=false){
  const hosts=new WeakSet<HTMLElement>();
