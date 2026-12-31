@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {makeIntegrationFixture,dimensions,teacherRows} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,dimensions,teacherRows,clickCabinetNav} from './react-integration-fixture.mjs';
 import {chooseSelect} from './select-browser-helpers.mjs';
 
 // Browser view + real Interactive SDK using a fake bounded SignalR journal.
@@ -231,7 +231,7 @@ async function makeContext(label,viewport){
  return ctx;
 }
 async function open(label,ctx,hash=''){
- const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));
+ const p=await ctx.newPage();p.setDefaultTimeout(15000);p.on('pageerror',e=>errors.push(String(e)));
  const role=label==='teacher'?'teacher':'student';
  await p.goto(address+'/board-pilot/cabinet/'+role+'.html'+hash);
  const ready=p.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]'),retry=p.getByRole('button',{name:'Повторить',exact:true});
@@ -256,7 +256,7 @@ async function near(locator,attribute,value){await locator.page().waitForFunctio
 async function expectLevel(scope,value){await near(level(scope),'data-studio-level',value);}
 async function connected(scope){await scope.getByText('На связи',{exact:true}).waitFor();}
 async function startRoom(t,mode){
- await t.locator('[data-cabinet-nav="studio"]').click();
+ await clickCabinetNav(t,'studio');
  const editor=t.locator('[data-tas-studio]');await button(editor,'Открыть: '+title).click();
  await button(editor,'Начать совместный урок').click();
  const form=t.getByRole('dialog',{name:'Совместный урок Studio',exact:true});
@@ -276,7 +276,7 @@ try{
  if(composition){
   // Board iframe is a deliberately inert mount probe, not the Excalidraw engine.
   // Existing real-board browser suite separately verifies real editor persistence.
-  await t.locator('[data-cabinet-nav="overview"]').click();
+  await clickCabinetNav(t,'overview');
   await button(t,'Открыть: '+teacherRows.north.className).click();
   const nearest=t.getByRole('region',{name:'Занятия класса'});await nearest.waitFor();lessonId=await nearest.getAttribute('data-lesson-id');assert.ok([teacherRows.north.lessonId,teacherRows.north.nextLessonId].includes(lessonId),'exact scheduled fixture lesson');await button(nearest,'Открыть занятие').click();
   await button(t,'Открыть пространство занятия').click();

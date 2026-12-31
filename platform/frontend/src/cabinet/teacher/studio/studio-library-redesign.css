@@ -22,7 +22,7 @@
 .tas-studio-dialog:has(.tas-mechanic-detail){width:min(580px,calc(100% - 24px))}
 .tas-mechanic-library{display:grid;container:mechanic-library / inline-size;gap:12px;min-inline-size:0;min-block-size:0;overflow:auto}
 .tas-mechanic-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.tas-mechanic-filters [aria-pressed=true]{color:var(--tas-ink);background:var(--tas-selected);border-color:var(--tas-focus)}
+[data-tas-appearance][data-theme-id] .tas-studio .tas-mechanic-filters button[aria-pressed=true]{color:var(--tas-selected-ink,var(--tas-ink));background:var(--tas-selected);border-color:var(--tas-focus)}
 .tas-mechanic-preview{min-inline-size:0}
 .tas-mechanic-preview header{display:grid;gap:5px}
 .tas-mechanic-preview header small{color:var(--tas-muted)}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir,readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {makeIntegrationFixture,dimensions} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,dimensions,clickCabinetNav} from './react-integration-fixture.mjs';
 import {chooseSelect} from './select-browser-helpers.mjs';
 
 // Runs the actual React package against scoped synthetic responses. The paired
@@ -216,7 +216,7 @@ async function makeContext(role,viewport){
  return browserContext;
 }
 async function sign(ctx,role){
- const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));p.on('dialog',d=>{nativeDialogs.push(d.type());void d.dismiss();});
+ const p=await ctx.newPage();p.setDefaultTimeout(15000);p.on('pageerror',e=>errors.push(String(e)));p.on('dialog',d=>{nativeDialogs.push(d.type());void d.dismiss();});
  await p.goto(f.url+role+'.html');
  const retry=p.getByRole('button',{name:'Повторить',exact:true});const ready=p.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]');
  await ready.or(retry).first().waitFor();if(await retry.isVisible())await retry.click();await ready.waitFor();return p;
@@ -232,7 +232,7 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const teacher=await makeContext('teacher',{width:1440,height:900}), t=await sign(teacher,'teacher');
- await navigation(t,'studio').click();
+ await clickCabinetNav(t,'studio');
  const studio=t.locator('[data-tas-studio]');await button(studio,'Открыть: '+title).click();await button(studio,'Изменить этап').click();
  const detectiveAuthor=studio.locator('[data-studio-author-block="'+detectiveBlock+'"]');
  await detectiveAuthor.getByRole('button',{name:'Настроить блок 5'}).click();

@@ -242,8 +242,8 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
  return <div data-tas-studio-document-id={saved.id} className="tas-studio-editor tas-studio-editor-v2">
   <header className="tas-studio-actions tas-studio-editor-head">
    <div className="tas-studio-editor-name"><BackButton label="К списку уроков" onBack={()=>{if(mayLeave())onBack();}} disabled={blocked}/>
-    <h1 ref={heading} tabIndex={-1}>Редактор урока</h1>
-    <label className="tas-studio-editor-title">Название урока<input required value={doc.title} disabled={blocked} maxLength={140} onChange={e=>update({...doc,title:e.target.value})}/></label><p>{saved.draftRevision===0?'Новый черновик':dirty?'Есть несохранённые изменения':'Черновик сохранён'}{latest?' · Опубликована версия '+latest:''} · Этапов: {doc.pages.length}{pinned&&composition?' · '+composition.definition.minutes+' мин':''}</p>
+    <h1 ref={heading} tabIndex={-1} className="visually-hidden">Редактор урока</h1>
+    <label className="tas-studio-editor-title"><input aria-label="Название урока" required value={doc.title} disabled={blocked} maxLength={140} onChange={e=>update({...doc,title:e.target.value})}/></label><p>{saved.draftRevision===0?'Новый черновик':dirty?'Есть несохранённые изменения':'Черновик сохранён'}{latest?' · Опубликована версия '+latest:''} · Этапов: {doc.pages.length}{pinned&&composition?' · '+composition.definition.minutes+' мин':''}</p>
    </div>
    <div className="tas-studio-actions tas-studio-editor-command">
     <Button disabled={blocked} onClick={()=>{if(valid()){setPreviewPageId(page.id);setModal('preview');}}}>Предпросмотр</Button>
@@ -252,13 +252,11 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
    </div>
   </header>
   {error&&<ErrorState>{error} {conflict&&<>{dirty&&<p>Правки в редакторе будут заменены.</p>}<Button disabled={blocked} onClick={()=>void write('reload')}>Загрузить с сервера</Button></>}</ErrorState>}
-  {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
   {composition&&<section aria-label="Связь с планом" className="tas-studio-compose-provenance tas-studio-editor-review">
    {pinned?<><p>Сверьте содержание и источники перед сохранением.</p><label className="tas-studio-check"><input type="checkbox" checked={reviewed} disabled={!!busy} onChange={e=>setReviewed(e.target.checked)}/>Я проверил содержание и выбранные материалы</label></>:<p>Ручные правки сохраняются без квитанции плана.</p>}
    <Button disabled={!!busy} onClick={()=>{setComposition(null);setReviewed(false);setManualSource(true);}}>Перейти к ручному сохранению</Button>
   </section>}
   {manualSource&&!composition&&saved.draftRevision===0&&<p data-tas-composition-manual>Квитанция плана не переносится.</p>}
-  {saved.draftRevision>0&&<StudioProvenance key={saved.id+':'+saved.draftRevision} host={host} lessonId={saved.id} revision={saved.draftRevision} auto={sourceBound} dirty={dirty} manual={manualSource}/>}
   {issues.length>0&&<ErrorState><strong>Урок пока не готов.</strong><ul>{[...new Set(issues.map(x=>issueLabel(x.path)+': '+issueText(x.code)))].slice(0,8).map(x=><li key={x}>{x}</li>)}</ul></ErrorState>}
   <section aria-label="Содержание урока" className="tas-studio-compose-workspace">
    <fieldset disabled={blocked}>
@@ -300,6 +298,8 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
     </div>
    </fieldset>
   </section>
+  {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
+  {saved.draftRevision>0&&<StudioProvenance key={saved.id+':'+saved.draftRevision} host={host} lessonId={saved.id} revision={saved.draftRevision} auto={sourceBound} dirty={dirty} manual={manualSource}/>}
   <section data-tas-surface aria-label="Версии" className="tas-studio-panel tas-studio-editor-versions">
    <div className="tas-studio-actions"><h2>Версии</h2>{latest>0&&<div className="tas-studio-actions"><Button disabled={blocked} onClick={()=>setModal('history')}>Назначения и результаты</Button><Button disabled={blocked} onClick={()=>setModal('assign')}>Назначить ученику</Button><Button disabled={blocked} onClick={()=>setModal('shared')}>Начать совместный урок</Button></div>}</div><p>{latest?'Опубликованные версии неизменны.':'Сохраните черновик перед публикацией. Назначение отдельно.'}</p>
    {latest>0&&<div className="tas-studio-actions">

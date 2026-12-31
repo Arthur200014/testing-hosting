@@ -1,9 +1,10 @@
 /* Lesson authoring is separate from the learner renderer and the shared shell. */
-.tas-studio-editor-v2{gap:16px}
+.tas-studio-editor-v2{gap:12px}
 .tas-studio .tas-studio-editor-head{align-items:flex-end;gap:14px;padding-block:0 10px}
 .tas-studio-editor-name{flex:1;min-inline-size:min(100%,260px);display:grid;gap:5px}
-.tas-studio .tas-studio-editor-name h1{font-size:.875rem;letter-spacing:.04em;font-weight:600;color:var(--tas-muted);margin:5px 0 0}
-.tas-studio .tas-studio-editor-title{font-size:.8125rem;color:var(--tas-muted);gap:2px;max-inline-size:68ch}
+.tas-studio-editor-name h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+.tas-studio .tas-studio-editor-name>.tas-cab-back{justify-self:start;inline-size:max-content;max-inline-size:100%}
+.tas-studio .tas-studio-editor-title{max-inline-size:68ch}
 .tas-studio .tas-studio-editor-title input{font-family:var(--tas-font-heading);font-size:clamp(1.35rem,2.4vw,2rem);font-weight:700;line-height:1.2;color:var(--tas-ink);padding:8px 10px;border-radius:var(--tas-radius-control);background:var(--tas-surface);min-block-size:var(--tas-target)}
 .tas-studio-editor-name>p{font-size:.875rem}
 .tas-studio .tas-studio-editor-command{justify-content:flex-end;gap:6px;max-inline-size:100%}
