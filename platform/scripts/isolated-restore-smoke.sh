@@ -47,6 +47,16 @@ snapshot() {
 }
 source_snapshot="$(snapshot "$POSTGRES_DB")"
 [[ "$source_snapshot" =~ ^[0-9a-f]{64}$ ]]
+
+# Verify the schema-8 Studio migrations and actual FK-linked synthetic rows,
+# separately from the original SA01 fixture so its contract remains unchanged.
+"${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < platform/test-fixtures/studio-restore-seed.sql >/dev/null
+studio_snapshot() {
+  "${compose[@]}" exec -T db psql -Atq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$1" < platform/test-fixtures/studio-restore-verify.sql
+}
+source_studio_snapshot="$(studio_snapshot "$POSTGRES_DB")"
+[[ "$source_studio_snapshot" =~ ^[0-9a-f]{64}$ ]]
+
 # Validate the read-only metadata query against the disposable schema;
 # this is NOT evidence about production role privileges.
 "${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < platform/deploy/sa01-db-role-readonly.sql >/dev/null
@@ -91,5 +101,7 @@ test "$(query platform_restore_target "SELECT count(*) FROM platform.\"Workspace
 test "$(query platform_restore_target "$counts_sql")" = '1:1'
 
 test "$(snapshot platform_restore_target)" = "$source_snapshot"
+test "$(studio_snapshot platform_restore_target)" = "$source_studio_snapshot"
+echo 'PASS: six Studio schema-8 migrations, eight tables, cancellation contract and synthetic learner-head FK fingerprint'
 echo 'PASS: synthetic restored interactive archive + tail + checkpoint + operation IDs, class/participant/file links and SHA-256'
 echo 'PASS: isolated synthetic pg_dump/pg_restore, migrations, application rows and rollback'

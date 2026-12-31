@@ -407,6 +407,24 @@ public sealed partial class TeacherSessionTests
         await using (var evidenceScope=factory.Services.CreateAsyncScope())
         {
             var db=evidenceScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            // The six HTTP-persisted histories are real nonempty migration data.
+            // Execute the exact Down inside a disposable fixture transaction;
+            // refusal must preserve every command, revision and EF ledger row.
+            await RequireActualStudioFixtureDatabase(db,default);
+            async Task<string[]> GameRows()=>await db.Database.SqlQuery<string>($"""
+                SELECT to_jsonb(g)::text AS "Value" FROM platform."StudioFormativeGames" g
+                WHERE workspace_id={north.WorkspaceId} AND assignment_id={a1} ORDER BY block_id
+                """).ToArrayAsync();
+            var gameRowsBefore=await GameRows();Assert.Equal(6,gameRowsBefore.Length);
+            async Task<string[]> LedgerRows()=>await db.Database.SqlQueryRaw<string>("""
+                SELECT to_jsonb(h)::text AS "Value" FROM public."__EFMigrationsHistory" h ORDER BY "MigrationId"
+                """).ToArrayAsync();
+            var gameLedgerBefore=await LedgerRows();
+            Assert.Contains("20261231010000_StudioFormativeGames",await db.Database.GetAppliedMigrationsAsync());
+            await AssertStudioDownRefusesNonempty(db,new TestingHosting.Platform.Persistence.Migrations.StudioFormativeGames(),
+                "Cannot remove saved formative game progress",default);
+            Assert.Equal(gameRowsBefore,await GameRows());
+            Assert.Equal(gameLedgerBefore,await LedgerRows());
             async Task<ClaimsPrincipal> Principal(Guid workspace,Guid member)
             {
                 var actor=await db.WorkspaceStudentMemberships.SingleAsync(m=>m.WorkspaceId==workspace&&m.Id==member);

@@ -127,6 +127,24 @@ public sealed partial class TeacherSessionTests
         await using(var scope=factory.Services.CreateAsyncScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            // Three actual activation/deactivation receipts must survive the
+            // nonempty Down refusal (including exact actor, session, operation,
+            // timestamp and revision) plus the unchanged EF migration ledger.
+            await RequireActualStudioFixtureDatabase(db,ct);
+            async Task<string[]> ActivationRows()=>await db.Database.SqlQuery<string>($"""
+                SELECT to_jsonb(a)::text AS "Value" FROM platform."StudioLessonActivations" a
+                WHERE workspace_id={owner.WorkspaceId} AND lesson_id={lessonId} ORDER BY revision
+                """).ToArrayAsync(ct);
+            var activationRowsBefore=await ActivationRows();Assert.Equal(3,activationRowsBefore.Length);
+            async Task<string[]> LedgerRows()=>await db.Database.SqlQueryRaw<string>("""
+                SELECT to_jsonb(h)::text AS "Value" FROM public."__EFMigrationsHistory" h ORDER BY "MigrationId"
+                """).ToArrayAsync(ct);
+            var activationLedgerBefore=await LedgerRows();
+            Assert.Contains("20261231011000_StudioLessonActivations",await db.Database.GetAppliedMigrationsAsync(ct));
+            await AssertStudioDownRefusesNonempty(db,new TestingHosting.Platform.Persistence.Migrations.StudioLessonActivations(),
+                "Cannot remove lesson activation history",ct);
+            Assert.Equal(activationRowsBefore,await ActivationRows());
+            Assert.Equal(activationLedgerBefore,await LedgerRows());
             await db.TeacherGroupEnrollments.Where(x=>x.WorkspaceId==owner.WorkspaceId&&x.GroupClassId==group&&x.MembershipId==learners[0]).ExecuteUpdateAsync(x=>x.SetProperty(e=>e.IsApproved,false),ct);
         }
         Assert.Equal(HttpStatusCode.NotFound,(await pupil.GetAsync(pupilPath,ct)).StatusCode);
