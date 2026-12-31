@@ -35,6 +35,7 @@ public sealed class PracticeAuthorCorpusProofTests
     [Fact] public async Task ActualV2PackageOptionalLocalProof()
     {
         var path=Environment.GetEnvironmentVariable("TAS_AUTHOR_CORPUS_LOCAL_PACKAGE");if(string.IsNullOrEmpty(path))return;
+        using(var zip=System.IO.Compression.ZipFile.OpenRead(path)){using var stream=zip.GetEntry("manifest.json")!.Open();var raw=JsonSerializer.Deserialize<PracticeImportManifest>(stream,new JsonSerializerOptions(JsonSerializerDefaults.Web))!;var pages=PracticeAuthorVectorProof.VerifyPages(raw.AuthorVectorPages);Assert.NotNull(pages);var assets=raw.Assets.ToDictionary(a=>a.Id);foreach(var t in raw.Tasks)Assert.True(C.ValidTask(A.Scopes.Single(),t,assets,pages),t.SourceId);}
         var dir=Directory.CreateTempSubdirectory("qa-author-corpus-load-");try{var loaded=await PracticeOwnerImportEndpoints.LoadZipAsync(await File.ReadAllBytesAsync(path),dir.FullName,CancellationToken.None);Assert.True(C.IsV2(loaded.Content.Manifest));Assert.NotEmpty(loaded.Content.Manifest.Tasks);Assert.All(loaded.Content.Manifest.Tasks,t=>Assert.True(C.Inclusion(t.AuthorCorpusEvidence!)));}finally{dir.Delete(true);}
     }
 }
