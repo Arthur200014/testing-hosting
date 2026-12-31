@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Practice;
 
@@ -58,33 +59,37 @@ public sealed partial class NativeHomeworkService
         var reveal=teacher||state.SubmittedAt.HasValue&&(spec.Policy.Reveal=="afterSubmission"||
             spec.Policy.Reveal=="afterDeadline"&&clock.GetUtcNow()>=assignment.DeadlineAt||
             spec.Policy.Reveal=="afterGrading"&&assignment.GradedAt.HasValue);
-        List<object> items=[];
+        List<object> items=[];var withheld=false;
         var actor=Actor(assignment.WorkspaceId);
+        var protectedTasks=reveal&&!teacher?await PracticeRevealGuard.StudioProtectedTasks(db,assignment.WorkspaceId,assignment.MembershipId,
+            spec.Items.Select(pin=>pin.TaskId).ToArray(),ct):new HashSet<Guid>();
         foreach(var pin in spec.Items)
         {
             var task=await PracticeEndpoints.ReadTask(db,actor,pin.TaskId,pin.Revision,ct)
                 ?? throw new InvalidOperationException("Pinned task unavailable.");
             state.Drafts.TryGetValue(pin.TaskId,out var draft);
             state.Results.TryGetValue(pin.TaskId,out var result);
-            var key=reveal&&state.SubmittedAt.HasValue
+            var itemReveal=reveal&&(teacher||!protectedTasks.Contains(pin.TaskId));
+            if(reveal&&!itemReveal)withheld=true;
+            var key=itemReveal&&state.SubmittedAt.HasValue
                 ? await PracticeEndpoints.ReadAnswer(db,actor,pin.TaskId,pin.Revision,ct):null;
             var statement=PracticeEndpoints.Json(task.StatementJson);
             // Imported task statements have no trusted common-condition boundary.
             // Keep each reviewed statement intact, rather than copying another question.
             JsonElement? sharedStatement=null;
             items.Add(new { sharedStatement,itemId=pin.TaskId, taskId=pin.TaskId,pin.Revision,pin.MaxPoints,task.Number,task.Topic,task.Subtopic,
-                task.Exam,task.Subject,sourceId=reveal?task.SourceId:null,sourceUrl=reveal?task.SourceUrl:null,task.FamilyId,task.Difficulty,task.Provider,task.StimulusId,task.StimulusPosition,
-                banks=reveal?PracticeEndpoints.Json(task.BanksJson):JsonSerializer.SerializeToElement(Array.Empty<object>()),classifications=PracticeEndpoints.Json(task.ClassificationsJson),
+                task.Exam,task.Subject,sourceId=itemReveal?task.SourceId:null,sourceUrl=itemReveal?task.SourceUrl:null,task.FamilyId,task.Difficulty,task.Provider,task.StimulusId,task.StimulusPosition,
+                banks=itemReveal?PracticeEndpoints.Json(task.BanksJson):JsonSerializer.SerializeToElement(Array.Empty<object>()),classifications=PracticeEndpoints.Json(task.ClassificationsJson),
                 statement,task.AnswerKind,
                 choices=task.ChoicesJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.ChoicesJson),
                 answerSpec=task.AnswerSpecJson is null?(JsonElement?)null:PracticeEndpoints.Json(task.AnswerSpecJson),
                 draft=teacher&&!state.SubmittedAt.HasValue?null:draft,
-                result=reveal&&result is not null?new {result.Correct,result.Kind,result.Feedback,result.TeacherDrawing,result.Points,result.MaxPoints,
+                result=itemReveal&&result is not null?new {result.Correct,result.Kind,result.Feedback,result.TeacherDrawing,result.Points,result.MaxPoints,
                     solution=key is null?(JsonElement?)null:PracticeEndpoints.Json(key.SolutionsJson),
                     answer=key is null?(JsonElement?)null:PracticeEndpoints.Json(key.AnswerJson)}:null });
         }
         return new {assignment.Id,template.Title,template.Prompt,assignment.DeadlineAt, assignment.AssignedAt,
-            policy=spec.Policy, scoreLabel="Доля баллов по работе, не официальный балл экзамена", scorePercent=reveal?assignment.ScorePercent:null, gradedAt=reveal?assignment.GradedAt:null,
+            policy=spec.Policy, scoreLabel="Доля баллов по работе, не официальный балл экзамена", scorePercent=reveal&&!withheld?assignment.ScorePercent:null, gradedAt=reveal&&!withheld?assignment.GradedAt:null,
             completedCount=teacher&&!state.SubmittedAt.HasValue?0:state.Drafts.Values.Count(d=>d.HasEvidence),totalCount=spec.Items.Length,
             attempt=new {state.Id,state.Version,state.StartedAt,state.ExpiresAt,state.SubmittedAt},
             items, history=teacher?state.History.ToArray():null};
@@ -93,11 +98,13 @@ public sealed partial class NativeHomeworkService
     internal async Task<(int Status,object? Value)> StructuredRead(ClaimsPrincipal p,Guid id,bool teacher,CancellationToken ct)
     {
         IQueryable<NativeHomeworkAssignment> scoped;
+        await using var study=teacher?null:await db.Database.BeginTransactionAsync(ct);
         if(teacher)
             scoped=StructuredTeacherScope(p);
         else
         {
             if(!StudentCabinetReadIdentity.TryCreate(p,out var identity))return (401,null);
+            await PracticeRevealGuard.LockStudy(db,identity.WorkspaceId,identity.MembershipId,ct);
             scoped=StructuredHomeworkVisibility.StudentAssignments(db,
                 StudentOwnedAssignments(identity.WorkspaceId,identity.MembershipId,identity.StudentId),identity);
         }
@@ -132,6 +139,7 @@ public sealed partial class NativeHomeworkService
         var a=await StudentOwnedAssignments(identity.WorkspaceId,identity.MembershipId,identity.StudentId)
             .SingleOrDefaultAsync(x=>x.Id==id&&x.ProgramId==locked.Assignment.ProgramId,ct);
         if(a is null||await StructuredTask(a,ct) is not {} pair)return (404,null);
+        await PracticeRevealGuard.LockStudy(db,identity.WorkspaceId,identity.MembershipId,ct);
         var (status,value)=await run(a,pair.Task,pair.Spec,StructuredHomeworkState.Read(a));
         if(status is >=200 and <300){await db.SaveChangesAsync(ct);await tx.CommitAsync(ct);}
         return (status,value);

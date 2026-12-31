@@ -6,6 +6,7 @@ import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import type {TeacherCabinetController} from '../mount-controller';
 import {studioError} from './studio-api';
+import {StudioBankAssessment} from './StudioBankAssessment';
 import {createStudioHistoryApi,type StudioHistoryApi,type StudioHistoryClassKind,type StudioHistoryDetail,type StudioHistoryRow} from './studio-history-api';
 
 type RosterClass={id:string;kind:StudioHistoryClassKind;title:string;names:ReadonlyMap<string,string>};
@@ -23,7 +24,7 @@ const pupil=(row:StudioHistoryRow,target:RosterClass)=>target.names.get(row.reci
 const errorMessage=(error:unknown,fallback:string)=>((error as {status?:number})?.status===404?
  'Класс, назначение или версия больше недоступны.':studioError(error,fallback));
 
-function HistoryDetail({api,row,target,onBack}:{api:StudioHistoryApi;row:StudioHistoryRow;target:RosterClass;onBack:()=>void}){
+function HistoryDetail({host,api,row,target,onBack}:{host:TeacherCabinetController;api:StudioHistoryApi;row:StudioHistoryRow;target:RosterClass;onBack:()=>void}){
  const [state,setState]=useState<Read<StudioHistoryDetail>>({status:'loading'}),[retry,setRetry]=useState(0);
  const heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{heading.current?.focus({preventScroll:true});},[]);
@@ -48,6 +49,7 @@ function HistoryDetail({api,row,target,onBack}:{api:StudioHistoryApi;row:StudioH
    {state.value.questions.length>0?<><h3>Ответы ученика</h3><ul className="tas-studio-rows">{state.value.questions.map((q,i)=><li key={q.id}>
     <strong>{i+1}. {q.prompt}</strong><p>{q.answer===null?'Ответ не введён':'Ответ: '+String(q.answer).replace('.',',')}</p>
    </li>)}</ul></>:<p>В этом уроке нет числовых вопросов.</p>}
+   <StudioBankAssessment host={host} row={state.value.row}/>
   </>}
  </section>;
 }
@@ -107,7 +109,7 @@ function History({host,studioLessonId}:Props){
  if(classes.status==='error')return <ErrorState>{classes.message} <Button onClick={()=>{changeClass('');setClassRetry(n=>n+1);}}>Повторить</Button></ErrorState>;
  if(!classes.value.length)return <p>Нет доступных классов.</p>;
  const openDetail=(row:StudioHistoryRow)=>{returnFocus.current=row.id;setSelected(row);};
- if(selected&&target)return <HistoryDetail key={selected.id} api={api} row={selected} target={target} onBack={()=>setSelected(null)}/>;
+ if(selected&&target)return <HistoryDetail key={selected.id} host={host} api={api} row={selected} target={target} onBack={()=>setSelected(null)}/>;
  const current=read.status==='ready'?Math.min(localPage,Math.max(0,Math.ceil(read.value.items.length/size)-1)):0;
  const visible=read.status==='ready'?read.value.items.slice(current*size,(current+1)*size):[];
  const canNext=read.status==='ready'&&((current+1)*size<read.value.items.length||read.value.nextOffset!==null);

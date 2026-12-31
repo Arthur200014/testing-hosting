@@ -388,7 +388,13 @@ public sealed partial class TeacherSessionTests
             var safeCues=await StudioFormativeHistoryEvidence.ReadOwnAsync(db,owned,a1,"safe-a",default);
             Assert.Equal(new[]{sEq.OperationId,sWrong.OperationId,sFrac.OperationId},safeCues.Select(c=>c.OperationId));
             Assert.Equal(new[]{true,false,true},safeCues.Select(c=>c.Correct));
-            Assert.All(mazeCues.Concat(safeCues).Append(detectiveCue),cue=>Assert.Null(StudioFormativeHistoryEvidence.Promote(cue,null,null)));
+            var factoryCues=await StudioFormativeHistoryEvidence.ReadOwnAsync(db,owned,a1,"factory-a",default);
+            Assert.Equal(new[]{fWrong.OperationId,fPack.OperationId,fSource.OperationId,fShip.OperationId,fClose.OperationId},factoryCues.Select(c=>c.OperationId));
+            Assert.False(factoryCues[0].Correct);Assert.False(factoryCues[0].RecordedHint);Assert.All(factoryCues.Skip(1),c=>{Assert.True(c.Correct);Assert.True(c.RecordedHint);});
+            var bridgeCues=await StudioFormativeHistoryEvidence.ReadOwnAsync(db,owned,a1,"bridge-a",default);
+            Assert.NotEmpty(bridgeCues);Assert.Equal(earlyUnproven.OperationId,bridgeCues[0].OperationId);Assert.False(bridgeCues[0].Correct);
+            Assert.All(bridgeCues,c=>Assert.True(c.RecordedHint));Assert.Equal(bridgeCues.Count,bridgeCues.Select(c=>c.ChallengeId).Distinct().Count());
+            Assert.All(mazeCues.Concat(safeCues).Append(detectiveCue).Concat(factoryCues).Concat(bridgeCues),cue=>Assert.Null(StudioFormativeHistoryEvidence.Promote(cue,null,null)));
             Assert.Empty(await StudioFormativeHistoryEvidence.ReadOwnAsync(db,await Principal(north.WorkspaceId,two),a1,"maze-a",default));
             Assert.Empty(await StudioFormativeHistoryEvidence.ReadOwnAsync(db,await Principal(south.WorkspaceId,foreign),a1,"maze-a",default));
             Assert.Empty(await StudioFormativeHistoryEvidence.ReadOwnAsync(db,new ClaimsPrincipal(),a1,"maze-a",default));

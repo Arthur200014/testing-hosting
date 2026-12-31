@@ -6,7 +6,7 @@ import type {MazeChecker,MazeProgressReader} from '../../shared/studio/maze-mode
 import {BackButton} from '../../shared/BackButton';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
-import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
@@ -16,6 +16,7 @@ import {parseStudioNumericAnswer,type StudioPublishedView} from '../../shared/st
 import {dateLabel,statusOf,studioDraftsFor,type StudentSessionAdapter,type StudioAttemptDrafts} from '../contracts';
 import {createStudentStudioApi,questionIds,type SaveStudioAttempt,type StudentStudioApi,type StudentStudioAssignment,type StudentStudioRow} from './student-studio-api';
 import {StudentStudioLiveList} from './StudentStudioLiveList';
+import {StudentBankAssessment} from './StudentBankAssessment';
 
 type RegisterExitGuard=(guard:()=>boolean)=>()=>void;
 /** Shared delivery can supply its synchronized view. This component remains the
@@ -76,8 +77,9 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
  const questions=questionIds(item.document),persisted=displayAnswers(item);
  const dirty=questions.some(id=>answerAt(values,id)!==answerAt(persisted,id));
  const finished=item.attempt?.status==='submitted';
- const guard=useRef<()=>boolean>(()=>true);
- guard.current=()=>!running.current;
+ const guard=useRef<()=>boolean>(()=>true),bankGuard=useRef<()=>boolean>(()=>true);
+ const registerBankGuard=useCallback<RegisterExitGuard>(next=>{bankGuard.current=next;return()=>{if(bankGuard.current===next)bankGuard.current=()=>true;};},[]);
+ guard.current=()=>!running.current&&bankGuard.current();
  useEffect(()=>registerExitGuard(()=>guard.current()),[registerExitGuard]);
  useLayoutEffect(()=>{
   // Only transient input and a possible exact retry travel between tabs.
@@ -164,6 +166,7 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
     <Button variant="primary" disabled={busy||conflict} onClick={prepare}>Сдать урок</Button>
    </>}
   </div>}
+  <StudentBankAssessment key={item.id} api={api} assignmentId={item.id} registerExitGuard={registerBankGuard}/>
   {confirm&&<ConfirmSubmission busy={busy} onConfirm={()=>void save(true)} onClose={()=>setConfirm(false)}/>}
  </div>;
 }

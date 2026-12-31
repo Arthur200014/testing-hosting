@@ -65,6 +65,29 @@ public sealed partial class TeacherSessionTests
             using var denied = method == "GET" ? await anonymous.GetAsync(url) : await anonymous.PostAsJsonAsync(url, new { commands = Array.Empty<object>() });
             Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
         }
+        const string teacherBank = "/api/v1/teacher/studio/assignments/{id:guid}/bank-assessment";
+        const string studentBank = "/api/v1/student/studio/assignments/{id:guid}/bank-assessment";
+        var bankEndpoints = endpoints.Where(e => Path(e).StartsWith(teacherBank, StringComparison.Ordinal) ||
+            Path(e).StartsWith(studentBank, StringComparison.Ordinal)).ToArray();
+        var expectedBank = new[] { "GET " + teacherBank, "PUT " + teacherBank, "GET " + studentBank, "POST " + studentBank + "/submit" };
+        Assert.Equal(expectedBank.Order(), bankEndpoints.SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => m + " " + Path(e))).Order());
+        foreach (var endpoint in bankEndpoints)
+        {
+            var teacher = Path(endpoint).StartsWith(teacherBank, StringComparison.Ordinal);
+            var method = Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods);
+            AssertExactRole(endpoint, teacher ? "teacher" : "student", method);
+            if (teacher) Assert.Contains(endpoint.Metadata, m => m.GetType().FullName ==
+                "TestingHosting.Platform.IdentityAccess.RestrictedAccessPilot+CoverageMarker");
+            var url = Path(endpoint).Replace("{id:guid}", Guid.NewGuid().ToString("D"));
+            using var denied = method switch
+            {
+                "GET" => await anonymous.GetAsync(url),
+                "PUT" => await anonymous.PutAsJsonAsync(url, new { }),
+                _ => await anonymous.PostAsJsonAsync(url, new { })
+            };
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        }
+
     }
 
     private static void AssertExactRole(RouteEndpoint endpoint, string role, string method = "POST")

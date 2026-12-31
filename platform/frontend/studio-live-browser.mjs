@@ -75,6 +75,7 @@ async function http(route,label){
    requests.push({label,method,path});
    if(path.startsWith('teacher/')&&label!=='teacher')return reply(403,{code:'forbidden'});
    if(path.startsWith('student/')&&label==='teacher')return reply(403,{code:'forbidden'});
+   if(method==='GET'&&/^(?:teacher|student)\/studio\/assignments\/[a-f0-9-]{36}\/bank-assessment$/.test(path))return reply(404,{code:'bank_assessment_unavailable'});
    if(path===teacherLessons&&method==='GET')return reply(200,[{id:publishedLesson,title,draftRevision:1,latestVersion:1,updatedAt:date}]);
    if(path===teacherLessons+'/'+publishedLesson&&method==='GET')return reply(200,{id:publishedLesson,title,draftRevision:1,latestVersion:1,updatedAt:date,document:teacherDoc});
    if(path===roomPath(label)&&method==='GET'){

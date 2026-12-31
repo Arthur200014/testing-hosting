@@ -30,6 +30,7 @@ public sealed class StudioLessonActivations : Migration
         """);
 
     protected override void Down(MigrationBuilder m) => m.Sql("""
+        LOCK TABLE platform."StudioLessonActivations" IN ACCESS EXCLUSIVE MODE;
         DO $activation$ BEGIN
             IF EXISTS (SELECT 1 FROM platform."StudioLessonActivations") THEN
                 RAISE EXCEPTION 'Cannot remove lesson activation history';

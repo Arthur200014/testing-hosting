@@ -25,6 +25,7 @@ public sealed class StudioCompositionProvenance : Migration
         """);
 
     protected override void Down(MigrationBuilder m) => m.Sql("""
+        LOCK TABLE platform."StudioCompositionProvenance" IN ACCESS EXCLUSIVE MODE;
         DO $studio$ BEGIN
             IF EXISTS (SELECT 1 FROM platform."StudioCompositionProvenance") THEN
                 RAISE EXCEPTION 'Cannot remove saved Studio composition provenance';

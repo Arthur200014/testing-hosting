@@ -66,6 +66,7 @@ internal static class StudioPersonalEndpoints
         students.MapGet("/{id:guid}/games/{gameType}/{blockId}/progress", ReadGame);
         students.MapPost("/{id:guid}/games/{gameType}/{blockId}/progress", SaveGame)
             .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
+        StudioBankAssessmentEndpoints.Map(teachers,students);
     }
 
     private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -268,6 +269,8 @@ internal static class StudioPersonalEndpoints
         if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
         var block = GameBlock(validated, blockId, adapter);
         if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
+        if(await StudioSchemaReadiness.Games(db,ct)!=StudioSchemaReadiness.State.Ready)
+            return Results.Json(new {code="formative_game_schema_unavailable"},statusCode:503);
         var stored = await StudioFormativeGameStore.Read(db, w, row, blockId, ct);
         var history = stored is null ? [] : stored.Read<TCommand>();
         if (history is null || adapter.Replay(block, history) is not { } state || adapter.Moves(state) != history.Length)
@@ -302,6 +305,8 @@ internal static class StudioPersonalEndpoints
         if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
         var block = GameBlock(validated, blockId, adapter);
         if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
+        if(await StudioSchemaReadiness.Games(db,ct)!=StudioSchemaReadiness.State.Ready)
+            return Results.Json(new {code="formative_game_schema_unavailable"},statusCode:503);
         var stored = await StudioFormativeGameStore.Read(db, w, row, blockId, ct);
         var history = stored is null ? [] : stored.Read<TCommand>();
         if (history is null || adapter.Replay(block, history) is not { } current || adapter.Moves(current) != history.Length)

@@ -3,6 +3,8 @@ import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import type {StudioAuthorBridge} from './StudioAuthorBridge';
+import {NativeGameStage,NativeGameVersionStage,type NativeGameFields,type NativeGameVersionChoice} from './StudioNativeGameStages';
+import {StudioPdfTranscriptChooser,type PdfChoice} from './StudioPdfTranscriptChooser';
 import type {StudioDocument} from '../../shared/studio/document';
 import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
@@ -10,17 +12,17 @@ import {createPracticeApi,type Task,type Skill} from '../../shared/practice/prac
 import type {StudioLessonRow} from './studio-api';
 import {generationSpec,initial as generationInitial,TemplateFields,type Fields} from './StudioGenerationDialog';
 import type {GenerationTemplate} from './studio-generation-api';
-import type {StudioPlanApi,PlanStep,SourcePreview,SkillPreview,PlanPreview,LessonPlan,PendingComposition} from './studio-plan-api';
+import type {StudioPlanApi,PlanStep,SourcePreview,SkillPreview,PlanPreview,LessonPlan,PendingComposition,NativeGameBlock} from './studio-plan-api';
 
 type PrivateStep=Extract<PlanStep,{kind:'private-source'}>;
 type SourceChoice=Omit<PrivateStep,'id'|'minutes'|'kind'>&{title:string;text:string};
 type Material={id:string;title:string;revision:number};
 type SkillChoice={skillId:string;contentDigest:string;blockIndex:number;blockSha256:string;title:string;provider:string;text:string};
-type StageKind='theory'|'template'|'private-source'|'studio-version'|'practice-task'|'skill-theory';
-type Stage={id:string;minutes:number;kind:StageKind;text:string;template:GenerationTemplate;fields:Fields;source:SourceChoice|null;lessonId:string;version:number;task:Task|null;skill:SkillChoice|null};
-const stageKind:Record<StageKind,string>={theory:'Теория',template:'Интерактивный шаблон','private-source':'Мой текстовый источник','studio-version':'Опубликованный урок','practice-task':'Задание из банка','skill-theory':'Теория из навыков'};
+type StageKind='theory'|'template'|'private-source'|'studio-version'|'practice-task'|'skill-theory'|'teacher-pdf-transcript'|'native-game'|'native-game-version';
+type Stage={id:string;minutes:number;kind:StageKind;text:string;template:GenerationTemplate;fields:Fields;source:SourceChoice|null;lessonId:string;version:number;task:Task|null;skill:SkillChoice|null;pdf:PdfChoice|null;game:NativeGameBlock|null;gameVersion:NativeGameVersionChoice|null};
+const stageKind:Record<StageKind,string>={theory:'Теория',template:'Интерактивный шаблон','private-source':'Мой текстовый источник','studio-version':'Опубликованный урок','practice-task':'Задание из банка','skill-theory':'Теория из навыков','teacher-pdf-transcript':'PDF: транскрипция учителя','native-game':'Нативная игра','native-game-version':'Готовая игра из урока'};
 const templateLabel:Record<GenerationTemplate,string>={'parameter-level':'Параметр: x² = a','right-triangle':'Прямоугольный треугольник','circle-radius':'Окружность','cube':'Куб','cuboid':'Параллелепипед','square-pyramid':'Пирамида','fact-matching':'Сопоставление фактов'};
-const makeStage=(kind:StageKind):Stage=>({id:crypto.randomUUID(),minutes:5,kind,text:'',template:'right-triangle',fields:generationInitial('right-triangle'),source:null,lessonId:'',version:1,task:null,skill:null});
+const makeStage=(kind:StageKind):Stage=>({id:crypto.randomUUID(),minutes:5,kind,text:'',template:'right-triangle',fields:generationInitial('right-triangle'),source:null,lessonId:'',version:1,task:null,skill:null,pdf:null,game:null,gameVersion:null});
 
 function TaskChooser({host,onSelect,disabled}:{host:TeacherCabinetController;onSelect:(task:Task)=>void;disabled:boolean}){
  const api=useMemo(()=>createPracticeApi({request:host.authorizedRequest,readAsset:host.readPracticeAsset}),[host]);
@@ -118,7 +120,7 @@ function SourceChooser({host,api,onSelect,disabled,onBusy,shared}:{shared:Studio
   finally{end(ctrl);}
  }
  return <section className="tas-studio-compose-source" aria-label="Личный текстовый источник">
-  <p>Выберите конкретный фрагмент своего материала. Только TXT (UTF-8) до 64 КБ, PDF и другие форматы пока не поддерживаются.</p>
+  <p>Выберите конкретный фрагмент своего материала. Только TXT (UTF-8) до 64 КБ, Для PDF есть отдельная транскрипция учителя; фотографии и OCR не поддерживаются.</p>
   {error&&<ErrorState>{error}</ErrorState>}
   {rows===null&&!error?<LoadingState>Загружаем файлы…</LoadingState>:rows&&<>
    <label>Личный файл<TasSelect disabled={pending} value={selected} onChange={e=>{setSelected(e.target.value);setResult(null);}}><option value="">Выберите TXT</option>{rows.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</TasSelect></label>
@@ -133,14 +135,14 @@ function SourceChooser({host,api,onSelect,disabled,onBusy,shared}:{shared:Studio
   </div>}
  </section>;
 }
-export function StudioPlanDialog({host,onOpen,onBusy,shared}:{shared:StudioAuthorBridge;host:TeacherCabinetController;onOpen:(doc:StudioDocument,composition:PendingComposition)=>void;onBusy:(busy:boolean)=>void}){
+export function StudioPlanDialog({host,onOpen,onBusy,shared,GameFields}:{shared:StudioAuthorBridge;GameFields:NativeGameFields;host:TeacherCabinetController;onOpen:(doc:StudioDocument,composition:PendingComposition)=>void;onBusy:(busy:boolean)=>void}){
  const api=useMemo(()=>shared.createStudioPlanApi(host.authorizedRequest),[host]),studioApi=useMemo(()=>shared.createStudioApi(host.authorizedRequest),[host]);
  const [title,setTitle]=useState(''),[stages,setStages]=useState<Stage[]>(()=>[makeStage('theory')]),[active,setActive]=useState(0),[kind,setKind]=useState<StageKind>('template');
  const [candidate,setCandidate]=useState<(PlanPreview&{definition:LessonPlan})|null>(null),[previewPage,setPreviewPage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[sourceBusy,setSourceBusy]=useState(false),[lessons,setLessons]=useState<StudioLessonRow[]|null>(null);
  const work=useRef<AbortController|null>(null),uploaded=useRef(false);const current=stages[active],minutes=stages.reduce((total,s)=>total+s.minutes,0);
  useEffect(()=>()=>{work.current?.abort();onBusy(false);},[]);
  useLeaveGuard(host.registerLeaveGuard,()=>!work.current&&!uploaded.current);
- useEffect(()=>{if(current?.kind!=='studio-version'||lessons!==null)return;const ctrl=new AbortController();void studioApi.list(ctrl.signal).then(r=>{if(!ctrl.signal.aborted)setLessons(r.filter(l=>l.latestVersion!==null&&l.latestVersion>0));},()=>{if(!ctrl.signal.aborted)setError('Не удалось загрузить опубликованные уроки.');});return()=>ctrl.abort();},[current?.kind,lessons,studioApi]);
+ useEffect(()=>{if(current?.kind!=='studio-version'&&current?.kind!=='native-game-version'||lessons!==null)return;const ctrl=new AbortController();void studioApi.list(ctrl.signal).then(r=>{if(!ctrl.signal.aborted)setLessons(r.filter(l=>l.latestVersion!==null&&l.latestVersion>0));},()=>{if(!ctrl.signal.aborted)setError('Не удалось загрузить опубликованные уроки.');});return()=>ctrl.abort();},[current?.kind,lessons,studioApi]);
  const disabled=busy||sourceBusy;
  function sourceWork(value:boolean){uploaded.current=value;setSourceBusy(value);onBusy(value);}
  function update(change:Partial<Stage>){setCandidate(null);setError('');setStages(all=>all.map((s,i)=>i===active?{...s,...change}:s));}
@@ -153,9 +155,12 @@ export function StudioPlanDialog({host,onOpen,onBusy,shared}:{shared:StudioAutho
    const b={id:s.id,minutes:s.minutes};
    if(s.kind==='theory')steps.push({...b,kind:s.kind,text:s.text.trim()});
    else if(s.kind==='template')steps.push({...b,kind:s.kind,spec:generationSpec(s.template,templateLabel[s.template],s.fields)});
+   else if(s.kind==='native-game'&&s.game)steps.push({...b,kind:s.kind,block:s.game});
+   else if(s.kind==='native-game-version'&&s.gameVersion){const {lessonId,version,blockId}=s.gameVersion;steps.push({...b,kind:s.kind,lessonId,version,blockId});}
    else if(s.kind==='studio-version')steps.push({...b,kind:s.kind,lessonId:s.lessonId,version:s.version});
    else if(s.kind==='practice-task'&&s.task)steps.push({...b,kind:s.kind,taskId:s.task.id,revision:s.task.revision});
    else if(s.kind==='skill-theory'&&s.skill){const {skillId,contentDigest,blockIndex,blockSha256}=s.skill;steps.push({...b,kind:s.kind,skillId,contentDigest,blockIndex,blockSha256});}
+   else if(s.kind==='teacher-pdf-transcript'&&s.pdf){const {materialId,revision,fileSha256}=s.pdf.metadata;steps.push({...b,kind:s.kind,materialId,revision,fileSha256,text:s.pdf.text,transcriptSha256:s.pdf.transcriptSha256,declaredPages:s.pdf.declaredPages});}
    else if(s.source){const {materialId,revision,fileSha256,chunkIndex}=s.source;steps.push({...b,kind:'private-source',materialId,revision,fileSha256,chunkIndex});}
    else return null;
   }
@@ -182,6 +187,9 @@ export function StudioPlanDialog({host,onOpen,onBusy,shared}:{shared:StudioAutho
    {current.kind==='private-source'&&(current.source?<div className="tas-studio-compose-source-part"><strong>{current.source.title} · версия {current.source.revision} · фрагмент {current.source.chunkIndex+1}</strong><p>{current.source.text}</p><Button disabled={disabled} onClick={()=>update({source:null})}>Выбрать другой фрагмент</Button></div>:<SourceChooser shared={shared} host={host} api={api} disabled={busy} onBusy={sourceWork} onSelect={source=>update({source})}/>)}
    {current.kind==='practice-task'&&(current.task?<div className="tas-studio-compose-source-part"><strong>№ {current.task.number} · {current.task.topic} · версия {current.task.revision}</strong><p>{current.task.statement.map(b=>b.type==='text'?b.text:'').join('\n')}</p><Button disabled={disabled} onClick={()=>update({task:null})}>Выбрать другое задание</Button></div>:<TaskChooser host={host} disabled={disabled} onSelect={task=>update({task})}/>)}
    {current.kind==='skill-theory'&&(current.skill?<div className="tas-studio-compose-source-part"><strong>{current.skill.title} · блок {current.skill.blockIndex+1}</strong><small>Источник: {current.skill.provider} · нужна методическая проверка</small><p>{current.skill.text}</p><Button disabled={disabled} onClick={()=>update({skill:null})}>Выбрать другой блок</Button></div>:<SkillChooser shared={shared} host={host} api={api} disabled={disabled} onSelect={skill=>update({skill})}/>)}
+   {current.kind==='teacher-pdf-transcript'&&<StudioPdfTranscriptChooser shared={shared} host={host} api={api} selection={current.pdf} disabled={busy} onBusy={sourceWork} onInvalidate={()=>update({pdf:null})} onSelect={pdf=>update({pdf})}/>}
+   {current.kind==='native-game'&&<NativeGameStage shared={shared} Fields={GameFields} game={current.game} disabled={disabled} onChange={game=>update({game})}/>}
+   {current.kind==='native-game-version'&&<NativeGameVersionStage shared={shared} api={studioApi} lessons={lessons} value={current.gameVersion} disabled={busy} onBusy={sourceWork} onChange={gameVersion=>update({gameVersion})}/>}
    {current.kind==='studio-version'&&(lessons===null?<LoadingState>Загружаем опубликованные уроки…</LoadingState>:<><label>Урок<TasSelect value={current.lessonId} disabled={disabled} onChange={e=>{const lesson=lessons.find(l=>l.id===e.target.value);update({lessonId:e.target.value,version:lesson?.latestVersion??1});}}><option value="">Выберите опубликованный урок</option>{lessons.map(l=><option key={l.id} value={l.id}>{l.title}</option>)}</TasSelect></label>{current.lessonId&&<label>Версия<input type="number" min={1} max={lessons.find(l=>l.id===current.lessonId)?.latestVersion??1} disabled={disabled} value={current.version||''} onChange={e=>update({version:Number(e.target.value)})}/></label>}<p>Используется выбранная неизменяемая версия; медиа пока не копируются.</p></>)}
   </section>}
   <div className="tas-studio-compose-add-block"><label>Новый этап<TasSelect disabled={disabled||stages.length>=16} value={kind} onChange={e=>setKind(e.target.value as StageKind)}>{Object.entries(stageKind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</TasSelect></label><Button disabled={disabled||stages.length>=16} onClick={add}>Добавить этап</Button></div>
@@ -189,7 +197,7 @@ export function StudioPlanDialog({host,onOpen,onBusy,shared}:{shared:StudioAutho
   <Button variant="primary" disabled={disabled} onClick={()=>void preview()}>{busy?'Собираем…':'Предпросмотр структуры'}</Button>
   {candidate&&<section className="tas-studio-panel" aria-label="Проверка структуры">
    <h3>Урок готов к проверке</h3><p>{candidate.document.pages.length} сцен · {candidate.minutes} мин. Материалы и математику нужно проверить перед публикацией. Связь с источниками фиксируется только после явного сохранения неизменённого урока с подтверждением проверки.</p>
-   {candidate.sourcePins.length>0&&<details><summary>Подтверждённые версии источников</summary><ul>{candidate.sourcePins.map(p=><li key={p.stepId}>{stageKind[p.kind as StageKind]??p.kind} {p.revision!==null?' · версия '+p.revision:''}{p.chunkIndex!=null?' · фрагмент '+(p.chunkIndex+1):''}{p.blockIndex!=null?' · блок '+(p.blockIndex+1)+' · импорт, требует проверки':''}</li>)}</ul></details>}
+   {candidate.sourcePins.length>0&&<details><summary>Подтверждённые версии источников</summary><ul>{candidate.sourcePins.map(p=><li key={p.stepId}>{stageKind[p.kind as StageKind]??p.kind} {p.revision!==null?' · версия '+p.revision:''}{p.chunkIndex!=null?' · фрагмент '+(p.chunkIndex+1):''}{p.blockIndex!=null?' · блок '+(p.blockIndex+1)+(p.kind==='native-game-version'?' · точная версия':' · импорт, требует проверки'):''}{p.reviewStatus==='teacher-transcript-unverified'?' · PDF, транскрипция учителя, эквивалентность не подтверждена':''}</li>)}</ul></details>}
    <shared.StudioRenderer document={candidate.document} mode="teacher-preview" pageId={previewPage} onPage={setPreviewPage}/>
    <Button variant="primary" onClick={()=>onOpen(candidate.document,{definition:candidate.definition,definitionSha256:candidate.definitionSha256,documentSha256:candidate.documentSha256})}>Открыть черновик</Button>
   </section>}

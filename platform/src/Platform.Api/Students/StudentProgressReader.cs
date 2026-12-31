@@ -1,6 +1,7 @@
 using TestingHosting.Platform.Homework;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Practice;
 
 namespace TestingHosting.Platform.Students;
 
@@ -91,16 +92,6 @@ internal sealed class StudentProgressReader(PlatformDbContext db, TimeProvider c
             summaries.Any(r => r.ProgramId == x.ProgramId && r.EventId == x.EventId &&
                 r.MockId == x.MockId && r.MockDate == x.MockDate));
 
-        var hiddenHomework=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,member,now);
-        var homework = StructuredHomeworkVisibility.StudentAssignments(db,db.NativeHomeworkAssignments.AsNoTracking(),identity).Where(x => !hiddenHomework.Any(id=>id==x.Id) &&
-            x.WorkspaceId == workspace && x.MembershipId == member && x.StudentId == student &&
-            x.ProgramId == program && active.Any(m => m.ProgramId == program) &&
-            x.GradedAt != null && x.ScorePercent != null && x.SubmittedAt != null &&
-            x.GradedAt >= begin && x.GradedAt < end && x.GradedAt <= now &&
-            x.GradedAt >= x.SubmittedAt &&
-            db.NativeHomeworkTasks.Any(t => t.WorkspaceId == workspace && t.Id == x.TaskId &&
-                t.ProgramId == x.ProgramId));
-
         var liveRows = await TakeAsync(live.OrderByDescending(x => x.CompletedAt).ThenBy(x => x.Id)
             .Select(x => new StudentProgressEntry(x.Id, x.Topic, x.TaskNumber, null, x.CompletedAt,
                 x.Percent, x.Correct, x.Total, null, null, null, null)), ct);
@@ -116,6 +107,20 @@ internal sealed class StudentProgressReader(PlatformDbContext db, TimeProvider c
         var taskRows = await TakeAsync(tasks.OrderByDescending(x => x.MockDate).ThenBy(x => x.TaskNumber).ThenBy(x => x.Id)
             .Select(x => new StudentProgressEntry(x.Id, x.TopicName, x.TaskNumber, x.MockDate, null,
                 null, x.EarnedPoints, x.MaxPoints, null, null, x.Answered, x.IsCorrect)), ct);
+        // Keep the learner gate short: unrelated test/mock reads have already
+        // finished, then lock only the native homework result projection.
+        await using var study=await db.Database.BeginTransactionAsync(ct);
+        var schema=await PracticeRevealGuard.LockStudy(db,workspace,member,ct);
+        var hiddenHomework=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,member,now,schema);
+        var homework = StructuredHomeworkVisibility.StudentAssignments(db,db.NativeHomeworkAssignments.AsNoTracking(),identity).Where(x => !hiddenHomework.Any(id=>id==x.Id) &&
+            x.WorkspaceId == workspace && x.MembershipId == member && x.StudentId == student &&
+            x.ProgramId == program && active.Any(m => m.ProgramId == program) &&
+            x.GradedAt != null && x.ScorePercent != null && x.SubmittedAt != null &&
+            x.GradedAt >= begin && x.GradedAt < end && x.GradedAt <= now &&
+            x.GradedAt >= x.SubmittedAt &&
+            db.NativeHomeworkTasks.Any(t => t.WorkspaceId == workspace && t.Id == x.TaskId &&
+                t.ProgramId == x.ProgramId));
+
         var homeworkRows = await TakeAsync(homework.OrderByDescending(x => x.GradedAt).ThenBy(x => x.Id)
             .Select(x => new StudentProgressEntry(x.Id,
                 db.NativeHomeworkTasks.Where(t => t.WorkspaceId == workspace && t.Id == x.TaskId &&
