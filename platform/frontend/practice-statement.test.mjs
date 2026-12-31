@@ -32,3 +32,16 @@ test('named equation, native system and table each get own display; punctuation 
  const formula=String.raw`\begin{array}{cc}\text{100 \%}&\text{0 \%}\end{array}`;assert.ok(parse(formula));assert.match(JSON.stringify(parse(formula)),/100 %/);
  for(const x of [String.raw`\text{\href{https://evil.test}{click}}`,String.raw`\text{\input{file}}`,String.raw`\text{\unknown}`])assert.equal(parse(x),null);
 });
+
+test('legacy embedded finance lists split without changing glyphs or splitting a variable definition',()=>{
+ const result=invariant([t('Условия его возврата таковы: — каждый январь долг растёт; — с февраля платежи; — в июле долг выплачен. Найдите сумму.')]);
+ assert.deepEqual(result.map(visible).map(x=>x.trim()),['Условия его возврата таковы:','— каждый январь долг растёт;','— с февраля платежи;','— в июле долг выплачен.','Найдите сумму.']);
+ assert.equal(invariant([t('где m — масса; v — скорость.')]).length,1);
+ assert.deepEqual(invariant([t('Условия возврата таковы. — долг'),m('r'),t('%; — выплаты. Какую сумму?')]).map(visible).map(x=>x.trim()),['Условия возврата таковы.','— долг r%;','— выплаты.','Какую сумму?']);
+ const mixed=invariant([t('Условия таковы: — каждый январь'),m('r'),t('%; — выплаты равны'),m('P'),t('; — долг погашен. Найдите сумму.')]);
+ assert.deepEqual(mixed.map(visible).map(x=>x.trim()),['Условия таковы:','— каждый январь r%;','— выплаты равны P;','— долг погашен.','Найдите сумму.']);
+});
+
+test('standalone unit exponent is native MathML and stays adjacent to prose',()=>{
+ const b=m('^{-1}'); assert.equal(space(t(' с'),b),'');assert.ok(parse('{}'+b.latex)); assert.deepEqual(invariant([t('частота в с'),b,t('.')]).flatMap(x=>x.blocks),[t('частота в с'),b,t('.')]);
+});
