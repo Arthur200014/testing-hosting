@@ -42,11 +42,14 @@ preserved. The pilot has no arbitrary HTML/AI code execution or new provider.
 
 ## Activation and rollback boundaries
 
-- Backend routes are **not mapped in production**, and off by default even
-  outside production. Only an isolated configuration with
-  `Studio:LessonActivationEnabled=true` can expose these routes.
-- UI requires a loopback host and explicit `tas-lesson-composition=1` meta
-  marker. It does not accept a URL flag.
+- Backend activation is enabled by default; the two Studio keys
+  `Studio:LessonActivationEnabled` and `Studio:ScheduledCallCompositionEnabled`
+  need no environment configuration. Explicit `false` is an emergency stop.
+  Production still maps routes only for the already admitted video cabinet
+  lane, and every request validates workspace and scheduled lesson access.
+- Isolated UI requires a loopback host and `tas-lesson-composition=1` meta
+  marker; hosted production UI receives `tas-studio-call-composition=1`
+  from that admitted server lane. Neither accepts a URL flag.
 - Migration `20261231011000_StudioLessonActivations` is additive. Do not apply
   it to production without separate approval and backup/restore review. Its
   rollback refuses to remove nonempty activation history.

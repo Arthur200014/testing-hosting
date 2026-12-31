@@ -85,7 +85,6 @@ public sealed partial class TeacherSessionTests
         const string origin="https://arthur200014-testing-hosting-8c4e.twc1.net";
         Guid[] allowlist=[owner.WorkspaceId,foreignOwner.WorkspaceId];
         var values=new Dictionary<string,string?>{
-            ["Studio:LessonActivationEnabled"]="true",["Studio:ScheduledCallCompositionEnabled"]="true",
             ["ReactCabinet:TeacherEnabled"]="true",["ReactCabinet:StudentEnabled"]="true",
             ["VideoCallPreview:Enabled"]="true",["VideoCallPreview:ProductionEnabled"]="true",
             ["VideoCallPreview:OrdinaryCloseEnabled"]="true",["VideoCallPreview:ObservedProviderDeploymentId"]=Guid.NewGuid().ToString("D"),

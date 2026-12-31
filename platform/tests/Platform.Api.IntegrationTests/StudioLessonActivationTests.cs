@@ -8,13 +8,16 @@ namespace TestingHosting.Platform.IntegrationTests;
 public sealed class StudioLessonActivationTests
 {
     [Fact]
-    public void Sa10StudioActivationLegacyGateNeverEnablesProduction()
+    public void Sa10StudioActivationDefaultsOnButNeverBypassesProductionLane()
     {
         var enabled=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["Studio:LessonActivationEnabled"]="true"}).Build();
-        var disabled=new ConfigurationBuilder().Build();
+        var defaults=new ConfigurationBuilder().Build();
+        var disabled=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["Studio:LessonActivationEnabled"]="false"}).Build();
         var env=new HostingEnvironment{EnvironmentName=Environments.Production};
         Assert.False(StudioLessonActivationEndpoints.Enabled(env,enabled));
+        Assert.False(StudioLessonActivationEndpoints.Enabled(env,defaults));
         env.EnvironmentName="IntegrationTests";
+        Assert.True(StudioLessonActivationEndpoints.Enabled(env,defaults));
         Assert.False(StudioLessonActivationEndpoints.Enabled(env,disabled));
         Assert.True(StudioLessonActivationEndpoints.Enabled(env,enabled));
     }
@@ -25,7 +28,6 @@ public sealed class StudioLessonActivationTests
         const string origin="https://arthur200014-testing-hosting-8c4e.twc1.net";
         var workspace=Guid.NewGuid();var env=new HostingEnvironment{EnvironmentName=Environments.Production};
         var values=new Dictionary<string,string?>{
-            ["Studio:LessonActivationEnabled"]="true",["Studio:ScheduledCallCompositionEnabled"]="true",
             ["ReactCabinet:TeacherEnabled"]="true",["ReactCabinet:StudentEnabled"]="true",
             ["VideoCallPreview:Enabled"]="true",["VideoCallPreview:ProductionEnabled"]="true",
             ["VideoCallPreview:OrdinaryCloseEnabled"]="true",["VideoCallPreview:ObservedProviderDeploymentId"]=Guid.NewGuid().ToString("D"),
@@ -37,7 +39,13 @@ public sealed class StudioLessonActivationTests
         Assert.True(StudioLessonActivationEndpoints.ProductionCallEnabled(env,Read(values)));
         Assert.True(StudioLessonActivationEndpoints.WorkspaceEnabled(env,Read(values),workspace));
         Assert.False(StudioLessonActivationEndpoints.WorkspaceEnabled(env,Read(values),Guid.NewGuid()));
-        foreach(var key in new[]{"Studio:LessonActivationEnabled","Studio:ScheduledCallCompositionEnabled","ReactCabinet:TeacherEnabled","ReactCabinet:StudentEnabled","VideoCallPreview:Enabled","VideoCallPreview:ProductionEnabled","VideoCallPreview:OrdinaryCloseEnabled","VideoCallPreview:ObservedProviderDeploymentId","BoardPrototype:HostedPilot","VideoCallPreview:WorkspaceAllowlist","VideoCallPreview:LiveKitApiSecret"})
+        foreach(var key in new[]{"Studio:LessonActivationEnabled","Studio:ScheduledCallCompositionEnabled"})
+        {
+            Assert.True(StudioLessonActivationEndpoints.ProductionCallEnabled(env,Read(new(values){[key]="true"})),key);
+            Assert.False(StudioLessonActivationEndpoints.ProductionCallEnabled(env,Read(new(values){[key]="false"})),key);
+            Assert.False(StudioLessonActivationEndpoints.WorkspaceEnabled(env,Read(new(values){[key]="false"}),workspace),key);
+        }
+        foreach(var key in new[]{"ReactCabinet:TeacherEnabled","ReactCabinet:StudentEnabled","VideoCallPreview:Enabled","VideoCallPreview:ProductionEnabled","VideoCallPreview:OrdinaryCloseEnabled","VideoCallPreview:ObservedProviderDeploymentId","BoardPrototype:HostedPilot","VideoCallPreview:WorkspaceAllowlist","VideoCallPreview:LiveKitApiSecret"})
             Assert.False(StudioLessonActivationEndpoints.ProductionCallEnabled(env,Read(new(values){[key]=null})),key);
         Assert.False(StudioLessonActivationEndpoints.ProductionCallEnabled(env,Read(new(values){["VideoCallPreview:CabinetOrigin"]="https://unrelated.invalid"})));
     }
