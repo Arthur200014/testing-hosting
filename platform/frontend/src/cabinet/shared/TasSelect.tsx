@@ -20,7 +20,7 @@ function choicesFrom(children:ReactNode):Choice[]{
   });
 }
 const norm=(value:string)=>value.toLocaleLowerCase('ru').replace(/ё/g,'е').trim();
-type Props=SelectHTMLAttributes<HTMLSelectElement>;
+type Props=SelectHTMLAttributes<HTMLSelectElement>&{renderLabel?:(label:string)=>ReactNode};
 const MAX_ITEMS_BEFORE_SEARCH=12;
 
 /**
@@ -29,7 +29,7 @@ const MAX_ITEMS_BEFORE_SEARCH=12;
  * It never opens a system menu and focus requests are redirected to the trigger.
  */
 export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
- {children,value,defaultValue,onChange,onInvalid,autoFocus,disabled,required,className,id,style,'aria-label':explicitLabel,'aria-labelledby':labelledBy,'aria-describedby':describedBy,...props},ref){
+ {children,renderLabel,value,defaultValue,onChange,onInvalid,autoFocus,disabled,required,className,id,style,'aria-label':explicitLabel,'aria-labelledby':labelledBy,'aria-describedby':describedBy,...props},ref){
  const uid=useId(),listId=uid+'-list',errorId=uid+'-error',hintId=uid+'-hint',triggerId=id?id+'-trigger':uid+'-trigger';
  const native=useRef<HTMLSelectElement|null>(null),trigger=useRef<HTMLButtonElement>(null),popup=useRef<HTMLDivElement>(null),highlight=useRef<HTMLSpanElement>(null),searchInput=useRef<HTMLInputElement>(null);
  const [selected,setSelected]=useState(String(value??defaultValue??'')),[open,setOpen]=useState(false),[active,setActive]=useState(''),[query,setQuery]=useState(''),[label,setLabel]=useState(explicitLabel||''),[invalid,setInvalid]=useState(false),[searchFocused,setSearchFocused]=useState(false);
@@ -190,7 +190,7 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
      aria-label={explicitLabel||(!labelledBy?label||'Выберите вариант':undefined)} aria-labelledby={labelledBy} aria-describedby={[describedBy,invalid?errorId:undefined,searchable?hintId:undefined].filter(Boolean).join(' ')||undefined} aria-controls={open?listId:undefined}
      aria-activedescendant={open&&!searchFocused&&activeIndex>=0?listId+'-'+activeIndex:undefined} aria-required={required||undefined} aria-invalid={invalid||undefined} disabled={disabled||!options.length}
      onClick={()=>open?close(true):show()} onKeyDown={event=>key(event)}>
-     <span className="tas-select-value"><span key={display} className="tas-select-current">{display}</span></span><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg>
+     <span className="tas-select-value"><span key={display} className="tas-select-current" style={renderLabel?{whiteSpace:'normal',overflow:'visible'}:undefined}>{renderLabel?renderLabel(display):display}</span></span><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.7" fill="none" strokeLinecap="round" strokeLinejoin="round"/></svg>
    </button>
    {searchable&&<span id={hintId} className="tas-select-hint">Откройте список и нажмите Tab для поиска.</span>}
    {invalid&&<span id={errorId} role="alert" className="tas-select-error">Выберите допустимый вариант.</span>}
@@ -199,7 +199,7 @@ export const TasSelect=forwardRef<HTMLSelectElement,Props>(function TasSelect(
      <div id={listId} role="listbox" aria-label={explicitLabel||label||'Варианты'} className="tas-select-list">
        <span ref={highlight} className="tas-select-highlight" aria-hidden="true"/>
        {visible.map((choice,i)=><div id={listId+'-'+i} key={choice.value} role="option" data-value={choice.value} aria-selected={choice.value===current} aria-disabled={choice.disabled||undefined} data-active={choice.value===active}
-         className="tas-select-option" onPointerMove={()=>{if(!choice.disabled)setActive(choice.value);}} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(choice)}><span>{choice.label}</span><svg aria-hidden="true" className="tas-select-mark" width="17" height="17" viewBox="0 0 16 16" data-checked={choice.value===current}><path pathLength="1" d="m3.3 8.3 3.1 3.1 6.3-6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg></div>)}
+         className="tas-select-option" onPointerMove={()=>{if(!choice.disabled)setActive(choice.value);}} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(choice)}><span style={renderLabel?{minWidth:0,flex:1}:undefined}>{renderLabel?renderLabel(choice.label):choice.label}</span><svg aria-hidden="true" className="tas-select-mark" width="17" height="17" viewBox="0 0 16 16" data-checked={choice.value===current}><path pathLength="1" d="m3.3 8.3 3.1 3.1 6.3-6.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/></svg></div>)}
        {!visible.length&&<p role="status" className="tas-select-empty">Ничего не найдено</p>}
      </div>
    </div>,portal)}

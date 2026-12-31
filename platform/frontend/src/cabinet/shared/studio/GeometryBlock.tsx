@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../practice/math';
 import {useId,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
 import {projectStudioGeometry,groupedStudioGeometryLabels,defaultStudioGeometryCamera,studioGeometryViews,type StudioGeometryCamera,type StudioGeometryConfig} from './geometry-model';
 
@@ -37,7 +38,7 @@ export function GeometryBlock({config}:{config:StudioGeometryConfig}){
  const formatted=(p:{x:number;y:number;z:number})=>[p.x,p.y,p.z].map(n=>format.format(n)).join('; ');
  return <figure data-studio-block="geometry-3d" style={card}>
   <figcaption style={{display:'grid',gap:4}} id={figId}>
-   <strong style={{fontWeight:650}}>{config.label}</strong>
+   <strong style={{fontWeight:650}}>{math(config.label)}</strong>
    <span style={muted}>{config.vertices.length} вершин · {config.edges.length} рёбер</span>
   </figcaption>
   <svg aria-labelledby={figId} role="img" viewBox={`0 0 ${width} ${height}`} data-studio-geometry

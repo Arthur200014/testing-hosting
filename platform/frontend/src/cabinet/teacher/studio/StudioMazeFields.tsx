@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../../shared/practice/math';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import type {MazeAuthorBlock,MazeRow} from './studio-maze-author';
@@ -18,7 +19,7 @@ export function StudioMazeFields({block,onChange,NumberField,shared}:{shared:Stu
   {rows.map((row,index)=>{
    const {question,answer,correction}=row,choice=question.answerKind==='choice'&&answer.kind==='choice'?{question,answer}:null,numeric=question.answerKind==='numeric'&&answer.kind==='numeric'?answer:null;
    return <details key={question.id} className="tas-studio-compose-maze-node" open={index===0||undefined}>
-    <summary><strong>Станция {index+1}</strong><span>{question.prompt.trim().slice(0,50)||'Новый вопрос'}</span></summary>
+    <summary><strong>Станция {index+1}</strong><span>{math(question.prompt.trim()||'Новый вопрос',50)}</span></summary>
     <div className="tas-studio-actions"><span>Порядок станции</span><div className="tas-studio-compose-slot-actions"><IconButton icon="left" label={'Переместить станцию '+(index+1)+' раньше'} disabled={index===0} onClick={()=>move(index,-1)}/><IconButton icon="right" label={'Переместить станцию '+(index+1)+' позже'} disabled={index===rows.length-1} onClick={()=>move(index,1)}/><IconButton icon="trash" tone="danger" label={'Удалить станцию '+(index+1)} disabled={rows.length<=1} onClick={()=>commit(rows.filter((_,i)=>i!==index))}/></div></div>
     <label>Вопрос · станция {index+1}<textarea required maxLength={limits.prompt} rows={2} value={question.prompt} onChange={e=>replace(index,{...row,question:{...question,prompt:e.target.value}})}/></label>
     <label>Тип ответа · станция {index+1}<TasSelect aria-label={'Тип ответа · станция '+(index+1)} value={question.answerKind} onChange={e=>replace(index,changeMazeAnswerKind(row,e.target.value as 'numeric'|'choice',()=>crypto.randomUUID()))}><option value="numeric">Число</option><option value="choice">Выбор варианта</option></TasSelect></label>

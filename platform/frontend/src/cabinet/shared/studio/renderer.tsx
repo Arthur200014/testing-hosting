@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../practice/math';
 import {StudioFeedbackToggle} from './StudioFeedbackToggle';
 import type {PaperReader,PaperChecker,StudioPaperFactory} from './paper-factory-model';
 import type {SortReader,SortChecker,StudioMathSort} from './math-sort-model';
@@ -93,7 +94,7 @@ function Graph({block,remembered,onParameter,readOnly}:{block:StudioGraph;rememb
  const polyline=points.map(({x,y})=>sx(x).toFixed(2)+','+sy(y).toFixed(2)).join(' ');
  // SVG elements receive only generated finite numeric coordinates. User strings are text nodes.
  return <figure data-studio-block="graph" data-studio-graph={block.id} style={{...card,...stack,margin:0}}>
-  <figcaption style={{fontWeight:650}}>{label}</figcaption>
+  <figcaption style={{fontWeight:650}}>{math(label)}</figcaption>
   <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={p?`${label}. Горизонтальная прямая y = ${format.format(a)}` : label} style={{display:'block',width:'100%',maxHeight:390,borderRadius:12,background:'var(--tas-surface-raised, var(--tas-dialog))'}}>
    {ticks(x0,x1).map((tick,index)=><g key={'x'+index}>
     <line x1={sx(tick)} x2={sx(tick)} y1={padding.top} y2={edgeBottom} stroke="var(--tas-line)"/>
@@ -109,8 +110,8 @@ function Graph({block,remembered,onParameter,readOnly}:{block:StudioGraph;rememb
    {p&&<line data-studio-level={a} x1={padding.left} x2={edgeRight} y1={sy(a)} y2={sy(a)} stroke="var(--tas-ink)" strokeWidth="2" strokeDasharray="7 5" vectorEffect="non-scaling-stroke"/>}
   </svg>
   {p&&<div style={{...row,justifyContent:'space-between'}}>
-   <label htmlFor={inputId} style={{fontWeight:650}}>Параметр {p.label}</label>
-   <output htmlFor={inputId} style={{fontVariantNumeric:'tabular-nums'}}>{p.label} = {format.format(a)}</output>
+   <label htmlFor={inputId} style={{fontWeight:650}}>Параметр {math(p.label)}</label>
+   <output htmlFor={inputId} style={{fontVariantNumeric:'tabular-nums'}}>{math(p.label)} = {format.format(a)}</output>
    <input id={inputId} type="range" disabled={readOnly} min={p.min} max={p.max} step={p.step} value={a}
     aria-valuetext={`${p.label} = ${format.format(a)}`} style={{width:'100%',minHeight:36,accentColor:'var(--tas-accent)'}}
     onChange={event=>{const value=event.currentTarget.valueAsNumber;if(safeLevel(p,value)){setChosen(value);onParameter?.(block.id,value);}}}/>
@@ -136,7 +137,7 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
   finally{setPending(false);}
  }
  return <section data-studio-block="numeric-question" aria-label="Числовой вопрос" style={{...card,...stack}}>
-  <label htmlFor={inputId} style={{...textStyle,fontWeight:650}}>{block.config.prompt}</label>
+  <label htmlFor={inputId} style={{...textStyle,fontWeight:650}}>{math(block.config.prompt)}</label>
   <div style={row}>
    <input id={inputId} type="text" inputMode="decimal" maxLength={64} autoComplete="off" placeholder="Числовой ответ" value={value} readOnly={readOnly}
     style={{width:'min(100%, 220px)',minHeight:44}} onChange={event=>{const next=event.currentTarget.value;setLocal(next);setFeedback('');onAnswerChange?.(block.id,next);}}
@@ -172,7 +173,7 @@ const components:{[T in RenderableBlock['type']]:(props:Omit<BlockProps,'block'>
  'geometry-3d':({block})=><GeometryBlock config={block.config}/>,
  'proof-practice':({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioProofPracticeBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
  matching:({block,privateValues,changePrivate,readOnly,readOnlyAnswers})=><StudioMatchingBlock block={block} style={card} values={privateValues} onChange={changePrivate} readOnly={readOnly||readOnlyAnswers}/>,
- theory:({block})=><section data-studio-block="theory" aria-label="Теория" style={card}><p style={textStyle}>{block.config.text}</p></section>,
+ theory:({block})=><section data-studio-block="theory" aria-label="Теория" style={card}><p style={textStyle}>{math(block.config.text)}</p></section>,
  graph:({block,parameterValues,onParameter,readOnly,readOnlyParameters,localParameter})=><Graph
   key={JSON.stringify(block.config.parameter??null)+(localParameter?':local-'+localParameter.epoch:'')} block={block}
   remembered={localParameter?localParameter.value??block.config.parameter?.initial:parameterValues&&Object.hasOwn(parameterValues,block.id)?parameterValues[block.id]:undefined}

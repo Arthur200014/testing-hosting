@@ -1,3 +1,4 @@
+import {renderPracticeMathText as math} from '../../shared/practice/math';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import type {BridgeConfig,BridgeRubric,BridgeRule,StudioProofBridge} from '../../shared/studio/proof-bridge-model';
@@ -35,11 +36,11 @@ export function StudioProofBridgeFields({block,onChange,shared}:{block:StudioPro
   </fieldset>
   <fieldset className="tas-studio-compose-maze-choices"><legend>Допустимые связи · только учителю</legend>
    {r.rules.map((edge,i)=><details className="tas-studio-compose-maze-node" key={edge.id} open={i===0||undefined}>
-    <summary><strong>Связь {i+1}</strong><span>{c.claims.find(x=>x.id===edge.claimId)?.label.slice(0,55)||'Новое утверждение'}</span></summary>
-    <label>Какой вывод доказан<TasSelect value={edge.claimId} onChange={e=>{const target=e.target.value;changeRule(edge.id,{claimId:target,premiseIds:edge.premiseIds.filter(p=>p!==target)});}}>{c.claims.filter(x=>!c.givenIds.includes(x.id)).map((x,j)=><option key={x.id} value={x.id}>{x.label||'Утверждение '+(j+1)}</option>)}</TasSelect></label>
-    <label>Какое основание применено<TasSelect value={edge.reasonId} onChange={e=>changeRule(edge.id,{reasonId:e.target.value})}>{c.reasons.map((x,j)=><option key={x.id} value={x.id}>{x.label||'Основание '+(j+1)}</option>)}</TasSelect></label>
+    <summary><strong>Связь {i+1}</strong><span>{math(c.claims.find(x=>x.id===edge.claimId)?.label||'Новое утверждение',55)}</span></summary>
+    <label>Какой вывод доказан<TasSelect renderLabel={math} value={edge.claimId} onChange={e=>{const target=e.target.value;changeRule(edge.id,{claimId:target,premiseIds:edge.premiseIds.filter(p=>p!==target)});}}>{c.claims.filter(x=>!c.givenIds.includes(x.id)).map((x,j)=><option key={x.id} value={x.id}>{x.label||'Утверждение '+(j+1)}</option>)}</TasSelect></label>
+    <label>Какое основание применено<TasSelect renderLabel={math} value={edge.reasonId} onChange={e=>changeRule(edge.id,{reasonId:e.target.value})}>{c.reasons.map((x,j)=><option key={x.id} value={x.id}>{x.label||'Основание '+(j+1)}</option>)}</TasSelect></label>
     <div aria-label={'Предпосылки связи '+(i+1)}><strong>Все необходимые предпосылки</strong>
-     {c.claims.filter(x=>x.id!==edge.claimId).map((x,j)=><label className="tas-studio-check" key={x.id}><input type="checkbox" checked={edge.premiseIds.includes(x.id)} disabled={!edge.premiseIds.includes(x.id)&&edge.premiseIds.length>=limits.premises} onChange={e=>changeRule(edge.id,{premiseIds:toggle(edge.premiseIds,x.id,e.target.checked)})}/> {x.label||'Утверждение '+(j+1)}</label>)}</div>
+     {c.claims.filter(x=>x.id!==edge.claimId).map((x,j)=><label className="tas-studio-check" key={x.id}><input type="checkbox" checked={edge.premiseIds.includes(x.id)} disabled={!edge.premiseIds.includes(x.id)&&edge.premiseIds.length>=limits.premises} onChange={e=>changeRule(edge.id,{premiseIds:toggle(edge.premiseIds,x.id,e.target.checked)})}/> {math(x.label||'Утверждение '+(j+1))}</label>)}</div>
     <label>Методическая подсказка<textarea required maxLength={limits.hint} rows={2} value={edge.hint} onChange={e=>changeRule(edge.id,{hint:e.target.value})}/></label>
     <Button disabled={r.rules.length<=1} onClick={()=>rubric({rules:r.rules.filter(x=>x.id!==edge.id)})}>Удалить связь</Button>
    </details>)}

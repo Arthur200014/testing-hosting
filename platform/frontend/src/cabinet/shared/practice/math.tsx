@@ -90,7 +90,73 @@ export function parsePracticeMath(input:string):Node|null{
  try{const p=new Parser(latex);const children=p.list();if(p.pos!==latex.length||!children.length)return null;return row(children);}catch{return null;}
 }
 function render(n:Node,index=0):ReactNode{return createElement(n.tag,{key:index,...n.attrs},...n.children.map((v,i)=>typeof v==='string'?v:render(v,i)));}
-export function PracticeMath({latex,display=false}:{latex:string;display?:boolean}){
+export function PracticeMath({latex,display=false,fallbackSource=latex}:{latex:string;display?:boolean;fallbackSource?:string}){
  const node=parsePracticeMath(latex);
- return node?createElement('math',{'aria-label':latex,display:display?'block':'inline',style:{maxWidth:'100%',fontSize:'1.14em',verticalAlign:'middle',overflowWrap:'anywhere'}},render(node)): <span style={{fontFamily:'monospace',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}} data-practice-math-fallback="true" title="Исходная формула TeX">{latex}</span>;
+ return node?createElement('math',{'aria-label':latex,display:display?'block':'inline',style:{maxWidth:'100%',fontSize:'1.14em',verticalAlign:'middle',overflowWrap:'anywhere'}},render(node)): <span style={{fontFamily:'monospace',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}} data-practice-math-fallback="true" title="Исходная формула TeX">{fallbackSource}</span>;
+}
+
+// A Studio field may contain prose and explicit TeX together. Use the same
+// safe MathML parser everywhere; never interpret HTML or guess a math span
+// from ordinary prose. Raw, math-only TeX is also accepted for formula cards.
+type MixedMathPart={source:string;latex?:string;display?:boolean};
+function escaped(source:string,index:number){let slash=0;while(index>0&&source[--index]==='\\')slash++;return slash%2===1;}
+// A dollar before an amount in ordinary prose is not a TeX opening marker.
+// A numeric inline formula is still valid when its delimiters are unambiguous.
+function currencyPair(body:string,following:string){return /^\d/.test(body)&&(/\d/.test(following)||(/\s/.test(body)&&/[А-Яа-яЁё]|(?:^|\s)[A-Za-z]{2,}/.test(body)&&!/\\[A-Za-z]/.test(body)));}
+// $$ between two inline expressions is ambiguous with a display opening.
+// Join only a complete chain of independently valid, tightly delimited TeX.
+function adjacentInline(source:string,from:number,to:number){
+ const parts:MixedMathPart[]=[];
+ for(;;){
+  const latex=source.slice(from+1,to);
+  if(to>=source.length||latex!==latex.trim()||currencyPair(latex,source[to+1]??'')||!parsePracticeMath(latex))return null;
+  parts.push({source:source.slice(from,to+1),latex,display:false});
+  if(source[to+1]!=='$')return {parts,end:to+1};
+  from=to+1;for(to=from+1;to<source.length;to++)if(source[to]==='$'&&!escaped(source,to))break;
+ }
+}
+
+export function splitPracticeMathText(source:string):MixedMathPart[]{
+ const parts:MixedMathPart[]=[];let start=0;
+ for(let i=0;i<source.length;i++){
+  if(escaped(source,i))continue;
+  const open=source.startsWith('$$',i)?'$$':source[i]==='$'?'$':source.startsWith('\\(',i)?'\\(':source.startsWith('\\[',i)?'\\[':null;
+  if(!open)continue;
+  const close=open==='\\('? '\\)':open==='\\['?'\\]':open;
+  let end=i+open.length;
+  for(;end<source.length;end++){
+   if(!source.startsWith(close,end)||escaped(source,end))continue;
+   break;
+  }
+  const latex=source.slice(i+open.length,end);
+  if(end>=source.length||!latex.trim()){i+=open.length-1;continue;}
+  if(open==='$'){
+   if(currencyPair(latex,source[end+1]??''))continue;
+   if(source[end+1]==='$'){
+    const chain=adjacentInline(source,i,end);if(!chain)continue;
+    if(i>start)parts.push({source:source.slice(start,i)});parts.push(...chain.parts);start=chain.end;i=start-1;continue;
+   }
+  }
+  if(i>start)parts.push({source:source.slice(start,i)});
+  start=end+close.length;parts.push({source:source.slice(i,start),latex,display:open==='$$'||open==='\\['});i=start-1;
+ }
+ if(start<source.length)parts.push({source:source.slice(start)});
+ if(parts.every(p=>p.latex===undefined)){
+  const raw=source.trim();
+  // Delimit prose explicitly. A standalone expression with a TeX script or
+  // command may be pasted directly, but not a filename/URL or sentence.
+  if(/[\\^_]/.test(raw)&&!/[А-Яа-яЁё]|https?:|[A-Za-z]{3,}/.test(raw.replace(/\\[A-Za-z]+/g,''))&&(/\\[A-Za-z]+/.test(raw)||!/[A-Za-z]{2,}/.test(raw))&&parsePracticeMath(raw))return [{source,latex:raw,display:false}];
+ }
+ return parts;
+}
+const literalMathText=(source:string)=>source.replace(/\\\$/g,(value,index:number)=>escaped(source,index)?value:'$');
+/** React nodes stay in a single text flow even inside a flex option/button. */
+export function renderPracticeMathText(source:string,maximum=Infinity):ReactNode{
+ const parts=splitPracticeMathText(source);
+ if(source.length>maximum){let used=0;const kept:MixedMathPart[]=[];for(const p of parts){if(used>=maximum)break;const shown=p.latex===undefined?{source:p.source.slice(0,maximum-used)}:p;kept.push(shown);used+=shown.source.length;}if(used<source.length)kept.push({source:'…'});return renderMathParts(kept);}
+ return renderMathParts(parts);
+}
+function renderMathParts(parts:MixedMathPart[]):ReactNode{
+ if(parts.every(p=>p.latex===undefined))return literalMathText(parts.map(p=>p.source).join(''));
+ return <span style={{minWidth:0,maxWidth:'100%',whiteSpace:'pre-wrap',overflowWrap:'anywhere'}} data-studio-math-text="">{parts.map((p,i)=>p.latex===undefined?literalMathText(p.source):<span key={i} style={{display:p.display?'block':'inline-block',maxWidth:'100%',overflowX:'auto',verticalAlign:'middle',whiteSpace:'normal',fontSize:'1.2em'}}><PracticeMath latex={p.latex} display={p.display} fallbackSource={p.source}/></span>)}</span>;
 }

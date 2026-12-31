@@ -1,5 +1,5 @@
-import {useEffect,useRef,useState,type CSSProperties,type ReactNode,type DragEvent} from 'react';
-import {PracticeMath} from '../practice/math';
+import {useEffect,useRef,useState,type CSSProperties,type DragEvent} from 'react';
+import {renderPracticeMathText as math} from '../practice/math';
 import type {StudioNativePlayerRuntime} from './StudioNativePlayerRuntime';
 import type {SortCardState,SortChecker,SortCommand,SortProgress,SortReader,StudioMathSort,StudioVisibleMathSort} from './math-sort-model';
 const panel:CSSProperties={minWidth:0,padding:'clamp(16px,3vw,24px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel,16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',display:'grid',gap:16,overflowWrap:'anywhere'};
@@ -7,13 +7,12 @@ const grid:CSSProperties={display:'grid',gridTemplateColumns:'repeat(auto-fit,mi
 const box:CSSProperties={minWidth:0,padding:12,border:'1px solid var(--tas-line)',borderRadius:10,background:'var(--tas-surface-raised,var(--tas-dialog))'};
 const buttons:CSSProperties={display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'};
 const action:CSSProperties={minHeight:44,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',lineHeight:1.45};
-const math=(s:string):ReactNode=>s.split(/(\$[^$\n]+\$)/g).map((part,i)=>part.startsWith('$')&&part.endsWith('$')?<PracticeMath key={i} latex={part.slice(1,-1)}/>:part);
 const cardText=(s:string)=><span style={{display:'block',minWidth:0,overflowWrap:'break-word',whiteSpace:'normal'}}>{math(s)}</span>;
 const cardStyle=(selected=false):CSSProperties=>({...action,display:'block',textAlign:'left',padding:12,border:'2px solid '+(selected?'var(--tas-accent)':'var(--tas-line)'),borderRadius:10,width:'100%',background:selected?'var(--tas-selected)':'var(--tas-surface-raised,var(--tas-surface))',fontSize:'clamp(16px,2.1vw,20px)'});
 type Props={runtime:StudioNativePlayerRuntime;block:StudioMathSort|StudioVisibleMathSort;reader?:SortReader;checker?:SortChecker;readOnly?:boolean;onAnnotationScene?:(index:number|null)=>void};
 export function StudioMathSortBlock({block,...props}:Props){
  if('rubric' in block)return <section aria-label="Математическая сортировка" data-studio-block="math-sort" style={panel}>
-  <header><small>ПРЕДПРОСМОТР ИГРЫ</small><h2 style={{margin:0}}>{block.config.title}</h2></header><div>{math(block.config.instruction)}</div>
+  <header><small>ПРЕДПРОСМОТР ИГРЫ</small><h2 style={{margin:0}}>{math(block.config.title)}</h2></header><div>{math(block.config.instruction)}</div>
   <div data-sort-deck style={grid}>{block.config.cards.map(c=><div style={box} key={c.id}>{math(c.label)}</div>)}</div>
   <div style={grid}>{block.config.buckets.map(b=><div data-sort-bucket={b.id} style={box} key={b.id}><strong>{math(b.label)}</strong><p>{math(b.criterion)}</p></div>)}</div>
   <small>{block.config.mode==='all'?'Выберите все подходящие свойства.':'Достаточно одной разрешённой категории.'} Проверка и сохранение доступны в назначенном уроке.</small>
@@ -66,7 +65,7 @@ function SortPlayer({block,runtime,reader,checker,readOnly,onAnnotationScene}:Om
  function drop(event:DragEvent<HTMLElement>,bucketId:string){event.preventDefault();setOver('');const cardId=dragging.current;dragging.current='';if(cardId&&event.dataTransfer.getData('text/plain')===cardId)chooseBucket(cardId,bucketId);}
  const deckCard=(c:SortCardState)=><button type="button" key={c.id} data-sort-card={c.id} data-tas-button="secondary" style={cardStyle(c.id===selected?.id)} disabled={disabled} aria-pressed={c.id===selected?.id} draggable={!disabled} onDragStart={e=>startDrag(e,c.id)} onDragEnd={()=>{dragging.current='';setOver('');}} onClick={()=>selectCard(c.id)}>{cardText(c.label)}</button>;
  return <section data-studio-block="math-sort" data-sort-completed={!!state?.completed} data-sort-compact-active={compactActive} aria-label="Математическая сортировка" style={panel}>
-  <header style={{display:'grid',gap:6}}><small style={{color:'var(--tas-muted)'}}>КАРТОЧКИ · {placed}/{config.cardCount}</small><h2 style={{margin:0}}>{config.title}</h2><progress aria-label="Распределённые карточки" value={placed} max={config.cardCount} style={{width:'100%',accentColor:'var(--tas-accent)'}}/></header>
+  <header style={{display:'grid',gap:6}}><small style={{color:'var(--tas-muted)'}}>КАРТОЧКИ · {placed}/{config.cardCount}</small><h2 style={{margin:0}}>{math(config.title)}</h2><progress aria-label="Распределённые карточки" value={placed} max={config.cardCount} style={{width:'100%',accentColor:'var(--tas-accent)'}}/></header>
   {!state&&!error&&<p role="status">{reader?'Восстанавливаем карточки…':'Доступно в персональном назначенном уроке.'}</p>}
   {state&&<>
    <div data-sort-instruction>{state.instruction.length>160?<details data-sort-rules><summary>Правила · {state.mode==='all'?'Выбери все подходящие свойства':'Выбери одну подходящую корзину'}</summary><div>{math(state.instruction)}</div></details>:math(state.instruction)}</div>

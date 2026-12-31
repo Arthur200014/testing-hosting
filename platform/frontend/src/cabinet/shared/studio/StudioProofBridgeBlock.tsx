@@ -1,13 +1,12 @@
 import type {StudioNativePlayerRuntime} from './StudioNativePlayerRuntime';
-import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
-import {PracticeMath} from '../practice/math';
+import {useEffect,useRef,useState,type CSSProperties} from 'react';
+import {renderPracticeMathText as math} from '../practice/math';
 import type {BridgeChecker,BridgeCommand,BridgeProgress,BridgeReader,StudioProofBridge,StudioVisibleProofBridge} from './proof-bridge-model';
 const panel:CSSProperties={minWidth:0,padding:'clamp(16px,3vw,24px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel,16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',display:'grid',gap:12,overflowWrap:'anywhere'};
 const box:CSSProperties={minWidth:0,padding:12,border:'1px solid var(--tas-line)',borderRadius:10,background:'var(--tas-surface-raised,var(--tas-dialog))'};
 const grid:CSSProperties={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,180px),1fr))',gap:8};
 const buttons:CSSProperties={display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'};
 const action:CSSProperties={minHeight:44,maxWidth:'100%',whiteSpace:'normal',overflowWrap:'anywhere',lineHeight:1.45};
-const math=(s:string):ReactNode=>s.split(/(\$[^$\n]+\$)/g).map((part,i)=>part.startsWith('$')&&part.endsWith('$')?<PracticeMath key={i} latex={part.slice(1,-1)}/>:part);
 // The cabinet's button is a flex container. One text flow keeps mixed
 // MathML and prose together, rather than turning fragments into columns.
 const cardText=(s:string)=><span style={{display:'block',minWidth:0,overflowWrap:'break-word',whiteSpace:'normal'}}>{math(s)}</span>;
@@ -15,7 +14,7 @@ type Props={runtime:StudioNativePlayerRuntime;block:StudioProofBridge|StudioVisi
 
 export function StudioProofBridgeBlock({block,...props}:Props){
  if('rubric' in block)return <section data-studio-block="proof-bridge" style={panel} aria-label="Мост доказательств">
-  <h3 style={{margin:0}}>{block.config.title}</h3><div style={box}>{math(block.config.statement)}</div>
+  <h3 style={{margin:0}}>{math(block.config.title)}</h3><div style={box}>{math(block.config.statement)}</div>
   <p>Предпросмотр учителя. Ученик выбирает утверждение, уже доказанные предпосылки и математическое основание. Сервер проверяет авторские связи только в назначенном уроке; произвольные письменные доказательства не оцениваются.</p>
   <p><strong>Карточки:</strong> {block.config.claims.length} утверждений · {block.config.reasons.length} оснований · {block.config.goalIds.length} целей</p>
   <ul>{block.config.claims.filter(c=>block.config.goalIds.includes(c.id)).map(c=><li key={c.id}>{math(c.label)}</li>)}</ul>
@@ -64,7 +63,7 @@ function ProofPlayer({block,reader,checker,readOnly,onAnnotationScene,runtime}:O
  }
  const cardButton=(selected:boolean):CSSProperties=>({...action,display:'block',width:'100%',textAlign:'left',padding:12,borderRadius:10,border:'2px solid '+(selected?'var(--tas-accent)':'var(--tas-line)'),fontWeight:selected?650:400});
  return <section data-studio-block="proof-bridge" data-bridge-completed={!!state?.completed} aria-label="Мост доказательств" style={panel}>
-  <header style={{display:'grid',gap:5}}><small style={{color:'var(--tas-muted)'}}>ДОКАЗАТЕЛЬСТВО · {goalsDone}/{config.goalCount} целей</small><h2 style={{margin:0}}>{config.title}</h2><progress aria-label="Доказанные цели" max={config.goalCount} value={goalsDone} style={{width:'100%',accentColor:'var(--tas-accent)'}}/></header>
+  <header style={{display:'grid',gap:5}}><small style={{color:'var(--tas-muted)'}}>ДОКАЗАТЕЛЬСТВО · {goalsDone}/{config.goalCount} целей</small><h2 style={{margin:0}}>{math(config.title)}</h2><progress aria-label="Доказанные цели" max={config.goalCount} value={goalsDone} style={{width:'100%',accentColor:'var(--tas-accent)'}}/></header>
   {!state&&!error&&<p role="status">{reader?'Восстанавливаем мост…':'Доступно в персональном назначенном уроке.'}</p>}
   {state&&<>
    <div style={{...box,fontSize:'clamp(17px,2.4vw,23px)',fontWeight:650}}>{math(state.statement)}</div>

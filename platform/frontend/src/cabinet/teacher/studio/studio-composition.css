@@ -36,7 +36,7 @@
 
 .tas-studio-compose-maze-node{min-inline-size:0;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);padding:10px 12px;display:grid;gap:12px}
 .tas-studio-compose-maze-node>summary{cursor:pointer;min-block-size:var(--tas-target);color:var(--tas-ink);overflow-wrap:anywhere}
-.tas-studio-compose-maze-node>summary span{margin-inline-start:8px;color:var(--tas-muted);font-size:.875rem}
+.tas-studio-compose-maze-node>summary>span{margin-inline-start:8px;color:var(--tas-muted);font-size:.875rem}
 .tas-studio-compose-maze-node[open]>summary{margin-block-end:10px}
 .tas-studio-compose-maze-node[open]>:not(summary){margin-block-end:8px}
 .tas-studio-compose-maze-choice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:end;min-inline-size:0}
