@@ -19,6 +19,7 @@ internal sealed record PracticeImportAuthorCorpusEvidence(string Schema,string L
 internal static class PracticeAuthorCorpusProof
 {
     internal const string Schema="reviewed-author-corpus-v2", PdfSha="a9098cc42ce21a07c160c98dc0a4c001a6e8f18b63d007a26ce08b995bdd45aa", Root="d0e80f20095e8a9ef3ed9d17987e3bc93cd6e9176ae82a6e00b2c4d58ba73f14", IndexSha="0cada87aef68372d0b691383aa3735b25cebdf5f8ef510985abe33c83b6e9903", RegistrationProvider="tas-bank-metadata-author-pdf-registration-v2",CorpusProvider="tas-bank-metadata-author-pdf-corpus-v2",ReceiptProvider="tas-bank-metadata-author-pdf-v2";
+    internal const string AuthoredProofSchema="reviewed-author-corpus-v3-proof", AuthoredProofReason="authored-proof-no-printed-key", AuthoredProofTitle="Доказательство TAS (авторское решение)";
     internal const int LeafCount=3964;
     private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull};
     private static void Need(bool condition,string code){if(!condition)throw new PracticeImportRejected("PRACTICE_AUTHOR_CORPUS_"+code);}
@@ -49,7 +50,7 @@ internal static class PracticeAuthorCorpusProof
     private static bool V3NumericKey(string s,out decimal v)=>Number(Regex.IsMatch(s,@"\A-?[0-9]{1,3}(?: [0-9]{3})+(?:[,.][0-9]+)?\z")?s.Replace(" ",""):s,out v);
     private static int Page(JsonElement crops)=>crops[0][0].GetInt32();
     private static string SectionSuffix(string id)=>id[(id.IndexOf('.')+1)..];
-    internal static string Ref(PracticeAuthorPdfProvenance.Scope s,JsonElement l)=>$"{s.SourceLabel} | PDF SHA-256 {PdfSha} | №{l[2].GetString()} | с. {Page(l[6])} | ответ с. {l[9].GetInt32()} ({l[10].GetString()})";
+    internal static string Ref(PracticeAuthorPdfProvenance.Scope s,JsonElement l)=>$"{s.SourceLabel} | PDF SHA-256 {PdfSha} | №{l[2].GetString()} | с. {Page(l[6])} | "+(l[8].GetString()=="proof-no-printed"?"печатного ответа нет; авторское доказательство TAS":$"ответ с. {l[9].GetInt32()} ({l[10].GetString()})");
     private static bool Figure(PracticeAuthorCorpusFigure f,JsonElement occurrence,Dictionary<string,PracticeImportAsset> assets)
     {
         if(f is null||f.Page!=occurrence[0].GetInt32()||f.Xref!=occurrence[1].GetInt32()||f.Rect is null||!f.Rect.SequenceEqual(occurrence[2].EnumerateArray().Select(x=>x.GetInt32()))||f.SourceSha256!=occurrence[3].GetString()||f.SourceBytes!=occurrence[4].GetInt32()||!SameNullableInt(occurrence[6],f.MaskXref)||!SameNullableText(occurrence[7],f.MaskSha256)||!SameNullableInt(occurrence[8],f.MaskBytes)||!Sha(f.AssetId)||!assets.TryGetValue(f.AssetId,out var a)||a.Bytes!=f.AssetBytes||a.MediaType is not ("image/png" or "image/jpeg"))return false;
@@ -63,12 +64,14 @@ internal static class PracticeAuthorCorpusProof
     internal static bool ValidTask(PracticeAuthorPdfProvenance.Scope s,PracticeImportTask t,Dictionary<string,PracticeImportAsset> assets,Dictionary<int,PracticeAuthorVectorProof.Page>? vectorPages=null)
     {
         var p=t.AuthorCorpusEvidence;
-        if(p is null||p.Schema is not (Schema or PracticeAuthorVectorProof.Schema)||t.AuthorPdfEvidence is not null||t.PdfEvidence is not null||p.OfficialFipiPerCardIdentityVerified||!Inclusion(p)||
+        if(p is null||p.Schema is not (Schema or PracticeAuthorVectorProof.Schema or AuthoredProofSchema)||t.AuthorPdfEvidence is not null||t.PdfEvidence is not null||p.OfficialFipiPerCardIdentityVerified||!Inclusion(p)||
             !Sha(p.SourceDraftSha256)||!Sha(p.SourceEvidenceSha256)||!Sha(p.IndependentReviewSha256)||p.SourceEvidenceSha256==p.IndependentReviewSha256||!Text(p.Reviewer,120)||!Text(p.IndependentReviewer,120)||string.Equals(p.Reviewer,p.IndependentReviewer,StringComparison.OrdinalIgnoreCase)||p.FigureReviewStatus!="reviewed-complete")return false;
         try{
             using var doc=JsonDocument.Parse(p.LeafJson,new JsonDocumentOptions{MaxDepth=12});var l=doc.RootElement;
-            if(l.ValueKind!=JsonValueKind.Array||l.GetArrayLength()!=24||l[0].GetString()!="tas-mathstart-source-leaf-v1"||l[1].GetString()!=PdfSha||l[8].GetString()!="printed"||l[23].GetString()!="vector-association-unreviewed")return false;
-            var id=l[2].GetString()!;var n=l[3].GetInt32();if(!Regex.IsMatch(id,@"\A[1-9][0-9]*(?:\.[1-9][0-9]*){1,2}\z")||n is <1 or >25||t.Number!=n||t.SourceId!=s.IdPrefix+":"+PdfSha+":"+id||t.SourceUrl!=s.Publisher||t.Exam!=s.Exam||t.Subject!=s.Subject||l[10].GetString()!="ans::"+id||l[9].GetInt32() is <1151 or >1253||Page(l[6]) is <1 or >1150||!Sha(l[7].GetString())||!Sha(l[15].GetString()))return false;
+            if(l.ValueKind!=JsonValueKind.Array||l.GetArrayLength()!=24||l[0].GetString()!="tas-mathstart-source-leaf-v1"||l[1].GetString()!=PdfSha||l[23].GetString()!="vector-association-unreviewed")return false;
+            var id=l[2].GetString()!;var n=l[3].GetInt32();if(!Regex.IsMatch(id,@"\A[1-9][0-9]*(?:\.[1-9][0-9]*){1,2}\z")||n is <1 or >25||t.Number!=n||t.SourceId!=s.IdPrefix+":"+PdfSha+":"+id||t.SourceUrl!=s.Publisher||t.Exam!=s.Exam||t.Subject!=s.Subject||Page(l[6]) is <1 or >1150||!Sha(l[7].GetString()))return false;
+            if(p.Schema==AuthoredProofSchema)return AuthoredProof(s,t,p,l,assets);
+            if(l[8].GetString()!="printed"||l[10].GetString()!="ans::"+id||l[9].GetInt32() is <1151 or >1253||!Sha(l[15].GetString()))return false;
             if(!Text(p.PrintedAnswer,1000)||p.AnswerGlyphJson is not {Length:>0 and <=131072}||Hash(p.AnswerGlyphJson)!=l[15].GetString()||!PrintedWitness(p,id)||p.Accepted is null||t.Solutions.Length==0)return false;
             // Source index scalar key is evaluated exactly (decimal rational); no
             // coercion of complex alternatives, which require the pinned raw glyph
@@ -92,6 +95,19 @@ internal static class PracticeAuthorCorpusProof
             var suf=SectionSuffix(id);return t.Position==n&&t.StimulusId==s.BankId+":"+PdfSha+":group:"+suf&&l[17].GetString()==suf&&l[20].EnumerateArray().Select(x=>x.GetString()).SequenceEqual(Enumerable.Range(1,5).Select(i=>$"{i}.{suf}"))&&p.SharedBlockCount is >0&&p.SharedBlockCount<t.Statement.Length&&Sha(l[19].GetString());
         }catch(Exception e) when(e is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException or DivideByZeroException){return false;}
     }
+    // Explicit no-key authored proof, never a printed-source answer or auto score.
+    // Initially text/native math only; no figure attribution/review is inferred.
+    private static bool AuthoredProof(PracticeAuthorPdfProvenance.Scope s,PracticeImportTask t,PracticeImportAuthorCorpusEvidence p,JsonElement l,Dictionary<string,PracticeImportAsset> assets)
+    {
+        return t.Number==24&&l[8].GetString()=="proof-no-printed"&&Enumerable.Range(9,8).All(i=>l[i].ValueKind==JsonValueKind.Null)&&
+            p.AnswerGlyphJson==""&&p.PrintedAnswer==""&&p.Accepted is {Length:0}&&p.ManualReason==AuthoredProofReason&&p.ReviewedManualAnswer is null&&
+            t.Answer.Kind=="manual"&&t.Answer.Accepted is not {Length:>0}&&t.Answer.Choices is not {Length:>0}&&t.Answer.Spec is null&&t.Answer.AcceptedTables is null&&
+            t.Solutions is [var method]&&method.Title==AuthoredProofTitle&&method.Blocks.Length>=3&&method.Blocks[^1].Type=="text"&&method.Blocks[^1].Text=="Что и требовалось доказать."&&
+            method.Blocks.All(b=>b.Type is "text" or "math")&&t.Statement.All(b=>b.Type is "text" or "math")&&
+            p.Figures is {Length:0}&&l[21].GetArrayLength()==0&&p.VectorFigures is null&&p.DerivedSolutionFigures is null&&assets.Count==0&&
+            t.Memberships is [var bank]&&bank.BankId==s.BankId&&bank.Title==s.BankTitle&&bank.Year is null&&bank.SourceRef==Ref(s,l)&&
+            t.StimulusId is null&&t.Position is null&&p.SharedBlockCount is null&&l[17].ValueKind==JsonValueKind.Null&&l[18].ValueKind==JsonValueKind.Null&&l[19].ValueKind==JsonValueKind.Null&&l[20].GetArrayLength()==0;
+    }
     internal static bool Valid(PracticeAuthorPdfProvenance.Scope s,PracticeImportManifest m)
     {
         if(m.Source.Provider!=s.Provider||m.InsertOnly!=true||m.Tasks.Length is <1 or >LeafCount||m.Variants.Length!=0||m.Skills.Length!=0)return false;
@@ -100,7 +116,7 @@ internal static class PracticeAuthorCorpusProof
         var first=m.Tasks[0].AuthorCorpusEvidence!;
         if(m.Tasks.Select(t=>t.AuthorCorpusEvidence!.LeafIndex).Distinct().Count()!=m.Tasks.Length||m.Tasks.Any(t=>{var p=t.AuthorCorpusEvidence!;return p.Schema!=first.Schema||p.SourceDraftSha256!=first.SourceDraftSha256||p.SourceEvidenceSha256!=first.SourceEvidenceSha256||p.IndependentReviewSha256!=first.IndependentReviewSha256||p.Reviewer!=first.Reviewer||p.IndependentReviewer!=first.IndependentReviewer;}))return false;
         if(!vectorPages.Keys.ToHashSet().SetEquals(m.Tasks.SelectMany(t=>t.AuthorCorpusEvidence!.VectorFigures??[]).Select(f=>f.Page)))return false;
-        if(first.Schema==Schema&&m.AuthorVectorPages is not null)return false;
+        if((first.Schema is Schema or AuthoredProofSchema)&&m.AuthorVectorPages is not null)return false;
         foreach(var g in m.Tasks.Where(t=>t.StimulusId is not null).GroupBy(t=>t.StimulusId)){
             var rows=g.OrderBy(t=>t.Position).ToArray();if(rows.Length!=5||!rows.Select(t=>t.Position).SequenceEqual(new int?[]{1,2,3,4,5}))return false;
             var count=rows[0].AuthorCorpusEvidence!.SharedBlockCount!.Value;var prefix=rows[0].Statement.Take(count);using var d=JsonDocument.Parse(rows[0].AuthorCorpusEvidence!.LeafJson);var raw=d.RootElement[19].GetString();
