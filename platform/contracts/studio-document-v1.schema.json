@@ -37,10 +37,24 @@
               { "$ref": "#/$defs/media" },
               { "$ref": "#/$defs/maze" },
               { "$ref": "#/$defs/errorDetective" },
-              { "$ref": "#/$defs/safeQuest" }
+              { "$ref": "#/$defs/proofBridge" },
+              { "$ref": "#/$defs/safeQuest" },
+              { "$ref": "#/$defs/paperFactory" }
             ]
           }
         }
+      }
+    },
+    "paperFactory": {
+      "type":"object", "additionalProperties":false, "required":["id","type","version","config","rubric"],
+      "properties":{
+        "id":{"$ref":"#/$defs/id"}, "type":{"const":"paper-factory"}, "version":{"const":1},
+        "config":{"type":"object","additionalProperties":false,"required":["label","theme","orderCount"],"properties":{"label":{"$ref":"#/$defs/label"},"theme":{"const":"paper"},"orderCount":{"const":5}}},
+        "rubric":{"type":"object","additionalProperties":false,"required":["source","authoredGroupId","authoredRevision","openingA3","openingRubles","librarySheets","packCapacity","packRubles","officeSheets","supplierRublesPerSheet","officeRublesPerSheet"],"properties":{
+          "source":{"const":"authored"},"authoredGroupId":{"$ref":"#/$defs/id"},"authoredRevision":{"type":"integer","minimum":1,"maximum":10000},
+          "openingA3":{"type":"integer","minimum":1,"maximum":1000},"openingRubles":{"type":"integer","minimum":1,"maximum":1000000},
+          "librarySheets":{"type":"integer","minimum":1,"maximum":1000},"packCapacity":{"type":"integer","minimum":1,"maximum":100},"packRubles":{"type":"integer","minimum":1,"maximum":10000},
+          "officeSheets":{"type":"integer","minimum":1,"maximum":1000},"supplierRublesPerSheet":{"type":"integer","minimum":1,"maximum":10000},"officeRublesPerSheet":{"type":"integer","minimum":1,"maximum":10000}}}
       }
     },
     "safeQuest": {
@@ -60,6 +74,172 @@
       {"type":"object","additionalProperties":false,"required":["source","id","prompt","kind","options","correctChoice"],"properties":{
         "source":{"const":"authored"},"id":{"$ref":"#/$defs/id"},"prompt":{"type":"string","minLength":1,"maxLength":1000},"kind":{"const":"choice"},"options":{"type":"array","minItems":2,"maxItems":6,"items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"$ref":"#/$defs/id"},"label":{"type":"string","minLength":1,"maxLength":200}}}},"correctChoice":{"$ref":"#/$defs/id"}}}
     ]},
+    "proofBridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "version",
+        "config",
+        "rubric"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "proof-bridge"
+        },
+        "version": {
+          "const": 1
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "statement",
+            "claims",
+            "reasons",
+            "givenIds",
+            "goalIds"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 140
+            },
+            "statement": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1600
+            },
+            "claims": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                }
+              }
+            },
+            "reasons": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 24,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                }
+              }
+            },
+            "givenIds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "uniqueItems": true
+            },
+            "goalIds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        "rubric": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rules",
+            "explanation"
+          ],
+          "properties": {
+            "rules": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 48,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "claimId",
+                  "reasonId",
+                  "premiseIds",
+                  "hint"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "claimId": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "reasonId": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "premiseIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "items": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "uniqueItems": true
+                  },
+                  "hint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                }
+              }
+            },
+            "explanation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1600
+            }
+          }
+        }
+      }
+    },
     "errorDetective": {
       "type": "object",
       "additionalProperties": false,

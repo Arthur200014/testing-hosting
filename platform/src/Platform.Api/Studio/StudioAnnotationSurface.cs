@@ -19,9 +19,12 @@ internal static partial class StudioAnnotationSurface
         var blocks = pages[page].GetProperty("blocks");
         if (!Index(match.Groups[2].Value, blocks.GetArrayLength(), out var block)) return false;
         var item = blocks[block];
-        if (!match.Groups[3].Success) return !item.GetProperty("type").ValueEquals("maze") && !item.GetProperty("type").ValueEquals("error-detective") && !item.GetProperty("type").ValueEquals("safe-quest");
+        if (!match.Groups[3].Success) return !item.GetProperty("type").ValueEquals("maze") && !item.GetProperty("type").ValueEquals("error-detective") && !item.GetProperty("type").ValueEquals("safe-quest") && !item.GetProperty("type").ValueEquals("proof-bridge") && !item.GetProperty("type").ValueEquals("paper-factory");
         dynamicScene = true;
+        // One private proof board, no claim or rule IDs in shared surface keys.
+        if (item.GetProperty("type").ValueEquals("proof-bridge")) return Index(match.Groups[3].Value, 1, out _);
         var config = item.GetProperty("config");
+        if(item.GetProperty("type").ValueEquals("paper-factory"))return config.TryGetProperty("orderCount",out var orders)&&orders.ValueKind==JsonValueKind.Number&&orders.TryGetInt32(out var count)&&count==5&&Index(match.Groups[3].Value,2*count+1,out _);
         // Only the pinned native game's scene collection counts. No arbitrary
         // caller-controlled IDs, keys, game results or rubric access in the wire.
         var collection = item.GetProperty("type").GetString() switch

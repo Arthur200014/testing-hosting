@@ -19,13 +19,14 @@ var student = Manifest()["roles"]!["student"]!["studio"]!.GetValue<string>();
 var practiceTeacher = Manifest()["roles"]!["teacher"]!["practice"]!.GetValue<string>();
 var practiceStudent = Manifest()["roles"]!["student"]!["practice"]!.GetValue<string>();
 var schema = Manifest()["schema"]!.GetValue<int>();
-Require(schema is 4 or 5 or 6 or 7, "Unsupported packed schema for this test.");
+Require(schema is 4 or 5 or 6 or 7 or 8, "Unsupported packed schema for this test.");
 var homework = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homework"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homework"]!.GetValue<string>()} : Array.Empty<string>();
 var homeworkCss = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homeworkStylesheet"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homeworkStylesheet"]!.GetValue<string>()} : Array.Empty<string>();
 
 var studioCss = schema >= 6 ? Manifest()["roles"]!["teacher"]!["studioStylesheet"]!.GetValue<string>() : null;
 
-var studioAuthor = schema == 7 ? Manifest()["roles"]!["teacher"]!["studioAuthor"]!.GetValue<string>() : null;
+var studioAuthor = schema >= 7 ? Manifest()["roles"]!["teacher"]!["studioAuthor"]!.GetValue<string>() : null;
+var studioPlayers = schema >= 8 ? new[]{Manifest()["roles"]!["teacher"]!["studioPlayer"]!.GetValue<string>(),Manifest()["roles"]!["student"]!["studioPlayer"]!.GetValue<string>()} : Array.Empty<string>();
 Directory.CreateDirectory(child);
 try
 {
@@ -58,7 +59,7 @@ try
     }
     Restore();
     var real = ReactCabinetAssets.TryLoad(root) ?? throw new InvalidOperationException("Schema" + schema + " package rejected.");
-    foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent}.Concat(homework).Concat(studioAuthor is null ? Array.Empty<string>() : new[] {studioAuthor}))
+    foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent}.Concat(homework).Concat(studioAuthor is null ? Array.Empty<string>() : new[] {studioAuthor}).Concat(studioPlayers))
     {
         var context = new DefaultHttpContext();
         var result = real.Serve(context, name);
@@ -113,6 +114,33 @@ try
         // Old schemas cannot smuggle new deferred role fields.
         Reject(() => ChangeManifest(m=>m["schema"]=4), "Schema 4 admitted Homework role fields");
     }
+    void RemovePlayerFiles(){foreach(var name in studioPlayers)File.Delete(Path.Combine(child,name));}
+    void RemovePlayers(JsonObject manifest)
+    {
+        foreach(var role in new[]{"teacher","student"})manifest["roles"]![role]!.AsObject().Remove("studioPlayer");
+        var files=manifest["files"]!.AsArray();
+        foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="studio-player-script").ToArray())files.Remove(row);
+    }
+    if(studioPlayers.Length>0)
+    {
+        Require(real.Serve(new DefaultHttpContext(),"teacher-studio-player-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404},"Unadmitted player chunk served");
+        for(var i=0;i<studioPlayers.Length;i++)
+        {
+            var name=studioPlayers[i];var role=i==0?"teacher":"student";var opposite=studioPlayers[1-i];
+            Reject(()=>File.Delete(Path.Combine(child,name)),"Missing player admitted");
+            Reject(()=>File.AppendAllText(Path.Combine(child,name),"/* corrupt */"),"Altered player admitted");
+            Reject(()=>ChangeManifest(m=>m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==name)!["kind"]="studio-script"),"Wrong player kind admitted");
+            Reject(()=>ChangeManifest(m=>m["roles"]![role]!["studioPlayer"]=opposite),"Cross-role player admitted");
+            Reject(()=>ChangeManifest(m=>m["roles"]![role]!["studioPlayer"]="../"+name),"Player traversal admitted");
+            Reject(()=>ChangeManifest(m=>m["roles"]![role]!.AsObject().Remove("studioPlayer")),"Missing player role field admitted");
+            Reject(()=>{var bytes=new byte[120001];File.WriteAllBytes(Path.Combine(child,name),bytes);ChangeManifest(m=>{var row=m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==name)!;row["bytes"]=bytes.Length;row["sha256"]=Convert.ToHexStringLower(SHA256.HashData(bytes));});},"Oversized player admitted");
+            if(!OperatingSystem.IsWindows())Reject(()=>{var path=Path.Combine(child,name);File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,name));},"Symbolic player admitted");
+        }
+        Reject(()=>File.WriteAllText(Path.Combine(child,"teacher-studio-player-zzzzzzzz.mjs"),"export{}"),"Extra player admitted");
+        Reject(()=>ChangeManifest(m=>m["schema"]=7),"Schema7 admitted schema8 player entries");
+        RemovePlayerFiles();ChangeManifest(m=>{m["schema"]=7;RemovePlayers(m);});
+        Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema7 admission lost");Restore();
+    }
     if (studioAuthor is not null)
     {
         Require(real.Serve(new DefaultHttpContext(), "teacher-studio-author-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted Studio author child served");
@@ -134,8 +162,9 @@ try
         }, "Symbolic Studio author admitted");
         Reject(() => ChangeManifest(m=>m["schema"]=6), "Legacy schema6 admitted Studio author field");
         File.Delete(Path.Combine(child,studioAuthor));
+        RemovePlayerFiles();
         ChangeManifest(m=>{
-            m["schema"]=6;m["roles"]!["teacher"]!.AsObject().Remove("studioAuthor");
+            m["schema"]=6;RemovePlayers(m);m["roles"]!["teacher"]!.AsObject().Remove("studioAuthor");
             var files=m["files"]!.AsArray();files.Remove(files.Single(r=>r!["fileName"]!.GetValue<string>()==studioAuthor));
         });
         Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema6 admission lost");
@@ -166,8 +195,9 @@ try
         Reject(() => ChangeManifest(m=>m["schema"]=5), "Legacy schema5 admitted Studio CSS field");
         File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
+        RemovePlayerFiles();
         ChangeManifest(m=>{
-            m["schema"]=5;
+            m["schema"]=5;RemovePlayers(m);
             m["roles"]!["teacher"]!.AsObject().Remove("studioStylesheet");
             m["roles"]!["teacher"]!.AsObject().Remove("studioAuthor");
             var files=m["files"]!.AsArray();
@@ -230,6 +260,7 @@ try
     // not a claim that stripped schema4 JS can mount as an older build.
     void RemoveHomeworkFromManifest(JsonObject m)
     {
+        RemovePlayers(m);
         foreach(var role in new[]{"teacher","student"})
         {
             m["roles"]![role]!.AsObject().Remove("homework");
@@ -245,6 +276,7 @@ try
         foreach(var name in homework.Concat(homeworkCss))File.Delete(Path.Combine(child,name));
         if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
+        RemovePlayerFiles();
         ChangeManifest(m=>{m["schema"]=4;RemoveHomeworkFromManifest(m);});
         Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema4 admission lost");
         Restore();
@@ -252,6 +284,7 @@ try
     foreach (var name in new[]{practiceTeacher,practiceStudent}.Concat(homework).Concat(homeworkCss)) File.Delete(Path.Combine(child,name));
     if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
+    RemovePlayerFiles();
     ChangeManifest(m => {
         m["schema"]=3;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("practice");
@@ -264,6 +297,7 @@ try
     foreach (var name in new[]{teacher,student,practiceTeacher,practiceStudent}.Concat(homework).Concat(homeworkCss)) File.Delete(Path.Combine(child,name));
     if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
+    RemovePlayerFiles();
     ChangeManifest(m => {
         m["schema"]=2;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("studio");

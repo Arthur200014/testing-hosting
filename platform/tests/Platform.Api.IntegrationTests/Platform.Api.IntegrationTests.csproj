@@ -22,5 +22,6 @@
     <None Update="Contracts/teacher-read.openapi.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="VideoConferencing/sa08-call-browser-check.mjs" CopyToOutputDirectory="PreserveNewest" />
     <None Update="BackgroundJobs/sa09-job-queue.sql" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Fixtures/studio-proof-bridge.json" LogicalName="studio-proof-bridge.json" />
   </ItemGroup>
 </Project>

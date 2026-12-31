@@ -18,7 +18,7 @@ const first=p=>p.blocks[0];
 const docIds=doc=>doc.pages.flatMap(p=>[p.id,...p.blocks.map(b=>b.id)]);
 
 test('preset registry only offers supported mechanics and emits only exact v1 page/block shapes',()=>{
- const presets=activeScenePresets();assert.equal(presets.length,9+['maze','error-detective','safe-quest'].filter(type=>Object.hasOwn(studioRegistry,type)).length);
+ const presets=activeScenePresets();assert.equal(presets.length,9+['maze','error-detective','safe-quest','proof-bridge','paper-factory'].filter(type=>Object.hasOwn(studioRegistry,type)).length);
  assert.equal(new Set(presets.map(x=>x.id)).size,presets.length);
  for(const preset of presets){
   const doc=createComposition(preset,idFactory(preset.id));assert.deepEqual(Object.keys(doc).sort(),['pages','schemaVersion','title']);assert.equal(doc.schemaVersion,1);

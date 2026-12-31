@@ -2,12 +2,13 @@ import {Component,lazy,Suspense,useState,type ComponentProps,type ReactNode} fro
 import {Button} from '../../shared/Button';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {studioAuthorBridge} from './StudioAuthorBridge';
+import {loadTeacherNativePlayers} from '../../shared/studio/StudioNativePlayerLoader';
 
 let pending:Promise<typeof import('./StudioAuthorExtras')>|null=null;
 const load=()=>pending??(pending=import('./StudioAuthorExtras'));
 const Plan=lazy(()=>load().then(m=>({default:m.StudioPlanDialog})));
 const Library=lazy(()=>load().then(m=>({default:m.StudioPresetLibrary})));
-const Fields=lazy(()=>load().then(m=>({default:m.StudioBlockFields})));
+const Fields=lazy(()=>loadTeacherNativePlayers().then(m=>({default:m.StudioBlockFields})));
 const Generation=lazy(()=>load().then(m=>({default:m.StudioGenerationDialog})));
 const Receipt=lazy(()=>load().then(m=>({default:m.StudioProvenance})));
 class AuthorBoundary extends Component<{children:ReactNode},{error:boolean}>{

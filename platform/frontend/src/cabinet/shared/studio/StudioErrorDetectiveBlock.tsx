@@ -1,6 +1,7 @@
+import type {StudioNativePlayerRuntime} from './StudioNativePlayerRuntime';
 import {useEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {PracticeMath} from '../practice/math';
-import {detectiveMaximumMoves,detectiveRequestBytes,readDetectiveState,type DetectiveChecker,type DetectiveCommand,type DetectiveProgress,type DetectiveProgressReader,type StudioDetective,type StudioVisibleDetective} from './detective-model';
+import type {DetectiveChecker,DetectiveCommand,DetectiveProgress,DetectiveProgressReader,StudioDetective,StudioVisibleDetective} from './detective-model';
 
 const card:CSSProperties={minWidth:0,padding:'clamp(16px,4vw,28px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel,16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',display:'grid',gap:16,overflowWrap:'anywhere'};
 const row:CSSProperties={display:'flex',alignItems:'center',flexWrap:'wrap',gap:8};
@@ -9,19 +10,20 @@ const button:CSSProperties={minHeight:44,maxWidth:'100%',whiteSpace:'normal',ove
 const math=(s:string):ReactNode=>s.split(/(\$[^$\n]+\$)/g).map((part,i)=>part.startsWith('$')&&part.endsWith('$')?<PracticeMath key={i} latex={part.slice(1,-1)}/>:part);
 const phases=['find','classify','repair','review'] as const;
 const names=['Найти','Объяснить','Исправить','Проверить'];
-type Props={block:StudioDetective|StudioVisibleDetective;checker?:DetectiveChecker;reader?:DetectiveProgressReader;readOnly?:boolean;onAnnotationScene?:(index:number)=>void};
+type Props={runtime:StudioNativePlayerRuntime;block:StudioDetective|StudioVisibleDetective;checker?:DetectiveChecker;reader?:DetectiveProgressReader;readOnly?:boolean;onAnnotationScene?:(index:number)=>void};
 
 /** Static teacher author preview does not use or show the private rubric.
  * Only assigned, authenticated students can run the durable reducer. */
-export function StudioErrorDetectiveBlock({block,checker,reader,readOnly,onAnnotationScene}:Props){
+export function StudioErrorDetectiveBlock({block,checker,reader,readOnly,onAnnotationScene,runtime}:Props){
  if('rubric' in block)return <section data-studio-block="error-detective" aria-label="Детектив ошибок" style={card}>
   <header><h2 style={{margin:0}}>{block.config.title}</h2><p>Предпросмотр учителя · {block.config.cases.length} дел</p></header>
   <p>Ученик последовательно находит неверную строку, определяет причину и собирает исправление. Проверка доступна в персональном назначении.</p>
   {block.config.cases.map(item=><details key={item.id} style={field}><summary>{math(item.statement)}</summary><ol>{item.steps.map(step=><li key={step.id}>{math(step.label)}</li>)}</ol><p>{math(item.repairPrompt)}</p></details>)}
  </section>;
- return <DetectivePlayer key={block.id} block={block} reader={reader} checker={checker} readOnly={readOnly} onAnnotationScene={onAnnotationScene}/>;
+ return <DetectivePlayer key={block.id} block={block} reader={reader} checker={checker} readOnly={readOnly} onAnnotationScene={onAnnotationScene} runtime={runtime}/>;
 }
-function DetectivePlayer({block,reader,checker,readOnly,onAnnotationScene}:Omit<Props,'block'>&{block:StudioVisibleDetective}){
+function DetectivePlayer({block,reader,checker,readOnly,onAnnotationScene,runtime}:Omit<Props,'block'>&{block:StudioVisibleDetective}){
+ const {studioFeedback,detectiveMaximumMoves,detectiveRequestBytes,readDetectiveState}=runtime;
  const {config}=block;
  const [progress,setProgress]=useState<DetectiveProgress|null>(null);
  const [selected,setSelected]=useState<string[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -49,16 +51,17 @@ function DetectivePlayer({block,reader,checker,readOnly,onAnnotationScene}:Omit<
   const history=[...progress.history,command];
   if(new TextEncoder().encode(JSON.stringify({commands:history})).length>detectiveRequestBytes){setHistoryLimit(true);return;}
   setHistoryLimit(false);
+  const sound=studioFeedback.begin({mechanic:'detective',blockId:block.id,operationId:command.operationId,command:command.kind,previousCount:state.moves,server:!!check.current});
   loading.current=true;const c=new AbortController();active.current=c;setPending(command);setBusy(true);setError('');
   try{
    const next=readDetectiveState(await check.current(block.id,history,c.signal),config);
    if(next.moves!==history.length)throw Error('Несовместимый ход.');
    if(!c.signal.aborted){
-    setProgress({history,state:next});setPending(null);
+    setProgress({history,state:next});setPending(null);studioFeedback.confirm(sound,next.moves,next.lastOutcome);
     if(next.phase!==state.phase||next.caseId!==state.caseId)setSelected([]);
    }
   }catch{if(!c.signal.aborted)setError('Не удалось подтвердить ход. Повтори отправку или обнови состояние.');}
-  finally{if(!c.signal.aborted){loading.current=false;active.current=null;setBusy(false);}}
+  finally{studioFeedback.cancel(sound);if(!c.signal.aborted){loading.current=false;active.current=null;setBusy(false);}}
  }
  function move(kind:DetectiveCommand['kind'],data:Pick<DetectiveCommand,'choice'|'tokenIds'>={}){
   if(!state?.caseId||pending||loading.current)return;

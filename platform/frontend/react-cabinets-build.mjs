@@ -35,11 +35,16 @@ const legacySiblings=[
   'lesson-board-ui.mjs','lesson-video-call.css','lesson-video-call.mjs',
   'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',
 ];
-const limits={script:1_000_000,'studio-script':240_000,'studio-author-script':100_000,'studio-css':25_000,'practice-script':170_000,'homework-script':240_000,'homework-css':55_000,css:180_000,font:200_000,notice:100_000};
-// Exactly one generated lazy Studio module per role. No arbitrary chunks or
-// alternative entry paths; the root entry owns the sole React runtime.
+const limits={script:1_000_000,'studio-script':240_000,'studio-author-script':100_000,'studio-player-script':120_000,'studio-css':25_000,'practice-script':170_000,'homework-script':240_000,'homework-css':55_000,css:180_000,font:200_000,notice:100_000};
+// Exactly one Studio parent and one native player child per role, plus the
+// teacher-only author child. No arbitrary chunks; the cabinet owns one React runtime.
 const studioAuthorSource='src/cabinet/teacher/studio/StudioAuthorExtras.tsx';
-const studioAuthorExports=['StudioPlanDialog','StudioPresetLibrary','StudioProvenance','StudioBlockFields','StudioGenerationDialog'];
+const studioAuthorExports=['StudioPlanDialog','StudioPresetLibrary','StudioProvenance','StudioGenerationDialog'];
+const studioPlayerSharedSource='src/cabinet/shared/studio/StudioNativeGamePlayers.ts';
+const studioPlayerSources={teacher:'src/cabinet/teacher/studio/StudioTeacherNativePlayers.ts',student:studioPlayerSharedSource};
+const studioPlayerExports=['StudioMazeBlock','StudioErrorDetectiveBlock','StudioSafeQuestBlock','StudioProofBridgeBlock','StudioPaperFactoryBlock'];
+const playerSharedModules=new Set([studioPlayerSharedSource,...['StudioMazeBlock.tsx','StudioErrorDetectiveBlock.tsx','StudioSafeQuestBlock.tsx','StudioProofBridgeBlock.tsx','StudioPaperFactoryBlock.tsx'].map(name=>'src/cabinet/shared/studio/'+name)]);
+const playerTeacherModules=new Set([studioPlayerSources.teacher,...['StudioBlocks.tsx','StudioSafeQuestFields.tsx','StudioDetectiveFields.tsx','StudioMediaFields.tsx','StudioPracticeFields.tsx','StudioGeometryFields.tsx','StudioMazeFields.tsx','StudioProofBridgeFields.tsx','StudioPaperFactoryFields.tsx'].map(name=>'src/cabinet/teacher/studio/'+name)]);
 const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/BackButton.tsx','src/cabinet/shared/useNativeDialog.ts']);
 // Independently pinned, lazy teacher-only PDF parser, worker and license. Never
 // bundle them into the cabinet or relax the generic script/extra-chunk limits.
@@ -134,7 +139,7 @@ async function buildRole(role,config,homeworkEnabled) {
     build:{write:false,target:'es2022',assetsInlineLimit:0,cssCodeSplit:homeworkEnabled,sourcemap:false,minify:'esbuild',
       modulePreload:false,rollupOptions:{input:join(root,config.source),// The lazy route imports shared React/controls from this same entry.
         preserveEntrySignatures:'allow-extension',
-        output:{format:'es',entryFileNames:config.script,chunkFileNames:info=>role+(info.facadeModuleId===join(root,studioAuthorSource)?'-studio-author-':info.facadeModuleId===join(root,config.homeworkSource)?'-homework-':info.facadeModuleId?.endsWith('/practice/PracticeRoute.tsx')?'-practice-':'-studio-')+'[hash].mjs',
+        output:{format:'es',entryFileNames:config.script,chunkFileNames:info=>role+(info.facadeModuleId===join(root,studioAuthorSource)?'-studio-author-':info.facadeModuleId===join(root,studioPlayerSources[role])?'-studio-player-':info.facadeModuleId===join(root,config.homeworkSource)?'-homework-':info.facadeModuleId?.endsWith('/practice/PracticeRoute.tsx')?'-practice-':'-studio-')+'[hash].mjs',
           assetFileNames:info=>{
             const cssName=info.names.find(name=>name.endsWith('.css'));
             if(!cssName)return '[name]-[hash][extname]';
@@ -179,12 +184,13 @@ async function buildRole(role,config,homeworkEnabled) {
   const js=emitted.find(file=>file.fileName===config.script), css=emitted.find(file=>file.fileName===config.stylesheet);
   const studio=emitted.find(file=>file.type==='chunk'&&new RegExp('^'+role+'-studio-[A-Za-z0-9_-]{8}\\.mjs$').test(file.fileName));
   const author=role==='teacher'?emitted.find(file=>file.type==='chunk'&&file.facadeModuleId===join(root,studioAuthorSource)):null;
+  const player=emitted.find(file=>file.type==='chunk'&&file.facadeModuleId===join(root,studioPlayerSources[role]));
   ensure(js?.type==='chunk'&&js.isEntry&&js.exports.includes(config.symbol),'Invalid cabinet mount export: '+role);
   ensure(js.imports.every(name=>externals.has(name)),'Unapproved external import: '+role);
   ensure(studio?.type==='chunk'&&studio.isDynamicEntry&&
     new RegExp('^'+role+'-studio-[A-Za-z0-9_-]{8}\\.mjs$').test(studio.fileName)&&
     js.dynamicImports.length===(homeworkEnabled?3:2)&&js.dynamicImports.includes(studio.fileName)&&
-    studio.dynamicImports.length===(role==='teacher'?1:0)&&(!author||studio.dynamicImports.includes(author.fileName))&&studio.imports.every(name=>name===config.script||externals.has(name))&&
+    studio.dynamicImports.length===(role==='teacher'?2:1)&&(!author||studio.dynamicImports.includes(author.fileName))&&player&&studio.dynamicImports.includes(player.fileName)&&studio.imports.every(name=>name===config.script||externals.has(name))&&
     studio.imports.includes(config.script)&&exactly(new Set(config.studioExports),new Set(studio.exports))&&
     studio.facadeModuleId===join(root,config.studioSource)&&
     Object.keys(studio.modules).every(moduleId=>{
@@ -193,6 +199,13 @@ async function buildRole(role,config,homeworkEnabled) {
     }),
     'Unexpected Studio module graph: '+role+'; emitted: '+emitted.map(f=>f.fileName).join(',')+'; exports: '+studio?.exports?.join(',')+'; imports: '+studio?.imports?.join(',')+'; dynamic: '+studio?.dynamicImports?.join(',')+'; facade: '+studio?.facadeModuleId+'; graph: '+emitted.filter(f=>f.type==='chunk').map(f=>[f.fileName,f.facadeModuleId,f.exports.join(' '),f.dynamicImports.join(' ')].join(':')).join('|'));
   if(role==='teacher')ensure(author?.type==='chunk'&&author.isDynamicEntry&&/^teacher-studio-author-[A-Za-z0-9_-]{8}\.mjs$/.test(author.fileName)&&author.dynamicImports.length===0&&author.imports.every(name=>name===config.script||externals.has(name))&&author.imports.includes(config.script)&&exactly(new Set(studioAuthorExports),new Set(author.exports))&&Object.keys(author.modules).every(moduleId=>relative(root,moduleId.split('?')[0]).startsWith('src/cabinet/teacher/studio/')),'Unexpected Studio author graph: '+author?.imports?.join(',')+'; exports: '+author?.exports?.join(',')+'; modules: '+Object.keys(author?.modules??{}).map(m=>relative(root,m)).join(','));
+  ensure(player?.type==='chunk'&&player.isDynamicEntry&&new RegExp('^'+role+'-studio-player-[A-Za-z0-9_-]{8}\\.mjs$').test(player.fileName)&&player.dynamicImports.length===0&&
+    player.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs'].includes(name)&&(player.importedBindings[name]??[]).length===0)&&player.imports.includes(config.script)&&
+    exactly(new Set([...studioPlayerExports,...(role==='teacher'?['StudioBlockFields']:[])]),new Set(player.exports))&&
+    Object.keys(player.modules).every(moduleId=>{
+      const source=relative(root,moduleId.split('?')[0]);return playerSharedModules.has(source)||role==='teacher'&&playerTeacherModules.has(source);
+    })&&!player.viteMetadata?.importedCss?.size,
+    'Unexpected Studio native player graph: '+role+'; imports: '+player?.imports?.join(',')+'; exports: '+player?.exports?.join(',')+'; modules: '+Object.keys(player?.modules??{}).map(m=>relative(root,m)).join(','));
   const practice=emitted.find(file=>file.type==='chunk'&&file.fileName.startsWith(role+'-practice-'));
   ensure(practice?.type==='chunk'&&practice.isDynamicEntry&&
     new RegExp('^'+role+'-practice-[A-Za-z0-9_-]{8}\\.mjs$').test(practice.fileName)&&
@@ -244,6 +257,7 @@ async function buildRole(role,config,homeworkEnabled) {
     else if(fileName===homeworkCss?.fileName){ensure(emittedFile.type==='asset','Invalid Homework stylesheet');kind='homework-css';}
     else if(fileName===studioCss?.fileName){ensure(emittedFile.type==='asset','Invalid Studio stylesheet');kind='studio-css';}
     else if(fileName===author?.fileName){ensure(emittedFile.type==='chunk','Invalid Studio author module');kind='studio-author-script';}
+    else if(fileName===player.fileName){ensure(emittedFile.type==='chunk','Invalid native player module');kind='studio-player-script';}
     else if(fileName===studio.fileName){ensure(emittedFile.type==='chunk','Invalid Studio module');kind='studio-script';}
     else{
       const stem=approvedFonts.find(value=>fileName.startsWith(value+'-')&&/^[A-Za-z0-9_-]{8}\.woff2$/.test(fileName.slice(value.length+1)));
@@ -265,14 +279,14 @@ async function buildRole(role,config,homeworkEnabled) {
   }
   return {files,sources:sorted(sources),descriptor:{script:config.script,stylesheet:config.stylesheet,imports:sorted(new Set(js.imports)),studio:studio.fileName,practice:practice.fileName,
     ...(studioCss?{studioStylesheet:studioCss.fileName}:{}),
-    ...(author?{studioAuthor:author.fileName}:{}),
+    ...(author?{studioAuthor:author.fileName}:{}),studioPlayer:player.fileName,
     ...(homeworkEnabled?{homework:homework.fileName,homeworkStylesheet:homeworkCss.fileName}:{})}};
 }
 
 export async function buildReactCabinets(){
   // The current source tree requires the complete native Homework and teacher
   // Studio author graph. Older packed manifests remain readable by admission;
-  // an incomplete current source checkout fails closed rather than mislabeling schema 7.
+  // an incomplete current source checkout fails closed rather than mislabeling schema 8.
   const homeworkEnabled=await lstat(join(root,roleConfig.student.homeworkSource)).then(stat=>{
     ensure(stat.isFile()&&!stat.isSymbolicLink(),'Invalid homework source');return true;
   },error=>{if(error.code==='ENOENT')return false;throw error;});
@@ -305,7 +319,7 @@ export async function buildReactCabinets(){
     ensure(original.length>0&&original.length<2_000_000,'Invalid unchanged native sibling: '+name);
     dependencies.push(row(name,original));
   }
-  const manifest={schema:7,roles:{teacher:teacher.descriptor,student:student.descriptor},
+  const manifest={schema:8,roles:{teacher:teacher.descriptor,student:student.descriptor},
     files:files.map(({fileName,kind,content})=>({...row(fileName,content),kind})),dependencies};
   return {files,manifest,sources:{teacher:teacher.sources,student:student.sources}};
 }

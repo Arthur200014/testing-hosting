@@ -5,7 +5,7 @@ import {createMazeRow,writeMazeComposition,type MazeAuthorBlock} from './studio-
 // A scene preset is an authoring-time declaration. It compiles into the existing
 // v1 page + block order, without writing new layout fields into a pinned revision.
 // A future renderer mechanic is listed only if the shared registry supports it.
-type PresetBlockType=StudioBlockType|'maze'|'error-detective'|'safe-quest';
+type PresetBlockType=StudioBlockType|'maze'|'error-detective'|'safe-quest'|'proof-bridge';
 export const scenePresets=[
  {id:'explanation',title:'Теория',description:'Короткое объяснение или разобранный пример.',slots:['theory'],category:'Объяснение'},
  {id:'guided-check',title:'Теория и задача',description:'Объяснение → числовой ответ с проверкой.',slots:['theory','numeric-question'],category:'Практика'},
@@ -18,7 +18,9 @@ export const scenePresets=[
  {id:'material',title:'Материал и решение',description:'Файл из библиотеки с собственной задачей.',slots:['media','numeric-question'],category:'Практика'},
  {id:'maze',title:'Лабиринт ответов',description:'Решение открывает шаг; ошибка ведёт к объяснению.',slots:['maze'],category:'Игра'},
  {id:'detective',title:'Математический детектив',description:'Найдите ошибку в решении и объясните исправление.',slots:['error-detective'],category:'Игра'},
- {id:'safe',title:'Математический сейф',description:'Последовательные ответы открывают код.',slots:['safe-quest'],category:'Игра'},
+ {id:'proof-bridge',title:'Мост доказательств',description:'Соедини доказанные утверждения, теоремы и цели.',slots:['proof-bridge'],category:'Игра'},
+ {id:'safe',title:'Математический сейф',description:'Решай независимые задания и собирай код.',slots:['safe-quest'],category:'Игра'},
+ {id:'factory',title:'Математическая фабрика',description:'Выполни связанные заказы на бумагу, управляй складом и кассой.',slots:['paper-factory'],category:'Игра'},
 ] as const satisfies readonly {id:string;title:string;description:string;slots:readonly PresetBlockType[];category:string}[];
 export type ScenePreset=typeof scenePresets[number];
 export type ScenePresetId=ScenePreset['id'];
@@ -56,7 +58,7 @@ export function sceneName(page:StudioPage):string{
  return activeScenePresets().find(p=>p.slots.length===page.blocks.length&&p.slots.every((type,i)=>type===page.blocks[i]?.type))?.title??'Своя сцена';
 }
 export function slotName(type:PresetBlockType):string{
- const roles:Record<string,string>={theory:'Объяснение','numeric-question':'Условие и ответ',graph:'График',geometry:'Чертёж','geometry-3d':'Пространственная фигура','proof-practice':'Доказательство',matching:'Пары',drawing:'Поле решения',media:'Учебный материал',maze:'Маршрут и вопросы','error-detective':'Разбор ошибки','safe-quest':'Код и задания'};
+ const roles:Record<string,string>={theory:'Объяснение','numeric-question':'Условие и ответ',graph:'График',geometry:'Чертёж','geometry-3d':'Пространственная фигура','proof-practice':'Доказательство',matching:'Пары',drawing:'Поле решения',media:'Учебный материал',maze:'Маршрут и вопросы','error-detective':'Разбор ошибки','safe-quest':'Код и задания','paper-factory':'Склад и заказы','proof-bridge':'Утверждения и основания'};
  return roles[type]??'Компонент';
 }
 export function slotSummary(block:StudioBlock):string{

@@ -240,6 +240,8 @@ internal static class StudioPersonalEndpoints
         "maze" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.Maze, ct),
         "error-detective" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.Detective, ct),
         "safe-quest" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.SafeQuest, ct),
+        "paper-factory" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.PaperFactory, ct),
+        "proof-bridge" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.ProofBridge, ct),
         _ => Task.FromResult(Results.NotFound())
     };
 
@@ -249,6 +251,8 @@ internal static class StudioPersonalEndpoints
         "maze" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.Maze, ct),
         "error-detective" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.Detective, ct),
         "safe-quest" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.SafeQuest, ct),
+        "paper-factory" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.PaperFactory, ct),
+        "proof-bridge" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.ProofBridge, ct),
         _ => Task.FromResult(Results.NotFound())
     };
 

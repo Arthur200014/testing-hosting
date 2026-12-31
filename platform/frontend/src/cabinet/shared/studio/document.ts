@@ -1,3 +1,7 @@
+import {createPaperFactory,validatePaperConfig,validatePaperRubric,type StudioPaperFactory,type VisiblePaperFactory} from './paper-factory-model';
+export type {StudioPaperFactory,VisiblePaperFactory} from './paper-factory-model';
+import {createStudioProofBridge,validateBridgeConfig,validateBridgePublicConfig,validateBridgeRubric,type BridgeConfig,type StudioProofBridge,type StudioVisibleProofBridge} from './proof-bridge-model';
+export type {StudioProofBridge,StudioVisibleProofBridge} from './proof-bridge-model';
 import {createSafeQuest,validateSafeConfig,validateSafeRubric,type SafeConfig,type StudioSafeQuest,type VisibleSafeQuest} from './safe-quest-model';
 export type {StudioSafeQuest,VisibleSafeQuest} from './safe-quest-model';
 import {createStudioDetective,validateDetectiveConfig,validateDetectivePublicConfig,validateDetectiveRubric,type DetectiveConfig,type StudioDetective,type StudioVisibleDetective} from './detective-model';
@@ -32,8 +36,8 @@ export const studioMediaLimits={blocks:8,label:140} as const;
 export type StudioNumericPrompt=StudioBlockBase<'numeric-question',{prompt:string}>;
 export type StudioRubric={correctAnswer:number;tolerance:number};
 export type StudioQuestion=StudioNumericPrompt&{rubric:StudioRubric};
-export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioMedia|StudioQuestion|StudioMaze|StudioDetective|StudioSafeQuest;
-export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioVisibleMedia|StudioNumericPrompt|StudioVisibleMaze|StudioVisibleDetective|VisibleSafeQuest;
+export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioMedia|StudioQuestion|StudioMaze|StudioDetective|StudioSafeQuest|StudioProofBridge|StudioPaperFactory;
+export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioVisibleMedia|StudioNumericPrompt|StudioVisibleMaze|StudioVisibleDetective|VisibleSafeQuest|StudioVisibleProofBridge|VisiblePaperFactory;
 export type StudioBlockType=StudioBlock['type'];
 export type StudioPage={id:string;blocks:StudioBlock[]};
 export type StudioDocument={schemaVersion:1;title:string;pages:StudioPage[]};
@@ -261,6 +265,8 @@ function templatePoints():StudioPoint[]{
 }
 /** Single authoring registry shared by editor type picker and renderer's exhaustive block switch. */
 export const studioRegistry={
+ 'paper-factory':{version:1,label:'Математическая фабрика',validate:validatePaperConfig,create:createPaperFactory},
+ 'proof-bridge':{version:1,label:'Мост доказательств',validate:validateBridgeConfig,create:createStudioProofBridge},
  'safe-quest':{version:1,label:'Квест · сейф',validate:validateSafeConfig,create:createSafeQuest},
  'error-detective':{version:1,label:'Детектив ошибок',validate:validateDetectiveConfig,create:createStudioDetective},
  maze:{version:1,label:'Лабиринт ответов',validate:validateMazeConfig,create:createStudioMaze},
@@ -319,16 +325,18 @@ function validate(value:unknown,student:boolean):StudioDocumentIssue|undefined{
    const type=entry.type as StudioBlockType;
    if(type==='drawing'&&++drawings>studioDrawingLimits.blocks)return issue('limit',blockPath);
    if(type==='media'&&++materials>studioMediaLimits.blocks)return issue('limit',blockPath);
-   const hasRubric=(type==='numeric-question'||type==='maze'||type==='error-detective'||type==='safe-quest')&&!student;
+   const hasRubric=(type==='numeric-question'||type==='maze'||type==='error-detective'||type==='safe-quest'||type==='proof-bridge'||type==='paper-factory')&&!student;
    const blockShape=shape(entry,blockPath,hasRubric?['id','type','version','config','rubric']:['id','type','version','config']);
    if(blockShape)return blockShape;
    if(entry.version!==studioRegistry[type].version)return issue('unsupported_version',blockPath+'.version');
    const blockId=validId(entry.id,blockPath+'.id',ids);
    if(blockId)return blockId;
-   const badConfig=type==='media'?mediaConfig(entry.config,blockPath+'.config',student):type==='error-detective'&&student?validateDetectivePublicConfig(entry.config,blockPath+'.config'):studioRegistry[type].validate(entry.config,blockPath+'.config');
+   const badConfig=type==='media'?mediaConfig(entry.config,blockPath+'.config',student):type==='error-detective'&&student?validateDetectivePublicConfig(entry.config,blockPath+'.config'):type==='proof-bridge'&&student?validateBridgePublicConfig(entry.config,blockPath+'.config'):studioRegistry[type].validate(entry.config,blockPath+'.config');
    if(badConfig)return badConfig;
    if(hasRubric){
     const rubricPath=blockPath+'.rubric';
+    if(type==='proof-bridge'){const bad=validateBridgeRubric(entry.config as BridgeConfig,entry.rubric,rubricPath);if(bad)return bad;continue;}
+    if(type==='paper-factory'){const bad=validatePaperRubric(entry.rubric,rubricPath);if(bad)return bad;continue;}
     if(type==='safe-quest'){const bad=validateSafeRubric(entry.rubric,entry.config as SafeConfig,rubricPath);if(bad)return bad;continue;}
     if(type==='error-detective'){const bad=validateDetectiveRubric(entry.config as DetectiveConfig,entry.rubric,rubricPath);if(bad)return bad;continue;}
     if(type==='maze'){const bad=validateMazeRubric(entry.config as MazeConfig,entry.rubric,rubricPath);if(bad)return bad;continue;}
