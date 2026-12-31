@@ -125,7 +125,7 @@ try{
  assert.equal(await startGoals.getByRole('button',{name:'Урок с параметром',exact:true}).count(),0);
  await studio(p).getByRole('region',{name:'Предметные примеры',exact:true}).getByRole('button',{name:'Урок с параметром',exact:true}).waitFor();
  await startGoals.getByRole('button',{name:'Настроить сопоставление',exact:true}).click();
- await studio(p).getByRole('heading',{name:/Сопоставление/}).waitFor();
+ await studio(p).getByRole('heading',{name:'Сопоставление',exact:true,level:2}).waitFor();
  for(const role of ['Левая','Правая'])for(const i of [1,2])assert.equal(await studio(p).getByLabel(role+' часть '+i,{exact:true}).inputValue(),'');
  assert.equal(await studio(p).getByText(/Медиана/).count(),0,'manual subject-neutral starter contains no borrowed math answers');
  await button(studio(p),'Предпросмотр').click();await studio(p).getByRole('alert').waitFor();
