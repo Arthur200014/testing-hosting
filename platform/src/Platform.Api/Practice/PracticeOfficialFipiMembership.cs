@@ -150,6 +150,7 @@ internal static class PracticeOfficialFipiMembership
                 Need(row is not null&&row.OldDigest==e.ExpectedDigest&&row.LatestRevision>=next&&row.CurrentMembership&&row.HistoricalMembership&&proof==Digest(new{schema=Schema,data.RequestDigest,e,oldDigest=row.OldDigest,newDigest=row.NewDigest}),"REPLAY_MISMATCH");}
             return new(previous,true,[]);
         }
+        Need(await PracticeCatalogSuppression.IsSelectable(db,w,selected.Select(x=>x.TaskId),ct),"STALE");
         Need(selected.Select(x=>x.StatementExactDigest).Distinct().Count()==selected.Length&&selected.Select(x=>x.ReadingCandidateDigest).Distinct().Count()==selected.Length,"AMBIGUOUS_CURRENT");
         Need(await db.Database.SqlQuery<string>($"SELECT title AS \"Value\" FROM platform.\"PracticeBanks\" WHERE workspace_id={w} AND bank_id={BankId}").SingleOrDefaultAsync(ct)==Title,"BANK_LABEL");
         await UniqueCurrent(db,w,selected,ct);var changes=new List<PracticeBankMetadataBackfill.Planned>();

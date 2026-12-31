@@ -215,7 +215,7 @@ internal static class StudioReviewedKnowledgeStore
             SELECT st.task_id AS "TaskId",st.revision AS "TaskRevision",r.content_digest AS "TaskDigest",s.id AS "SkillId",s.content_digest AS "SkillDigest",min(st.position)::int AS "Position"
             FROM platform."PracticeSkillTasks" st JOIN platform."PracticeSkills" s ON (s.workspace_id,s.id)=(st.workspace_id,st.skill_id)
             JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(st.workspace_id,st.task_id,st.revision)
-            JOIN platform."PracticeTasks" t ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision)
+            JOIN platform."PracticeCatalogTasks" t ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision)
             WHERE st.workspace_id={workspace} AND st.skill_id={match.SkillId} AND s.content_digest={match.SkillDigest}
               AND r.exam=s.exam AND r.subject=s.subject AND r.answer_kind='exact'
               AND NOT EXISTS(SELECT 1 FROM platform."StudioBankAssessments" a JOIN platform."StudioBankAssessmentItems" i ON (i.workspace_id,i.assignment_id)=(a.workspace_id,a.assignment_id)

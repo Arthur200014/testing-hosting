@@ -59,7 +59,7 @@ internal static partial class StudioCompositionEndpoints
         // Resolve authorized files outside a database transaction: the native S3
         // reader may open an identity recheck transaction. Then fence all source
         // metadata and writes in the actual native lesson transaction.
-        var result=await CompileAuthorized(request.Plan,p,actor,practice,db,files,authorization,ct);
+        var result=await CompileAuthorized(request.Plan,p,actor,practice,db,files,authorization,ct,allowHistoricalReplay:true);
         if (result.Result is not { } compiled) return CompileFailure(result.Issue!);
         if (compiled.DocumentSha256 != request.ExpectedDocumentSha256) return Error(409,"composition_changed");
         var definition=StudioDocument.CanonicalJson(request.Definition);
@@ -77,9 +77,11 @@ internal static partial class StudioCompositionEndpoints
         if (compiled.SourcePins.Any(x=>x.Kind is "private-source" or StudioLessonDefinition.PdfTranscriptKind)) await TeacherMaterialManagement.LockAsync(db,actor.Workspace,ct);
         if (!await RecheckPins(compiled.SourcePins,p,actor,db,ct)) return Error(404,"source_unavailable");
         var now=clock.GetUtcNow();
+        Task<bool> Selectable()=>PracticeCatalogSuppression.IsSelectable(db,actor.Workspace,compiled.SourcePins.Where(x=>x.Kind=="practice-task").Select(x=>x.SourceId),ct,fenceWrite:true);
         if (stored is null)
         {
             if (request.ExpectedRevision!=0) return Results.NotFound();
+            if(!await Selectable())return Error(404,"source_unavailable");
             if (await StudioLessonStore.Count(db,actor,ct)>=StudioLessonStore.LessonLimit) return Error(409,"lesson_limit");
             if (await StudioLessonStore.Insert(db,actor,lessonId,title,document,now,ct)!=1) return Results.NotFound();
             if (await StudioCompositionProvenanceStore.Insert(db,actor,lessonId,1,definition,compiled,now,ct)!=1)
@@ -97,6 +99,7 @@ internal static partial class StudioCompositionEndpoints
             return old is not null && old.Matches(compiled) ? Results.Ok(stored.ToDetail()) : Error(409,"composition_receipt_conflict");
         }
         if (stored.DraftRevision!=request.ExpectedRevision || stored.DraftRevision==int.MaxValue) return RevisionConflict(stored.DraftRevision);
+        if(!await Selectable())return Error(404,"source_unavailable");
         if (await StudioCompositionProvenanceStore.Count(db,actor,lessonId,ct)>=StudioCompositionProvenanceStore.ReceiptLimit)
             return Error(409,"composition_receipt_limit");
         if (await StudioLessonStore.Update(db,ownLesson,lessonId,request.ExpectedRevision,title,document,now,ct)!=1)

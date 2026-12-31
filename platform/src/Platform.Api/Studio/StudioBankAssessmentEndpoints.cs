@@ -156,6 +156,7 @@ internal static class StudioBankAssessmentEndpoints
         var receipt=await StudioCompositionProvenanceStore.Read(db,teacher,assignment.StudioLessonId,version.SourceDraftRevision,ct);
         if(receipt is null||!receipt.MatchesDocument(version.Json))return Error(409,"reviewed_bank_pins_required");
         var sourcePins=receipt.Pins();var now=clock.GetUtcNow();var learner=new PracticeActor(teacher.Workspace,assignment.RecipientMembershipId,"student");
+        if(!await PracticeCatalogSuppression.IsSelectable(db,teacher.Workspace,request.Pins!.Select(x=>x!.TaskId),ct,fenceWrite:true))return Error(409,"reviewed_bank_pins_required");
         List<StudioBankAssessmentStore.Resolved> resolved=[];
         foreach(var requested in request.Pins!)
         {
