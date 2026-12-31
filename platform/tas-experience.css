@@ -978,3 +978,13 @@ html[data-tas-react-role="student"] .tas-entry-loading-screen{max-width:none;mar
 
 [data-workspace-view=interactive-picker] .tas-picker-close{position:absolute;inset-block-start:12px;inset-inline-end:12px;z-index:4;min-height:44px;background:var(--tas-field);color:var(--tas-ink)}
 [data-workspace-view=interactive-picker]>#tas-lesson-workspace-interactives{padding-top:62px}
+
+/* Native task conditions; solution/answer renderers retain their own styling. */
+.practice-statement{display:grid;gap:8px;min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.practice-statement:not(.native-hw-statement){font-size:1.04rem;line-height:1.68}
+.practice-statement>p{margin:0;min-width:0;white-space:pre-wrap}
+.practice-statement-inline{display:inline-block;max-width:100%;overflow-x:auto;vertical-align:middle;white-space:normal}
+.practice-statement-display{min-width:0;max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;white-space:normal;padding-block:2px}
+.practice-statement-display>div{display:flex;align-items:baseline;justify-content:center;gap:0;min-width:max-content;max-width:100%}
+.practice-statement-asset{min-width:0;max-width:100%;white-space:normal}
+.practice-statement-asset img{display:block;max-width:100%;height:auto;object-fit:contain}

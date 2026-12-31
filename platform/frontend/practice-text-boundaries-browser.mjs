@@ -35,12 +35,12 @@ test('shared plain blocks have separate visual rows in bank, answer, solution an
     if(role==='teacher'){const retry=page.getByRole('button',{name:'Повторить'}).first();await Promise.race([retry.waitFor().catch(()=>{}),page.locator('[data-practice-role]').waitFor().catch(()=>{})]);if(await retry.isVisible())await retry.click();}
     if(role==='student'){const nav=page.locator('[data-cabinet-nav=practice]');await nav.waitFor({state:'attached'});if(!await nav.isVisible())await page.getByRole('button',{name:'Открыть меню',exact:true}).click();await nav.click();}
     const root=page.locator('[data-practice-role='+role+']');await root.getByRole('tab',{name:'Банк задач'}).click();const card=root.locator('[data-practice-task='+id+']');await card.waitFor();
-    const block=card.getByText(statement[0],{exact:true}).locator('..');
+    const block=card.locator('.practice-statement');
     const result=await block.evaluate(el=>{
-     const children=[...el.querySelectorAll(':scope>span')];
-     return {text:el.textContent,visible:el.innerText,rows:children.map(s=>{const t=s.firstChild,at=t.textContent.search(/\S/),r=document.createRange();r.setStart(t,at);r.setEnd(t,at+1);return r.getBoundingClientRect().top;})};
+     const children=[...el.querySelectorAll(':scope>p')];
+     return {text:children.map(s=>s.textContent).join('\n'),rows:children.map(s=>s.getBoundingClientRect().top)};
     });
-    assert.equal(result.text,statement.join('\n'));assert.equal(result.visible,statement.join('\n'));assert.ok(result.rows.every((y,i)=>i===0||y>result.rows[i-1]+5),'separate actual line boxes');
+    assert.equal(result.text,statement.join('\n'));assert.ok(result.rows.every((y,i)=>i===0||y>result.rows[i-1]+5),'separate actual line boxes');
     await card.getByRole('button',{name:'Ответ',exact:true}).click();await card.getByText('2300',{exact:true}).waitFor();await card.getByRole('button',{name:'Решение',exact:true}).click();
     const sol=card.getByText('Решение: отдельный абзац.',{exact:true}).locator('..');await sol.waitFor();
     assert.equal(await sol.textContent(),'Решение: отдельный абзац.\nВторая строка.\nЯвный перенос сохранён.\nПусть x2 — выражение.');
