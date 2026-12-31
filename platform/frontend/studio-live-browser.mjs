@@ -142,7 +142,11 @@ async function http(route,label){
   const fixtureHeaders={...request.headers()};
   if(path==='teacher-sessions/current'||path==='student-sessions/current')fixtureHeaders.cookie=label==='teacher'?'qa_teacher=north':'qa_student=1';
   if(label!=='teacher'&&fixtureHeaders.authorization==='Bearer '+tokenFor(label))fixtureHeaders.authorization='Bearer synthetic-qa-pupil';
-  const response=await route.fetch({url:f.origin+u.pathname+u.search,maxRedirects:0,headers:fixtureHeaders});
+  // The fixture's loopback static CSS reads can hit a closed keepalive
+  // connection in Playwright. Retry ECONNRESET once for these two safe GETs
+  // only; all API writes, statuses and other failures retain strict checks.
+  const staticCss=method==='GET'&&['/board-pilot/cabinet/cabinet.css','/board-pilot/cabinet/design-tokens.css'].includes(u.pathname);
+  const response=await route.fetch({url:f.origin+u.pathname+u.search,maxRedirects:0,maxRetries:staticCss?1:0,headers:fixtureHeaders});
   if(path==='student-sessions/current'&&label!=='teacher'&&response.ok()){
    const identity=await response.json();
    return route.fulfill({response,json:{...identity,accessToken:tokenFor(label),student:{...identity.student,id:uid(9950+label)}}});
