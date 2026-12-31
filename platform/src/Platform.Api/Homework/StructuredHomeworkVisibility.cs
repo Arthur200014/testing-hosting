@@ -79,7 +79,7 @@ internal static class StructuredHomeworkVisibility
             WHERE a."WorkspaceId"={workspace} AND a."MembershipId"={member} AND t."StructuredSpec" IS NOT NULL AND EXISTS(
               SELECT 1 FROM platform."StudioBankAssessments" h JOIN platform."StudioBankAssessmentItems" i
                 ON (h.workspace_id,h.assignment_id)=(i.workspace_id,i.assignment_id)
-              WHERE h.workspace_id=a."WorkspaceId" AND h.recipient_membership_id=a."MembershipId" AND h.submitted_at IS NULL
+              WHERE h.workspace_id=a."WorkspaceId" AND h.recipient_membership_id=a."MembershipId" AND h.submitted_at IS NULL AND h.cancelled_at IS NULL
                 AND ((a."StructuredVariant" IS NULL AND EXISTS(
                   SELECT FROM platform."NativeHomeworkTaskPracticePins" p WHERE p.workspace_id=a."WorkspaceId"
                     AND p.native_task_id=a."TaskId" AND p.program_id=a."ProgramId" AND p.practice_task_id=i.task_id))

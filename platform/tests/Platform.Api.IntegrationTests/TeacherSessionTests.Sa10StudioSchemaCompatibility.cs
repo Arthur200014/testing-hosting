@@ -96,7 +96,7 @@ public sealed partial class TeacherSessionTests
             var task=Guid.NewGuid();var w=Guid.NewGuid();var m=Guid.NewGuid();
             Assert.True(await PracticeRevealGuard.StudioTaskProtected(db,w,m,task,ct));
             Assert.Contains(task,await PracticeRevealGuard.StudioProtectedTasks(db,w,m,[task],ct));
-            await db.Database.ExecuteSqlRawAsync("""DELETE FROM public."__EFMigrationsHistory" WHERE "MigrationId"='20261231023000_StudioBankAssessment' """,ct);
+            await db.Database.ExecuteSqlRawAsync("""DELETE FROM public."__EFMigrationsHistory" WHERE "MigrationId" IN ('20261231023000_StudioBankAssessment','20261231024500_StudioBankAssessmentCancellation') """,ct);
             Assert.Equal(PracticeRevealGuard.BankSchema.Absent,await PracticeRevealGuard.Schema(db,ct));
             Assert.False(await PracticeRevealGuard.StudioTaskProtected(db,w,m,task,ct));
             Assert.Empty(await PracticeRevealGuard.StudioProtectedTasks(db,w,m,[task],ct));

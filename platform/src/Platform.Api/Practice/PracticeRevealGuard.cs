@@ -10,9 +10,10 @@ namespace TestingHosting.Platform.Practice;
 internal static class PracticeRevealGuard
 {
     internal enum BankSchema { Absent, Ready, Partial }
-    internal static BankSchema Classify(bool assessment,bool items,bool answers,bool applied,bool columnsReady) => assessment&&items&&answers&&applied&&columnsReady?BankSchema.Ready:
-        !assessment&&!items&&!answers&&!applied&&!columnsReady?BankSchema.Absent:BankSchema.Partial;
-    private sealed record SchemaProbe(bool Assessment,bool Items,bool Answers,bool Applied,bool ColumnsReady);
+    internal static BankSchema Classify(bool assessment,bool items,bool answers,bool applied,bool columnsReady,bool cancellationApplied) =>
+        assessment&&items&&answers&&applied&&columnsReady&&cancellationApplied?BankSchema.Ready:
+        !assessment&&!items&&!answers&&!applied&&!columnsReady&&!cancellationApplied?BankSchema.Absent:BankSchema.Partial;
+    private sealed record SchemaProbe(bool Assessment,bool Items,bool Answers,bool Applied,bool ColumnsReady,bool CancellationApplied);
     internal static async Task<BankSchema> Schema(PlatformDbContext db,CancellationToken ct)
     {
         // Metadata probe only: an older database without the isolated migration
@@ -26,17 +27,19 @@ internal static class PracticeRevealGuard
           )
           SELECT a IS NOT NULL AS "Assessment", i IS NOT NULL AS "Items", s IS NOT NULL AS "Answers",
             EXISTS(SELECT 1 FROM public."__EFMigrationsHistory" WHERE "MigrationId"='20261231023000_StudioBankAssessment') AS "Applied",
+            EXISTS(SELECT 1 FROM public."__EFMigrationsHistory" WHERE "MigrationId"='20261231024500_StudioBankAssessmentCancellation') AS "CancellationApplied",
             ((SELECT count(*) FROM pg_class WHERE oid IN(a,i,s) AND relkind='r')=3
               AND (SELECT count(*) FROM pg_attribute WHERE attrelid=a AND attnum>0 AND NOT attisdropped AND attname IN
                 ('workspace_id','assignment_id','recipient_membership_id','recipient_student_id','studio_lesson_id','published_version',
-                 'created_by_membership_id','created_at','request_digest','submitted_at','submission_operation_id','submission_digest'))=12
+                 'created_by_membership_id','created_at','request_digest','submitted_at','submission_operation_id','submission_digest',
+                 'cancelled_at','cancellation_operation_id','cancelled_by_membership_id','cancellation_reason'))=16
               AND (SELECT count(*) FROM pg_attribute WHERE attrelid=i AND attnum>0 AND NOT attisdropped AND attname IN
                 ('workspace_id','assignment_id','item_id','position','task_id','task_revision','statement_sha256','task_digest','rubric_digest','answer_kind'))=10
               AND (SELECT count(*) FROM pg_attribute WHERE attrelid=s AND attnum>0 AND NOT attisdropped AND attname IN
                 ('workspace_id','assignment_id','item_id','answer','correct','kind','submitted_at'))=7) AS "ColumnsReady"
           FROM rel
           """).SingleAsync(ct);
-        return Classify(probe.Assessment,probe.Items,probe.Answers,probe.Applied,probe.ColumnsReady);
+        return Classify(probe.Assessment,probe.Items,probe.Answers,probe.Applied,probe.ColumnsReady,probe.CancellationApplied);
     }
     private static string Key(Guid workspace,Guid member)=>$"tas-studio-bank-study:{workspace:N}:{member:N}";
     internal static async Task<BankSchema> LockStudy(PlatformDbContext db,Guid workspace,Guid member,CancellationToken ct)
@@ -59,7 +62,7 @@ internal static class PracticeRevealGuard
         return await db.Database.SqlQuery<bool>($"""
           SELECT EXISTS(SELECT 1 FROM platform."StudioBankAssessments" a JOIN platform."StudioBankAssessmentItems" i
             ON (a.workspace_id,a.assignment_id)=(i.workspace_id,i.assignment_id)
-            WHERE a.workspace_id={workspace} AND a.recipient_membership_id={member} AND a.submitted_at IS NULL AND i.task_id={task}) AS "Value"
+            WHERE a.workspace_id={workspace} AND a.recipient_membership_id={member} AND a.submitted_at IS NULL AND a.cancelled_at IS NULL AND i.task_id={task}) AS "Value"
           """).SingleAsync(ct);
     }
 
@@ -75,7 +78,7 @@ internal static class PracticeRevealGuard
         var rows=await db.Database.SqlQuery<Guid>($"""
           SELECT DISTINCT i.task_id AS "Value" FROM platform."StudioBankAssessments" a JOIN platform."StudioBankAssessmentItems" i
             ON (a.workspace_id,a.assignment_id)=(i.workspace_id,i.assignment_id)
-            WHERE a.workspace_id={workspace} AND a.recipient_membership_id={member} AND a.submitted_at IS NULL AND i.task_id=ANY({tasks})
+            WHERE a.workspace_id={workspace} AND a.recipient_membership_id={member} AND a.submitted_at IS NULL AND a.cancelled_at IS NULL AND i.task_id=ANY({tasks})
           """).ToListAsync(ct);
         return rows.ToHashSet();
     }
@@ -87,7 +90,7 @@ internal static class PracticeRevealGuard
         return await db.Database.SqlQuery<bool>($"""
           SELECT EXISTS(SELECT 1 FROM platform."StudioBankAssessments" a JOIN platform."StudioBankAssessmentItems" i
             ON (a.workspace_id,a.assignment_id)=(i.workspace_id,i.assignment_id)
-            WHERE a.workspace_id={workspace} AND a.recipient_membership_id={member} AND a.submitted_at IS NULL
+            WHERE a.workspace_id={workspace} AND a.recipient_membership_id={member} AND a.submitted_at IS NULL AND a.cancelled_at IS NULL
               AND (i.task_id={requestedTask} OR EXISTS(SELECT 1 FROM platform."PracticeTaskAssets" pa
                 WHERE pa.workspace_id=i.workspace_id AND pa.task_id=i.task_id AND pa.asset_id={asset}))) AS "Value"
           """).SingleAsync(ct);

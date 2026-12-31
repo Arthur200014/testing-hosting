@@ -34,7 +34,7 @@ public sealed partial class TeacherSessionTests
     [Fact]
     public async Task Sa10StudioBankAssessmentAtomicallyProtectsAllStudyShortcutsAndScoresExactPinnedTask()
     {
-        RequireHttpWriteTestDatabase();using var lifetime=new CancellationTokenSource(TimeSpan.FromMinutes(3));var ct=lifetime.Token;
+        RequireHttpWriteTestDatabase();using var lifetime=new CancellationTokenSource(TimeSpan.FromMinutes(5));var ct=lifetime.Token;
         await using(var scope=factory.Services.CreateAsyncScope())
             await scope.ServiceProvider.GetRequiredService<PlatformDbContext>().Database.MigrateAsync(ct);
         var tag=Guid.NewGuid().ToString("N")[..10];var north="studio-bank-"+tag;var south="studio-bank-other-"+tag;
@@ -478,6 +478,95 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(HttpStatusCode.OK,await Status(learnerPeer,NativeAsset(solutionAsset,1)));
         Assert.Equal(HttpStatusCode.OK,await Status(learnerPeer,$"{practice}/skills/{skill:D}/assets/{solutionAsset}"));
+        // Pending withdrawal is terminal/auditable. A separate cleanup-only
+        // host may withdraw exact known assignments with the main lane off.
+        object Withdraw(Guid operation,string reason="assignment_withdrawn")=>new{operationId=operation,reason};
+        Assert.Equal(HttpStatusCode.Conflict,(await teacher.PostAsJsonAsync(teacherPath+"/cancel",Withdraw(Guid.NewGuid()),ct)).StatusCode);
+        var peerPath=$"{teacherAssignments}/{otherAssignment:D}/bank-assessment";
+        var peerLearnerPath=$"{studentAssignments}/{otherAssignment:D}/bank-assessment";
+        var peerActive=await Require(teacher.PutAsJsonAsync(peerPath,Activate(1),ct),HttpStatusCode.OK);
+        Assert.True(peerActive.GetProperty("canCancel").GetBoolean());
+        var peerItem=peerActive.GetProperty("items")[0].GetProperty("itemId").GetGuid();
+        var otherPlan=new{schemaVersion=1,title="Unrelated reviewed bank",minutes=1,steps=new[]{new{id="bank",minutes=1,kind="practice-task",taskId=unrelated,revision=1}}};
+        var otherPreview=await Require(teacher.PostAsJsonAsync(comp+"/preview",otherPlan,ct),HttpStatusCode.OK);
+        var otherLesson=Guid.NewGuid();var separate=Guid.NewGuid();
+        await Require(teacher.PutAsJsonAsync($"{comp}/{otherLesson:D}/draft",new{expectedRevision=0,definition=otherPlan,
+            expectedDocumentSha256=otherPreview.GetProperty("documentSha256").GetString(),reviewed=true},ct),HttpStatusCode.Created);
+        await Require(teacher.PostAsJsonAsync($"{lessons}/{otherLesson:D}/publish",new{expectedRevision=1},ct),HttpStatusCode.OK);
+        await Require(teacher.PutAsJsonAsync($"{teacherAssignments}/{separate:D}",new{studioLessonId=otherLesson,version=1,classKind="group",classId=group,recipientMembershipId=peer},ct),HttpStatusCode.Created);
+        var separatePath=$"{teacherAssignments}/{separate:D}/bank-assessment";
+        await Require(teacher.PutAsJsonAsync(separatePath,new{reviewed=true,pins=new[]{new{taskId=unrelated,revision=1}}},ct),HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerPeer,Solution(1)));
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerPeer,$"{practice}/tasks/{unrelated:D}/solution?revision=1"));
+        using var cleanupHost=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
+            new Dictionary<string,string?>{{"Studio:BankAssessmentEnabled","false"},{"Studio:BankAssessmentCancellationEnabled","true"}})));
+        using var cleanupTeacher=cleanupHost.CreateClient();
+        using var cleanupStudent=cleanupHost.CreateClient();
+        cleanupTeacher.DefaultRequestHeaders.Authorization=teacher.DefaultRequestHeaders.Authorization;
+        cleanupStudent.DefaultRequestHeaders.Authorization=learnerPeer.DefaultRequestHeaders.Authorization;
+        var withdrawOp=Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.NotFound,(await closedTeacher.PostAsJsonAsync(peerPath+"/cancel",Withdraw(withdrawOp),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,await Status(cleanupTeacher,peerPath));
+        Assert.Equal(HttpStatusCode.NotFound,(await cleanupTeacher.PutAsJsonAsync(peerPath,Activate(1),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,await Status(cleanupStudent,peerLearnerPath));
+        Assert.Equal(HttpStatusCode.NotFound,(await cleanupStudent.PostAsJsonAsync(peerLearnerPath+"/submit",Submit(Guid.NewGuid(),peerItem,"0.5"),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await outside.PostAsJsonAsync(peerPath+"/cancel",Withdraw(withdrawOp),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await learnerPeer.PostAsJsonAsync(peerPath+"/cancel",Withdraw(withdrawOp),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await teacher.PostAsJsonAsync(peerPath+"/cancel",Withdraw(Guid.Empty),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await teacher.PostAsJsonAsync(peerPath+"/cancel",Withdraw(withdrawOp,"arbitrary text"),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerPeer,Solution(1))); // failed/malformed requests never release
+        using var cancelledResponse=await cleanupTeacher.PostAsJsonAsync(peerPath+"/cancel",Withdraw(withdrawOp),ct);
+        Assert.Equal(HttpStatusCode.OK,cancelledResponse.StatusCode);Assert.True(cancelledResponse.Headers.CacheControl?.NoStore==true);
+        var cancelled=await cancelledResponse.Content.ReadFromJsonAsync<JsonElement>(ct);
+        Assert.Equal("cancelled",cancelled.GetProperty("status").GetString());Assert.False(cancelled.GetProperty("canCancel").GetBoolean());
+        Assert.Equal(withdrawOp,cancelled.GetProperty("operationId").GetGuid());Assert.Equal(n.MembershipId,cancelled.GetProperty("cancelledByMembershipId").GetGuid());
+        Assert.Equal("assignment_withdrawn",cancelled.GetProperty("reason").GetString());Assert.Equal(JsonValueKind.Null,cancelled.GetProperty("submittedAt").ValueKind);
+        Assert.Empty(cancelled.GetProperty("items").EnumerateArray());Assert.DoesNotContain(task.ToString("D"),cancelled.GetRawText());
+        var retryCancel=await Require(cleanupTeacher.PostAsJsonAsync(peerPath+"/cancel",Withdraw(withdrawOp),ct),HttpStatusCode.OK);
+        Assert.Equal(cancelled.GetRawText(),retryCancel.GetRawText());
+        Assert.Equal(HttpStatusCode.Conflict,(await cleanupTeacher.PostAsJsonAsync(peerPath+"/cancel",Withdraw(withdrawOp,"duplicate"),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await cleanupTeacher.PostAsJsonAsync(peerPath+"/cancel",Withdraw(Guid.NewGuid()),ct)).StatusCode);
+        Assert.Equal(cancelled.GetRawText(),(await Require(teacher.GetAsync(peerPath,ct),HttpStatusCode.OK)).GetRawText());
+        var pupilCancelled=await Require(learnerPeer.GetAsync(peerLearnerPath,ct),HttpStatusCode.OK);
+        Assert.Equal("cancelled",pupilCancelled.GetProperty("status").GetString());Assert.Empty(pupilCancelled.GetProperty("items").EnumerateArray());
+        Assert.False(pupilCancelled.TryGetProperty("reason",out _));Assert.False(pupilCancelled.TryGetProperty("operationId",out _));
+        Assert.False(pupilCancelled.TryGetProperty("cancelledByMembershipId",out _));Assert.False(pupilCancelled.TryGetProperty("canCancel",out _));
+        Assert.Equal(HttpStatusCode.Conflict,(await teacher.PutAsJsonAsync(peerPath,Activate(1),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await learnerPeer.PostAsJsonAsync(peerLearnerPath+"/submit",Submit(Guid.NewGuid(),peerItem,"0.5"),ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,await Status(learnerPeer,Solution(1)));
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerPeer,$"{practice}/tasks/{unrelated:D}/solution?revision=1"));
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerPeer,Asset(task,1))); // same hash still protected by unrelated assignment
+        await AssertNativeHistory(learnerPeer,historyPeer,false);
+        // Same pending assignment, simultaneous final submission vs withdrawal:
+        // the membership+assignment lock permits exactly one terminal state.
+        var raceAssignment=Guid.NewGuid();var raceTeacherPath=$"{teacherAssignments}/{raceAssignment:D}/bank-assessment";
+        var raceLearnerPath=$"{studentAssignments}/{raceAssignment:D}/bank-assessment";
+        await Require(teacher.PutAsJsonAsync($"{teacherAssignments}/{raceAssignment:D}",Assign(peer),ct),HttpStatusCode.Created);
+        var raceActive=await Require(teacher.PutAsJsonAsync(raceTeacherPath,Activate(1),ct),HttpStatusCode.OK);
+        var raceItem=raceActive.GetProperty("items")[0].GetProperty("itemId").GetGuid();
+        var cancelRace=teacher.PostAsJsonAsync(raceTeacherPath+"/cancel",Withdraw(Guid.NewGuid()),ct);
+        var submitRace=learnerPeer.PostAsJsonAsync(raceLearnerPath+"/submit",Submit(Guid.NewGuid(),raceItem,"0.5"),ct);
+        using var racedCancel=await cancelRace;using var racedSubmit=await submitRace;
+        Assert.Contains(racedCancel.StatusCode,new[]{HttpStatusCode.OK,HttpStatusCode.Conflict});
+        Assert.Contains(racedSubmit.StatusCode,new[]{HttpStatusCode.OK,HttpStatusCode.Conflict});
+        Assert.NotEqual(racedCancel.StatusCode,racedSubmit.StatusCode);
+        var terminal=await Require(learnerPeer.GetAsync(raceLearnerPath,ct),HttpStatusCode.OK);
+        Assert.Equal(racedCancel.StatusCode==HttpStatusCode.OK?"cancelled":"submitted",terminal.GetProperty("status").GetString());
+        // Owner cleanup also addresses a stranded learner when the class is
+        // archived / roster approval removed. No access to its bank rubric.
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var g=await db.TeacherGroupClasses.SingleAsync(x=>x.Id==group,ct);g.IsArchived=true;
+            var enrolled=await db.TeacherGroupEnrollments.SingleAsync(x=>x.GroupClassId==group&&x.MembershipId==peer,ct);enrolled.IsApproved=false;
+            await db.SaveChangesAsync(ct);
+        }
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerPeer,$"{studentAssignments}/{separate:D}/bank-assessment"));
+        Assert.Equal(HttpStatusCode.NotFound,await Status(learnerPeer,$"{practice}/tasks/{unrelated:D}/solution?revision=1"));
+        var archivedCancel=await Require(cleanupTeacher.PostAsJsonAsync(separatePath+"/cancel",Withdraw(Guid.NewGuid(),"class_changed"),ct),HttpStatusCode.OK);
+        Assert.Equal("cancelled",archivedCancel.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.OK,await Status(learnerPeer,$"{practice}/tasks/{unrelated:D}/solution?revision=1"));
+        Assert.Equal(HttpStatusCode.OK,await Status(learnerPeer,Asset(task,1)));
         await using(var scope=factory.Services.CreateAsyncScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
@@ -486,6 +575,22 @@ public sealed partial class TeacherSessionTests
             await AssertStudioDownRefusesNonempty(db,new TestingHosting.Platform.Persistence.Migrations.StudioReviewedKnowledge(),
                 "Cannot remove reviewed knowledge evidence",ct);
             Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioReviewedKnowledgeEvidence" WHERE workspace_id={n.WorkspaceId} AND assignment_id={assignment}""").SingleAsync(ct));
+            var cancelledIds=new[]{otherAssignment,separate};
+            Assert.Equal(0,await db.Database.SqlQuery<int>($"""
+              SELECT count(*)::int AS "Value" FROM platform."StudioBankAssessmentAnswers"
+              WHERE workspace_id={n.WorkspaceId} AND assignment_id=ANY({cancelledIds})
+              """).SingleAsync(ct));
+            Assert.Equal(2,await db.Database.SqlQuery<int>($"""
+              SELECT count(*)::int AS "Value" FROM platform."StudioBankAssessments"
+              WHERE workspace_id={n.WorkspaceId} AND assignment_id=ANY({cancelledIds}) AND cancelled_at IS NOT NULL AND submitted_at IS NULL
+                AND cancelled_by_membership_id={n.MembershipId} AND cancellation_operation_id IS NOT NULL
+              """).SingleAsync(ct));
+            Assert.Equal(racedCancel.StatusCode==HttpStatusCode.OK?0:1,await db.Database.SqlQuery<int>($"""
+              SELECT count(*)::int AS "Value" FROM platform."StudioBankAssessmentAnswers" WHERE workspace_id={n.WorkspaceId} AND assignment_id={raceAssignment}
+              """).SingleAsync(ct));
+            await AssertStudioDownRefusesNonempty(db,new TestingHosting.Platform.Persistence.Migrations.StudioBankAssessmentCancellation(),
+                "Cannot remove saved Studio bank assessment cancellation history",ct);
+            Assert.Equal(0,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioReviewedKnowledgeEvidence" WHERE workspace_id={n.WorkspaceId} AND assignment_id=ANY({cancelledIds})""").SingleAsync(ct));
             await AssertStudioDownRefusesNonempty(db,new TestingHosting.Platform.Persistence.Migrations.StudioBankAssessment(),
                 "Cannot remove saved Studio bank assessments",ct);
             Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioBankAssessmentAnswers" WHERE workspace_id={n.WorkspaceId} AND assignment_id={assignment}""").SingleAsync(ct));

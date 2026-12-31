@@ -142,6 +142,7 @@ jobs:
           node platform/frontend/studio-delivery-browser.mjs
           node platform/frontend/studio-proof-bridge-browser.mjs
           node platform/frontend/studio-bank-assessment-browser.mjs
+          node platform/frontend/studio-bank-cancellation-browser.mjs
           node platform/frontend/studio-math-sort-browser.mjs
           node platform/frontend/studio-native-games-responsive-browser.mjs
       - name: Native formative sound feedback, private lesson recap and protected materials
@@ -239,5 +240,6 @@ jobs:
             ${{ runner.temp }}/tas-studio-qa/student-factory-compact-mobile.png
             ${{ runner.temp }}/tas-studio-qa/student-proof-selection-mobile.png
             ${{ runner.temp }}/tas-studio-qa/student-bank-assessment.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-bank-cancelled.png
           if-no-files-found: warn
           retention-days: 7
