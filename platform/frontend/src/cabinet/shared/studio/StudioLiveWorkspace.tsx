@@ -14,8 +14,8 @@ export type StudioLivePresentation=Pick<StudioRendererProps,'pageId'|'onPage'|'r
 const labels={connecting:'Подключаемся…',syncing:'Восстанавливаем общий экран…',ready:'На связи',pending:'Отправляем изменение…',
  offline:'Связь прервалась. Ждём восстановления.',blocked:'Подключение закрыто',closed:'Урок закрыт',ended:'Урок завершён'} as const;
 
-export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,readMedia}:{
- room:StudioSession;role:StudioLiveRole;transport:StudioSessionTransport;onExit?:()=>void;onEnded?:()=>void;readMedia?:StudioRendererProps['readMedia'];render?:(live:StudioLivePresentation)=>ReactNode;
+export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,readMedia,registerExitGuard}:{
+ room:StudioSession;role:StudioLiveRole;transport:StudioSessionTransport;onExit?:()=>void;onEnded?:()=>void;readMedia?:StudioRendererProps['readMedia'];render?:(live:StudioLivePresentation)=>ReactNode;registerExitGuard?:(guard:()=>boolean)=>()=>void;
 }){
  const {origin,fresh,getToken}=transport;
  const runtime=useRef<ReturnType<typeof createStudioRealtime>|null>(null),ended=useRef('');
@@ -39,6 +39,7 @@ export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,r
   return ()=>{alive=false;release();controller.dispose();if(runtime.current===controller)runtime.current=null;};
  },[room,role,origin,fresh,getToken,retry]);
 
+ useEffect(()=>registerExitGuard?.(()=>runtime.current?.canDispose()??true),[registerExitGuard]);
  useEffect(()=>{if(snapshot?.status==='ended'&&ended.current!==room.id){ended.current=room.id;onEnded?.();}},[snapshot?.status,room.id,onEnded]);
  if(snapshot?.status==='ended')return <p role="status">Урок завершён. {onExit&&<Button onClick={onExit}>К урокам Studio</Button>}</p>;
  if(!snapshot||snapshot.status==='connecting')return <>{onExit&&<Button onClick={onExit}>К урокам Studio</Button>}<LoadingState>Подключаем Studio к общему уроку…</LoadingState></>;

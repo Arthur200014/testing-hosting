@@ -33,10 +33,11 @@ for(const role of ['teacher','student']){
 }
 const browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const errors=[];
-async function run(role,fail=false){
+async function run(role,fail=false,cssGate=false){
  const ctx=await browser.newContext({locale:'ru-RU',viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
  const requested=[];let release;
- const held=new Promise(resolve=>{release=resolve;});
+ const held=new Promise(resolve=>{release=resolve;});let releaseCss;
+ const cssHeld=new Promise(resolve=>{releaseCss=resolve;});
  const urlForRole=manifest.roles[role].studio;
  await ctx.addCookies([{name:role==='teacher'?'qa_teacher':'qa_student',value:role==='teacher'?'north':'1',url:fixture.origin,httpOnly:true}]);
  await ctx.route('**/*',async r=>{
@@ -45,8 +46,9 @@ async function run(role,fail=false){
   requested.push(u.pathname);
   if(u.pathname.endsWith('/'+urlForRole)){
    await held;
-   return fail?r.fulfill({status:404,body:''}):r.continue();
+   return fail&&!cssGate?r.fulfill({status:404,body:''}):r.continue();
   }
+  if(cssGate&&u.pathname.endsWith('/'+studioCss)){await cssHeld;return fail?r.fulfill({status:404,body:''}):r.continue();}
   if(u.pathname.endsWith('/api/v1/teacher/studio/lessons'))return r.fulfill({json:[]});
   if(u.pathname.endsWith('/api/v1/student/studio/assignments'))return r.fulfill({json:{items:[],nextOffset:null}});
   if(u.pathname.endsWith('/api/v1/student/studio/sessions'))return r.fulfill({json:[]});
@@ -63,6 +65,14 @@ async function run(role,fail=false){
   assert.equal(requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path)).length,0,'Studio must not be fetched in initial cabinet');
   assert.equal(requested.filter(path=>/\/(?:teacher|student)-homework-/.test(path)).length,0,'Homework must not be fetched in initial cabinet');
   await nav.click();await p.getByText('Открываем Studio…',{exact:true}).waitFor();release();
+  if(cssGate){
+   // Hold CSS independently from JS: never show unstyled editor while its lazy
+   // stylesheet is in flight. If it fails, keep the same cabinet fallback.
+   await p.waitForFunction(name=>Array.from(document.querySelectorAll('link[rel=stylesheet]')).some(x=>x.href.endsWith('/'+name)),studioCss);
+   assert.equal(await p.locator('[data-tas-studio]').count(),0,'teacher Studio rendered before CSS receipt');
+   assert.equal(await p.getByText('Открываем Studio…',{exact:true}).isVisible(),true);
+   releaseCss();
+  }
   if(fail){
    await p.getByText('Не удалось открыть Studio.',{exact:false}).waitFor();
    await p.getByRole('button',{name:'Обновить страницу',exact:true}).waitFor();
@@ -71,6 +81,7 @@ async function run(role,fail=false){
    assert.equal(await p.getByText('Не удалось открыть Studio.',{exact:false}).count(),0);
   }else{
    await p.locator(role==='teacher'?'[data-tas-studio]':'[data-tas-studio-student]').waitFor();
+   if(cssGate)assert.ok(await p.evaluate(name=>Array.from(document.styleSheets).some(sheet=>sheet.href?.endsWith('/'+name)&&sheet.cssRules.length>0),studioCss),'lazy teacher rules active when editor mounts');
    const home=p.locator('[data-cabinet-nav='+(role==='teacher'?'overview':'works')+']');
    await home.click();await nav.click();
    await p.locator(role==='teacher'?'[data-tas-studio]':'[data-tas-studio-student]').waitFor();
@@ -78,14 +89,18 @@ async function run(role,fail=false){
   assert.equal(await p.locator('#tas-react-cabinet-root').count(),1);
   assert.equal(await shell.count(),1);
   const chunks=requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path));
-  assert.equal(chunks.length,1+(role==='teacher'&&studioCss?1:0),'Role Studio module and its admitted CSS loaded once, no extra chunk');
-  assert.ok(chunks.some(path=>path.endsWith('/'+urlForRole)));
-  if(role==='teacher'&&studioCss)assert.ok(chunks.some(path=>path.endsWith('/'+studioCss)));
+  // Vite deliberately rejects the preloaded stylesheet before requesting the
+  // dynamic JS import. A failed CSS must therefore not fetch or mount Studio.
+  const expectedJs=cssGate&&fail?0:1,expectedCss=role==='teacher'&&studioCss?1:0;
+  assert.equal(chunks.length,expectedJs+expectedCss,'Only the exact admitted role assets are fetched');
+  assert.equal(chunks.filter(path=>path.endsWith('/'+urlForRole)).length,expectedJs,'CSS failure prevents Studio module loading');
+  assert.equal(chunks.filter(path=>studioCss&&path.endsWith('/'+studioCss)).length,expectedCss);
   assert.equal(requested.filter(path=>/\/(?:teacher|student)-homework-/.test(path)).length,0,'Opening Studio must not fetch role homework JS/CSS');
- }finally{release();await ctx.close();}
+ }finally{release();releaseCss();await ctx.close();}
 }
 try{
  await run('teacher');await run('student');await run('teacher',true);
+ if(studioCss){await run('teacher',false,true);await run('teacher',true,true);}
  assert.deepEqual(errors,[]);
  console.log('STUDIO_LAZY_BROWSER_PASS: initial teacher/student cabinet, delayed own Studio, single React owner, cached return, failure stays in cabinet.');
 }finally{await browser.close();await fixture.close();}

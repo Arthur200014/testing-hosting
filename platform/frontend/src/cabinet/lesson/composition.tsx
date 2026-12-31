@@ -12,17 +12,18 @@ export function isolatedLessonCompositionEnabled(doc:Document=document){
  return ['127.0.0.1','localhost'].includes(location.hostname)&&
   doc.head.querySelector('meta[name="tas-lesson-composition"][content="1"]')!==null;
 }
-export function createCompositionMount(content:(lessonId:string,registerExitGuard:RegisterCompositionExitGuard)=>ReactNode){
+export type ShowCompositionView=(view:'board'|'interactives')=>void;
+export function createCompositionMount(content:(lessonId:string,registerExitGuard:RegisterCompositionExitGuard,showView:ShowCompositionView)=>ReactNode,eager=false){
  const hosts=new WeakSet<HTMLElement>();
- return (lessonId:string,host:HTMLElement,registerExitGuard:RegisterCompositionExitGuard):LessonWorkspaceHandle|null=>{
+ return (lessonId:string,host:HTMLElement,registerExitGuard:RegisterCompositionExitGuard,showView:ShowCompositionView=()=>{}):LessonWorkspaceHandle|null=>{
   if(!validStudioSessionId(lessonId)||hosts.has(host))return null;
   hosts.add(host);const root=createRoot(host);let started=false,disposed=false;
   return {select(view:LessonView){
-   if(disposed||started||view!=='interactives')return;
+   if(disposed||started||!eager&&view!=='interactives')return;
    started=true;
    // Mount once, lazily on first opening. Hidden tabs never remount this root,
    // so the SignalR client, pending operations and private attempt stay alive.
-   root.render(content(lessonId,registerExitGuard));
+   root.render(content(lessonId,registerExitGuard,showView));
   },dispose(){if(disposed)return;disposed=true;root.unmount();hosts.delete(host);}};
  };
 }

@@ -27,6 +27,14 @@ internal static class StudioEndpoints
             limiter.PermitLimit = 8;
             limiter.QueueLimit = 0;
         }));
+        // Register the bounded policy even when activation routes are disabled.
+        // Endpoint mapping independently gates nonproduction/config, and hosted
+        // test configuration can be supplied after builder registration.
+        builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter(StudioLessonActivationEndpoints.ReadLimiter, limiter =>
+        {
+            limiter.PermitLimit = 12;
+            limiter.QueueLimit = 0;
+        }));
         builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter("sa10-studio-media-reads", limiter =>
         {
             limiter.PermitLimit = 4;

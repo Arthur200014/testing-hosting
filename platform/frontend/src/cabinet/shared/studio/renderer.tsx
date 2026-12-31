@@ -1,5 +1,5 @@
 import {StudioMazeBlock,type MazeProgress} from './StudioMazeBlock';
-import type {MazeChecker,StudioMaze} from './maze-model';
+import type {MazeChecker,MazeProgressReader,StudioMaze} from './maze-model';
 import {StudioMediaBlock,type StudioMediaReader} from './StudioMediaBlock';
 import {useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {StudioGeometryFigure} from './geometry';
@@ -15,6 +15,7 @@ export type StudioRendererProps={
  mode?:'teacher-preview'|'student';
  readMedia?:StudioMediaReader;
  checkMaze?:MazeChecker;
+ readMaze?:MazeProgressReader;
  onAnswer?:(blockId:string,answer:number)=>void|Promise<void>;
  answerValues?:Readonly<Record<string,string>>;
  onAnswerChange?:(blockId:string,rawText:string)=>void;
@@ -119,7 +120,7 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
 type LocalControl<T>={value:T|undefined;epoch:number;change:(value:T)=>void};
 type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;mazeProgress?:MazeProgress;changeMaze:(p:MazeProgress)=>void;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
- maze:({block,mode,readOnly,readOnlyAnswers,mazeProgress,changeMaze,checkMaze})=><StudioMazeBlock block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioMaze).rubric:undefined} progress={mazeProgress} change={changeMaze} checker={mode==='student'?checkMaze:undefined} readOnly={readOnly||readOnlyAnswers}/>,
+ maze:({block,mode,readOnly,readOnlyAnswers,mazeProgress,changeMaze,checkMaze,readMaze})=><StudioMazeBlock block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioMaze).rubric:undefined} progress={mazeProgress} change={changeMaze} checker={mode==='student'?checkMaze:undefined} reader={mode==='student'?readMaze:undefined} readOnly={readOnly||readOnlyAnswers}/>,
  media:({block,readMedia})=><StudioMediaBlock block={block} read={readMedia} style={card}/>,
  geometry:({block})=><StudioGeometryFigure config={block.config}/>,
  drawing:({block,drawingScope,drawingValues,onDrawing,readOnlyDrawing,readOnly,localInk,changeLocalInk})=>{

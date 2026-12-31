@@ -18,6 +18,7 @@
     <ProjectReference Include="../../src/Platform.HomeworkImport/Platform.HomeworkImport.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../test-fixtures/studio-error-detective-oge.json" LogicalName="studio-error-detective-oge.json" />
     <None Update="Contracts/teacher-read.openapi.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="VideoConferencing/sa08-call-browser-check.mjs" CopyToOutputDirectory="PreserveNewest" />
     <None Update="BackgroundJobs/sa09-job-queue.sql" CopyToOutputDirectory="PreserveNewest" />

@@ -10,20 +10,26 @@ const root=dirname(fileURLToPath(import.meta.url));
 // media owner and Studio contents here are deterministic local probes.
 // The separate studio-live browser test exercises actual Studio transport.
 const bundle=await build({stdin:{resolveDir:root,loader:'tsx',contents:`
- import {useEffect,useState} from 'react';
+ import {useEffect,useRef,useState} from 'react';
  import {mountLessonPresentation} from './src/cabinet/lesson/presentation';
+ import {useLessonActivation} from './src/cabinet/shared/studio/useLessonActivation';
+ import {activationKey} from './src/cabinet/shared/studio/lesson-activation';
  import {createCompositionMount,isolatedLessonCompositionEnabled} from './src/cabinet/lesson/composition';
  const stats=window.stats={mediaMount:0,mediaDispose:0,mediaJoin:0,paneMount:0,paneDispose:0,closes:0},dialog=document.createElement('dialog'),frame=document.createElement('iframe');
  frame.src='/board';frame.title='Board probe';
  function Probe(){const [value,setValue]=useState(0);useEffect(()=>{stats.paneMount++;return()=>{stats.paneDispose++;}},[]);return <button onClick={()=>setValue(x=>x+1)} data-count={value}>Состояние интерактива</button>;}
- const mount=createCompositionMount(()=> <Probe/>);
- const input={dialog,frame,contextTitle:'Fixture lesson',contextKind:'Занятие',backLabel:'Назад к занятию',requestClose:()=>{stats.closes++;presentation.dispose();dialog.close();dialog.remove();return true;},mountCompanion:(slot,footer)=>{stats.mediaMount++;stats.mediaJoin++;const handle={muted:false};const audio=document.createElement('audio'),dock=document.createElement('button');dock.textContent='Микрофон';dock.setAttribute('aria-pressed','true');dock.onclick=()=>{handle.muted=!handle.muted;audio.muted=handle.muted;dock.setAttribute('aria-pressed',String(!handle.muted));};slot.hidden=false;footer.hidden=false;slot.append(audio);footer.append(dock);window.original={frame,audio,dock,handle};return()=>{stats.mediaDispose++;audio.remove();dock.remove();};},mountWorkspace:host=>{host.textContent='Материалы probe';return {select:()=>{},dispose:()=>{host.replaceChildren();}};},...(isolatedLessonCompositionEnabled()?{mountInteractiveWorkspace:(host)=>mount('11111111-2222-4333-8444-000000000001',host,()=>()=>{})}:{})};
+ const following=location.search.includes('follow'),lessonId='11111111-2222-4333-8444-000000000001',valid=()=>true,pointerRead=signal=>fetch('/pointer',{signal}).then(r=>r.json());
+ function Follow({showView}){const last=useRef('');const state=useLessonActivation({lessonId,valid,read:pointerRead,interval:100}).state;useEffect(()=>{if(state&&state.revision&&last.current!==activationKey(state)){last.current=activationKey(state);showView(state.sessionId?'interactives':'board');}},[state,showView]);return <Probe/>;}
+ const mount=createCompositionMount((_id,_guard,showView)=>following?<Follow showView={showView}/>:<Probe/>,following);
+ const input={dialog,frame,contextTitle:'Fixture lesson',contextKind:'Занятие',backLabel:'Назад к занятию',requestClose:()=>{stats.closes++;presentation.dispose();dialog.close();dialog.remove();return true;},mountCompanion:(slot,footer)=>{stats.mediaMount++;stats.mediaJoin++;const handle={muted:false};const audio=document.createElement('audio'),dock=document.createElement('button');dock.textContent='Микрофон';dock.setAttribute('aria-pressed','true');dock.onclick=()=>{handle.muted=!handle.muted;audio.muted=handle.muted;dock.setAttribute('aria-pressed',String(!handle.muted));};slot.hidden=false;footer.hidden=false;slot.append(audio);footer.append(dock);window.original={frame,audio,dock,handle};return()=>{stats.mediaDispose++;audio.remove();dock.remove();};},mountWorkspace:host=>{host.textContent='Материалы probe';return {select:()=>{},dispose:()=>{host.replaceChildren();}};},...(isolatedLessonCompositionEnabled()?{mountInteractiveWorkspace:(host,showView)=>mount(lessonId,host,()=>()=>{},showView)}:{})};
  if(location.search.includes('direct')){delete input.mountCompanion;delete input.mountWorkspace;input.initialView='interactives';}
  const presentation=mountLessonPresentation(input);
  document.body.append(dialog);dialog.showModal();presentation.activate();
  `},bundle:true,jsx:'automatic',format:'esm',outdir:'out',write:false,define:{'process.env.NODE_ENV':'"production"'}});
 const js=bundle.outputFiles.find(f=>f.path.endsWith('.js')).contents,css=bundle.outputFiles.find(f=>f.path.endsWith('.css')).contents;
+let pointer={lessonId:'11111111-2222-4333-8444-000000000001',revision:0,sessionId:null},reads=0;
 const server=createServer((req,res)=>{
+ if(req.url==='/pointer'){reads++;res.setHeader('content-type','application/json');return res.end(JSON.stringify(pointer));}
  if(req.url==='/board'){res.setHeader('content-type','text/html');return res.end('<title>Board</title><textarea id="notes"></textarea>');}
  if(req.url==='/model.js'){res.setHeader('content-type','text/javascript');return res.end(js);}
  if(req.url==='/model.css'){res.setHeader('content-type','text/css');return res.end(css);}
@@ -59,6 +65,18 @@ try{
  await directDialog.getByRole('button',{name:'Интерактивы',exact:true}).click();
  assert.equal(await directDialog.getByRole('button',{name:'Состояние интерактива'}).getAttribute('data-count'),'1');
  assert.equal(await direct.evaluate(()=>window.stats.mediaJoin),0,'no call provider needed');await direct.close();
+ const follow=await browser.newPage();await follow.goto(origin+'/enabled?follow');const followDialog=follow.locator('dialog[open]');
+ await followDialog.frameLocator('iframe').locator('#notes').fill('Сохранённая доска');await follow.waitForFunction(()=>window.stats.paneMount===1);
+ assert.equal(await followDialog.getByRole('button',{name:'Доска',exact:true}).getAttribute('aria-pressed'),'true');
+ const active='11111111-2222-4333-8444-000000000002',followProbe=followDialog.getByRole('button',{name:'Состояние интерактива'});
+ pointer={...pointer,revision:1,sessionId:active};await followProbe.waitFor();await followProbe.click();
+ pointer={...pointer,revision:2,sessionId:null};await followDialog.frameLocator('iframe').locator('#notes').waitFor();
+ assert.equal(await followDialog.frameLocator('iframe').locator('#notes').inputValue(),'Сохранённая доска');
+ const prior=reads;pointer={...pointer,revision:1,sessionId:active};
+ const deadline=Date.now()+5000;while(reads<prior+2&&Date.now()<deadline)await new Promise(r=>setTimeout(r,50));assert.ok(reads>=prior+2,'bounded observer continued polling');
+ assert.equal(await followDialog.getByRole('button',{name:'Доска',exact:true}).getAttribute('aria-pressed'),'true','stale pointer cannot navigate');
+ pointer={...pointer,revision:3,sessionId:active};await followProbe.waitFor();assert.equal(await followProbe.getAttribute('data-count'),'1');
+ assert.equal(await follow.evaluate(()=>window.stats.mediaJoin),1);assert.equal(await follow.evaluate(()=>window.stats.paneMount),1);await follow.close();
  const page=await browser.newPage();await page.goto(origin+'/disabled');await page.locator('dialog[open]').waitFor();
  assert.equal(await page.getByRole('button',{name:'Интерактивы',exact:true}).count(),0,'default off');await page.close();
  console.log('LESSON_COMPOSITION_BROWSER_PASS: mounted React shell, single fake media/board owner and lazy pane, retained state, keyboard, three viewports, default-off.');

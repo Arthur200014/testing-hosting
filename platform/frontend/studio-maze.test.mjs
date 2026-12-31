@@ -8,7 +8,7 @@ const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/studio/document';
  export * from './src/cabinet/shared/studio/maze-model';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {createStudioMaze,validateStudioDocument,validateStudioPublishedView,replayMazePreview,readMazeState,parseStudioNumericAnswer,matchesStudioPreviewRubric}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {createStudioMaze,validateStudioDocument,validateStudioPublishedView,replayMazePreview,readMazeState,readMazeProgress,parseStudioNumericAnswer,matchesStudioPreviewRubric}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const lesson=block=>({schemaVersion:1,title:'Maze',pages:[{id:'p',blocks:[block]}]});
 const numeric=(a,r)=>{const n=parseStudioNumericAnswer(a);return n===null?null:matchesStudioPreviewRubric(n,r);};
 const cmd=(operationId,nodeId,answer)=>({operationId,nodeId,kind:answer===undefined?'continue':'answer',...(answer===undefined?{}:{answer})});
@@ -47,4 +47,12 @@ test('server reply reader fails closed on unknown node/keys, unexpected grade, m
  assert.deepEqual(readMazeState(valid,b.config),valid);
  for(const malformed of [{...valid,points:100},{...valid,nodeId:'unknown'},{...valid,solved:['unknown']},{...valid,completed:true},{...valid,steps:81}])
   assert.throws(()=>readMazeState(malformed,b.config));
+});
+
+test('durable route reader accepts own moves but rejects rubric, duplicate IDs and stale state',()=>{
+ const b=createStudioMaze('maze'),one={operationId:'00009990-0000-4000-8000-000000009990',nodeId:'q-1',kind:'answer',answer:'5'};
+ const two={operationId:'00009991-0000-4000-8000-000000009990',nodeId:'c-1',kind:'continue',answer:null};
+ const state={nodeId:'q-1',completed:false,solved:[],steps:2,lastResult:'continued'};
+ assert.deepEqual(readMazeProgress({commands:[one,two],state},b.config),{history:[one,{operationId:two.operationId,nodeId:two.nodeId,kind:two.kind}],state});
+ for(const malformed of [{commands:[one,one],state},{commands:[one,two],state:{...state,steps:1}},{commands:[one,two],state,rubric:b.rubric},{commands:[one,{...two,correct:true}],state}])assert.throws(()=>readMazeProgress(malformed,b.config));
 });
