@@ -10,7 +10,7 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const f=await makeIntegrationFixture(), date='2026-12-24T00:00:00Z';
 const {studioAuthor:author,studioPlayer:teacherPlayer}=f.manifest.roles.teacher;
 const {studioPlayer:studentPlayer}=f.manifest.roles.student;
-assert.equal(f.manifest.schema,9);assert.ok(author&&teacherPlayer&&studentPlayer);
+assert.equal(f.manifest.schema,10);assert.ok(author&&teacherPlayer&&studentPlayer);
 
 const id='00009990-0000-4000-8000-000000009990';
 const uuid=n=>'00008888-0000-4000-8000-'+String(n).padStart(12,'0');

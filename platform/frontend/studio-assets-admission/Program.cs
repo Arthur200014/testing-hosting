@@ -19,7 +19,7 @@ var student = Manifest()["roles"]!["student"]!["studio"]!.GetValue<string>();
 var practiceTeacher = Manifest()["roles"]!["teacher"]!["practice"]!.GetValue<string>();
 var practiceStudent = Manifest()["roles"]!["student"]!["practice"]!.GetValue<string>();
 var schema = Manifest()["schema"]!.GetValue<int>();
-Require(schema is 4 or 5 or 6 or 7 or 8 or 9, "Unsupported packed schema for this test.");
+Require(schema is 4 or 5 or 6 or 7 or 8 or 9 or 10, "Unsupported packed schema for this test.");
 var homework = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homework"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homework"]!.GetValue<string>()} : Array.Empty<string>();
 var homeworkCss = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homeworkStylesheet"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homeworkStylesheet"]!.GetValue<string>()} : Array.Empty<string>();
 
@@ -27,6 +27,7 @@ var studioCss = schema >= 6 ? Manifest()["roles"]!["teacher"]!["studioStylesheet
 
 var studioAuthor = schema >= 7 ? Manifest()["roles"]!["teacher"]!["studioAuthor"]!.GetValue<string>() : null;
 var studioPlayers = schema >= 8 ? new[]{Manifest()["roles"]!["teacher"]!["studioPlayer"]!.GetValue<string>(),Manifest()["roles"]!["student"]!["studioPlayer"]!.GetValue<string>()} : Array.Empty<string>();
+var practiceOwner = schema >= 10 ? Manifest()["roles"]!["teacher"]!["practiceOwner"]!.GetValue<string>() : null;
 var practiceTrainers = schema >= 9 ? new[]{Manifest()["roles"]!["teacher"]!["practiceTrainer"]!.GetValue<string>(),Manifest()["roles"]!["student"]!["practiceTrainer"]!.GetValue<string>()} : Array.Empty<string>();
 Directory.CreateDirectory(child);
 try
@@ -60,7 +61,7 @@ try
     }
     Restore();
     var real = ReactCabinetAssets.TryLoad(root) ?? throw new InvalidOperationException("Schema" + schema + " package rejected.");
-    foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent}.Concat(homework).Concat(studioAuthor is null ? Array.Empty<string>() : new[] {studioAuthor}).Concat(studioPlayers).Concat(practiceTrainers))
+    foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent}.Concat(homework).Concat(studioAuthor is null ? Array.Empty<string>() : new[] {studioAuthor}).Concat(studioPlayers).Concat(practiceTrainers).Concat(practiceOwner is null?Array.Empty<string>():new[]{practiceOwner}))
     {
         var context = new DefaultHttpContext();
         var result = real.Serve(context, name);
@@ -115,8 +116,25 @@ try
         // Old schemas cannot smuggle new deferred role fields.
         Reject(() => ChangeManifest(m=>m["schema"]=4), "Schema 4 admitted Homework role fields");
     }
-    void RemoveTrainerFiles(){foreach(var name in practiceTrainers)File.Delete(Path.Combine(child,name));}
-    void RemoveTrainers(JsonObject m){foreach(var role in new[]{"teacher","student"})m["roles"]![role]!.AsObject().Remove("practiceTrainer");var files=m["files"]!.AsArray();foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="practice-trainer-script").ToArray())files.Remove(row);}
+    void RemoveOwnerFile(){if(practiceOwner is not null)File.Delete(Path.Combine(child,practiceOwner));}
+    void RemoveOwner(JsonObject m){m["roles"]!["teacher"]!.AsObject().Remove("practiceOwner");var files=m["files"]!.AsArray();foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="practice-owner-script").ToArray())files.Remove(row);}
+    if(practiceOwner is not null)
+    {
+        Require(real.Serve(new DefaultHttpContext(),"teacher-practice-owner-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404},"Unadmitted practice owner chunk served");
+        Reject(()=>File.Delete(Path.Combine(child,practiceOwner)),"Missing practice owner admitted");
+        Reject(()=>File.AppendAllText(Path.Combine(child,practiceOwner),"/* corrupt */"),"Altered practice owner admitted");
+        Reject(()=>ChangeManifest(m=>m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==practiceOwner)!["kind"]="practice-script"),"Wrong practice owner kind admitted");
+        Reject(()=>ChangeManifest(m=>m["roles"]!["student"]!["practiceOwner"]=practiceOwner),"Cross-role practice owner admitted");
+        Reject(()=>ChangeManifest(m=>m["roles"]!["teacher"]!["practiceOwner"]="../"+practiceOwner),"Practice owner traversal admitted");
+        Reject(()=>ChangeManifest(m=>m["roles"]!["teacher"]!.AsObject().Remove("practiceOwner")),"Missing practice owner role field admitted");
+        Reject(()=>{var bytes=new byte[30001];File.WriteAllBytes(Path.Combine(child,practiceOwner),bytes);ChangeManifest(m=>{var row=m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==practiceOwner)!;row["bytes"]=bytes.Length;row["sha256"]=Convert.ToHexStringLower(SHA256.HashData(bytes));});},"Oversized practice owner admitted");
+        if(!OperatingSystem.IsWindows())Reject(()=>{var path=Path.Combine(child,practiceOwner);File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,practiceOwner));},"Symbolic practice owner admitted");
+        Reject(()=>File.WriteAllText(Path.Combine(child,"teacher-practice-owner-zzzzzzzz.mjs"),"export{}"),"Extra practice owner admitted");
+        Reject(()=>ChangeManifest(m=>m["schema"]=9),"Schema9 admitted schema10 practice owner entry");
+        RemoveOwnerFile();ChangeManifest(m=>{m["schema"]=9;RemoveOwner(m);});Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema9 admission lost");Restore();
+    }
+    void RemoveTrainerFiles(){RemoveOwnerFile();foreach(var name in practiceTrainers)File.Delete(Path.Combine(child,name));}
+    void RemoveTrainers(JsonObject m){RemoveOwner(m);foreach(var role in new[]{"teacher","student"})m["roles"]![role]!.AsObject().Remove("practiceTrainer");var files=m["files"]!.AsArray();foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="practice-trainer-script").ToArray())files.Remove(row);}
     if(practiceTrainers.Length>0)
     {
         Require(real.Serve(new DefaultHttpContext(),"teacher-practice-trainer-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404},"Unadmitted practice trainer chunk served");

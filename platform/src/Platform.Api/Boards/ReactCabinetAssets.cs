@@ -18,6 +18,7 @@ internal sealed class ReactCabinetAssets
     private const int StudioPlayerCap = 120_000;
     private const int PracticeCap = 170_000;
     private const int PracticeTrainerCap = 120_000;
+    private const int PracticeOwnerCap = 30_000;
     private const int HomeworkCap = 240_000;
     private const int HomeworkCssCap = 55_000;
     private const int TeacherHomeworkCssCap = 75_000;
@@ -57,7 +58,7 @@ internal sealed class ReactCabinetAssets
     };
     private sealed record FileRow(string FileName, int Bytes, string Sha256, string Kind);
     private sealed record SiblingRow(string FileName, int Bytes, string Sha256);
-    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports, string? Studio = null, string? Practice = null, string? Homework = null, string? HomeworkStylesheet = null, string? StudioStylesheet = null, string? StudioAuthor = null, string? StudioPlayer = null, string? PracticeTrainer = null);
+    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports, string? Studio = null, string? Practice = null, string? Homework = null, string? HomeworkStylesheet = null, string? StudioStylesheet = null, string? StudioAuthor = null, string? StudioPlayer = null, string? PracticeTrainer = null, string? PracticeOwner = null);
     private sealed record Roles(RoleRow Teacher, RoleRow Student);
     private sealed record AssetManifest(int Schema, Roles Roles, FileRow[] Files, SiblingRow[] Dependencies);
     private sealed record Asset(byte[] Bytes, string ContentType, bool Immutable);
@@ -72,9 +73,9 @@ internal sealed class ReactCabinetAssets
             var raw = ReadFile(directory.FullName, Manifest, 20_000);
             if (raw is null) return null;
             var manifest = JsonSerializer.Deserialize<AssetManifest>(raw, ManifestOptions);
-            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9) || manifest.Roles is null ||
+            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10) || manifest.Roles is null ||
                 !ValidRole(manifest.Roles.Teacher, "teacher", false, manifest.Schema) || !ValidRole(manifest.Roles.Student, "student", true, manifest.Schema) ||
-                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema >= 3 ? 2 : 0) + (manifest.Schema >= 4 ? 2 : 0) + (manifest.Schema >= 5 ? 4 : 0) + (manifest.Schema >= 6 ? 1 : 0) + (manifest.Schema >= 7 ? 1 : 0) + (manifest.Schema >= 8 ? 2 : 0) + (manifest.Schema >= 9 ? 2 : 0) ||
+                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema >= 3 ? 2 : 0) + (manifest.Schema >= 4 ? 2 : 0) + (manifest.Schema >= 5 ? 4 : 0) + (manifest.Schema >= 6 ? 1 : 0) + (manifest.Schema >= 7 ? 1 : 0) + (manifest.Schema >= 8 ? 2 : 0) + (manifest.Schema >= 9 ? 2 : 0) + (manifest.Schema >= 10 ? 1 : 0) ||
                 manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count)
                 return null;
 
@@ -115,6 +116,12 @@ internal sealed class ReactCabinetAssets
                     if (file.Kind != "practice-script") return null;
                     type = "text/javascript";
                     cap = PracticeCap;
+                }
+                else if (manifest.Schema >= 10 && file.FileName == manifest.Roles.Teacher.PracticeOwner)
+                {
+                    if (file.Kind != "practice-owner-script") return null;
+                    type = "text/javascript";
+                    cap = PracticeOwnerCap;
                 }
                 else if (manifest.Schema >= 9 && (file.FileName == manifest.Roles.Teacher.PracticeTrainer || file.FileName == manifest.Roles.Student.PracticeTrainer))
                 {
@@ -179,7 +186,8 @@ internal sealed class ReactCabinetAssets
                 manifest.Schema >= 6 && !allowed.ContainsKey(manifest.Roles.Teacher.StudioStylesheet!) ||
                 manifest.Schema >= 7 && !allowed.ContainsKey(manifest.Roles.Teacher.StudioAuthor!) ||
                 manifest.Schema >= 8 && (!allowed.ContainsKey(manifest.Roles.Teacher.StudioPlayer!) || !allowed.ContainsKey(manifest.Roles.Student.StudioPlayer!)) ||
-                manifest.Schema >= 9 && (!allowed.ContainsKey(manifest.Roles.Teacher.PracticeTrainer!) || !allowed.ContainsKey(manifest.Roles.Student.PracticeTrainer!))) return null;
+                manifest.Schema >= 9 && (!allowed.ContainsKey(manifest.Roles.Teacher.PracticeTrainer!) || !allowed.ContainsKey(manifest.Roles.Student.PracticeTrainer!)) ||
+                manifest.Schema >= 10 && !allowed.ContainsKey(manifest.Roles.Teacher.PracticeOwner!)) return null;
             var actual = directory.EnumerateFileSystemInfos().Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
             return actual.SetEquals(allowed.Keys.Append(Manifest)) ? new(allowed) : null;
         }
@@ -220,6 +228,13 @@ internal sealed class ReactCabinetAssets
                 !StudioSuffix.IsMatch(role.StudioPlayer[playerPrefix.Length..])) return false;
         }
         else if (role.StudioPlayer is not null) return false;
+        var practiceOwnerPrefix = name + "-practice-owner-";
+        if (schema >= 10 && !student)
+        {
+            if (role.PracticeOwner is null || !role.PracticeOwner.StartsWith(practiceOwnerPrefix, StringComparison.Ordinal) ||
+                !StudioSuffix.IsMatch(role.PracticeOwner[practiceOwnerPrefix.Length..])) return false;
+        }
+        else if (role.PracticeOwner is not null) return false;
         var practiceTrainerPrefix = name + "-practice-trainer-";
         if (schema >= 9)
         {
