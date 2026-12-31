@@ -89,9 +89,12 @@ async function run(role,fail=false,cssGate=false){
   assert.equal(await p.locator('#tas-react-cabinet-root').count(),1);
   assert.equal(await shell.count(),1);
   const chunks=requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path));
-  assert.equal(chunks.length,1+(role==='teacher'&&studioCss?1:0),'Role Studio module and its admitted CSS loaded once, no extra chunk');
-  assert.ok(chunks.some(path=>path.endsWith('/'+urlForRole)));
-  if(role==='teacher'&&studioCss)assert.ok(chunks.some(path=>path.endsWith('/'+studioCss)));
+  // Vite deliberately rejects the preloaded stylesheet before requesting the
+  // dynamic JS import. A failed CSS must therefore not fetch or mount Studio.
+  const expectedJs=cssGate&&fail?0:1,expectedCss=role==='teacher'&&studioCss?1:0;
+  assert.equal(chunks.length,expectedJs+expectedCss,'Only the exact admitted role assets are fetched');
+  assert.equal(chunks.filter(path=>path.endsWith('/'+urlForRole)).length,expectedJs,'CSS failure prevents Studio module loading');
+  assert.equal(chunks.filter(path=>studioCss&&path.endsWith('/'+studioCss)).length,expectedCss);
   assert.equal(requested.filter(path=>/\/(?:teacher|student)-homework-/.test(path)).length,0,'Opening Studio must not fetch role homework JS/CSS');
  }finally{release();releaseCss();await ctx.close();}
 }
