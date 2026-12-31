@@ -10,7 +10,7 @@ const near=(a,b)=>Math.abs(a-b)<1e-10;
 const coords={A:[0,0,0],B:[1,0,0],C:[1,1,0],D:[0,1,0],A1:[0,0,1],B1:[1,0,1],C1:[1,1,1],D1:[0,1,1]};
 const sub=(a,b)=>a.map((x,i)=>x-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
 const angleTicks=Object.fromEntries(Array.from({length:61},(_,i)=>i-25).map(n=>[angle(n),n]));
-test('all 8 trainers: 300 deterministic examples each, accurate math and exact answer gates',()=>{
+test('all 10 trainers: 300 deterministic examples each, accurate math and exact answer gates',()=>{
  for(const {id} of TRAINERS)for(let seed=1;seed<=300;seed++){
   const q=makeQuestion(id,Math.imul(seed,0x9e3779b9));assert.deepEqual(q,makeQuestion(id,Math.imul(seed,0x9e3779b9)));
   assert.ok(q.instruction&&q.explanation);if(q.latex)assert.ok(parsePracticeMath(q.latex),q.latex);
@@ -34,3 +34,6 @@ import './topic-trainers.test.mjs';
 import './algebra-trainers.test.mjs';
 import './geometry-trainers.test.mjs';
 import './solid-trainers.test.mjs';
+
+import './absolute-log-trainers.test.mjs';
+import './probability-moments-trainers.test.mjs';

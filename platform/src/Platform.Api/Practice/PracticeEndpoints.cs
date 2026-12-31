@@ -54,7 +54,7 @@ internal sealed record PracticeStimulusPin(string Provider,string StimulusId,int
 internal sealed record PracticeSkillRow(Guid Id,string Title,string Exam,string Subject,string Category,int TaskCount,string TheoryJson,int Total,string? SourceUrl=null,string? TrainerRef=null)
 {
     internal object View() => new {Id,Title,Exam,Subject,Category,TaskCount};
-    internal object Detail(IReadOnlyList<PracticeTaskPin> tasks,IReadOnlyList<PracticeTaskPin> practiceTasks) => new {Id,Title,Exam,Subject,Category,TaskCount,theory=PracticeEndpoints.Json(TheoryJson),tasks,SourceUrl,TrainerRef,practiceTasks};
+    internal object Detail(IReadOnlyList<PracticeTaskPin> tasks,IReadOnlyList<PracticeTaskPin> practiceTasks,string? nativeTrainerId) => new {Id,Title,Exam,Subject,Category,TaskCount,theory=PracticeEndpoints.Json(TheoryJson),tasks,SourceUrl,TrainerRef,practiceTasks,nativeTrainerId};
 }
 internal sealed record PracticeVariantSelection(int Number,string? Topic,string? Subtopic,int Count);
 internal sealed record PracticeVariantInput(Guid Id,string? Title,string? Exam,string? Subject,PracticeVariantSelection?[]? Selections,
@@ -825,6 +825,7 @@ internal static class PracticeEndpoints
               AND v.exam={row.Exam} AND v.subject={row.Subject}
             ORDER BY t.position
             """).ToListAsync(ct);
-        return Results.Ok(row.Detail(pins,practiceTasks));
+        var nativeTrainer=PracticeSkillTrainerRegistry.Resolve(skillIdentity.Provider,skillIdentity.SourceId,row.Exam,row.Subject,row.SourceUrl);
+        return Results.Ok(row.Detail(pins,practiceTasks,nativeTrainer));
     }
 }

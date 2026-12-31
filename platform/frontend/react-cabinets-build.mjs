@@ -35,7 +35,7 @@ const legacySiblings=[
   'lesson-board-ui.mjs','lesson-video-call.css','lesson-video-call.mjs',
   'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',
 ];
-const limits={script:1_000_000,'studio-script':240_000,'studio-author-script':100_000,'studio-player-script':120_000,'studio-css':25_000,'practice-script':170_000,'homework-script':240_000,'homework-css':55_000,css:180_000,font:200_000,notice:100_000};
+const limits={script:1_000_000,'studio-script':240_000,'studio-author-script':100_000,'studio-player-script':120_000,'studio-css':25_000,'practice-script':170_000,'practice-trainer-script':120_000,'homework-script':240_000,'homework-css':55_000,css:180_000,font:200_000,notice:100_000};
 // Exactly one Studio parent and one native player child per role, plus the
 // teacher-only author child. No arbitrary chunks; the cabinet owns one React runtime.
 const studioAuthorSource='src/cabinet/teacher/studio/StudioAuthorExtras.tsx';
@@ -45,6 +45,8 @@ const studioPlayerSources={teacher:'src/cabinet/teacher/studio/StudioTeacherNati
 const studioPlayerExports=['StudioMazeBlock','StudioErrorDetectiveBlock','StudioSafeQuestBlock','StudioProofBridgeBlock','StudioPaperFactoryBlock','StudioMathSortBlock'];
 const playerSharedModules=new Set([studioPlayerSharedSource,...['StudioMazeBlock.tsx','StudioErrorDetectiveBlock.tsx','StudioSafeQuestBlock.tsx','StudioProofBridgeBlock.tsx','StudioPaperFactoryBlock.tsx','StudioMathSortBlock.tsx'].map(name=>'src/cabinet/shared/studio/'+name)]);
 const playerTeacherModules=new Set([studioPlayerSources.teacher,...['StudioBlocks.tsx','StudioSafeQuestFields.tsx','StudioDetectiveFields.tsx','StudioMediaFields.tsx','StudioPracticeFields.tsx','StudioGeometryFields.tsx','StudioMazeFields.tsx','StudioProofBridgeFields.tsx','StudioPaperFactoryFields.tsx','StudioMathSortFields.tsx'].map(name=>'src/cabinet/teacher/studio/'+name)]);
+const practiceTrainerSource='src/cabinet/shared/practice/PracticeTrainers.tsx';
+const practiceTrainerModules=new Set([practiceTrainerSource,...['trainer-engine.ts','mental-engine.ts','topic-engine.ts','algebra-engine.ts','geometry-engine.ts','solid-engine.ts','TrainerCircle.tsx','TrainerIntervals.tsx','TrainerRationalize.tsx','TrainerSolid.tsx','log-absolute-engine.ts','probability-moments-engine.ts'].map(name=>'src/cabinet/shared/practice/'+name)]);
 const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/BackButton.tsx','src/cabinet/shared/useNativeDialog.ts']);
 // Independently pinned, lazy teacher-only PDF parser, worker and license. Never
 // bundle them into the cabinet or relax the generic script/extra-chunk limits.
@@ -139,7 +141,7 @@ async function buildRole(role,config,homeworkEnabled) {
     build:{write:false,target:'es2022',assetsInlineLimit:0,cssCodeSplit:homeworkEnabled,sourcemap:false,minify:'esbuild',
       modulePreload:false,rollupOptions:{input:join(root,config.source),// The lazy route imports shared React/controls from this same entry.
         preserveEntrySignatures:'allow-extension',
-        output:{format:'es',entryFileNames:config.script,chunkFileNames:info=>role+(info.facadeModuleId===join(root,studioAuthorSource)?'-studio-author-':info.facadeModuleId===join(root,studioPlayerSources[role])?'-studio-player-':info.facadeModuleId===join(root,config.homeworkSource)?'-homework-':info.facadeModuleId?.endsWith('/practice/PracticeRoute.tsx')?'-practice-':'-studio-')+'[hash].mjs',
+        output:{format:'es',entryFileNames:config.script,chunkFileNames:info=>role+(info.facadeModuleId===join(root,studioAuthorSource)?'-studio-author-':info.facadeModuleId===join(root,studioPlayerSources[role])?'-studio-player-':info.facadeModuleId===join(root,config.homeworkSource)?'-homework-':info.facadeModuleId===join(root,practiceTrainerSource)?'-practice-trainer-':info.facadeModuleId?.endsWith('/practice/PracticeRoute.tsx')?'-practice-':'-studio-')+'[hash].mjs',
           assetFileNames:info=>{
             const cssName=info.names.find(name=>name.endsWith('.css'));
             if(!cssName)return '[name]-[hash][extname]';
@@ -209,15 +211,17 @@ async function buildRole(role,config,homeworkEnabled) {
       const source=relative(root,moduleId.split('?')[0]);return playerSharedModules.has(source)||role==='teacher'&&playerTeacherModules.has(source);
     })&&!player.viteMetadata?.importedCss?.size,
     'Unexpected Studio native player graph: '+role+'; imports: '+player?.imports?.join(',')+'; exports: '+player?.exports?.join(',')+'; modules: '+Object.keys(player?.modules??{}).map(m=>relative(root,m)).join(','));
-  const practice=emitted.find(file=>file.type==='chunk'&&file.fileName.startsWith(role+'-practice-'));
+  const practiceTrainer=emitted.find(file=>file.type==='chunk'&&file.facadeModuleId===join(root,practiceTrainerSource));
+  const practice=emitted.find(file=>file.type==='chunk'&&file.facadeModuleId===join(root,'src/cabinet/shared/practice/PracticeRoute.tsx'));
   ensure(practice?.type==='chunk'&&practice.isDynamicEntry&&
     new RegExp('^'+role+'-practice-[A-Za-z0-9_-]{8}\\.mjs$').test(practice.fileName)&&
-    js.dynamicImports.includes(practice.fileName)&&practice.dynamicImports.length===0&&
+    js.dynamicImports.includes(practice.fileName)&&practice.dynamicImports.length===1&&practiceTrainer&&practice.dynamicImports[0]===practiceTrainer.fileName&&
     practice.imports.every(name=>name===config.script||externals.has(name))&&
     practice.imports.includes(config.script)&&exactly(new Set(['PracticeRoute']),new Set(practice.exports))&&
     practice.facadeModuleId===join(root,'src/cabinet/shared/practice/PracticeRoute.tsx')&&
     Object.keys(practice.modules).every(moduleId=>{const source=relative(root,moduleId.split('?')[0]);return source.startsWith('src/cabinet/shared/practice/')||source==='src/cabinet/shared/RouteTabs.tsx';}),
     'Unexpected Practice module graph: '+role+'; emitted: '+emitted.map(f=>f.fileName).join(','));
+  ensure(practiceTrainer?.type==='chunk'&&practiceTrainer.isDynamicEntry&&new RegExp('^'+role+'-practice-trainer-[A-Za-z0-9_-]{8}\\.mjs$').test(practiceTrainer.fileName)&&practiceTrainer.dynamicImports.length===0&&exactly(new Set(practiceTrainer.exports),new Set(['PracticeTrainers']))&&practiceTrainer.imports.includes(config.script)&&practiceTrainer.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs'].includes(name)&&(practiceTrainer.importedBindings[name]??[]).length===0)&&Object.keys(practiceTrainer.modules).every(moduleId=>practiceTrainerModules.has(relative(root,moduleId.split('?')[0])))&&!practiceTrainer.viteMetadata?.importedCss?.size,'Unexpected Practice trainer graph: '+role+'; imports: '+practiceTrainer?.imports?.join(',')+'; modules: '+Object.keys(practiceTrainer?.modules??{}).map(m=>relative(root,m)).join(','));
   const studioCss=homeworkEnabled&&role==='teacher'?emitted.find(file=>file.type==='asset'&&/^teacher-studio-[A-Za-z0-9_-]{8}\.css$/.test(file.fileName)):null;
   if(homeworkEnabled&&role==='teacher'){
     ensure(studioCss?.type==='asset'&&exactly(studio.viteMetadata?.importedCss??new Set(),new Set([studioCss.fileName]))&&
@@ -256,6 +260,7 @@ async function buildRole(role,config,homeworkEnabled) {
     if(fileName===config.stylesheet)kind='css';
     else if(fileName===config.script)kind='script';
     else if(fileName===practice.fileName){ensure(emittedFile.type==='chunk','Invalid Practice module');kind='practice-script';}
+    else if(fileName===practiceTrainer.fileName){ensure(emittedFile.type==='chunk','Invalid Practice trainer module');kind='practice-trainer-script';}
     else if(fileName===homework?.fileName){ensure(emittedFile.type==='chunk','Invalid Homework module');kind='homework-script';}
     else if(fileName===homeworkCss?.fileName){ensure(emittedFile.type==='asset','Invalid Homework stylesheet');kind='homework-css';}
     else if(fileName===studioCss?.fileName){ensure(emittedFile.type==='asset','Invalid Studio stylesheet');kind='studio-css';}
@@ -280,7 +285,7 @@ async function buildRole(role,config,homeworkEnabled) {
     const lazyCss=Buffer.from(lazy.source).toString('utf8');
     ensure(!/@import\s|url\(/i.test(lazyCss),'Deferred CSS cannot introduce asset URLs: '+role);
   }
-  return {files,sources:sorted(sources),descriptor:{script:config.script,stylesheet:config.stylesheet,imports:sorted(new Set(js.imports)),studio:studio.fileName,practice:practice.fileName,
+  return {files,sources:sorted(sources),descriptor:{script:config.script,stylesheet:config.stylesheet,imports:sorted(new Set(js.imports)),studio:studio.fileName,practice:practice.fileName,practiceTrainer:practiceTrainer.fileName,
     ...(studioCss?{studioStylesheet:studioCss.fileName}:{}),
     ...(author?{studioAuthor:author.fileName}:{}),studioPlayer:player.fileName,
     ...(homeworkEnabled?{homework:homework.fileName,homeworkStylesheet:homeworkCss.fileName}:{})}};
@@ -289,7 +294,7 @@ async function buildRole(role,config,homeworkEnabled) {
 export async function buildReactCabinets(){
   // The current source tree requires the complete native Homework and teacher
   // Studio author graph. Older packed manifests remain readable by admission;
-  // an incomplete current source checkout fails closed rather than mislabeling schema 8.
+  // an incomplete current source checkout fails closed rather than mislabeling schema 9.
   const homeworkEnabled=await lstat(join(root,roleConfig.student.homeworkSource)).then(stat=>{
     ensure(stat.isFile()&&!stat.isSymbolicLink(),'Invalid homework source');return true;
   },error=>{if(error.code==='ENOENT')return false;throw error;});
@@ -322,7 +327,7 @@ export async function buildReactCabinets(){
     ensure(original.length>0&&original.length<2_000_000,'Invalid unchanged native sibling: '+name);
     dependencies.push(row(name,original));
   }
-  const manifest={schema:8,roles:{teacher:teacher.descriptor,student:student.descriptor},
+  const manifest={schema:9,roles:{teacher:teacher.descriptor,student:student.descriptor},
     files:files.map(({fileName,kind,content})=>({...row(fileName,content),kind})),dependencies};
   return {files,manifest,sources:{teacher:teacher.sources,student:student.sources}};
 }

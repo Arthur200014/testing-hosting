@@ -5,7 +5,7 @@ import {createElement,type ReactNode} from 'react';
 type Node={tag:string;attrs?:Record<string,string>;children:(Node|string)[]};
 const m=(tag:string,children:(Node|string)[]=[],attrs?:Record<string,string>):Node=>({tag,children,attrs});
 const row=(children:Node[])=>children.length===1?children[0]:m('mrow',children);
-const symbols:Record<string,string>={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',eta:'η',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'φ',varphi:'φ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Pi:'Π',Sigma:'Σ',Omega:'Ω',infty:'∞',partial:'∂',angle:'∠',triangle:'△',perp:'⟂',parallel:'∥',circ:'°',prime:'′',cdot:'·',times:'×',div:'÷',pm:'±',mp:'∓',leq:'≤',leqslant:'≤',le:'≤',geq:'≥',geqslant:'≥',ge:'≥',ne:'≠',neq:'≠',approx:'≈',equiv:'≡',sim:'∼',to:'→',rightarrow:'→',leftarrow:'←',Rightarrow:'⇒',Leftrightarrow:'⇔',Longleftrightarrow:'⇔',iff:'⇔',longleftrightarrow:'⟷',leftrightarrow:'↔',implies:'⇒',vee:'∨',blacksquare:'■',in:'∈',notin:'∉',cup:'∪',cap:'∩',setminus:'∖',emptyset:'∅',subset:'⊂',subseteq:'⊆',forall:'∀',exists:'∃',land:'∧',lor:'∨',ldots:'…',dots:'…',cdots:'⋯',sum:'∑',prod:'∏',int:'∫',oint:'∮',langle:'⟨',rangle:'⟩',lceil:'⌈',rceil:'⌉',frown:'⌢',lvert:'|',rvert:'|',vert:'|',lbrace:'{',rbrace:'}',mid:'|',colon:':','{':'{','}':'}','%':'%','_':'_','#':'#','&':'&','$':'$','|':'∥'};
+const symbols:Record<string,string>={alpha:'α',beta:'β',gamma:'γ',delta:'δ',epsilon:'ε',varepsilon:'ε',eta:'η',theta:'θ',lambda:'λ',mu:'μ',nu:'ν',pi:'π',rho:'ρ',sigma:'σ',tau:'τ',upsilon:'υ',phi:'φ',varphi:'φ',omega:'ω',Gamma:'Γ',Delta:'Δ',Theta:'Θ',Pi:'Π',Sigma:'Σ',Omega:'Ω',infty:'∞',partial:'∂',angle:'∠',triangle:'△',diamond:'⋄',perp:'⟂',parallel:'∥',circ:'°',prime:'′',cdot:'·',times:'×',div:'÷',pm:'±',mp:'∓',leq:'≤',leqslant:'≤',le:'≤',geq:'≥',geqslant:'≥',ge:'≥',ne:'≠',neq:'≠',approx:'≈',equiv:'≡',sim:'∼',to:'→',rightarrow:'→',leftarrow:'←',Rightarrow:'⇒',Leftrightarrow:'⇔',Longleftrightarrow:'⇔',iff:'⇔',longleftrightarrow:'⟷',leftrightarrow:'↔',implies:'⇒',vee:'∨',blacksquare:'■',in:'∈',notin:'∉',cup:'∪',cap:'∩',setminus:'∖',emptyset:'∅',subset:'⊂',subseteq:'⊆',forall:'∀',exists:'∃',land:'∧',lor:'∨',ldots:'…',dots:'…',cdots:'⋯',sum:'∑',prod:'∏',int:'∫',oint:'∮',langle:'⟨',rangle:'⟩',lceil:'⌈',rceil:'⌉',frown:'⌢',lvert:'|',rvert:'|',vert:'|',lbrace:'{',rbrace:'}',mid:'|',colon:':','{':'{','}':'}','%':'%','_':'_','#':'#','&':'&','$':'$','|':'∥'};
 const functions=new Set(['sin','cos','tg','ctg','tan','cot','arcsin','arccos','arctg','arctan','log','lg','ln','exp','lim','max','min','gcd','det','mod','bmod','deg']);
 const greek=/^[α-ωΑ-Ωεφ]$/u;
 // These exact source-export token joins have been independently audited against
@@ -37,18 +37,20 @@ class Parser{
  environment(name:string):Node{
  const supported=['cases','aligned','align','gathered','matrix','pmatrix','bmatrix','vmatrix','Vmatrix','smallmatrix','array'];
  if(!supported.includes(name))throw Error('Unsupported math environment');
- if(name==='array'){const spec=this.groupText();if(!/^[lcr|]+$/.test(spec))throw Error('Unsupported column specification');}
+ const spec=name==='array'?this.groupText():'';if(name==='array'&&!/^[lcr|]+$/.test(spec))throw Error('Unsupported column specification');
  const end='\\end{'+name+'}';let i=this.pos,stack:string[]=[name];while(i<this.raw.length){const token=this.raw.slice(i).match(/^\\(begin|end)\{([A-Za-z]+)\}/);if(token){if(token[1]==='begin')stack.push(token[2]);else{if(stack.pop()!==token[2])throw Error('Mismatched environment');if(!stack.length)break;}i+=token[0].length;}else i++;}
  if(stack.length||!this.raw.startsWith(end,i))throw Error('Unclosed math environment');const content=this.raw.slice(this.pos,i);this.pos=i+end.length;
- const rows:string[][]=[['']];let depth=0,envDepth=0;
+ const rows:string[][]=[['']],rules=new Set<number>();let depth=0,envDepth=0;
  for(let j=0;j<content.length;j++){const c=content[j];const last=rows[rows.length-1],k=last.length-1;const token=content.slice(j).match(/^\\(begin|end)\{([A-Za-z]+)\}/);
  if(token){envDepth+=token[1]==='begin'?1:-1;if(envDepth<0)throw Error('Unbalanced nested environment');last[k]+=token[0];j+=token[0].length-1;continue;}
+ if(name==='array'&&!depth&&!envDepth&&last.length===1&&!last[0].trim()&&/^\\hline(?![A-Za-z])/.test(content.slice(j))){if(rows.length<2||rules.has(rows.length-1))throw Error('Unsupported outer or repeated rule');rules.add(rows.length-1);j+=5;continue;}
  if(c==='\\'&&content[j+1]==='\\'&&depth===0&&envDepth===0){j++;const spacer=content.slice(j+1).match(/^\[(?:\d+(?:\.\d+)?)?(?:mm|pt|em|ex|mu)?\]/);if(spacer)j+=spacer[0].length;rows.push(['']);continue;}
  if(c==='\\'&&(content[j+1]==='{'||content[j+1]==='}'||content[j+1]==='&')){last[k]+=c+content[++j];continue;}
  if(c==='{')depth++;if(c==='}')depth--;if(depth<0)throw Error('Unbalanced environment');if(c==='&'&&depth===0&&envDepth===0){last.push('');continue;}last[k]+=c;}
  if(envDepth)throw Error('Unbalanced nested environment');
- if(depth||rows.length>40||rows.some(r=>r.length>20))throw Error('Invalid environment');
- const table=m('mtable',rows.map(r=>m('mtr',r.map(c=>{const parsed=c.trim()?this.parseSub(c):m('mrow');if(!parsed)throw Error('Unsupported cell');return m('mtd',[parsed]);}))),{columnalign:name==='cases'||name==='aligned'||name==='align'?'left':'center'});
+ if(depth||rows.length>40||rows.some(r=>r.length>20)||rules.has(rows.length-1)&&rows.at(-1)?.every(c=>!c.trim()))throw Error('Invalid environment');
+ const columns=spec.split(/[lcr]/).slice(1,-1);
+ const table=m('mtable',rows.map((r,y)=>m('mtr',r.map((c,x)=>{const parsed=c.trim()?this.parseSub(c):m('mrow');if(!parsed)throw Error('Unsupported cell');return m('mtd',[parsed],rules.size?{...(rules.has(y)?{'data-math-hline':''}:{}),...(x&&columns[x-1]?.includes('|')?{'data-math-vline':''}:{})}:undefined);}))),{columnalign:name==='cases'||name==='aligned'||name==='align'?'left':'center'});
  const braces:Record<string,[string,string]>={cases:['{',''],pmatrix:['(',')'],bmatrix:['[',']'],vmatrix:['|','|'],Vmatrix:['∥','∥']};const pair=braces[name];return pair?m('mrow',[m('mo',[pair[0]],{stretchy:'true'}),table,...(pair[1]?[m('mo',[pair[1]],{stretchy:'true'})]:[])]):table;
  }
  atom():Node{this.budget();this.space();const c=this.peek();if(!c)throw Error('Missing token');if(c==='{')return this.group();
