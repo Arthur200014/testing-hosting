@@ -497,6 +497,7 @@ internal static class PracticeImport
         Need(await AssetSchemaReadyAsync(db,loaded,ct),"PRACTICE_IMPORT_MIGRATION_REQUIRED");
         await RequireInsertOnlyAsync(db,workspace,m,ct);
         await RequireRepairedBankPreservationAsync(db,workspace,provider,m.Tasks,ct);
+        await PracticeOfficialFipiMembership.RequireNoOfficialAliasImport(db,workspace,provider,m.Tasks,ct);
         await PracticeReviewedClassification.RequireOrdinaryImportPreservationAsync(db,workspace,provider,m.Tasks,ct);
         await RequireCanonicalBankImportsAsync(db,workspace,provider,m,ct);
         Need(m.Assets.Length==0||store.WritesTo(workspace),"PRACTICE_IMPORT_PRIVATE_STORE_UNAVAILABLE");
