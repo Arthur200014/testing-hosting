@@ -8,10 +8,10 @@ import {statusOf,type StudentSessionAdapter} from '../contracts';
 import {StudentStudioAttemptRoute} from './StudentStudioRoute';
 
 type Props={
- session:StudentSessionAdapter;transport:StudioSessionTransport;sessionId:string;onBack:()=>void;
+ session:StudentSessionAdapter;transport:StudioSessionTransport;sessionId:string;expectedLessonId?:string;onBack:()=>void;
  registerExitGuard:(guard:()=>boolean)=>()=>void;
 };
-export function StudentStudioLiveRoute({session,transport,sessionId,onBack,registerExitGuard}:Props){
+export function StudentStudioLiveRoute({session,transport,sessionId,expectedLessonId,onBack,registerExitGuard}:Props){
  const [state,setState]=useState<{forId?:string;room?:StudioSession;error?:string}>({}),[retry,setRetry]=useState(0);
  const [endedId,setEndedId]=useState('');
  const current=useRef<AbortController|null>(null);
@@ -21,12 +21,13 @@ export function StudentStudioLiveRoute({session,transport,sessionId,onBack,regis
   if(!validStudioSessionId(sessionId)){setState({forId:sessionId,error:'Ссылка на урок недействительна.'});return;}
   void session.request('student/studio/sessions/'+sessionId,undefined,{signal:controller.signal}).then(value=>{
    const room=parseStudioSession(value,'student',sessionId);
+   if(expectedLessonId!==undefined&&room.lessonId!==expectedLessonId)throw Error('Интерактив относится к другому занятию.');
    if(!controller.signal.aborted)setState({forId:sessionId,room});
   }).catch(error=>{
    if(!controller.signal.aborted)setState({forId:sessionId,error:statusOf(error)===404?'В этом кабинете совместный урок недоступен.':'Не удалось открыть совместный урок.'});
   });
   return ()=>{controller.abort();if(current.current===controller)current.current=null;};
- },[session,sessionId,retry]);
+ },[session,sessionId,expectedLessonId,retry]);
  const room=state.forId===sessionId?state.room:undefined;
  if(!room)return <section className="tas-studio" aria-label="Совместный урок Studio">
   <Button onClick={onBack}>К урокам Studio</Button>
@@ -41,7 +42,7 @@ export function StudentStudioLiveRoute({session,transport,sessionId,onBack,regis
   setEndedId(room!.id);
   void session.request('student/studio/sessions/'+room!.id,undefined,{signal:controller.signal}).then(value=>{
    const confirmed=parseStudioSession(value,'student',room!.id);
-   if(!controller.signal.aborted&&confirmed.status==='ended'&&confirmed.assignmentId===room!.assignmentId&&confirmed.version===room!.version)
+   if(!controller.signal.aborted&&confirmed.status==='ended'&&confirmed.lessonId===room!.lessonId&&confirmed.assignmentId===room!.assignmentId&&confirmed.version===room!.version)
     setState({forId:room!.id,room:confirmed});
   }).catch(()=>{});
  }
@@ -54,9 +55,9 @@ export function StudentStudioLiveRoute({session,transport,sessionId,onBack,regis
   </section>}
   <StudentStudioAttemptRoute session={session} assignmentId={room.assignmentId!} expectedVersion={room.version} back={onBack} registerExitGuard={registerExitGuard}
    renderLesson={answer=>answer.version!==room.version?<ErrorState>Версия попытки не совпала с открытым уроком.</ErrorState>:
-    ended?<StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange} readOnlyAnswers={answer.readOnly}/>:
+    ended?<StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} checkMaze={answer.checkMaze} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange} readOnlyAnswers={answer.readOnly}/>:
     <StudioLiveWorkspace key={room.id} room={room} role="student" transport={transport} onEnded={observedEnd}
-     render={live=><StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange}
+     render={live=><StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} checkMaze={answer.checkMaze} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange}
       readOnlyAnswers={answer.readOnly} {...live}/>}/>}
   />
  </section>;

@@ -5,6 +5,8 @@ import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import {StudioProofPracticeFields,StudioMatchingFields} from './StudioPracticeFields';
 import {StudioGeometryFields} from './StudioGeometryFields';
+import {StudioMazeFields} from './StudioMazeFields';
+import type {MazeAuthorBlock} from './studio-maze-author';
 import {studioGeometryLimits,studioRegistry,type StudioBlock,type StudioBlockType,type StudioGeometry} from '../../shared/studio/document';
 
 export const blockLabels=Object.fromEntries(Object.entries(studioRegistry).map(([type,definition])=>[type,definition.label])) as Record<StudioBlockType,string>;
@@ -109,6 +111,8 @@ function GeometryForm({block,onChange}:{block:StudioGeometry;onChange:(block:Stu
 }
 
 export function StudioBlockFields({block,onChange,host,onBusy}:{block:StudioBlock;onChange:(value:StudioBlock)=>void;host?:TeacherCabinetController;onBusy?:(busy:boolean)=>void}){
+ // Keep this author-only branch independent until the native maze contract is merged.
+ if((block as {type:string}).type==='maze')return <StudioMazeFields block={block as unknown as MazeAuthorBlock} NumberField={NumberField} onChange={value=>onChange(value as unknown as StudioBlock)}/>;
  switch(block.type){
   case 'media':return <StudioMediaFields block={block} onChange={onChange} host={host} onBusy={onBusy}/>;
   case 'theory':return <label>Текст объяснения<textarea required maxLength={8000} rows={4} value={block.config.text} onChange={e=>onChange({...block,config:{text:e.target.value}})}/></label>;

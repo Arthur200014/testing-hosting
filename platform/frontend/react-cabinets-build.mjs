@@ -9,8 +9,8 @@ const self=fileURLToPath(import.meta.url), root=dirname(self), platform=resolve(
 const output=join(root,'react-cabinets-dist');
 const manifestName='react-cabinets.manifest.json', noticeName='FONT_NOTICES.txt';
 const roleConfig={
-  teacher:{source:'src/cabinet/entry-teacher.tsx',symbol:'mountTeacherCabinet',studioSource:'src/cabinet/teacher/studio/StudioRoute.tsx',script:'teacher-react.mjs',stylesheet:'teacher-react.css',studioExports:['TeacherStudioRoute'],homeworkSource:'src/cabinet/teacher/homework/homework-route.tsx',homeworkExports:['TeacherHomeworkRoute']},
-  student:{source:'src/cabinet/entry-student.tsx',symbol:'mountStudentCabinet',studioSource:'src/cabinet/student/studio/entry.ts',script:'student-react.mjs',stylesheet:'student-react.css',studioExports:['StudentStudioRoute','StudentStudioLiveRoute'],homeworkSource:'src/cabinet/student/native-homework.tsx',homeworkExports:['NativeHomeworkWorkspace','NativeHomeworkCard']},
+  teacher:{source:'src/cabinet/entry-teacher.tsx',symbol:'mountTeacherCabinet',studioSource:'src/cabinet/teacher/studio/StudioRoute.tsx',script:'teacher-react.mjs',stylesheet:'teacher-react.css',studioExports:['TeacherStudioRoute','LessonStudioPane'],homeworkSource:'src/cabinet/teacher/homework/homework-route.tsx',homeworkExports:['TeacherHomeworkRoute']},
+  student:{source:'src/cabinet/entry-student.tsx',symbol:'mountStudentCabinet',studioSource:'src/cabinet/student/studio/entry.ts',script:'student-react.mjs',stylesheet:'student-react.css',studioExports:['StudentStudioRoute','StudentStudioLiveRoute','LessonStudioPane'],homeworkSource:'src/cabinet/student/native-homework.tsx',homeworkExports:['NativeHomeworkWorkspace','NativeHomeworkCard']},
 };
 const fontRoot=join(root,'src/assets/fonts');
 const approvedFonts=[
@@ -35,7 +35,7 @@ const legacySiblings=[
   'lesson-board-ui.mjs','lesson-video-call.css','lesson-video-call.mjs',
   'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',
 ];
-const limits={script:1_000_000,'studio-script':240_000,'practice-script':170_000,'homework-script':240_000,'homework-css':55_000,css:180_000,font:200_000,notice:100_000};
+const limits={script:1_000_000,'studio-script':240_000,'studio-css':25_000,'practice-script':170_000,'homework-script':240_000,'homework-css':55_000,css:180_000,font:200_000,notice:100_000};
 // Exactly one generated lazy Studio module per role. No arbitrary chunks or
 // alternative entry paths; the root entry owns the sole React runtime.
 const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/BackButton.tsx','src/cabinet/shared/useNativeDialog.ts']);
@@ -82,7 +82,7 @@ export async function poolRepeatedLiterals(code){
     if(node?.type!=='StringLiteral')return;
     const from=node.span.start-1,to=node.span.end-1;
     const raw=bytes.subarray(from,to);
-    if(raw.length<20||raw[0]!==34&&raw[0]!==39||raw[0]!==raw.at(-1))return;
+    if(raw.length<16||raw[0]!==34&&raw[0]!==39||raw[0]!==raw.at(-1))return;
     const list=groups.get(node.value)||[];list.push({from,to,raw});groups.set(node.value,list);
   };
   function visit(node){
@@ -103,7 +103,8 @@ export async function poolRepeatedLiterals(code){
   const insert=ast.body[first]?.span.start-1;if(!Number.isInteger(insert)||insert<0)return code;
   let counter=0;const declaration=[],edits=[];
   for(const list of groups.values()){
-    if(list.length<3)continue;
+    // Profitable pairs may also share one read-only lexical literal.
+    if(list.length<2)continue;
     let alias;do{alias='$T'+(counter++).toString(36);}while(identifiers.has(alias)||code.includes(alias));
     const raw=list.reduce((best,row)=>row.raw.length<best.length?row.raw:best,list[0].raw);
     const entry=Buffer.concat([Buffer.from(alias+'='),raw]);
@@ -135,6 +136,7 @@ async function buildRole(role,config,homeworkEnabled) {
           assetFileNames:info=>{
             const cssName=info.names.find(name=>name.endsWith('.css'));
             if(!cssName)return '[name]-[hash][extname]';
+            if(homeworkEnabled&&role==='teacher'&&cssName===basename(config.studioSource,'.tsx')+'.css')return role+'-studio-[hash].css';
             if(homeworkEnabled&&cssName===basename(config.homeworkSource,'.tsx')+'.css')return role+'-homework-[hash].css';
             return config.stylesheet;
           }},
@@ -196,6 +198,12 @@ async function buildRole(role,config,homeworkEnabled) {
     practice.facadeModuleId===join(root,'src/cabinet/shared/practice/PracticeRoute.tsx')&&
     Object.keys(practice.modules).every(moduleId=>{const source=relative(root,moduleId.split('?')[0]);return source.startsWith('src/cabinet/shared/practice/')||source==='src/cabinet/shared/RouteTabs.tsx';}),
     'Unexpected Practice module graph: '+role+'; emitted: '+emitted.map(f=>f.fileName).join(','));
+  const studioCss=homeworkEnabled&&role==='teacher'?emitted.find(file=>file.type==='asset'&&/^teacher-studio-[A-Za-z0-9_-]{8}\.css$/.test(file.fileName)):null;
+  if(homeworkEnabled&&role==='teacher'){
+    ensure(studioCss?.type==='asset'&&exactly(studio.viteMetadata?.importedCss??new Set(),new Set([studioCss.fileName]))&&
+      ![js,practice].some(chunk=>chunk.viteMetadata?.importedCss?.has(studioCss.fileName)),
+      'Unexpected Studio CSS ownership: '+role+'; emitted: '+emitted.map(f=>f.fileName).join(','));
+  }
   const homework=homeworkEnabled?emitted.find(file=>file.type==='chunk'&&file.facadeModuleId===join(root,config.homeworkSource)):null;
   const homeworkCss=homeworkEnabled?emitted.find(file=>file.type==='asset'&&new RegExp('^'+role+'-homework-[A-Za-z0-9_-]{8}\\.css$').test(file.fileName)):null;
   if(homeworkEnabled){
@@ -216,6 +224,7 @@ async function buildRole(role,config,homeworkEnabled) {
       ![js,studio,practice].some(chunk=>chunk.viteMetadata?.importedCss?.has(homeworkCss.fileName)),
       'Unexpected Homework CSS ownership: '+role+'; emitted: '+emitted.map(f=>f.fileName).join(',')+'; css: '+[...(homework?.viteMetadata?.importedCss??[])].join(','));
   }
+  if(studioCss)ensure(!homework?.viteMetadata?.importedCss?.has(studioCss.fileName),'Unexpected Homework import of Studio CSS');
   ensure(css?.type==='asset','Missing cabinet CSS: '+role);
   const names=new Set(), fonts=new Set(), files=[];
   for(const emittedFile of emitted){
@@ -229,6 +238,7 @@ async function buildRole(role,config,homeworkEnabled) {
     else if(fileName===practice.fileName){ensure(emittedFile.type==='chunk','Invalid Practice module');kind='practice-script';}
     else if(fileName===homework?.fileName){ensure(emittedFile.type==='chunk','Invalid Homework module');kind='homework-script';}
     else if(fileName===homeworkCss?.fileName){ensure(emittedFile.type==='asset','Invalid Homework stylesheet');kind='homework-css';}
+    else if(fileName===studioCss?.fileName){ensure(emittedFile.type==='asset','Invalid Studio stylesheet');kind='studio-css';}
     else if(fileName===studio.fileName){ensure(emittedFile.type==='chunk','Invalid Studio module');kind='studio-script';}
     else{
       const stem=approvedFonts.find(value=>fileName.startsWith(value+'-')&&/^[A-Za-z0-9_-]{8}\.woff2$/.test(fileName.slice(value.length+1)));
@@ -244,17 +254,18 @@ async function buildRole(role,config,homeworkEnabled) {
   const cssFiles=[...sourceCss.matchAll(/url\(\s*['"]?([^\s'")]+)['"]?\s*\)/g)].map(match=>match[1].replace(/^\.\//,''));
   ensure(!/@import\s/i.test(sourceCss)&&exactly(new Set(cssFiles),new Set(files.filter(f=>f.kind==='font').map(f=>f.fileName))),
     'CSS contains unapproved or missing asset URLs: '+role);
-  if(homeworkCss){
-    const lazyCss=Buffer.from(homeworkCss.source).toString('utf8');
-    ensure(!/@import\s|url\(/i.test(lazyCss),'Homework CSS cannot introduce asset URLs: '+role);
+  for(const lazy of [homeworkCss,studioCss].filter(Boolean)){
+    const lazyCss=Buffer.from(lazy.source).toString('utf8');
+    ensure(!/@import\s|url\(/i.test(lazyCss),'Deferred CSS cannot introduce asset URLs: '+role);
   }
   return {files,sources:sorted(sources),descriptor:{script:config.script,stylesheet:config.stylesheet,imports:sorted(new Set(js.imports)),studio:studio.fileName,practice:practice.fileName,
+    ...(studioCss?{studioStylesheet:studioCss.fileName}:{}),
     ...(homeworkEnabled?{homework:homework.fileName,homeworkStylesheet:homeworkCss.fileName}:{})}};
 }
 
 export async function buildReactCabinets(){
   // Legacy source checkout still produces schema 4. A native student module
-  // activates the strict paired schema 5 graph; half migration fails closed.
+  // activates the strict schema 6 graph (paired Homework and teacher Studio CSS); half migration fails closed.
   const homeworkEnabled=await lstat(join(root,roleConfig.student.homeworkSource)).then(stat=>{
     ensure(stat.isFile()&&!stat.isSymbolicLink(),'Invalid homework source');return true;
   },error=>{if(error.code==='ENOENT')return false;throw error;});
@@ -286,7 +297,7 @@ export async function buildReactCabinets(){
     ensure(original.length>0&&original.length<2_000_000,'Invalid unchanged native sibling: '+name);
     dependencies.push(row(name,original));
   }
-  const manifest={schema:homeworkEnabled?5:4,roles:{teacher:teacher.descriptor,student:student.descriptor},
+  const manifest={schema:homeworkEnabled?6:4,roles:{teacher:teacher.descriptor,student:student.descriptor},
     files:files.map(({fileName,kind,content})=>({...row(fileName,content),kind})),dependencies};
   return {files,manifest,sources:{teacher:teacher.sources,student:student.sources}};
 }

@@ -33,6 +33,7 @@ internal static partial class StudioDocument
             [("matching", 1)] = ValidateMatching,
             [("drawing", 1)] = ValidateDrawing,
             [("media", 1)] = ValidateMedia,
+            [("maze", 1)] = ValidateMaze,
         };
 
     // Stable diagnostics contain only fixed field names and array offsets, never supplied text/keys.
@@ -79,11 +80,12 @@ internal static partial class StudioDocument
                     typeValue.ValueEquals("proof-practice") ? "proof-practice" :
                     typeValue.ValueEquals("matching") ? "matching" :
                     typeValue.ValueEquals("drawing") ? "drawing" :
-                    typeValue.ValueEquals("media") ? "media" : string.Empty;
+                    typeValue.ValueEquals("media") ? "media" :
+                    typeValue.ValueEquals("maze") ? "maze" : string.Empty;
                 if (type == "drawing" && ++drawings > 4) return Issue("limit", blockPath);
                 if (type == "media" && ++materials > StudioMediaContract.MaximumBlocks) return Issue("limit", blockPath);
                 if (!Registry.TryGetValue((type, 1), out var validator)) return Issue("unknown_type", blockPath + ".type");
-                var required = type == "numeric-question" ? new[] { "id", "type", "version", "config", "rubric" } :
+                var required = type is "numeric-question" or "maze" ? new[] { "id", "type", "version", "config", "rubric" } :
                     ["id", "type", "version", "config"];
                 if (Shape(block, blockPath, required) is { } blockShape) return blockShape;
                 if (!IsV1(block.GetProperty("version"))) return Issue("unsupported_version", blockPath + ".version");

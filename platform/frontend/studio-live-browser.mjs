@@ -7,10 +7,12 @@ import {chooseSelect} from './select-browser-helpers.mjs';
 // This one never contacts Timeweb or uses real pupils. Back-end hub/DB tests
 // must independently prove authoritative stream and membership restrictions.
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
-const f=await makeIntegrationFixture(), address='https://tas-studio-fixture.invalid';
+const composition=process.env.TAS_COMPOSITION_ROOM==='1';
+const f=await makeIntegrationFixture(), address=composition?'https://127.0.0.1:18083':'https://tas-studio-fixture.invalid';
+const classKind=composition?'individual':'group';let lessonId=null;
 const title='QA: живой урок Studio',date='2026-12-24T00:00:00Z';
 const uid=n=>String(n).padStart(8,'0')+'-0000-4000-8000-'+String(n).padStart(12,'0');
-const publishedLesson=uid(9900), teacherMember=uid(9901), seats=[dimensions.memberId,uid(23)];
+const publishedLesson=uid(9900), teacherMember=uid(9901), seats=composition?[dimensions.memberId]:[dimensions.memberId,uid(23)];
 const graphId='curve',drawingId='ink';
 const document={schemaVersion:1,title,pages:[{id:'p0',blocks:[
  {id:graphId,type:'graph',version:1,config:{label:'Парабола',points:[{x:-1,y:1},{x:0,y:0},{x:1,y:1}],parameter:{label:'a',min:-2,max:2,step:1,initial:0}}},
@@ -18,7 +20,7 @@ const document={schemaVersion:1,title,pages:[{id:'p0',blocks:[
  {id:'q',type:'numeric-question',version:1,config:{prompt:'Сколько пересечений при a = 0?'}}
 ]},{id:'p1',blocks:[{id:'t',type:'theory',version:1,config:{text:'Вторая страница: нуль параметра.'}}]}]};
 const teacherDoc=structuredClone(document);teacherDoc.pages[0].blocks.find(b=>b.type==='numeric-question').rubric={correctAnswer:1,tolerance:0};
-const classId=dimensions.groupId, materialId='studio:'+publishedLesson.replaceAll('-','');
+const classId=composition?teacherRows.north.classId:dimensions.groupId, materialId='studio:'+publishedLesson.replaceAll('-','');
 const teacherLessons='teacher/studio/lessons';
 const apiPath=u=>u.pathname.replace(/^(?:\/board-pilot)?\/api\/v1\//,'');
 const roomPath=label=>label==='teacher'?'teacher/studio/sessions':'student/studio/sessions';
@@ -29,7 +31,7 @@ const sep='\u001e';
 let browser, deferTeacherWrite=false, receiveWriteGate;
 const roster=room=>seats.map((membershipId,i)=>({membershipId,assignmentId:uid(9910+room.index*2+i),slot:i+1}));
 const attempts=new Map();
-function summary(room){return {id:room.id,studioLessonId:publishedLesson,version:1,mode:room.mode,classKind:'group',classId,lessonId:null,participantCount:2,title,status:room.endedAt?'ended':'active',endedAt:room.endedAt??null};}
+function summary(room){return {id:room.id,studioLessonId:publishedLesson,version:1,mode:room.mode,classKind,classId,lessonId,participantCount:seats.length,title,status:room.endedAt?'ended':'active',endedAt:room.endedAt??null};}
 function roomView(room,label){
  const full={...summary(room),document};
  if(label==='teacher')return {...full,assignmentId:null,participantSlot:0,participantAssignments:roster(room)};
@@ -39,6 +41,7 @@ function assertNoTeacherKeys(value){assert.doesNotMatch(JSON.stringify(value),/"
 async function http(route,label){
  const request=route.request(),u=new URL(request.url()),method=request.method(),path=apiPath(u);
  if(u.origin!==address)return route.abort('blockedbyclient');
+ if(composition&&u.pathname==='/board-pilot/board/')return route.fulfill({contentType:'text/html',body:`<!doctype html><meta charset=utf-8><title>Synthetic board mount probe</title><textarea aria-label="Board probe"></textarea><p id=status>Сохранено</p><script>window.__TAS_BOARD_HAS_PENDING=()=>false;window.addEventListener('message',e=>{if(e.origin===location.origin&&e.data?.type==='tas:open-lesson-board'){document.documentElement.dataset.lesson=e.data.session.lessonId;document.documentElement.dataset.role=e.data.session.role;}});</script>`});
  const reply=(status,json)=>{
   if(label!=='teacher')assertNoTeacherKeys(json);
   return route.fulfill({status,json,headers:{'cache-control':'no-store'}});
@@ -52,7 +55,15 @@ async function http(route,label){
    if(path.startsWith('student/')&&label==='teacher')return reply(403,{code:'forbidden'});
    if(path===teacherLessons&&method==='GET')return reply(200,[{id:publishedLesson,title,draftRevision:1,latestVersion:1,updatedAt:date}]);
    if(path===teacherLessons+'/'+publishedLesson&&method==='GET')return reply(200,{id:publishedLesson,title,draftRevision:1,latestVersion:1,updatedAt:date,document:teacherDoc});
-   if(path===roomPath(label)&&method==='GET')return reply(200,label===3?[]:[...rooms.values()].filter(room=>label==='teacher'||!room.endedAt).sort((a,b)=>Number(!!a.endedAt)-Number(!!b.endedAt)).map(summary));
+   if(path===roomPath(label)&&method==='GET'){
+    const list=label===3?[]:[...rooms.values()].filter(room=>label==='teacher'||!room.endedAt).sort((a,b)=>Number(!!a.endedAt)-Number(!!b.endedAt)).map(summary);
+    if(composition&&label==='teacher'){
+     assert.equal(u.searchParams.get('classKind'),classKind);assert.equal(u.searchParams.get('classId'),classId);
+     list.push({...summary({id:uid(9890),mode:'teacher-led'}),lessonId:uid(9889),title:'QA unrelated scheduled room'});
+     list.push({...summary({id:uid(9891),mode:'teacher-led'}),lessonId:null,title:'QA unscheduled room'});
+    }
+    return reply(200,list);
+   }
    if(path.startsWith(roomPath(label)+'/')){
     const [id,operation,...rest]=path.slice(roomPath(label).length+1).split('/');assert.deepEqual(rest,[]);
     if(method==='PUT'&&label==='teacher'&&operation==='end'){
@@ -63,7 +74,7 @@ async function http(route,label){
     if(method==='PUT'&&label==='teacher'&&!operation){
      const input=request.postDataJSON();
      assert.equal(input.studioLessonId,publishedLesson);assert.equal(input.version,1);
-     assert.equal(input.classKind,'group');assert.equal(input.classId,classId);
+     assert.equal(input.classKind,classKind);assert.equal(input.classId,classId);if(composition)assert.equal(input.lessonId,lessonId);
      assert.ok(['shared','teacher-led'].includes(input.mode));
      assert.deepEqual([...input.participantIds].sort(),[...seats].sort(),'deliberate selected roster only');
      const room={id,index:rooms.size,mode:input.mode,events:{shared:[],1:[],2:[]}};assert.ok(!rooms.has(id));rooms.set(id,room);
@@ -100,7 +111,7 @@ async function http(route,label){
    const identity=await response.json();
    return route.fulfill({response,json:{...identity,accessToken:tokenFor(label),student:{...identity.student,id:uid(9950+label)}}});
   }
-  if(u.pathname.endsWith('.html'))return route.fulfill({response,body:(await response.text()).replaceAll(f.origin,address)});
+  if(u.pathname.endsWith('.html')){let body=(await response.text()).replaceAll(f.origin,address);if(composition)body=body.replace('<head>','<head><meta name="tas-lesson-composition" content="1">');return route.fulfill({response,body});}
   return route.fulfill({response});
  }catch(error){bad.push(String(error));return route.fulfill({status:500,json:{code:'test_contract_error'}});}
 }
@@ -126,7 +137,7 @@ function mapSocket(ws,label){
      joins.push({label,id});if(room.endedAt){ended();continue;}
      ack({protocolVersion:1,workspace:teacherRows.north.workspaceId,member:label==='teacher'?teacherMember:seats[label-1],role:label==='teacher'?'teacher':'student',
       expiresAt:Math.floor(Date.now()/1000)+3600,
-      session:{id,mode:room.mode,classKind:'group',classId,materialId,materialVersion:1,participantCount:2,participantSlot:label==='teacher'?0:label}});
+      session:{id,mode:room.mode,classKind,classId,materialId,materialVersion:1,participantCount:seats.length,participantSlot:label==='teacher'?0:label}});
      continue;
     }
     assert.ok(room);if(room.endedAt){ended();continue;}
@@ -170,7 +181,7 @@ function mapSocket(ws,label){
 async function makeContext(label,viewport){
  const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport,reducedMotion:'reduce',serviceWorkers:'block'});
  await ctx.route('**/*',route=>http(route,label));
- await ctx.routeWebSocket(/^wss:\/\/tas-studio-fixture\.invalid\/hubs\/interactives$/,ws=>mapSocket(ws,label));
+ await ctx.routeWebSocket(url=>url.href===address.replace(/^https/,'wss')+'/hubs/interactives',ws=>mapSocket(ws,label));
  await ctx.addCookies([{name:label==='teacher'?'qa_teacher':'qa_student',value:label==='teacher'?'north':'1',url:address,httpOnly:true}]);
  return ctx;
 }
@@ -217,6 +228,52 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const tc=await makeContext('teacher',{width:1440,height:900}), t=await open('teacher',tc);
+ if(composition){
+  // Board iframe is a deliberately inert mount probe, not the Excalidraw engine.
+  // Existing real-board browser suite separately verifies real editor persistence.
+  await t.locator('[data-cabinet-nav="overview"]').click();
+  await button(t,'Открыть: '+teacherRows.north.className).click();
+  const nearest=t.getByRole('region',{name:'Занятия класса'});await nearest.waitFor();lessonId=await nearest.getAttribute('data-lesson-id');assert.ok([teacherRows.north.lessonId,teacherRows.north.nextLessonId].includes(lessonId),'exact scheduled fixture lesson');await button(nearest,'Открыть занятие').click();
+  await button(t,'Открыть пространство занятия').click();
+  const td=t.locator('dialog.tas-react-lesson-dialog');await td.waitFor();
+  const boardProbe=async(page,dialog,role)=>{
+   const iframe=dialog.locator('iframe');await iframe.waitFor({state:'attached'});
+   const frame=await (await iframe.elementHandle()).contentFrame();assert.ok(frame);
+   await frame.locator('html[data-lesson="'+lessonId+'"][data-role="'+role+'"]').waitFor({state:'attached'});
+   await page.evaluate(()=>window.qaOriginalBoard=document.querySelector('dialog.tas-react-lesson-dialog iframe'));
+   return frame;
+  };
+  const tb=await boardProbe(t,td,'teacher');await tb.getByRole('textbox',{name:'Board probe'}).fill('teacher preserved');
+  await button(td,'Интерактивы').click();const tp=td.locator('[data-lesson-studio-pane="teacher"]');
+  await chooseSelect(tp.getByRole('combobox',{name:'Материал'}),publishedLesson);
+  assert.equal(await tp.getByText('QA unrelated scheduled room',{exact:true}).count(),0);
+  assert.equal(await tp.getByText('QA unscheduled room',{exact:true}).count(),0);
+  await button(tp,'Открыть интерактив').click();const tl=live(t,'teacher');await connected(tl);
+  const link=new URL(await t.getByRole('textbox',{name:'Ссылка для учеников'}).inputValue());
+  assert.equal(link.origin,address);assert.match(link.hash,/^#studio-session=/);
+  const ca=await makeContext(1,{width:1440,height:900}),a=await open(1,ca,link.hash);
+  const ad=a.locator('dialog.tas-react-lesson-dialog'),al=live(a,'student');await ad.waitFor();await connected(al);
+  // A copied scheduled deep-link is not an entitlement to either Studio or board.
+  const denied=await makeContext(3,{width:390,height:844}),x=await open(3,denied,link.hash);
+  await x.getByRole('alert').filter({hasText:'В этом кабинете совместный урок недоступен.'}).waitFor();
+  assert.equal(await x.locator('dialog.tas-react-lesson-dialog iframe').count(),0);
+  assert.equal(await live(x,'student').count(),0);assert(!joins.some(j=>j.label===3));await denied.close();
+  const ab=await boardProbe(a,ad,'student');await button(ad,'Доска').click();await ab.getByRole('textbox',{name:'Board probe'}).fill('pupil preserved');
+  await button(ad,'Интерактивы').click();await connected(al);await slider(tl).press('ArrowRight');await expectLevel(al,1);
+  const answer=al.getByRole('textbox',{name:'Сколько пересечений при a = 0?',exact:true});await answer.fill('1');
+  const joinCount=joins.length;
+  for(const [page,dialog,frame,value] of [[t,td,tb,'teacher preserved'],[a,ad,ab,'pupil preserved']]){
+   await button(dialog,'Доска').click();assert.equal(await frame.getByRole('textbox',{name:'Board probe'}).inputValue(),value);
+   assert.ok(await page.evaluate(()=>window.qaOriginalBoard===document.querySelector('dialog.tas-react-lesson-dialog iframe')),'same board DOM node');
+   await button(dialog,'Интерактивы').click();
+  }
+  await connected(al);await expectLevel(al,1);assert.equal(await answer.inputValue(),'1');assert.equal(joins.length,joinCount,'no Hub rejoin on tab switch');
+  await button(a,'Сдать урок').click();await button(a,'Подтвердить сдачу').click();await a.getByRole('heading',{name:'Результат: 1 из 1',exact:true}).waitFor();
+  assert.equal(writes.filter(w=>w.label===1).length,0,'private answer never emitted to shared journal');
+  assert.equal(requests.filter(r=>r.path.endsWith('/attempt')).length,1);
+  assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);
+  console.log('PASS scheduled teacher/student cabinet, board mount probe, graph and private attempt preserved across scenes; synthetic journal/board, not DB or live media proof.');
+ }else{
  const room=await startRoom(t,'teacher-led'), tl=live(t,'teacher');await connected(tl);
  const joinLink=await t.getByRole('textbox',{name:'Ссылка для учеников',exact:true}).inputValue();
  const link=new URL(joinLink);assert.equal(link.origin,address);assert.equal(link.search,'');assert.equal(link.hash,'#studio-session='+room.id);
@@ -345,4 +402,4 @@ try{
  assert.deepEqual(bad,[]);assert.deepEqual(errors,[]);assert.deepEqual(f.failures,[]);
  assert.deepEqual(f.requests.filter(r=>!['GET','HEAD'].includes(r.method)&&!r.path.includes('sessions')),[],'old API must not receive writes');
  console.log('PASS Studio live canonical teacher-led + shared UI via existing SignalR SDK: graph/page sync, distinct pupils/private graph, durable ack UI, reconnect same version, personal answer HTTP only, denied seat never joins, pupil room discovery, private and shared drawing, peer-safe undo and terminal lifecycle with preserved personal attempts and readonly history, mobile; no iframe/legacy writes. Simulated journal, not backend authorization proof.');
-}finally{await browser?.close();await f.close();}
+ }}finally{await browser?.close();await f.close();}

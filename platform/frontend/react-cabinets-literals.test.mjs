@@ -31,3 +31,13 @@ test('React graph admits one package identity and rejects a recursive node_modul
  assert.throws(()=>assertSingleReactRuntime([...clean,root+'/other/node_modules/react-dom/client.js'],'student'),/Expected one react-dom package identity.*found 2/);
  assert.throws(()=>assertSingleReactRuntime(clean.filter(id=>!id.includes('/react-dom/')),'student'),/Expected one react-dom package identity.*found 0/);
 });
+
+test('profitable pairs preserve raw escapes, imports and identifiers; small pairs remain unchanged',async()=>{
+ const source=`import value from '${specifier}';export {value};const $T0='collision';export const rows=["first\\u0020long string with a literal value","first long string with a literal value", $T0];`;
+ const pooled=await poolRepeatedLiterals(source);
+ assert.ok(Buffer.byteLength(pooled)<Buffer.byteLength(source));
+ assert.ok(pooled.includes(`import value from '${specifier}'`));
+ assert.ok(pooled.includes("const $T0='collision'"));
+ assert.deepEqual((await run(pooled)).rows,(await run(source)).rows);
+ const small=`export const rows=['short','short'];`;assert.equal(await poolRepeatedLiterals(small),small);
+});

@@ -34,11 +34,267 @@
               { "$ref": "#/$defs/proofPractice" },
               { "$ref": "#/$defs/matching" },
               { "$ref": "#/$defs/drawing" },
-              { "$ref": "#/$defs/media" }
+              { "$ref": "#/$defs/media" },
+              { "$ref": "#/$defs/maze" }
             ]
           }
         }
       }
+    },
+    "maze": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "version",
+        "config",
+        "rubric"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "maze"
+        },
+        "version": {
+          "const": 1
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "label",
+            "start",
+            "nodes"
+          ],
+          "properties": {
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 140
+            },
+            "start": {
+              "$ref": "#/$defs/id"
+            },
+            "nodes": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 17,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "kind",
+                      "prompt",
+                      "answerKind",
+                      "next",
+                      "wrong"
+                    ],
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "kind": {
+                        "const": "question"
+                      },
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "answerKind": {
+                        "const": "numeric"
+                      },
+                      "next": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "wrong": {
+                        "$ref": "#/$defs/id"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "kind",
+                      "prompt",
+                      "answerKind",
+                      "next",
+                      "wrong",
+                      "options"
+                    ],
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "kind": {
+                        "const": "question"
+                      },
+                      "prompt": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 1000
+                      },
+                      "answerKind": {
+                        "const": "choice"
+                      },
+                      "next": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "wrong": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "options": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 6,
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "required": [
+                            "id",
+                            "label"
+                          ],
+                          "properties": {
+                            "id": {
+                              "$ref": "#/$defs/id"
+                            },
+                            "label": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "kind",
+                      "text",
+                      "returnTo"
+                    ],
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "kind": {
+                        "const": "correction"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      },
+                      "returnTo": {
+                        "$ref": "#/$defs/id"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "id",
+                      "kind",
+                      "text"
+                    ],
+                    "properties": {
+                      "id": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "kind": {
+                        "const": "finish"
+                      },
+                      "text": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 600
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "rubric": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "answers"
+          ],
+          "properties": {
+            "answers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "nodeId",
+                      "kind",
+                      "correctAnswer",
+                      "tolerance"
+                    ],
+                    "properties": {
+                      "nodeId": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "kind": {
+                        "const": "numeric"
+                      },
+                      "correctAnswer": {
+                        "$ref": "#/$defs/scalar"
+                      },
+                      "tolerance": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1000000000
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "nodeId",
+                      "kind",
+                      "correctChoice"
+                    ],
+                    "properties": {
+                      "nodeId": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "kind": {
+                        "const": "choice"
+                      },
+                      "correctChoice": {
+                        "$ref": "#/$defs/id"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "$comment": "The application validators also enforce unique ids, a full acyclic main path, one correction per question, one finish, and private rubric correspondence. Public learner projection has no rubric."
     },
     "theory": {
       "type": "object", "additionalProperties": false,

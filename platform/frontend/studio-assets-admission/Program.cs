@@ -19,9 +19,11 @@ var student = Manifest()["roles"]!["student"]!["studio"]!.GetValue<string>();
 var practiceTeacher = Manifest()["roles"]!["teacher"]!["practice"]!.GetValue<string>();
 var practiceStudent = Manifest()["roles"]!["student"]!["practice"]!.GetValue<string>();
 var schema = Manifest()["schema"]!.GetValue<int>();
-Require(schema is 4 or 5, "Unsupported packed schema for this test.");
-var homework = schema == 5 ? new[] {Manifest()["roles"]!["teacher"]!["homework"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homework"]!.GetValue<string>()} : Array.Empty<string>();
-var homeworkCss = schema == 5 ? new[] {Manifest()["roles"]!["teacher"]!["homeworkStylesheet"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homeworkStylesheet"]!.GetValue<string>()} : Array.Empty<string>();
+Require(schema is 4 or 5 or 6, "Unsupported packed schema for this test.");
+var homework = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homework"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homework"]!.GetValue<string>()} : Array.Empty<string>();
+var homeworkCss = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homeworkStylesheet"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homeworkStylesheet"]!.GetValue<string>()} : Array.Empty<string>();
+
+var studioCss = schema == 6 ? Manifest()["roles"]!["teacher"]!["studioStylesheet"]!.GetValue<string>() : null;
 
 Directory.CreateDirectory(child);
 try
@@ -63,7 +65,7 @@ try
             file.FileContents.Span.SequenceEqual(File.ReadAllBytes(Path.Combine(dist, name))), "Deferred bytes or MIME differ");
         Require(context.Response.Headers.CacheControl == "no-store" && context.Response.Headers["X-Content-Type-Options"] == "nosniff", "Deferred cache policy differs");
     }
-    foreach (var name in homeworkCss)
+    foreach (var name in homeworkCss.Concat(studioCss is null ? Array.Empty<string>() : new[] {studioCss}))
     {
         var context = new DefaultHttpContext();
         var result = real.Serve(context, name);
@@ -73,7 +75,7 @@ try
     }
     Require(real.Serve(new DefaultHttpContext(), "teacher-homework-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted homework module served");
     Require(real.Serve(new DefaultHttpContext(), "teacher-homework-zzzzzzzz.css") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted homework CSS served");
-    if (schema == 5)
+    if (schema >= 5)
     {
         foreach (var (names, member, kind, cap) in new[] {(homework, "homework", "homework-script", 240_000), (homeworkCss, "homeworkStylesheet", "homework-css", 55_000)})
         {
@@ -109,6 +111,39 @@ try
         }
         // Old schemas cannot smuggle new deferred role fields.
         Reject(() => ChangeManifest(m=>m["schema"]=4), "Schema 4 admitted Homework role fields");
+    }
+    if (studioCss is not null)
+    {
+        Require(real.Serve(new DefaultHttpContext(), "teacher-studio-zzzzzzzz.css") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted Studio CSS served");
+        Reject(() => File.Delete(Path.Combine(child, studioCss)), "Missing Studio CSS admitted");
+        Reject(() => File.AppendAllText(Path.Combine(child, studioCss), "/* corrupt */"), "Altered Studio CSS admitted");
+        Reject(() => ChangeManifest(m=>m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==studioCss)!["kind"]="homework-css"), "Wrong Studio CSS kind admitted");
+        Reject(() => ChangeManifest(m=>m["roles"]!["teacher"]!["studioStylesheet"]="../"+studioCss), "Studio CSS traversal admitted");
+        Reject(() => ChangeManifest(m=>m["roles"]!["student"]!["studioStylesheet"]=studioCss), "Cross-role Studio CSS alias admitted");
+        Reject(() => ChangeManifest(m=>m["roles"]!["teacher"]!.AsObject().Remove("studioStylesheet")), "Missing Studio CSS role field admitted");
+        Reject(() => {
+            var bytes = new byte[25_001];
+            File.WriteAllBytes(Path.Combine(child,studioCss),bytes);
+            ChangeManifest(m=>{
+                var row=m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==studioCss)!;
+                row["bytes"]=bytes.Length;row["sha256"]=Convert.ToHexStringLower(SHA256.HashData(bytes));
+            });
+        }, "Oversized Studio CSS admitted");
+        if (!OperatingSystem.IsWindows())
+            Reject(() => {
+                var path=Path.Combine(child,studioCss);
+                File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,studioCss));
+            }, "Symbolic Studio CSS admitted");
+        Reject(() => ChangeManifest(m=>m["schema"]=5), "Legacy schema5 admitted Studio CSS field");
+        File.Delete(Path.Combine(child,studioCss));
+        ChangeManifest(m=>{
+            m["schema"]=5;
+            m["roles"]!["teacher"]!.AsObject().Remove("studioStylesheet");
+            var files=m["files"]!.AsArray();
+            files.Remove(files.Single(r=>r!["fileName"]!.GetValue<string>()==studioCss));
+        });
+        Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema5 admission lost");
+        Restore();
     }
     Require(real.Serve(new DefaultHttpContext(), "teacher-studio-zzzzzzzz.mjs") is IStatusCodeHttpResult {StatusCode:404}, "Unadmitted chunk served");
     Reject(() => File.Delete(Path.Combine(child, teacher)), "Missing deferred module admitted");
@@ -168,17 +203,20 @@ try
             m["roles"]![role]!.AsObject().Remove("homework");
             m["roles"]![role]!.AsObject().Remove("homeworkStylesheet");
         }
+        m["roles"]!["teacher"]!.AsObject().Remove("studioStylesheet");
         var files=m["files"]!.AsArray();
-        foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>() is "homework-script" or "homework-css").ToArray())files.Remove(row);
+        foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>() is "homework-script" or "homework-css" or "studio-css").ToArray())files.Remove(row);
     }
-    if(schema==5)
+    if(schema>=5)
     {
         foreach(var name in homework.Concat(homeworkCss))File.Delete(Path.Combine(child,name));
+        if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
         ChangeManifest(m=>{m["schema"]=4;RemoveHomeworkFromManifest(m);});
         Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema4 admission lost");
         Restore();
     }
     foreach (var name in new[]{practiceTeacher,practiceStudent}.Concat(homework).Concat(homeworkCss)) File.Delete(Path.Combine(child,name));
+    if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
     ChangeManifest(m => {
         m["schema"]=3;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("practice");
@@ -189,6 +227,7 @@ try
     Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema3 admission lost");
     Restore();
     foreach (var name in new[]{teacher,student,practiceTeacher,practiceStudent}.Concat(homework).Concat(homeworkCss)) File.Delete(Path.Combine(child,name));
+    if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
     ChangeManifest(m => {
         m["schema"]=2;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("studio");

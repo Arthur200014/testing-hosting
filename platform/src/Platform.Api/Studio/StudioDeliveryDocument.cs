@@ -102,6 +102,8 @@ internal static class StudioDeliveryDocument
     private static JsonElement BlockConfig(string type, JsonElement config) => type switch
     {
         "theory" => JsonSerializer.SerializeToElement(new { text = config.GetProperty("text").GetString() }, Wire),
+        // The game config is strictly typed and validated; its sealed rubric is a sibling, never part of config.
+        "maze" => config.Clone(),
         "numeric-question" => JsonSerializer.SerializeToElement(new { prompt = config.GetProperty("prompt").GetString() }, Wire),
         "graph" => GraphConfig(config),
         "geometry" => GeometryConfig(config),

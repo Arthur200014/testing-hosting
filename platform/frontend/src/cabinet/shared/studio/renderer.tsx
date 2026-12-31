@@ -1,3 +1,5 @@
+import {StudioMazeBlock,type MazeProgress} from './StudioMazeBlock';
+import type {MazeChecker,StudioMaze} from './maze-model';
 import {StudioMediaBlock,type StudioMediaReader} from './StudioMediaBlock';
 import {useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {StudioGeometryFigure} from './geometry';
@@ -12,6 +14,7 @@ export type StudioRendererProps={
  document:StudioDocument|StudioPublishedView;
  mode?:'teacher-preview'|'student';
  readMedia?:StudioMediaReader;
+ checkMaze?:MazeChecker;
  onAnswer?:(blockId:string,answer:number)=>void|Promise<void>;
  answerValues?:Readonly<Record<string,string>>;
  onAnswerChange?:(blockId:string,rawText:string)=>void;
@@ -114,8 +117,9 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
 }
 
 type LocalControl<T>={value:T|undefined;epoch:number;change:(value:T)=>void};
-type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
+type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;mazeProgress?:MazeProgress;changeMaze:(p:MazeProgress)=>void;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
 const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
+ maze:({block,mode,readOnly,readOnlyAnswers,mazeProgress,changeMaze,checkMaze})=><StudioMazeBlock block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioMaze).rubric:undefined} progress={mazeProgress} change={changeMaze} checker={mode==='student'?checkMaze:undefined} readOnly={readOnly||readOnlyAnswers}/>,
  media:({block,readMedia})=><StudioMediaBlock block={block} read={readMedia} style={card}/>,
  geometry:({block})=><StudioGeometryFigure config={block.config}/>,
  drawing:({block,drawingScope,drawingValues,onDrawing,readOnlyDrawing,readOnly,localInk,changeLocalInk})=>{
@@ -141,6 +145,7 @@ const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'bloc
 };
 function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
+  case 'maze':return components.maze({...props,block});
   case 'media':return components.media({...props,block});
   case 'theory':return components.theory({...props,block});
   case 'graph':return components.graph({...props,block});
@@ -202,6 +207,14 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
   const blocks=new Map(previous?.document===document?previous.blocks:undefined);
   blocks.set(blockId,values);return {document,blocks};
  });
+ // Replay commands stay private in memory in this formative version. They
+ // do not enter the official attempt or a shared classroom stream.
+ const [mazes,setMazes]=useState<{document:StudioDocument|StudioPublishedView;mode:typeof mode;blocks:Map<string,MazeProgress>}|null>(null);
+ const mazeProgress=(blockId:string)=>mazes?.document===document&&mazes.mode===mode?mazes.blocks.get(blockId):undefined;
+ const changeMaze=(id:string,next:MazeProgress)=>setMazes(previous=>{
+  const blocks=new Map(previous?.document===document&&previous.mode===mode?previous.blocks:undefined);
+  blocks.set(id,next);return {document,mode,blocks};
+ });
  const invalid=mode==='student'?validateStudioPublishedView(document):validateStudioDocument(document);
  if(invalid.length)return <p role="alert" data-studio-renderer-error>Урок содержит недопустимые или неполные данные.</p>;
  const page=document.pages.find(entry=>entry.id===(pageId??active))??document.pages[0];
@@ -214,7 +227,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
    {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
   </nav>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
-   {renderBlock({block,mode,...interaction,readMedia,privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes),localParameter:block.type==='graph'?parameterFor(block.id):undefined,localAnswer:block.type==='numeric-question'?answerFor(block.id):undefined})}
+   {renderBlock({block,mode,...interaction,readMedia,mazeProgress:mazeProgress(block.id),changeMaze:next=>changeMaze(block.id,next),privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes),localParameter:block.type==='graph'?parameterFor(block.id):undefined,localAnswer:block.type==='numeric-question'?answerFor(block.id):undefined})}
   </div>)}</div>
  </article>;
 }

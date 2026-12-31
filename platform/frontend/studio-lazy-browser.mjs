@@ -6,9 +6,12 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const fixture=await makeIntegrationFixture(),manifest=fixture.manifest;
 // Schema 4 was the exact pre-homework package; schema 5 adds one role-local
 // JS/CSS pair per role. No unknown schema or extra assets are admitted here.
-assert.ok(manifest.schema===4||manifest.schema===5,'known exact role package');
-assert.equal(manifest.files.length,manifest.schema===5?31:27);
-const hasHomework=manifest.schema===5;
+assert.ok([4,5,6].includes(manifest.schema),'known exact role package');
+assert.equal(manifest.files.length,manifest.schema===6?32:manifest.schema===5?31:27);
+const hasHomework=manifest.schema>=5;
+const studioCss=manifest.roles.teacher.studioStylesheet;
+assert.equal(manifest.roles.student.studioStylesheet,undefined);
+if(manifest.schema===6){assert.match(studioCss,/^teacher-studio-[A-Za-z0-9_-]{8}\.css$/);const rows=manifest.files.filter(row=>row.kind==='studio-css');assert.equal(rows.length,1);assert.equal(rows[0].fileName,studioCss);assert.ok(rows[0].bytes>0&&rows[0].bytes<=25000);}else assert.equal(studioCss,undefined);
 assert.equal(manifest.files.filter(row=>row.kind==='homework-script'||row.kind==='homework-css').length,hasHomework?4:0);
 for(const role of ['teacher','student']){
  const row=manifest.files.find(row=>row.fileName===manifest.roles[role].studio);
@@ -75,8 +78,9 @@ async function run(role,fail=false){
   assert.equal(await p.locator('#tas-react-cabinet-root').count(),1);
   assert.equal(await shell.count(),1);
   const chunks=requested.filter(path=>/\/(?:teacher|student)-studio-/.test(path));
-  assert.equal(chunks.length,1,'Role Studio module loaded once, no extra chunk');
-  assert.ok(chunks[0].endsWith('/'+urlForRole));
+  assert.equal(chunks.length,1+(role==='teacher'&&studioCss?1:0),'Role Studio module and its admitted CSS loaded once, no extra chunk');
+  assert.ok(chunks.some(path=>path.endsWith('/'+urlForRole)));
+  if(role==='teacher'&&studioCss)assert.ok(chunks.some(path=>path.endsWith('/'+studioCss)));
   assert.equal(requested.filter(path=>/\/(?:teacher|student)-homework-/.test(path)).length,0,'Opening Studio must not fetch role homework JS/CSS');
  }finally{release();await ctx.close();}
 }
