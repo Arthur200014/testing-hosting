@@ -16,9 +16,11 @@ internal sealed record PracticeImportUserPdfSource(string DescriptorJson,string 
 internal sealed record PracticeUserPdfLeaf(string LeafJson,int LeafIndex,string[] Siblings);
 internal sealed record PracticeUserPdfScanCrop(PracticeUserPdfLeaf Page,int PhysicalPdfPage,int PageXref,string SourceRawImageSha256,string SourceDecodedImageSha256,double[] BboxPt,decimal RasterScale,string CropSamplesSha256,string CropPngSha256,int[] PixelDimensions,string? RenderedPngSha256=null);
 internal sealed record PracticeUserPdfFigure(string AssetId,int AssetBytes,PracticeUserPdfScanCrop? ScanCrop=null,double[]? NativeBboxPt=null,int[]? NativeImageOccurrences=null,int[]? NativeDrawingIndices=null,string? NativeGeometryReviewSha256=null);
+internal sealed record PracticeUserPdfNativeWrittenRegion(int PhysicalPdfPage,int PrintedPage,double[] BboxPt,string SourceRawTextSha256,string SourceRenderedSamplesSha256,string SourceRenderedPngSha256,int[] PixelDimensions);
+internal sealed record PracticeUserPdfNativeWrittenReview(string ProofSha256,string SourceAnchorGlyphSha256,int MaximumPoints,PracticeUserPdfNativeWrittenRegion[] Regions);
 internal sealed record PracticeImportUserPdfEvidence(string Schema,int? Variant,int? Example,int PrintedBookPage,PracticeUserPdfScanCrop? StatementScan,PracticeUserPdfScanCrop? AnswerScan,PracticeUserPdfLeaf? NativeExample,
     string PrintedKeyLiteral,string PrintedKeyOrdinal,string AnswerMode,string ReviewedReferenceAnswer,string SolutionAttribution,PracticeUserPdfFigure[] Figures,
-    PracticeUserPdfLeaf[]? SourceWorkedSolutionPages=null,string? SourceConflictReason=null,PracticeUserPdfLeaf? ScanKeyVariant=null);
+    PracticeUserPdfLeaf[]? SourceWorkedSolutionPages=null,string? SourceConflictReason=null,PracticeUserPdfLeaf? ScanKeyVariant=null,PracticeUserPdfNativeWrittenReview? NativeWrittenReview=null);
 internal static class PracticeUserPdfProof
 {
     internal const string Provider="user-provided-pdf", Schema="reviewed-user-source-task-v1", RegistrationProvider="tas-bank-metadata-user-source-batch-v1", ReceiptProvider="tas-bank-metadata-user-source-task-v1";
@@ -82,20 +84,37 @@ internal static class PracticeUserPdfProof
         return Math.Abs(p.PixelDimensions[0]-width)<=1&&Math.Abs(p.PixelDimensions[1]-height)<=1;
     }
     private static bool Numeric(string s,out decimal value){var k=s.Replace('−','-').Replace('\u00a0',' ').Replace('\u202f',' ');if(System.Text.RegularExpressions.Regex.IsMatch(k,@"\A-?[0-9]{1,3}(?: [0-9]{3})+(?:[,.][0-9]+)?\z"))k=k.Replace(" ","");return decimal.TryParse(k.Replace(',','.'),NumberStyles.AllowLeadingSign|NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value);}
+    private static bool ExactNumericKey(PracticeImportUserPdfEvidence p,PracticeImportAnswer a,bool noKey)
+    {
+        if(!Numeric(p.ReviewedReferenceAnswer,out var computed)||a.Accepted is not {Length:>0 and <=20})return false;
+        var expected=new HashSet<decimal>();if(noKey)expected.Add(computed);else{var literals=p.PrintedKeyLiteral.Split(';');if(literals.Length is <1 or >5)return false;foreach(var literal in literals){if(!Numeric(literal.Trim(),out var value)||!expected.Add(value))return false;}if(!expected.Contains(computed))return false;}
+        var provided=new HashSet<decimal>();foreach(var value in a.Accepted){if(!Numeric(value,out var n)||!expected.Contains(n))return false;provided.Add(n);}return expected.SetEquals(provided);
+    }
     private static bool Native(PracticeSourcePdfDescriptor d,PracticeImportUserPdfEvidence p,PracticeImportTask t,out JsonElement leaf)
     {
         leaf=default;if(d.SourceIndexKind!="native-example-v1"||p.NativeExample is null||p.Example is not >0 or >1000||p.Variant is not null||p.StatementScan is not null||p.AnswerScan is not null||!Inclusion(d,p.NativeExample))return false;
         using var doc=JsonDocument.Parse(p.NativeExample.LeafJson,new JsonDocumentOptions{MaxDepth=32});leaf=doc.RootElement.Clone();
         var box=Rect(leaf.GetProperty("rotatedCrop"));if(leaf.GetProperty("number").GetInt32()!=t.Number||leaf.GetProperty("example").GetInt32()!=p.Example||leaf.GetProperty("printedPage").GetInt32()!=p.PrintedBookPage||leaf.GetProperty("pdfPage").GetInt32() is <1||leaf.GetProperty("pdfPage").GetInt32()>d.PhysicalPages||!RectGood(box)||!Sha(leaf.GetProperty("sourceRawGlyphSha256").GetString())||!Sha(leaf.GetProperty("embeddedImageOccurrencesSha256").GetString())||!Sha(leaf.GetProperty("vectorAndLayoutDrawingSha256").GetString()))return false;
-        // First native-source contract admits only actual printed short-cell
-        // keys; long source example/solution pairing requires additional proof.
-        if(t.Number>13||leaf.GetProperty("answerStatus").GetString()!="printed-short-cell")return false;
+        // Long worked source answers are NOT short-cell keys. The registered
+        // original source index contains a position-level region anchor; exact
+        // reviewed example-specific source answer/criteria proof is separately
+        // bound to its original source and exact native manifest.
+        if(t.Number>13)return PracticeUserPdfWrittenReview.Valid(d,p,t,leaf);
+        if(p.NativeWrittenReview is not null||leaf.GetProperty("answerStatus").GetString()!="printed-short-cell")return false;
         var answer=leaf.GetProperty("shortPrintedAnswer");return answer.GetProperty("rawPrintedAnswer").GetString()==p.PrintedKeyLiteral&&Sha(answer.GetProperty("rawGlyphSha256").GetString());
     }
-    private static bool Figure(PracticeSourcePdfDescriptor d,PracticeImportUserPdfEvidence p,JsonElement native,PracticeUserPdfFigure f,Dictionary<string,PracticeImportAsset> assets)
+    private static bool Figure(PracticeSourcePdfDescriptor d,PracticeImportUserPdfEvidence p,JsonElement native,PracticeUserPdfFigure f,Dictionary<string,PracticeImportAsset> assets,bool inStatement,bool inSolution)
     {
         if(f is null||!Sha(f.AssetId)||!assets.TryGetValue(f.AssetId,out var a)||a.Bytes!=f.AssetBytes||a.MediaType!="image/png")return false;
-        if(d.Representation=="image-scan")return f.ScanCrop is {} s&&p.StatementScan is {} q&&Scan(d,s)&&s.PhysicalPdfPage==q.PhysicalPdfPage&&Within(s.BboxPt,[q.BboxPt[0]-5,q.BboxPt[1]-5,q.BboxPt[2]+5,q.BboxPt[3]+5])&&s.CropPngSha256==f.AssetId&&f.NativeBboxPt is null&&f.NativeImageOccurrences is null&&f.NativeDrawingIndices is null&&f.NativeGeometryReviewSha256 is null;
+        if(d.Representation=="image-scan"){
+            if(f.ScanCrop is not {} s||p.StatementScan is not {} q||!Scan(d,s)||s.CropPngSha256!=f.AssetId||f.NativeBboxPt is not null||f.NativeImageOccurrences is not null||f.NativeDrawingIndices is not null||f.NativeGeometryReviewSha256 is not null)return false;
+            if(inStatement)return s.PhysicalPdfPage==q.PhysicalPdfPage&&Within(s.BboxPt,[q.BboxPt[0]-5,q.BboxPt[1]-5,q.BboxPt[2]+5,q.BboxPt[3]+5]);
+            // A separately reviewed crop in the original worked solution may
+            // appear ONLY among solution blocks; never turn it into a question
+            // diagram or silently claim the alternative TAS proof is printed.
+            if(!inSolution||p.SolutionAttribution is not ("source-method-native" or "TAS-authored-with-source-figures")||p.SourceWorkedSolutionPages?.Any(w=>w.LeafIndex==s.Page.LeafIndex&&w.LeafJson==s.Page.LeafJson&&w.Siblings.SequenceEqual(s.Page.Siblings))!=true||!ScanPage(d,s.Page,s.PhysicalPdfPage,out var leaf))return false;
+            return Area(s.BboxPt)<=.5*Area(Rect(leaf.GetProperty("pageBoxPt")));
+        }
         if(f.ScanCrop is not null||!RectGood(f.NativeBboxPt)||!Within(f.NativeBboxPt!,Rect(native.GetProperty("rotatedCrop")))||!Sha(f.NativeGeometryReviewSha256)||f.NativeImageOccurrences is null||f.NativeDrawingIndices is null||f.NativeImageOccurrences.Length+f.NativeDrawingIndices.Length==0||f.NativeImageOccurrences.Distinct().Count()!=f.NativeImageOccurrences.Length||f.NativeDrawingIndices.Distinct().Count()!=f.NativeDrawingIndices.Length)return false;
         var images=native.GetProperty("embeddedImageOccurrences");var drawings=native.GetProperty("vectorAndLayoutDrawingCandidates");
         return f.NativeImageOccurrences.All(i=>i>=0&&i<images.GetArrayLength()&&Overlap(f.NativeBboxPt!,Rect(images[i].GetProperty("bbox"))))&&f.NativeDrawingIndices.All(i=>i>=0&&i<drawings.GetArrayLength()&&Overlap(f.NativeBboxPt!,Rect(drawings[i].GetProperty("rotatedBBox"))));
@@ -107,33 +126,35 @@ internal static class PracticeUserPdfProof
             JsonElement native=default;string id;var noKey=p.AnswerMode is "exact-independent-authored-no-key" or "manual-independent-authored-no-key";
             if(!noKey&&(!Text(p.PrintedKeyLiteral,2000)||!Text(p.PrintedKeyOrdinal,120)))return false;
             if(d.Representation=="image-scan"){
-                if(p.Variant is not >0 or >10000||p.Example is not null||p.NativeExample is not null||p.StatementScan is null||!Scan(d,p.StatementScan)||p.StatementScan.RenderedPngSha256 is not null||!ScanKey(d,p,t,noKey)||!noKey&&p.StatementScan.PhysicalPdfPage==p.AnswerScan!.PhysicalPdfPage)return false;
+                if(p.NativeWrittenReview is not null||p.Variant is not >0 or >10000||p.Example is not null||p.NativeExample is not null||p.StatementScan is null||!Scan(d,p.StatementScan)||p.StatementScan.RenderedPngSha256 is not null||!ScanKey(d,p,t,noKey)||!noKey&&p.StatementScan.PhysicalPdfPage==p.AnswerScan!.PhysicalPdfPage)return false;
                 id=$"user-pdf:{d.PdfSha256}:variant:{p.Variant}:position:{t.Number}";
             }else{
-                if(noKey||p.ScanKeyVariant is not null||!Native(d,p,t,out native)||p.PrintedKeyOrdinal!=$"printed position {t.Number}, example {p.Example}")return false;
+                if(noKey||p.ScanKeyVariant is not null||!Native(d,p,t,out native)||p.PrintedKeyOrdinal!=$"printed position {t.Number}, example {p.Example}"+(t.Number>13?": worked answer/criteria":""))return false;
                 id=$"user-pdf:{d.PdfSha256}:position:{t.Number}:example:{p.Example}";
             }
             if(t.SourceId!=id||t.Memberships is not [var bank]||bank.BankId!=d.BankId||bank.Title!=d.Title||bank.SourceRef!=id||bank.Year is not null)return false;
-            if(t.Number<=13){if(p.AnswerMode!=(noKey?"exact-independent-authored-no-key":"exact-reviewed-printed-key")||p.SourceConflictReason is not null||t.Answer.Kind!="exact"||t.Answer.Accepted is not {Length:>0}||t.Answer.Choices is {Length:>0}||!Numeric(p.ReviewedReferenceAnswer,out var computed)||!noKey&&(!Numeric(p.PrintedKeyLiteral,out var expected)||expected!=computed)||t.Answer.Accepted.Any(a=>!Numeric(a,out var v)||v!=computed))return false;}
+            if(t.Number<=13){if(p.AnswerMode!=(noKey?"exact-independent-authored-no-key":"exact-reviewed-printed-key")||p.SourceConflictReason is not null||t.Answer.Kind!="exact"||t.Answer.Accepted is not {Length:>0}||t.Answer.Choices is {Length:>0}||!ExactNumericKey(p,t.Answer,noKey))return false;}
             else{
                 if(t.Answer.Kind!="manual"||t.Answer.Accepted is {Length:>0}||t.Answer.Choices is {Length:>0}||t.Answer.Spec is not null||t.Answer.AcceptedTables is not null)return false;
-                if(p.AnswerMode is "manual-reviewed-printed-key" or "manual-independent-authored-no-key"){if(p.SourceConflictReason is not null)return false;}
+                if(p.AnswerMode is "manual-reviewed-printed-key" or "manual-independent-authored-no-key" or "manual-reviewed-native-written"){if(p.SourceConflictReason is not null||((p.AnswerMode=="manual-reviewed-native-written")!=(p.NativeWrittenReview is not null)))return false;}
                 else if(p.AnswerMode=="manual-reviewed-source-conflict"){if(!Text(p.SourceConflictReason,1000)||p.ReviewedReferenceAnswer==p.PrintedKeyLiteral||!t.Solutions.Any(x=>x.Title?.Contains("опечатка",StringComparison.OrdinalIgnoreCase)==true))return false;}
                 else return false;
             }
             if(noKey&&p.SolutionAttribution!="TAS-authored")return false;
-            if(p.SolutionAttribution=="source-method-native"){
+            if(p.SolutionAttribution is "source-method-native" or "TAS-authored-with-source-figures"){
                 if(d.Representation!="image-scan"||p.SourceWorkedSolutionPages is not {Length:>0 and <=8}||!p.SourceWorkedSolutionPages.All(v=>ScanPage(d,v,v.LeafIndex+1,out _)&&v.LeafIndex!=p.StatementScan!.Page.LeafIndex&&v.LeafIndex!=p.AnswerScan!.Page.LeafIndex)||p.SourceWorkedSolutionPages.Select(v=>v.LeafIndex).Distinct().Count()!=p.SourceWorkedSolutionPages.Length)return false;
             }else if(p.SolutionAttribution=="TAS-authored"){if(p.SourceWorkedSolutionPages is not null)return false;}else return false;
-            var refs=t.Statement.Concat(t.Solutions.SelectMany(s=>s.Blocks)).Where(b=>b.Type=="image").Select(b=>b.AssetId).ToHashSet(StringComparer.Ordinal);
-            return p.Figures is not null&&p.Figures.Select(f=>f.AssetId).Distinct(StringComparer.Ordinal).Count()==p.Figures.Length&&refs.SetEquals(p.Figures.Select(f=>f.AssetId))&&p.Figures.All(f=>Figure(d,p,native,f,assets));
+            var statementRefs=t.Statement.Where(b=>b.Type=="image").Select(b=>b.AssetId).ToHashSet(StringComparer.Ordinal);var solutionRefs=t.Solutions.SelectMany(s=>s.Blocks).Where(b=>b.Type=="image").Select(b=>b.AssetId).ToHashSet(StringComparer.Ordinal);
+            var refs=statementRefs.Concat(solutionRefs).ToHashSet(StringComparer.Ordinal);
+            if(p.SolutionAttribution=="TAS-authored-with-source-figures"&&(p.Figures is null||!p.Figures.Any(f=>!statementRefs.Contains(f.AssetId)&&solutionRefs.Contains(f.AssetId))))return false;
+            return p.Figures is not null&&p.Figures.Select(f=>f.AssetId).Distinct(StringComparer.Ordinal).Count()==p.Figures.Length&&refs.SetEquals(p.Figures.Select(f=>f.AssetId))&&p.Figures.All(f=>Figure(d,p,native,f,assets,statementRefs.Contains(f.AssetId),solutionRefs.Contains(f.AssetId)));
         }catch(Exception e)when(e is JsonException or InvalidOperationException or ArgumentException or KeyNotFoundException or FormatException or OverflowException){return false;}
     }
     internal static void Validate(PracticeImportManifest m)
     {
         if(!Reserved(m))return;
         var d=Descriptor(m.UserPdfSource);Need(IsUser(m)&&d is not null&&m.InsertOnly==true&&m.Tasks.Length>0&&m.Variants.Length==0&&m.Skills.Length==0&&m.AuthorVectorPages is null,"MANIFEST");
-        var assets=m.Assets.ToDictionary(a=>a.Id,StringComparer.Ordinal);Need(m.Tasks.All(t=>ValidTask(d!,t,assets)),"EVIDENCE");
+        var assets=m.Assets.ToDictionary(a=>a.Id,StringComparer.Ordinal);Need(m.Tasks.All(t=>ValidTask(d!,t,assets))&&PracticeUserPdfWrittenReview.ValidReview(m),"EVIDENCE");
         if(m.Tasks.Any(t=>t.UserPdfEvidence!.AnswerMode is "exact-independent-authored-no-key" or "manual-independent-authored-no-key"))Need(m.UserPdfSource!.SecondIndependentReviewer is not null&&m.UserPdfSource.SecondIndependentReviewSha256 is not null,"SECOND_REVIEW_REQUIRED");
     }
     private sealed record SourceRow(long Bytes,string Digest,DateTimeOffset? VerifiedAt);
@@ -153,16 +174,16 @@ internal static class PracticeUserPdfProof
         if(rows.Length==0)return false;Need(rows.Length==1&&Guid.TryParseExact(rows[0].Key[prefix.Length..],"D",out var actor)&&actor!=Guid.Empty&&rows[0].Digest==RegistrationDigest(x,actor),"REVIEW_REGISTRATION_CONFLICT");return true;
     }
     private static readonly JsonSerializerOptions FingerprintJson=new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
-    private sealed record Existing(string Statement);
     internal static async Task RequireFreshAsync(PlatformDbContext db,Guid w,PracticeImportLoaded x,CancellationToken ct,bool reviewPlan=false)
     {
-        if(!IsUser(x.Manifest))return;var d=await RequireSource(db,w,x,ct);if(!reviewPlan)Need(await RegisteredAsync(db,w,x,ct),"REVIEW_REGISTRATION_REQUIRED");
-        var fps=x.Manifest.Tasks.Select(t=>PracticeAliasFingerprintV1.Statement(JsonSerializer.SerializeToElement(t.Statement,FingerprintJson))).ToArray();var exact=fps.Select(f=>f.StatementExactDigest).ToHashSet(StringComparer.Ordinal);var reading=fps.Select(f=>f.ReadingCandidateDigest).ToHashSet(StringComparer.Ordinal);Need(PracticeUserPdfVisualReview.ValidInternal(x.Manifest,x.Digest,fps),"DUPLICATE_CONDITION");
+        if(!IsUser(x.Manifest))return;var d=await RequireSource(db,w,x,ct);Need(PracticeUserPdfWrittenReview.ValidManifest(x.Manifest,x.Digest),"NATIVE_WRITTEN_REVIEW");if(!reviewPlan)Need(await RegisteredAsync(db,w,x,ct),"REVIEW_REGISTRATION_REQUIRED");
+        var fps=x.Manifest.Tasks.Select(t=>PracticeAliasFingerprintV1.Statement(JsonSerializer.SerializeToElement(t.Statement,FingerprintJson))).ToArray();var exact=fps.Select(f=>f.StatementExactDigest).ToHashSet(StringComparer.Ordinal);var reading=fps.Select((f,i)=>(f,i)).ToLookup(v=>v.f.ReadingCandidateDigest,v=>v.i,StringComparer.Ordinal);var expectedCross=PracticeUserPdfVisualReview.ExpectedCross(x.Digest);Need(PracticeUserPdfVisualReview.ValidInternal(x.Manifest,x.Digest,fps),"DUPLICATE_CONDITION");
         // Existing profile conditions in the old/legacy/new tracks are held for
         // separate exact curriculum placement proof; never mutate those tasks.
         var exams=new[]{PracticeMathBlueprint.ProfileExam,PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam};long bytes=0;int count=0;
-        await foreach(var row in db.Database.SqlQuery<Existing>($"""SELECT CASE WHEN octet_length(r.statement::text)<=65536 THEN r.statement::text ELSE 'null' END AS "Statement" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision) WHERE t.workspace_id={w} AND r.exam=ANY({exams}) AND r.subject={d.Subject} LIMIT 50001""").AsAsyncEnumerable().WithCancellation(ct)){
-            Need(++count<=50000&&(bytes+=Encoding.UTF8.GetByteCount(row.Statement))<=128L*1024*1024&&row.Statement!="null","DUPLICATE_SCOPE");using var doc=JsonDocument.Parse(row.Statement);var f=PracticeAliasFingerprintV1.Statement(doc.RootElement);Need(!exact.Contains(f.StatementExactDigest)&&!reading.Contains(f.ReadingCandidateDigest),"DUPLICATE_CONDITION");}
+        await foreach(var row in db.Database.SqlQuery<PracticeUserPdfVisualReview.ExistingPin>($"""SELECT t.id AS "Id",t.provider AS "Provider",t.source_id AS "SourceId",r.revision AS "Revision",r.content_digest AS "Digest",CASE WHEN octet_length(r.statement::text)<=65536 THEN r.statement::text ELSE 'null' END AS "Statement" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision) WHERE t.workspace_id={w} AND r.exam=ANY({exams}) AND r.subject={d.Subject} LIMIT 50001""").AsAsyncEnumerable().WithCancellation(ct)){
+            Need(++count<=50000&&(bytes+=Encoding.UTF8.GetByteCount(row.Statement))<=128L*1024*1024&&row.Statement!="null","DUPLICATE_SCOPE");using var doc=JsonDocument.Parse(row.Statement);var f=PracticeAliasFingerprintV1.Statement(doc.RootElement);Need(!exact.Contains(f.StatementExactDigest),"DUPLICATE_CONDITION");foreach(var i in reading[f.ReadingCandidateDigest])Need(PracticeUserPdfVisualReview.ValidCross(x.Manifest,x.Digest,x.Manifest.Tasks[i],fps[i],row,f,out var pair)&&expectedCross.Remove(pair),"DUPLICATE_CONDITION");}
+        Need(expectedCross.Count==0,"STALE_VISUAL_REVIEW");
     }
     internal static async Task<bool> RegisterAsync(PlatformDbContext db,Guid w,Guid actor,PracticeImportLoaded x,Func<CancellationToken,Task<bool>> authorize,CancellationToken ct)
     {
