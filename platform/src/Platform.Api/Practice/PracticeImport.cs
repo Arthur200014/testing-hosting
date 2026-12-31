@@ -34,7 +34,7 @@ internal sealed record PracticeImportVariantPin(Guid Id,int Revision,string Exam
 internal sealed record PracticeImportSkill(string SourceId,string Title,string Exam,string Subject,string Category,string[] TaskSourceIds,
     PracticeImportBlock[] Theory,string? TrainerRef,string? SourceUrl);
 internal sealed record PracticeImportManifest(int SchemaVersion,PracticeImportSource Source,PracticeImportTask[] Tasks,
-    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts,bool? InsertOnly=null);
+    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts,bool? InsertOnly=null,PracticeImportAuthorVectorPage[]? AuthorVectorPages=null);
 internal sealed record PracticeImportResult(int Tasks,int Variants,int Skills,int Assets,long AssetBytes,int Quarantined,int Manual,
     int WithoutSolutions,bool AlreadyCommitted=false);
 internal sealed record PracticeImportAssetBudgetCounts(long ExistingBytes,long NewUniqueBytes);
