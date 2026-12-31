@@ -10,8 +10,10 @@ using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 namespace TestingHosting.Platform.InteractiveLessons;
 
 // All durable state lives in additive PostgreSQL tables, never in the hub process.
-internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? clock = null)
+internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? clock = null, IHostEnvironment? environment = null)
 {
+    internal bool StudioAnnotationsEnabled => environment is not null &&
+        StudioLessonActivationEndpoints.Enabled(environment, config);
     private async Task<NpgsqlConnection> Open(CancellationToken ct)
     {
         var connection = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));

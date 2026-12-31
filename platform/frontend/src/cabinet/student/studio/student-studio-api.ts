@@ -1,7 +1,13 @@
-import {mazeMaximumMoves,readMazeState,type MazeCommand} from '../../shared/studio/maze-model';
+import {paperMaximumMoves,readPaperState,readPaperProgress,type PaperCommand} from '../../shared/studio/paper-factory-model';
+import {mathSortLimits,readSortState,readSortProgress,type SortCommand} from '../../shared/studio/math-sort-model';
+import {proofBridgeLimits,readBridgeState,readBridgeProgress,type BridgeCommand} from '../../shared/studio/proof-bridge-model';
+import {safeMaximumMoves,readSafeState,readSafeProgress,type SafeCommand} from '../../shared/studio/safe-quest-model';
+import {detectiveMaximumMoves,detectiveRequestBytes,readDetectiveState,readDetectiveProgress,type DetectiveCommand} from '../../shared/studio/detective-model';
+import {mazeMaximumMoves,readMazeState,readMazeProgress,type MazeCommand} from '../../shared/studio/maze-model';
 import {validateStudioPublishedView,type StudioPublishedView,type StudioMediaType} from '../../shared/studio/document';
 import {validStudentId} from '../session-controller';
 import type {StudentSessionAdapter} from '../contracts';
+import {readBankAssessment,type BankSubmit} from '../../shared/studio/bank-assessment';
 
 type Answer={blockId:string;value:number};
 export type StudentStudioStatus='assigned'|'draft'|'submitted';
@@ -42,6 +48,8 @@ function readAttempt(payload:unknown,questions:readonly string[]):StudentStudioA
 const path=(id:string)=>{if(!validStudentId(id))throw malformed();return base+'/'+id;};
 export function createStudentStudioApi(session:StudentSessionAdapter){
  return {
+  async bankAssessment(id:string,signal:AbortSignal){return readBankAssessment(await session.request(path(id)+'/bank-assessment',undefined,{signal}),id,'student');},
+  async submitBankAssessment(id:string,input:BankSubmit,signal:AbortSignal){return readBankAssessment(await session.request(path(id)+'/bank-assessment/submit',input,{signal}),id,'student');},
   async readMedia(id:string,blockId:string,type:StudioMediaType,signal:AbortSignal){
    if(!session.readStudioMedia)throw Error('Материал недоступен.');
    return session.readStudioMedia(id,blockId,type,signal);
@@ -61,10 +69,65 @@ export function createStudentStudioApi(session:StudentSessionAdapter){
    if(document.title!==result.title)throw malformed();
    return {id,title:result.title,version:result.version,document,attempt:result.attempt===null?null:readAttempt(result.attempt,questionIds(document))};
   },
+  async readMaze(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='maze'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readMazeProgress(await session.request(path(assignment.id)+'/maze/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
   async checkMaze(assignment:StudentStudioAssignment,blockId:string,commands:MazeCommand[],signal:AbortSignal){
    const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
    if(block?.type!=='maze'||commands.length>mazeMaximumMoves||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
-   return readMazeState(await session.request(path(assignment.id)+'/maze/'+blockId,{commands},{signal}),block.config);
+   return readMazeState(await session.request(path(assignment.id)+'/maze/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readSort(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='math-sort'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSortProgress(await session.request(path(assignment.id)+'/games/math-sort/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkSort(assignment:StudentStudioAssignment,blockId:string,commands:SortCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='math-sort'||commands.length<1||commands.length>mathSortLimits.moves||new TextEncoder().encode(JSON.stringify({commands})).length>mathSortLimits.requestBytes||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSortState(await session.request(path(assignment.id)+'/games/math-sort/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readBridge(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='proof-bridge'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readBridgeProgress(await session.request(path(assignment.id)+'/games/proof-bridge/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkBridge(assignment:StudentStudioAssignment,blockId:string,commands:BridgeCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='proof-bridge'||commands.length<1||commands.length>proofBridgeLimits.moves||new TextEncoder().encode(JSON.stringify({commands})).length>proofBridgeLimits.requestBytes||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readBridgeState(await session.request(path(assignment.id)+'/games/proof-bridge/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readFactory(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='paper-factory'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readPaperProgress(await session.request(path(assignment.id)+'/games/paper-factory/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkFactory(assignment:StudentStudioAssignment,blockId:string,commands:PaperCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='paper-factory'||commands.length<1||commands.length>paperMaximumMoves||new TextEncoder().encode(JSON.stringify({commands})).length>16384||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readPaperState(await session.request(path(assignment.id)+'/games/paper-factory/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readSafe(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='safe-quest'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSafeProgress(await session.request(path(assignment.id)+'/games/safe-quest/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkSafe(assignment:StudentStudioAssignment,blockId:string,commands:SafeCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='safe-quest'||commands.length<1||commands.length>safeMaximumMoves||new TextEncoder().encode(JSON.stringify({commands})).length>16384||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSafeState(await session.request(path(assignment.id)+'/games/safe-quest/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readDetective(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='error-detective'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readDetectiveProgress(await session.request(path(assignment.id)+'/games/error-detective/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkDetective(assignment:StudentStudioAssignment,blockId:string,commands:DetectiveCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='error-detective'||commands.length<1||commands.length>detectiveMaximumMoves||new TextEncoder().encode(JSON.stringify({commands})).length>detectiveRequestBytes||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readDetectiveState(await session.request(path(assignment.id)+'/games/error-detective/'+blockId+'/progress',{commands},{signal}),block.config);
   },
   async save(assignment:StudentStudioAssignment,input:SaveStudioAttempt){
    const response=readAttempt(await session.request(path(assignment.id)+'/attempt',input),questionIds(assignment.document));

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TAS selected existing bank skill source preview v1",
+  "$comment": "The server verifies existing exact workspace skill, stable PracticeImport identity, provider receipt and source provenance; there is no numeric skill revision or independent methodical review flag. Returns pinned existing text blocks for explicit teacher review only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["skillId", "query"],
+  "properties": {
+    "skillId": {"type":"string","format":"uuid"},
+    "query": {"type":"string","maxLength":200},
+    "offset": {"type":"integer","minimum":0,"maximum":1023}
+  }
+}

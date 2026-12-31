@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Practice;
 
 namespace TestingHosting.Platform.Homework;
 
@@ -50,8 +51,12 @@ internal static class StructuredHomeworkVisibility
                   l.IndividualClassId==a.IndividualClassId&&l.GroupClassId==a.GroupClassId&&
                   l.Participants.Any(m=>m.MembershipId==a.MembershipId&&m.StudentId==a.StudentId&&m.ProgramId==a.ProgramId)))));
     }
-    internal static IQueryable<Guid> HiddenStudentAssignments(PlatformDbContext db,Guid workspace,Guid member,DateTimeOffset now)
-        =>db.Database.SqlQuery<Guid>($"""
+    // Called under the same learner study transaction used by Practice check,
+    // detail, and asset guards. Do not query new tables if the schema is genuinely old.
+    internal static IQueryable<Guid> HiddenStudentAssignments(PlatformDbContext db,Guid workspace,Guid member,DateTimeOffset now,
+        PracticeRevealGuard.BankSchema lockedSchema)
+    {
+        var native=db.Database.SqlQuery<Guid>($"""
             SELECT a."Id" AS "Value" FROM platform."NativeHomeworkAssignments" a
             JOIN platform."NativeHomeworkTasks" t ON a."WorkspaceId"=t."WorkspaceId" AND a."TaskId"=t."Id" AND a."ProgramId"=t."ProgramId"
             WHERE a."WorkspaceId"={workspace} AND a."MembershipId"={member} AND t."StructuredSpec" IS NOT NULL AND
@@ -60,4 +65,27 @@ internal static class StructuredHomeworkVisibility
                     (t."StructuredSpec"::jsonb->'policy'->>'reveal'='afterDeadline' AND a."DeadlineAt"<={now}) OR
                     (t."StructuredSpec"::jsonb->'policy'->>'reveal'='afterGrading' AND a."GradedAt" IS NOT NULL),false))
             """);
+        if(lockedSchema==PracticeRevealGuard.BankSchema.Absent)return native;
+        if(lockedSchema==PracticeRevealGuard.BankSchema.Partial)
+            return db.NativeHomeworkAssignments.Where(a=>a.WorkspaceId==workspace&&a.MembershipId==member&&
+                db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==workspace&&t.Id==a.TaskId&&t.ProgramId==a.ProgramId&&t.StructuredSpec!=null))
+                .Select(a=>a.Id);
+        // Even historical aggregate scores/teacher feedback can disclose the
+        // answer to a current check. Match the exact task ID, across revisions,
+        // under the same recipient membership, not another pupil or bank label.
+        var studio=db.Database.SqlQuery<Guid>($"""
+            SELECT a."Id" AS "Value" FROM platform."NativeHomeworkAssignments" a
+            JOIN platform."NativeHomeworkTasks" t ON a."WorkspaceId"=t."WorkspaceId" AND a."TaskId"=t."Id" AND a."ProgramId"=t."ProgramId"
+            WHERE a."WorkspaceId"={workspace} AND a."MembershipId"={member} AND t."StructuredSpec" IS NOT NULL AND EXISTS(
+              SELECT 1 FROM platform."StudioBankAssessments" h JOIN platform."StudioBankAssessmentItems" i
+                ON (h.workspace_id,h.assignment_id)=(i.workspace_id,i.assignment_id)
+              WHERE h.workspace_id=a."WorkspaceId" AND h.recipient_membership_id=a."MembershipId" AND h.submitted_at IS NULL AND h.cancelled_at IS NULL
+                AND ((a."StructuredVariant" IS NULL AND EXISTS(
+                  SELECT FROM platform."NativeHomeworkTaskPracticePins" p WHERE p.workspace_id=a."WorkspaceId"
+                    AND p.native_task_id=a."TaskId" AND p.program_id=a."ProgramId" AND p.practice_task_id=i.task_id))
+                  OR EXISTS(SELECT FROM platform."NativeHomeworkAssignmentPracticePins" p WHERE p.workspace_id=a."WorkspaceId"
+                    AND p.assignment_id=a."Id" AND p.practice_task_id=i.task_id)))
+            """);
+        return native.Union(studio);
+    }
 }

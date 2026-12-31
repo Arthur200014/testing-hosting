@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reviewed Studio composition save v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["expectedRevision", "definition", "expectedDocumentSha256", "reviewed"],
+  "properties": {
+    "expectedRevision": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+    "definition": { "$ref": "studio-lesson-definition-v1.schema.json" },
+    "expectedDocumentSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "reviewed": { "const": true }
+  }
+}

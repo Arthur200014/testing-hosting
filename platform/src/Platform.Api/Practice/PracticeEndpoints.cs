@@ -399,36 +399,15 @@ internal static class PracticeEndpoints
             WHERE t.workspace_id={a.Workspace} AND t.id={id}
             """).SingleOrDefaultAsync(ct);
     }
-    // Practice remains available for study; a student's assigned pinned answer may
-    // not be queried through practice until the assignment's reveal policy permits it.
-    private static async Task<bool> ProtectedHomework(PlatformDbContext db,PracticeActor a,Guid id,int? revision,DateTimeOffset now,CancellationToken ct)
-    {
-        if(a.Role!="student")return false;
-        return await db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS (
-              SELECT 1 FROM platform."NativeHomeworkAssignments" assignment
-              JOIN platform."NativeHomeworkTasks" task ON task."WorkspaceId"=assignment."WorkspaceId" AND task."Id"=assignment."TaskId" AND task."ProgramId"=assignment."ProgramId"
-              WHERE assignment."WorkspaceId"={a.Workspace} AND assignment."MembershipId"={a.Membership}
-                AND (
-                    (assignment."StructuredVariant" IS NULL AND EXISTS (SELECT 1 FROM platform."NativeHomeworkTaskPracticePins" pin
-                        WHERE pin.workspace_id=assignment."WorkspaceId" AND pin.native_task_id=assignment."TaskId"
-                            AND pin.practice_task_id={id}))
-                    OR EXISTS (SELECT 1 FROM platform."NativeHomeworkAssignmentPracticePins" pin
-                        WHERE pin.workspace_id=assignment."WorkspaceId" AND pin.assignment_id=assignment."Id"
-                            AND pin.practice_task_id={id})
-                )
-                AND (assignment."SubmittedAt" IS NULL OR NOT COALESCE(
-                    task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterSubmission' OR
-                    (task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterDeadline' AND assignment."DeadlineAt"<={now}) OR
-                    (task."StructuredSpec"::jsonb->'policy'->>'reveal'='afterGrading' AND assignment."GradedAt" IS NOT NULL),false))
-            ) AS "Value"
-            """).SingleAsync(ct);
-    }
+    // Open study may not bypass an active native/Studio assessment. The
+    // membership gate serializes Studio activation/final submission with reads.
     private static async Task<IResult> Solution(Guid id,int? revision,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
         if(id==Guid.Empty||!ValidRevision(revision))return Invalid();
-        if(await ProtectedHomework(db,a,id,revision,clock.GetUtcNow(),ct))return Results.NotFound();
+        await using var study=a.Role=="student"?await db.Database.BeginTransactionAsync(ct):null;
+        var schema=study is null?(PracticeRevealGuard.BankSchema?)null:await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
+        if(await PracticeRevealGuard.TaskProtected(db,a,id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
         var row=await ReadAnswer(db,a,id,revision,ct);
         return row is null?Results.NotFound():Results.Ok(new{answer=Json(row.AnswerJson),solutions=Json(row.SolutionsJson)});
     }
@@ -453,7 +432,9 @@ internal static class PracticeEndpoints
         var hasScalar=input.Answer.ValueKind!=JsonValueKind.Undefined;
         var hasRows=input.Rows.ValueKind!=JsonValueKind.Undefined;
         if(id==Guid.Empty||input.Revision<=0||hasScalar==hasRows)return Invalid();
-        if(await ProtectedHomework(db,a,id,input.Revision,clock.GetUtcNow(),ct))return Results.NotFound();
+        await using var study=a.Role=="student"?await db.Database.BeginTransactionAsync(ct):null;
+        var schema=study is null?(PracticeRevealGuard.BankSchema?)null:await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
+        if(await PracticeRevealGuard.TaskProtected(db,a,id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
         string? submitted=null;
         string[][] rows=[];
         if(hasScalar)
@@ -501,10 +482,11 @@ internal static class PracticeEndpoints
     }
 
     private static async Task<IResult> TaskAsset(Guid id,string assetId,int? revision,ClaimsPrincipal p,PlatformDbContext db,
-        IPracticeAssetStore store,IAuthorizationService authorization,CancellationToken ct)
+        IPracticeAssetStore store,IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p)is not {} a)return Results.Forbid();
         if(id==Guid.Empty||!ValidRevision(revision)||!PracticeAssetRef.ValidDigest(assetId))return Invalid();
+        if(await AssetBlockedBeforeRead(db,a,id,revision,assetId,clock,ct))return Results.NotFound();
         var v=revision??0;
         var asset=await db.Database.SqlQuery<PracticeAssetRef>($"""
             SELECT a.workspace_id AS "WorkspaceId",a.id AS "Id",a.sha256 AS "Sha256",a.media_type AS "MediaType",a.size_bytes AS "SizeBytes"
@@ -513,26 +495,40 @@ internal static class PracticeEndpoints
              JOIN platform."PracticeAssets" a ON (l.workspace_id,l.asset_id)=(a.workspace_id,a.id)
              WHERE t.workspace_id={a.Workspace} AND t.id={id} AND a.id={assetId}
             """).SingleOrDefaultAsync(ct);
-        return await ReturnAsset(asset,store,p,a,authorization,ct);
+        return await ReturnAsset(asset,store,p,a,authorization,db,clock,id,revision,ct);
     }
     private static async Task<IResult> SkillAsset(Guid id,string assetId,ClaimsPrincipal p,PlatformDbContext db,
-        IPracticeAssetStore store,IAuthorizationService authorization,CancellationToken ct)
+        IPracticeAssetStore store,IAuthorizationService authorization,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p)is not {} a)return Results.Forbid();
         if(id==Guid.Empty||!PracticeAssetRef.ValidDigest(assetId))return Invalid();
+        if(await AssetBlockedBeforeRead(db,a,null,null,assetId,clock,ct))return Results.NotFound();
         var asset=await db.Database.SqlQuery<PracticeAssetRef>($"""
             SELECT a.workspace_id AS "WorkspaceId",a.id AS "Id",a.sha256 AS "Sha256",a.media_type AS "MediaType",a.size_bytes AS "SizeBytes"
              FROM platform."PracticeSkillAssets" l JOIN platform."PracticeAssets" a ON (l.workspace_id,l.asset_id)=(a.workspace_id,a.id)
              WHERE l.workspace_id={a.Workspace} AND l.skill_id={id} AND a.id={assetId}
             """).SingleOrDefaultAsync(ct);
-        return await ReturnAsset(asset,store,p,a,authorization,ct);
+        return await ReturnAsset(asset,store,p,a,authorization,db,clock,null,null,ct);
+    }
+    private static async Task<bool> AssetBlockedBeforeRead(PlatformDbContext db,PracticeActor a,Guid? task,int? revision,string asset,
+        TimeProvider clock,CancellationToken ct)
+    {
+        if(a.Role!="student")return false;
+        await using var study=await db.Database.BeginTransactionAsync(ct);
+        var schema=await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
+        return await PracticeRevealGuard.AssetProtected(db,a,task,revision,asset,clock.GetUtcNow(),ct,schema);
     }
     private static async Task<IResult> ReturnAsset(PracticeAssetRef? asset,IPracticeAssetStore store,ClaimsPrincipal p,
-        PracticeActor a,IAuthorizationService authorization,CancellationToken ct)
+        PracticeActor a,IAuthorizationService authorization,PlatformDbContext db,TimeProvider clock,Guid? task,int? revision,CancellationToken ct)
     {
         if(asset is null)return Results.NotFound();
         var data=await store.ReadVerifiedAsync(asset,ct);
+        // Recheck after remote I/O under the short membership gate; do not hold
+        // database locks while awaiting the private object store.
+        await using var study=a.Role=="student"?await db.Database.BeginTransactionAsync(ct):null;
+        var schema=study is null?(PracticeRevealGuard.BankSchema?)null:await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
         if(!(await authorization.AuthorizeAsync(p,null,a.Role)).Succeeded)return Results.Forbid();
+        if(await PracticeRevealGuard.AssetProtected(db,a,task,revision,asset.Id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
         if(data is null||!asset.Matches(data))return Results.Json(new{code="asset_unavailable"},statusCode:503);
         // Force inert downloads. The untrusted display name remains presentation-only.
         return PracticeAssetRef.IsAttachment(asset.MediaType)?Results.File(data,asset.MediaType,"practice-data"+PracticeAssetRef.Extension(asset.MediaType)):Results.File(data,asset.MediaType);

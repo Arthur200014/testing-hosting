@@ -1,8 +1,13 @@
-import type {MazeChecker} from '../../shared/studio/maze-model';
+import type {PaperReader,PaperChecker} from '../../shared/studio/paper-factory-model';
+import type {SortReader,SortChecker} from '../../shared/studio/math-sort-model';
+import type {BridgeReader,BridgeChecker} from '../../shared/studio/proof-bridge-model';
+import type {SafeReader,SafeChecker} from '../../shared/studio/safe-quest-model';
+import type {DetectiveChecker,DetectiveProgressReader} from '../../shared/studio/detective-model';
+import type {MazeChecker,MazeProgressReader} from '../../shared/studio/maze-model';
 import {BackButton} from '../../shared/BackButton';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
-import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
+import {useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {useNativeDialog} from '../../shared/useNativeDialog';
@@ -12,11 +17,12 @@ import {parseStudioNumericAnswer,type StudioPublishedView} from '../../shared/st
 import {dateLabel,statusOf,studioDraftsFor,type StudentSessionAdapter,type StudioAttemptDrafts} from '../contracts';
 import {createStudentStudioApi,questionIds,type SaveStudioAttempt,type StudentStudioApi,type StudentStudioAssignment,type StudentStudioRow} from './student-studio-api';
 import {StudentStudioLiveList} from './StudentStudioLiveList';
+import {StudentBankAssessment} from './StudentBankAssessment';
 
 type RegisterExitGuard=(guard:()=>boolean)=>()=>void;
 /** Shared delivery can supply its synchronized view. This component remains the
  * sole private attempt reader/writer, regardless of lesson presentation mode. */
-export type StudioAttemptRenderArgs={readMedia:StudioMediaReader;checkMaze:MazeChecker;document:StudioPublishedView;version:number;answerValues:Readonly<Record<string,string>>;onAnswerChange:(blockId:string,rawText:string)=>void;readOnly:boolean};
+export type StudioAttemptRenderArgs={readMedia:StudioMediaReader;checkMaze:MazeChecker;readMaze:MazeProgressReader;checkDetective:DetectiveChecker;readDetective:DetectiveProgressReader;readSafe:SafeReader;checkSafe:SafeChecker;readFactory:PaperReader;checkFactory:PaperChecker;readBridge:BridgeReader;checkBridge:BridgeChecker;readSort:SortReader;checkSort:SortChecker;document:StudioPublishedView;version:number;answerValues:Readonly<Record<string,string>>;onAnswerChange:(blockId:string,rawText:string)=>void;readOnly:boolean};
 type RenderLesson=(args:StudioAttemptRenderArgs)=>ReactNode;
 
 type Read<T>={phase:'loading'}|{phase:'ready';value:T}|{phase:'error';message:string};
@@ -72,8 +78,9 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
  const questions=questionIds(item.document),persisted=displayAnswers(item);
  const dirty=questions.some(id=>answerAt(values,id)!==answerAt(persisted,id));
  const finished=item.attempt?.status==='submitted';
- const guard=useRef<()=>boolean>(()=>true);
- guard.current=()=>!running.current;
+ const guard=useRef<()=>boolean>(()=>true),bankGuard=useRef<()=>boolean>(()=>true);
+ const registerBankGuard=useCallback<RegisterExitGuard>(next=>{bankGuard.current=next;return()=>{if(bankGuard.current===next)bankGuard.current=()=>true;};},[]);
+ guard.current=()=>!running.current&&bankGuard.current();
  useEffect(()=>registerExitGuard(()=>guard.current()),[registerExitGuard]);
  useLayoutEffect(()=>{
   // Only transient input and a possible exact retry travel between tabs.
@@ -135,7 +142,7 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
   }catch{if(alive.current)setError('Не удалось обновить сохранённую попытку.');}
   finally{running.current=false;if(alive.current)setBusy(false);}
  }
- const renderArgs:StudioAttemptRenderArgs={checkMaze:(blockId,history,signal)=>api.checkMaze(item,blockId,history,signal),readMedia:(blockId,type,signal)=>api.readMedia(item.id,blockId,type,signal),document:item.document,version:item.version,answerValues:values,readOnly:finished||busy||uncertain||conflict,onAnswerChange:(blockId,raw)=>{
+ const renderArgs:StudioAttemptRenderArgs={readFactory:(blockId,signal)=>api.readFactory(item,blockId,signal),checkFactory:(blockId,history,signal)=>api.checkFactory(item,blockId,history,signal),readSort:(id,signal)=>api.readSort(item,id,signal),checkSort:(id,history,signal)=>api.checkSort(item,id,history,signal),readBridge:(id,signal)=>api.readBridge(item,id,signal),checkBridge:(id,history,signal)=>api.checkBridge(item,id,history,signal),readSafe:(blockId,signal)=>api.readSafe(item,blockId,signal),checkSafe:(blockId,history,signal)=>api.checkSafe(item,blockId,history,signal),readDetective:(blockId,signal)=>api.readDetective(item,blockId,signal),checkDetective:(blockId,history,signal)=>api.checkDetective(item,blockId,history,signal),readMaze:(blockId,signal)=>api.readMaze(item,blockId,signal),checkMaze:(blockId,history,signal)=>api.checkMaze(item,blockId,history,signal),readMedia:(blockId,type,signal)=>api.readMedia(item.id,blockId,type,signal),document:item.document,version:item.version,answerValues:values,readOnly:finished||busy||uncertain||conflict,onAnswerChange:(blockId,raw)=>{
   if(!running.current&&!finished&&!uncertain&&!conflict&&questions.includes(blockId)){setValues(prev=>({...prev,[blockId]:raw}));setError('');setNotice('');}
  }};
  return <div data-tas-studio-assignment-id={item.id} data-tas-nested-page={'studio-attempt:'+item.id} className="tas-studio-editor">
@@ -152,7 +159,7 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
    <p>Сдано {dateLabel(item.attempt!.submittedAt!)}. Ответы открыты только для просмотра.</p>
   </section>}
   <section data-tas-surface className="tas-studio-panel" aria-label="Материалы урока">
-   {renderLesson?renderLesson(renderArgs):<StudioRenderer document={item.document} mode="student" readMedia={renderArgs.readMedia} checkMaze={renderArgs.checkMaze} answerValues={renderArgs.answerValues} readOnly={renderArgs.readOnly} onAnswerChange={renderArgs.onAnswerChange}/>}
+   {renderLesson?renderLesson(renderArgs):<StudioRenderer document={item.document} mode="student" readMedia={renderArgs.readMedia} checkMaze={renderArgs.checkMaze} readMaze={renderArgs.readMaze} readFactory={renderArgs.readFactory} checkFactory={renderArgs.checkFactory} readSafe={renderArgs.readSafe} checkSafe={renderArgs.checkSafe} readSort={renderArgs.readSort} checkSort={renderArgs.checkSort} readBridge={renderArgs.readBridge} checkBridge={renderArgs.checkBridge} readDetective={renderArgs.readDetective} checkDetective={renderArgs.checkDetective} answerValues={renderArgs.answerValues} readOnly={renderArgs.readOnly} onAnswerChange={renderArgs.onAnswerChange}/>}
   </section>
   {!finished&&<div className="tas-studio-actions">
    {uncertain?<Button variant="primary" disabled={busy} onClick={()=>void save(operation.current?.submit??false)}>Повторить сохранение</Button>:<>
@@ -160,6 +167,7 @@ function StudioAttemptEditor({api,initial,back,registerExitGuard,renderLesson,dr
     <Button variant="primary" disabled={busy||conflict} onClick={prepare}>Сдать урок</Button>
    </>}
   </div>}
+  <StudentBankAssessment key={item.id} api={api} assignmentId={item.id} registerExitGuard={registerBankGuard}/>
   {confirm&&<ConfirmSubmission busy={busy} onConfirm={()=>void save(true)} onClose={()=>setConfirm(false)}/>}
  </div>;
 }

@@ -45,6 +45,7 @@ async function dispatch(route){
   const auth=q.headers().authorization,teacher=auth==='Bearer synthetic-qa-north',learner=auth==='Bearer synthetic-qa-pupil';
   const reply=(status,json)=>{if(learner)assertPupilSafe(json);return route.fulfill({status,json,headers:{'cache-control':'no-store'}});};
   if(path.startsWith('teacher/')&&!teacher||path.startsWith('student/')&&!learner)return reply(403,{code:'forbidden'});
+  if(method==='GET'&&/^(?:teacher|student)\/studio\/assignments\/[a-f0-9-]{36}\/bank-assessment$/.test(path))return reply(404,{code:'bank_assessment_unavailable'});
   if(method==='GET')reads.push({path,side:learner?'student':'teacher'});
   if(path==='teacher/studio/media/'+fileId+'/reference'&&method==='GET'){
    mediaReads.push({side:'teacher',path});return reply(200,{fileId,sha256,contentType:'application/pdf',label:mediaTitle,sizeBytes:bytes.length});

@@ -56,6 +56,7 @@ async function dispatch(route){
  const auth=q.headers().authorization,teacher=auth===teacherToken,pupil=auth===studentToken,role=teacher?'north':pupil?'pupil':'other';
  const out=(status,json)=>{if(pupil)assert.doesNotMatch(JSON.stringify(json),/"(?:rubric|correctAnswer|tolerance|documentSha256|inputSha256|provider|promptVersion|originLessonId)"/);return route.fulfill({status,json,headers:{'cache-control':'no-store'}});};
  try{
+  if(method==='GET'&&(teacher||pupil)&&/^(?:teacher|student)\/studio\/assignments\/[a-f0-9-]{36}\/bank-assessment$/.test(path))return out(404,{code:'bank_assessment_unavailable'});
   if(method==='GET')reads.push({path,role});
   if(path===gen+'/capabilities'&&method==='GET')return teacher?out(200,capabilities):out(200,capabilities);
   if(path===gen&&method==='GET'){assert.equal(u.searchParams.get('offset'),'0');return out(200,{items:teacher?[...genRows.values()].reverse().map(x=>receipt(x,false)):[],nextOffset:null});}

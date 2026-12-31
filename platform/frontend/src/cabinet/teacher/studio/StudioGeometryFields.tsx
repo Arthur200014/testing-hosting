@@ -1,13 +1,13 @@
 import {useState,type ComponentType,type CSSProperties} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
-import {createStudioGeometryPreset,studioGeometryLimits,studioGeometryPresets,type StudioGeometryConfig,type StudioGeometryPreset,type StudioGeometryEdge,type StudioGeometryVertex} from '../../shared/studio/geometry-model';
+import type {StudioGeometryConfig,StudioGeometryPreset,StudioGeometryEdge,StudioGeometryVertex} from '../../shared/studio/geometry-model';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 
 type NumberControl=ComponentType<{label:string;value:number;onChange:(value:number)=>void}>;
 const grid:CSSProperties={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%, 112px),1fr))',gap:10,alignItems:'end',minWidth:0};
 const stack:CSSProperties={display:'grid',gap:10,minWidth:0};
 const row:CSSProperties={display:'flex',flexWrap:'wrap',gap:10,alignItems:'end'};
-const limits=studioGeometryLimits;
 function hasPair(edges:readonly StudioGeometryEdge[],a:number,b:number,ignore=-1){
  return edges.some((e,i)=>i!==ignore&&(e.from===a&&e.to===b||e.from===b&&e.to===a));
 }
@@ -24,9 +24,11 @@ function removeVertex(config:StudioGeometryConfig,index:number):StudioGeometryCo
  return {...config,vertices:config.vertices.filter((_,i)=>i!==index),
   edges:config.edges.filter(e=>e.from!==index&&e.to!==index).map(e=>({from:e.from>index?e.from-1:e.from,to:e.to>index?e.to-1:e.to}))};
 }
-export function StudioGeometryFields({config,onChange,NumberField}:{
+export function StudioGeometryFields({config,onChange,NumberField,shared}:{
+ shared:StudioAuthorBridge;
  config:StudioGeometryConfig;onChange:(config:StudioGeometryConfig)=>void;NumberField:NumberControl;
 }){
+ const {geometry3dLimits:limits,studioGeometryPresets,createStudioGeometryPreset}=shared;
  const [preset,setPreset]=useState<StudioGeometryPreset>('cube');
  const [notice,setNotice]=useState('');
  const patch=(update:Partial<StudioGeometryConfig>)=>{setNotice('');onChange({...config,...update});};

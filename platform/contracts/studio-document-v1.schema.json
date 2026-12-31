@@ -35,8 +35,421 @@
               { "$ref": "#/$defs/matching" },
               { "$ref": "#/$defs/drawing" },
               { "$ref": "#/$defs/media" },
-              { "$ref": "#/$defs/maze" }
+              { "$ref": "#/$defs/maze" },
+              { "$ref": "#/$defs/errorDetective" },
+              { "$ref": "#/$defs/proofBridge" },
+              { "$ref": "#/$defs/safeQuest" },
+              { "$ref": "#/$defs/paperFactory" },
+              { "$ref": "#/$defs/mathSort" }
             ]
+          }
+        }
+      }
+    },
+    "mathSort": {"type":"object","additionalProperties":false,"required":["id","type","version","config","rubric"],"properties":{"id":{"$ref":"#/$defs/id"},"type":{"const":"math-sort"},"version":{"const":1},"config":{"type":"object","additionalProperties":false,"required":["title","instruction","mode","buckets","cards"],"properties":{"title":{"type":"string","minLength":1,"maxLength":140},"instruction":{"type":"string","minLength":1,"maxLength":1000},"mode":{"enum":["all","one-of"]},"buckets":{"type":"array","minItems":2,"maxItems":6,"items":{"type":"object","additionalProperties":false,"required":["id","label","criterion"],"properties":{"id":{"$ref":"#/$defs/id"},"label":{"type":"string","minLength":1,"maxLength":140},"criterion":{"type":"string","minLength":1,"maxLength":400}}}},"cards":{"type":"array","minItems":4,"maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"$ref":"#/$defs/id"},"label":{"type":"string","minLength":1,"maxLength":600}}}}}},"rubric":{"type":"object","additionalProperties":false,"required":["rules","explanation"],"properties":{"rules":{"type":"array","minItems":4,"maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["cardId","acceptedPlacements","hint","explanation","correction"],"properties":{"cardId":{"$ref":"#/$defs/id"},"acceptedPlacements":{"type":"array","minItems":1,"maxItems":6,"items":{"type":"array","minItems":1,"maxItems":6,"items":{"$ref":"#/$defs/id"},"uniqueItems":true},"uniqueItems":true},"hint":{"type":"string","minLength":1,"maxLength":500},"explanation":{"type":"string","minLength":1,"maxLength":800},"correction":{"type":"object","additionalProperties":false,"required":["prompt","choices","correctChoiceId","hint","explanation"],"properties":{"prompt":{"type":"string","minLength":1,"maxLength":600},"choices":{"type":"array","minItems":2,"maxItems":6,"items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"$ref":"#/$defs/id"},"label":{"type":"string","minLength":1,"maxLength":200}}}},"correctChoiceId":{"$ref":"#/$defs/id"},"hint":{"type":"string","minLength":1,"maxLength":500},"explanation":{"type":"string","minLength":1,"maxLength":800}}}}}},"explanation":{"type":"string","minLength":1,"maxLength":1600}}}},"allOf":[{"if":{"properties":{"config":{"properties":{"mode":{"const":"all"}}}}},"then":{"properties":{"rubric":{"properties":{"rules":{"items":{"properties":{"acceptedPlacements":{"maxItems":1}}}}}}}},"else":{"properties":{"rubric":{"properties":{"rules":{"items":{"properties":{"acceptedPlacements":{"items":{"maxItems":1}}}}}}}}}}]},
+    "paperFactory": {
+      "type":"object", "additionalProperties":false, "required":["id","type","version","config","rubric"],
+      "properties":{
+        "id":{"$ref":"#/$defs/id"}, "type":{"const":"paper-factory"}, "version":{"const":1},
+        "config":{"type":"object","additionalProperties":false,"required":["label","theme","orderCount"],"properties":{"label":{"$ref":"#/$defs/label"},"theme":{"const":"paper"},"orderCount":{"const":5}}},
+        "rubric":{"type":"object","additionalProperties":false,"required":["source","authoredGroupId","authoredRevision","openingA3","openingRubles","librarySheets","packCapacity","packRubles","officeSheets","supplierRublesPerSheet","officeRublesPerSheet"],"properties":{
+          "source":{"const":"authored"},"authoredGroupId":{"$ref":"#/$defs/id"},"authoredRevision":{"type":"integer","minimum":1,"maximum":10000},
+          "openingA3":{"type":"integer","minimum":1,"maximum":1000},"openingRubles":{"type":"integer","minimum":1,"maximum":1000000},
+          "librarySheets":{"type":"integer","minimum":1,"maximum":1000},"packCapacity":{"type":"integer","minimum":1,"maximum":100},"packRubles":{"type":"integer","minimum":1,"maximum":10000},
+          "officeSheets":{"type":"integer","minimum":1,"maximum":1000},"supplierRublesPerSheet":{"type":"integer","minimum":1,"maximum":10000},"officeRublesPerSheet":{"type":"integer","minimum":1,"maximum":10000}}}
+      }
+    },
+    "safeQuest": {
+      "type":"object", "additionalProperties":false, "required":["id","type","version","config","rubric"],
+      "properties":{
+        "id":{"$ref":"#/$defs/id"}, "type":{"const":"safe-quest"}, "version":{"const":1},
+        "config":{"type":"object","additionalProperties":false,"required":["label","pockets"],"properties":{
+          "label":{"$ref":"#/$defs/label"},"pockets":{"type":"array","minItems":3,"maxItems":6,"items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"$ref":"#/$defs/id"},"label":{"type":"string","minLength":1,"maxLength":100}}}}}},
+        "rubric":{"type":"object","additionalProperties":false,"required":["pockets"],"properties":{
+          "pockets":{"type":"array","minItems":3,"maxItems":6,"items":{"type":"object","additionalProperties":false,"required":["id","primary","remedial","fragment"],"properties":{
+            "id":{"$ref":"#/$defs/id"},"primary":{"$ref":"#/$defs/safeTask"},"remedial":{"$ref":"#/$defs/safeTask"},"fragment":{"type":"string","minLength":1,"maxLength":1,"pattern":"^[0-9]$"}}}}}}
+      }
+    },
+    "safeTask":{"oneOf":[
+      {"type":"object","additionalProperties":false,"required":["source","id","prompt","kind","correctNumber","tolerance"],"properties":{
+        "source":{"const":"authored"},"id":{"$ref":"#/$defs/id"},"prompt":{"type":"string","minLength":1,"maxLength":1000},"kind":{"const":"numeric"},"correctNumber":{"$ref":"#/$defs/scalar"},"tolerance":{"type":"number","minimum":0,"maximum":1000000000}}},
+      {"type":"object","additionalProperties":false,"required":["source","id","prompt","kind","options","correctChoice"],"properties":{
+        "source":{"const":"authored"},"id":{"$ref":"#/$defs/id"},"prompt":{"type":"string","minLength":1,"maxLength":1000},"kind":{"const":"choice"},"options":{"type":"array","minItems":2,"maxItems":6,"items":{"type":"object","additionalProperties":false,"required":["id","label"],"properties":{"id":{"$ref":"#/$defs/id"},"label":{"type":"string","minLength":1,"maxLength":200}}}},"correctChoice":{"$ref":"#/$defs/id"}}}
+    ]},
+    "proofBridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "version",
+        "config",
+        "rubric"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "proof-bridge"
+        },
+        "version": {
+          "const": 1
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "statement",
+            "claims",
+            "reasons",
+            "givenIds",
+            "goalIds"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 140
+            },
+            "statement": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1600
+            },
+            "claims": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 32,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                }
+              }
+            },
+            "reasons": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 24,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                }
+              }
+            },
+            "givenIds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "uniqueItems": true
+            },
+            "goalIds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "uniqueItems": true
+            }
+          }
+        },
+        "rubric": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "rules",
+            "explanation"
+          ],
+          "properties": {
+            "rules": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 48,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "claimId",
+                  "reasonId",
+                  "premiseIds",
+                  "hint"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "claimId": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "reasonId": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "premiseIds": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "items": {
+                      "$ref": "#/$defs/id"
+                    },
+                    "uniqueItems": true
+                  },
+                  "hint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                }
+              }
+            },
+            "explanation": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1600
+            }
+          }
+        }
+      }
+    },
+    "errorDetective": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "version",
+        "config",
+        "rubric"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "const": "error-detective"
+        },
+        "version": {
+          "const": 1
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "title",
+            "cases"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 140
+            },
+            "cases": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "statement",
+                  "steps",
+                  "errorTypes",
+                  "repairPrompt",
+                  "repairTokens"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "statement": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1600
+                  },
+                  "steps": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 6,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "properties": {
+                        "id": {
+                          "$ref": "#/$defs/id"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 480
+                        }
+                      }
+                    }
+                  },
+                  "errorTypes": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 6,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "properties": {
+                        "id": {
+                          "$ref": "#/$defs/id"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      }
+                    }
+                  },
+                  "repairPrompt": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 800
+                  },
+                  "repairTokens": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 16,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "id",
+                        "label"
+                      ],
+                      "properties": {
+                        "id": {
+                          "$ref": "#/$defs/id"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "rubric": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cases"
+          ],
+          "properties": {
+            "cases": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 8,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "caseId",
+                  "errorStepId",
+                  "errorTypeId",
+                  "acceptedRepairs",
+                  "findHint",
+                  "classifyHint",
+                  "repairHint",
+                  "explanation"
+                ],
+                "properties": {
+                  "caseId": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "errorStepId": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "errorTypeId": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "acceptedRepairs": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 3,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 12,
+                      "items": {
+                        "$ref": "#/$defs/id"
+                      },
+                      "uniqueItems": true
+                    },
+                    "uniqueItems": true
+                  },
+                  "findHint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "classifyHint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "repairHint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "explanation": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1200
+                  }
+                }
+              }
+            }
           }
         }
       }

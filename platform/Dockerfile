@@ -49,6 +49,8 @@ RUN dotnet publish src/Platform.StudentImport/Platform.StudentImport.csproj --no
 FROM restore AS test-build
 COPY src/ src/
 COPY tests/ tests/
+# Embed the reviewed CI-only math fixture in the test assembly, not app runtime.
+COPY test-fixtures/studio-error-detective-oge.json test-fixtures/
 RUN dotnet build tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj --no-restore -c Release && \
     dotnet build tests/Platform.StudentImport.IntegrationTests/Platform.StudentImport.IntegrationTests.csproj --no-restore -c Release && \
     tar -C tests/Platform.Api.IntegrationTests/bin/Release/net10.0 -czf /tmp/api-integration-tests.tgz . && \

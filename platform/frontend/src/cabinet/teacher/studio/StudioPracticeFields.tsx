@@ -1,9 +1,10 @@
 import {useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
-import {studioPracticeLimits as limits,type StudioBlock,type StudioProofPractice,type StudioMatching} from '../../shared/studio/document';
+import type {StudioBlock,StudioProofPractice,StudioMatching} from '../../shared/studio/document';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 
-type Props<B>={block:B;onChange:(block:StudioBlock)=>void};
-export function StudioProofPracticeFields({block,onChange}:Props<StudioProofPractice>){
+type Props<B>={block:B;onChange:(block:StudioBlock)=>void;limits:StudioAuthorBridge['studioPracticeLimits']};
+export function StudioProofPracticeFields({block,onChange,limits}:Props<StudioProofPractice>){
  const {config}=block,{steps}=config;
  const change=(patch:Partial<typeof config>)=>onChange({...block,config:{...config,...patch}});
  function move(from:number,to:number){
@@ -34,7 +35,7 @@ export function StudioProofPracticeFields({block,onChange}:Props<StudioProofPrac
  </>;
 }
 
-export function StudioMatchingFields({block,onChange}:Props<StudioMatching>){
+export function StudioMatchingFields({block,onChange,limits}:Props<StudioMatching>){
  const {config}=block,{pairs}=config;
  const [initiallyOpen]=useState(()=>pairs.some(pair=>!pair.left.trim()||!pair.right.trim()));
  const change=(patch:Partial<typeof config>)=>onChange({...block,config:{...config,...patch}});

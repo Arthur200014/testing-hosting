@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createHash} from 'node:crypto';
+import {dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+const root=dirname(fileURLToPath(import.meta.url));
+const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:"export * from './src/cabinet/teacher/studio/studio-plan-api';"},write:false,bundle:true,format:'esm',platform:'node'});
+const {createStudioPlanApi,validPlan,verifiedPdfBlob,transcriptSha256,PDF_TRANSCRIPT_STATUS,PDF_SOURCE_MAX_BYTES}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const sha=value=>createHash('sha256').update(value).digest('hex');
+const original=Buffer.from('%PDF-1.7\nSynthetic bytes only for SHA boundary test.\n%%EOF');
+const materialId='11111111-2222-4333-8444-555555555555',fileSha256=sha(original);
+const meta={materialId,revision:1,fileSha256,contentType:'application/pdf',sizeBytes:original.length,reviewStatus:PDF_TRANSCRIPT_STATUS,requiresTeacherReview:true};
+const text='Текст сверил учитель. Площадь = 12.\nУточнение.',step={id:'pdf-1',kind:'teacher-pdf-transcript',minutes:5,materialId,revision:1,fileSha256,text,transcriptSha256:sha(text),declaredPages:1};
+const plan={schemaVersion:1,title:'Площадь',minutes:5,steps:[step]};
+const document={schemaVersion:1,title:plan.title,pages:[{id:'p',blocks:[{id:'b',type:'theory',version:1,config:{text}}]}]};
+const pin={stepId:step.id,kind:step.kind,sourceId:materialId,revision:1,sha256:fileSha256,contentType:'application/pdf',transcriptSha256:step.transcriptSha256,declaredPages:1,reviewStatus:PDF_TRANSCRIPT_STATUS};
+const result={document,definitionSha256:'a'.repeat(64),documentSha256:'b'.repeat(64),minutes:5,sourcePins:[pin]};
+test('separate PDF metadata request, no extraction claim and exact MIME, size, revision, review marker',async()=>{
+ let received;const api=createStudioPlanApi(async(path,options)=>{received={path,body:options.body};return meta;});
+ assert.deepEqual(await api.pdfMetadata(materialId,1),meta);
+ assert.deepEqual(received,{path:'studio/compositions/source-preview',body:{materialId,revision:1,mode:'teacher-pdf-transcript'}});
+ for(const value of [{...meta,reviewStatus:'reviewed'},{...meta,requiresTeacherReview:false},{...meta,contentType:'image/png'},{...meta,sizeBytes:PDF_SOURCE_MAX_BYTES+1},{...meta,revision:2}])await assert.rejects(createStudioPlanApi(async()=>value).pdfMetadata(materialId,1));
+});
+test('original protected Blob checked for MIME, size, PDF magic and exact SHA before viewer receives it',async()=>{
+ const blob=new Blob([original],{type:'application/pdf'});assert.equal(await verifiedPdfBlob(blob,meta),blob);
+ await assert.rejects(verifiedPdfBlob(new Blob([original],{type:'text/plain'}),meta));
+ await assert.rejects(verifiedPdfBlob(new Blob([original,'x'],{type:'application/pdf'}),meta));
+ const different=Buffer.from(original);different[10]^=1;await assert.rejects(verifiedPdfBlob(new Blob([different],{type:'application/pdf'}),meta));
+ const wrongMagic=Buffer.from(original);wrongMagic[0]=0;await assert.rejects(verifiedPdfBlob(new Blob([wrongMagic],{type:'application/pdf'}),{...meta,fileSha256:sha(wrongMagic)}));
+ const c=new AbortController();c.abort();await assert.rejects(verifiedPdfBlob(blob,meta,c.signal));
+});
+test('exact teacher text SHA, maximum 8 self-reported pages and 2 distinct original PDF pins; mismatched transcript never sent',async()=>{
+ assert.equal(await transcriptSha256(text),sha(text));assert.notEqual(await transcriptSha256(text+' '),sha(text));assert.equal(validPlan(plan),true);
+ assert.equal(validPlan({...plan,steps:[{...step,declaredPages:9}]}),false);
+ const long='а'.repeat(8001);assert.equal(validPlan({...plan,steps:[{...step,text:long,transcriptSha256:sha(long)}]}),false);
+ const second={...step,id:'pdf-2',materialId:'22222222-2222-4333-8444-555555555555'},third={...step,id:'pdf-3',materialId:'33333333-2222-4333-8444-555555555555'};
+ assert.equal(validPlan({...plan,minutes:15,steps:[step,second,third]}),false);
+ assert.equal(validPlan({...plan,minutes:10,steps:[step,{...step,id:'pdf-repeat'}]}),true);
+ let requests=0;const api=createStudioPlanApi(async()=>{requests++;return result;});
+ await assert.rejects(api.preview({...plan,steps:[{...step,transcriptSha256:'c'.repeat(64)}]}));assert.equal(requests,0);
+ assert.deepEqual(await api.preview(plan),result);assert.equal(requests,1);
+});
+test('compiler and receipt pin exact reviewed teacher transcript without extraction equivalence claim',async()=>{
+ for(const bad of [{...pin,reviewStatus:'verified'},{...pin,declaredPages:2},{...pin,transcriptSha256:'c'.repeat(64)},{...pin,extractionVersion:'ocr'},{...pin,contentType:'text/plain'}])await assert.rejects(createStudioPlanApi(async()=>({...result,sourcePins:[bad]})).preview(plan));
+ const lessonId='22222222-2222-4333-8444-555555555555',reviewedByMembershipId='33333333-2222-4333-8444-555555555555';
+ const receipt={lessonId,draftRevision:1,version:null,definition:plan,definitionSha256:result.definitionSha256,documentSha256:result.documentSha256,sourcePins:[pin],reviewedAt:'2026-12-31T00:00:00Z',reviewedByMembershipId};
+ assert.deepEqual(await createStudioPlanApi(async()=>receipt).receipt(lessonId,'draft',1),receipt);
+ await assert.rejects(createStudioPlanApi(async()=>({...receipt,definition:{...plan,steps:[{...step,text:'Подменённый текст'}]}})).receipt(lessonId,'draft',1));
+});

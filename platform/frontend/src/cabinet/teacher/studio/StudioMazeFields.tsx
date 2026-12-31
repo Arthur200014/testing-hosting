@@ -1,9 +1,11 @@
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
-import {changeMazeAnswerKind,createMazeRow,mazeAuthorLimits as limits,readMazeComposition,writeMazeComposition,type MazeAuthorBlock,type MazeRow} from './studio-maze-author';
+import type {MazeAuthorBlock,MazeRow} from './studio-maze-author';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 
 type NumberFieldProps={label:string;value:number;onChange:(value:number)=>void};
-export function StudioMazeFields({block,onChange,NumberField}:{block:MazeAuthorBlock;onChange:(value:MazeAuthorBlock)=>void;NumberField:(props:NumberFieldProps)=>JSX.Element}){
+export function StudioMazeFields({block,onChange,NumberField,shared}:{shared:StudioAuthorBridge;block:MazeAuthorBlock;onChange:(value:MazeAuthorBlock)=>void;NumberField:(props:NumberFieldProps)=>JSX.Element}){
+ const {changeMazeAnswerKind,createMazeRow,mazeAuthorLimits:limits,readMazeComposition,writeMazeComposition}=shared;
  const composition=readMazeComposition(block);
  if(!composition)return <p role="alert">Маршрут содержит неподдерживаемые переходы. Измените его в проверенном черновике, не перезаписывая данные.</p>;
  const {rows,finish}=composition;

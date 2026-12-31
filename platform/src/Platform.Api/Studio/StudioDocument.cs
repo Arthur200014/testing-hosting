@@ -34,6 +34,11 @@ internal static partial class StudioDocument
             [("drawing", 1)] = ValidateDrawing,
             [("media", 1)] = ValidateMedia,
             [("maze", 1)] = ValidateMaze,
+            [("error-detective", 1)] = ValidateDetective,
+            [("safe-quest", 1)] = ValidateSafeQuest,
+            [("paper-factory", 1)] = ValidatePaperFactory,
+            [("proof-bridge", 1)] = ValidateProofBridge,
+            [("math-sort", 1)] = ValidateMathSort,
         };
 
     // Stable diagnostics contain only fixed field names and array offsets, never supplied text/keys.
@@ -81,11 +86,16 @@ internal static partial class StudioDocument
                     typeValue.ValueEquals("matching") ? "matching" :
                     typeValue.ValueEquals("drawing") ? "drawing" :
                     typeValue.ValueEquals("media") ? "media" :
-                    typeValue.ValueEquals("maze") ? "maze" : string.Empty;
+                    typeValue.ValueEquals("maze") ? "maze" :
+                    typeValue.ValueEquals("error-detective") ? "error-detective" :
+                    typeValue.ValueEquals("safe-quest") ? "safe-quest" :
+                    typeValue.ValueEquals("proof-bridge") ? "proof-bridge" :
+                    typeValue.ValueEquals("math-sort") ? "math-sort" :
+                    typeValue.ValueEquals("paper-factory") ? "paper-factory" : string.Empty;
                 if (type == "drawing" && ++drawings > 4) return Issue("limit", blockPath);
                 if (type == "media" && ++materials > StudioMediaContract.MaximumBlocks) return Issue("limit", blockPath);
                 if (!Registry.TryGetValue((type, 1), out var validator)) return Issue("unknown_type", blockPath + ".type");
-                var required = type is "numeric-question" or "maze" ? new[] { "id", "type", "version", "config", "rubric" } :
+                var required = type is "numeric-question" or "maze" or "error-detective" or "safe-quest" or "proof-bridge" or "paper-factory" or "math-sort" ? new[] { "id", "type", "version", "config", "rubric" } :
                     ["id", "type", "version", "config"];
                 if (Shape(block, blockPath, required) is { } blockShape) return blockShape;
                 if (!IsV1(block.GetProperty("version"))) return Issue("unsupported_version", blockPath + ".version");
@@ -263,16 +273,23 @@ internal static partial class StudioDocument
     internal static string CanonicalJson(JsonElement document) =>
         Encoding.UTF8.GetString(EncodeCanonical(document).WrittenSpan);
 
-    private static ArrayBufferWriter<byte> EncodeCanonical(JsonElement document)
+    // Only the admitted Practice bank source/rubric and sidecar receipt
+    // formats contain meaningful nullable properties. Keep null explicit in a
+    // private digest (not omission/sentinel); the strict Studio document and
+    // LessonDefinition callers still use CanonicalJson/EncodeCanonical default.
+    internal static string CanonicalPracticeBankJson(JsonElement value) =>
+        Encoding.UTF8.GetString(EncodeCanonical(value, allowNull: true).WrittenSpan);
+
+    private static ArrayBufferWriter<byte> EncodeCanonical(JsonElement document, bool allowNull = false)
     {
         var buffer = new ArrayBufferWriter<byte>();
         using var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
-        WriteCanonical(writer, document);
+        WriteCanonical(writer, document, allowNull);
         writer.Flush();
         return buffer;
     }
 
-    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)
+    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value, bool allowNull)
     {
         switch (value.ValueKind)
         {
@@ -281,13 +298,13 @@ internal static partial class StudioDocument
                 foreach (var property in value.EnumerateObject().OrderBy(property => property.Name, StringComparer.Ordinal))
                 {
                     writer.WritePropertyName(property.Name);
-                    WriteCanonical(writer, property.Value);
+                    WriteCanonical(writer, property.Value, allowNull);
                 }
                 writer.WriteEndObject();
                 break;
             case JsonValueKind.Array:
                 writer.WriteStartArray();
-                foreach (var item in value.EnumerateArray()) WriteCanonical(writer, item);
+                foreach (var item in value.EnumerateArray()) WriteCanonical(writer, item, allowNull);
                 writer.WriteEndArray();
                 break;
             case JsonValueKind.String:
@@ -300,6 +317,9 @@ internal static partial class StudioDocument
             case JsonValueKind.True:
             case JsonValueKind.False:
                 writer.WriteBooleanValue(value.GetBoolean());
+                break;
+            case JsonValueKind.Null when allowNull:
+                writer.WriteNullValue();
                 break;
             default:
                 throw new InvalidOperationException("Unsupported Studio document scalar.");

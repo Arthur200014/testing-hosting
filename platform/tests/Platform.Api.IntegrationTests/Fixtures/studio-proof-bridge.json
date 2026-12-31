@@ -1,0 +1,854 @@
+{
+  "fixtureVersion": 1,
+  "distribution": "synthetic-ci-only; exact reviewed repository tasks; no production PracticeTask IDs or official grade",
+  "cases": [
+    {
+      "id": "oge-24-1",
+      "source": {
+        "exam": "OGE",
+        "number": 24,
+        "taskId": "OGE-24.1",
+        "sourceId": "24.1",
+        "revision": "e2acdf47a60693986f86736c5065ab903a517bf3",
+        "path": "EGA/config/oge-bank-v1/bank/task24.json",
+        "blob": "669fed024c9f04154c015ce134c17e4141f4c2d8",
+        "originalText": "Биссектрисы углов 𝐵и 𝐶параллелограмма 𝐴𝐵𝐶𝐷пересекаются в точке 𝑀, лежа-\nщей на стороне 𝐴𝐷. Докажите, что 𝑀— середина 𝐴𝐷.",
+        "answerStatus": "proof-required"
+      },
+      "review": "Раздельно проверены две цепочки: углы при B/M и C/M, соответствующие противоположные стороны; исключены A,D как точки внутренней биссектрисы. Обе ветви независимы до итогового равенства.",
+      "reviewedPaths": [
+        [
+          "a01",
+          "a02",
+          "a03",
+          "a04",
+          "a05",
+          "a06",
+          "a07",
+          "a08",
+          "a09",
+          "a10",
+          "a11",
+          "a12",
+          "a13"
+        ],
+        [
+          "a08",
+          "a04",
+          "a03",
+          "a02",
+          "a01",
+          "a09",
+          "a10",
+          "a11",
+          "a05",
+          "a06",
+          "a07",
+          "a12",
+          "a13"
+        ]
+      ],
+      "definition": {
+        "version": 1,
+        "title": "Мост: середина стороны параллелограмма",
+        "statement": "Биссектрисы углов $B$ и $C$ параллелограмма $ABCD$ пересекаются в точке $M$, лежащей на стороне $AD$. Докажите, что $M$ — середина $AD$.",
+        "claims": [
+          {
+            "id": "par",
+            "label": "$ABCD$ — параллелограмм."
+          },
+          {
+            "id": "bis-b",
+            "label": "$BM$ — биссектриса угла $ABC$."
+          },
+          {
+            "id": "bis-c",
+            "label": "$CM$ — биссектриса угла $BCD$."
+          },
+          {
+            "id": "on-ad",
+            "label": "$M$ лежит на стороне $AD$."
+          },
+          {
+            "id": "inner",
+            "label": "$M$ лежит строго между $A$ и $D$."
+          },
+          {
+            "id": "parallel",
+            "label": "$AD\\parallel BC$."
+          },
+          {
+            "id": "opposite",
+            "label": "$AB=CD$."
+          },
+          {
+            "id": "b-half",
+            "label": "$\\angle ABM=\\angle MBC$."
+          },
+          {
+            "id": "b-alt",
+            "label": "$\\angle MBC=\\angle BMA$."
+          },
+          {
+            "id": "b-equal",
+            "label": "$\\angle ABM=\\angle BMA$."
+          },
+          {
+            "id": "am",
+            "label": "$AM=AB$."
+          },
+          {
+            "id": "c-half",
+            "label": "$\\angle BCM=\\angle MCD$."
+          },
+          {
+            "id": "c-alt",
+            "label": "$\\angle BCM=\\angle CMD$."
+          },
+          {
+            "id": "c-equal",
+            "label": "$\\angle MCD=\\angle CMD$."
+          },
+          {
+            "id": "dm",
+            "label": "$DM=CD$."
+          },
+          {
+            "id": "segments",
+            "label": "$AM=DM$."
+          },
+          {
+            "id": "midpoint",
+            "label": "$M$ — середина $AD$."
+          }
+        ],
+        "reasons": [
+          {
+            "id": "interior",
+            "label": "Внутренняя биссектриса ненулевого угла не совпадает с его сторонами."
+          },
+          {
+            "id": "parallel-rule",
+            "label": "Противоположные стороны параллелограмма параллельны."
+          },
+          {
+            "id": "sides-rule",
+            "label": "Противоположные стороны параллелограмма равны."
+          },
+          {
+            "id": "bisector",
+            "label": "Биссектриса делит угол пополам."
+          },
+          {
+            "id": "alternate",
+            "label": "Накрест лежащие углы при параллельных прямых и секущей равны."
+          },
+          {
+            "id": "transitive",
+            "label": "Транзитивность равенства."
+          },
+          {
+            "id": "isosceles",
+            "label": "В треугольнике напротив равных углов лежат равные стороны."
+          },
+          {
+            "id": "mid-definition",
+            "label": "Середина отрезка делит его на две равные части."
+          },
+          {
+            "id": "pythagoras",
+            "label": "Теорема Пифагора."
+          }
+        ],
+        "givenIds": [
+          "par",
+          "bis-b",
+          "bis-c",
+          "on-ad"
+        ],
+        "goalIds": [
+          "midpoint"
+        ],
+        "rules": [
+          {
+            "id": "a01",
+            "claimId": "inner",
+            "reasonId": "interior",
+            "premiseIds": [
+              "on-ad",
+              "bis-b",
+              "bis-c"
+            ],
+            "hint": "При M=A луч BM совпал бы с BA; при M=D луч CM совпал бы с CD. Это невозможно."
+          },
+          {
+            "id": "a02",
+            "claimId": "parallel",
+            "reasonId": "parallel-rule",
+            "premiseIds": [
+              "par"
+            ],
+            "hint": "Вспомни определение параллелограмма."
+          },
+          {
+            "id": "a03",
+            "claimId": "opposite",
+            "reasonId": "sides-rule",
+            "premiseIds": [
+              "par"
+            ],
+            "hint": "Сравни две противоположные боковые стороны."
+          },
+          {
+            "id": "a04",
+            "claimId": "b-half",
+            "reasonId": "bisector",
+            "premiseIds": [
+              "bis-b"
+            ],
+            "hint": "Какие два угла образует BM?"
+          },
+          {
+            "id": "a05",
+            "claimId": "b-alt",
+            "reasonId": "alternate",
+            "premiseIds": [
+              "parallel",
+              "inner"
+            ],
+            "hint": "BM — секущая; луч MA идёт вдоль AD."
+          },
+          {
+            "id": "a06",
+            "claimId": "b-equal",
+            "reasonId": "transitive",
+            "premiseIds": [
+              "b-half",
+              "b-alt"
+            ],
+            "hint": "Оба угла равны одному углу MBC."
+          },
+          {
+            "id": "a07",
+            "claimId": "am",
+            "reasonId": "isosceles",
+            "premiseIds": [
+              "b-equal"
+            ],
+            "hint": "В треугольнике ABM сторона AM лежит напротив угла ABM, а AB — напротив угла BMA."
+          },
+          {
+            "id": "a08",
+            "claimId": "c-half",
+            "reasonId": "bisector",
+            "premiseIds": [
+              "bis-c"
+            ],
+            "hint": "Какие два угла образует CM?"
+          },
+          {
+            "id": "a09",
+            "claimId": "c-alt",
+            "reasonId": "alternate",
+            "premiseIds": [
+              "parallel",
+              "inner"
+            ],
+            "hint": "CM — секущая; луч MD идёт вдоль AD."
+          },
+          {
+            "id": "a10",
+            "claimId": "c-equal",
+            "reasonId": "transitive",
+            "premiseIds": [
+              "c-half",
+              "c-alt"
+            ],
+            "hint": "Оба угла равны одному углу BCM."
+          },
+          {
+            "id": "a11",
+            "claimId": "dm",
+            "reasonId": "isosceles",
+            "premiseIds": [
+              "c-equal"
+            ],
+            "hint": "В треугольнике DCM противоположные этим углам стороны — DM и DC."
+          },
+          {
+            "id": "a12",
+            "claimId": "segments",
+            "reasonId": "transitive",
+            "premiseIds": [
+              "am",
+              "dm",
+              "opposite"
+            ],
+            "hint": "Соедини два равнобедренных треугольника равенством AB=CD."
+          },
+          {
+            "id": "a13",
+            "claimId": "midpoint",
+            "reasonId": "mid-definition",
+            "premiseIds": [
+              "inner",
+              "segments"
+            ],
+            "hint": "Нужно и равенство половин, и принадлежность точки отрезку."
+          }
+        ],
+        "explanation": "По свойству биссектрисы и равенству накрест лежащих углов треугольники ABM и DCM равнобедренные: $AM=AB$, $DM=CD$. В параллелограмме $AB=CD$, значит, $AM=DM$. Поскольку $M$ лежит между $A$ и $D$, это середина $AD$."
+      }
+    },
+    {
+      "id": "oge-24-3",
+      "source": {
+        "exam": "OGE",
+        "number": 24,
+        "taskId": "OGE-24.3",
+        "sourceId": "24.3",
+        "revision": "e2acdf47a60693986f86736c5065ab903a517bf3",
+        "path": "EGA/config/oge-bank-v1/bank/task24.json",
+        "blob": "669fed024c9f04154c015ce134c17e4141f4c2d8",
+        "originalText": "Через точку 𝑂пересечения диагоналей параллелограмма 𝐴𝐵𝐶𝐷проведена прямая,\nпересекающая стороны 𝐴𝐵и 𝐶𝐷в точках 𝐸и 𝐹соответственно. Докажите, что\nотрезки 𝐴𝐸и 𝐶𝐹равны.",
+        "answerStatus": "proof-required"
+      },
+      "review": "Указано соответствие вершин и именно два угла, прилежащих к AO/CO. Случай линии AC с нулевыми отрезками вынесен перед невырожденной цепочкой. Для вертикальных углов дополнительно проверен порядок A–O–C и E–O–F (O внутри выпуклого параллелограмма).",
+      "reviewedPaths": [
+        [
+          "b01",
+          "b02",
+          "b03",
+          "b04",
+          "b05",
+          "b06"
+        ],
+        [
+          "b04",
+          "b02",
+          "b03",
+          "b01",
+          "b05",
+          "b06"
+        ]
+      ],
+      "definition": {
+        "version": 1,
+        "title": "Мост: равенство отрезков",
+        "statement": "Через точку $O$ пересечения диагоналей параллелограмма $ABCD$ проведена прямая, пересекающая стороны $AB$ и $CD$ в точках $E$ и $F$ соответственно. Докажите, что отрезки $AE$ и $CF$ равны. Если прямая совпала с $AC$, оба отрезка нулевые; далее строим доказательство для невырожденного случая.",
+        "claims": [
+          {
+            "id": "par",
+            "label": "$ABCD$ — параллелограмм."
+          },
+          {
+            "id": "diag",
+            "label": "$O$ — точка пересечения диагоналей."
+          },
+          {
+            "id": "line",
+            "label": "$E,O,F$ лежат на одной прямой; $E\\in AB$, $F\\in CD$. В невырожденном случае эта прямая не совпадает с $AC$."
+          },
+          {
+            "id": "half",
+            "label": "$AO=CO$."
+          },
+          {
+            "id": "parallel",
+            "label": "$AB\\parallel CD$."
+          },
+          {
+            "id": "alt",
+            "label": "$\\angle EAO=\\angle FCO$."
+          },
+          {
+            "id": "vertical",
+            "label": "$\\angle AOE=\\angle COF$."
+          },
+          {
+            "id": "congruence",
+            "label": "$\\triangle AOE=\\triangle COF$ (соответствие $A\\leftrightarrow C$, $O\\leftrightarrow O$, $E\\leftrightarrow F$)."
+          },
+          {
+            "id": "goal",
+            "label": "$AE=CF$."
+          }
+        ],
+        "reasons": [
+          {
+            "id": "diagonals",
+            "label": "Диагонали параллелограмма точкой пересечения делятся пополам."
+          },
+          {
+            "id": "opposite",
+            "label": "Противоположные стороны параллелограмма параллельны."
+          },
+          {
+            "id": "alternate",
+            "label": "Накрест лежащие углы при параллельных прямых и секущей равны."
+          },
+          {
+            "id": "vertical-rule",
+            "label": "Вертикальные углы равны."
+          },
+          {
+            "id": "asa",
+            "label": "Второй признак равенства треугольников: сторона и два прилежащих к ней угла."
+          },
+          {
+            "id": "corresponding",
+            "label": "Соответствующие стороны равных треугольников равны."
+          },
+          {
+            "id": "saa",
+            "label": "Признак подобия треугольников по двум углам."
+          }
+        ],
+        "givenIds": [
+          "par",
+          "diag",
+          "line"
+        ],
+        "goalIds": [
+          "goal"
+        ],
+        "rules": [
+          {
+            "id": "b01",
+            "claimId": "half",
+            "reasonId": "diagonals",
+            "premiseIds": [
+              "par",
+              "diag"
+            ],
+            "hint": "O делит AC пополам."
+          },
+          {
+            "id": "b02",
+            "claimId": "parallel",
+            "reasonId": "opposite",
+            "premiseIds": [
+              "par"
+            ],
+            "hint": "Сравни стороны AB и CD."
+          },
+          {
+            "id": "b03",
+            "claimId": "alt",
+            "reasonId": "alternate",
+            "premiseIds": [
+              "parallel",
+              "line",
+              "diag"
+            ],
+            "hint": "AC пересекает две параллельные стороны."
+          },
+          {
+            "id": "b04",
+            "claimId": "vertical",
+            "reasonId": "vertical-rule",
+            "premiseIds": [
+              "par",
+              "diag",
+              "line"
+            ],
+            "hint": "O находится внутри выпуклого параллелограмма, поэтому E и F на противоположных сторонах лежат по разные стороны от O. AC и EF пересекаются в O."
+          },
+          {
+            "id": "b05",
+            "claimId": "congruence",
+            "reasonId": "asa",
+            "premiseIds": [
+              "half",
+              "alt",
+              "vertical"
+            ],
+            "hint": "В двух треугольниках сторона AO/CO и оба прилежащих к ней угла равны."
+          },
+          {
+            "id": "b06",
+            "claimId": "goal",
+            "reasonId": "corresponding",
+            "premiseIds": [
+              "congruence"
+            ],
+            "hint": "AE соответствует CF."
+          }
+        ],
+        "explanation": "Диагонали параллелограмма делятся пополам, $AO=CO$. Углы $EAO$ и $FCO$ равны как накрест лежащие, углы $AOE$ и $COF$ — как вертикальные. По стороне и двум прилежащим углам треугольники AOE и COF равны; соответствующие стороны $AE$ и $CF$ тоже равны."
+      }
+    },
+    {
+      "id": "oge-24-5",
+      "source": {
+        "exam": "OGE",
+        "number": 24,
+        "taskId": "OGE-24.5",
+        "sourceId": "24.5",
+        "revision": "e2acdf47a60693986f86736c5065ab903a517bf3",
+        "path": "EGA/config/oge-bank-v1/bank/task24.json",
+        "blob": "669fed024c9f04154c015ce134c17e4141f4c2d8",
+        "originalText": "Окружности с центрами в точках 𝑀и 𝑁пересекаются в точках 𝑆и 𝑇, причём\nточки 𝑀и 𝑁лежат по одну сторону от прямой 𝑆𝑇. Докажите, что прямые 𝑀𝑁и\n𝑆𝑇перпендикулярны.",
+        "answerStatus": "proof-required"
+      },
+      "review": "Геометрическое место точек используется как обратное свойство серединного перпендикуляра. Уточнено, что центры различны; условие о стороне от ST не требуется для самого доказательства.",
+      "reviewedPaths": [
+        [
+          "c01",
+          "c03",
+          "c02",
+          "c04",
+          "c05",
+          "c06",
+          "c07"
+        ],
+        [
+          "c05",
+          "c02",
+          "c04",
+          "c01",
+          "c03",
+          "c06",
+          "c07"
+        ]
+      ],
+      "definition": {
+        "version": 1,
+        "title": "Мост: серединный перпендикуляр",
+        "statement": "Окружности с центрами в точках $M$ и $N$ пересекаются в точках $S$ и $T$, причём точки $M$ и $N$ лежат по одну сторону от прямой $ST$. Докажите, что прямые $MN$ и $ST$ перпендикулярны.",
+        "claims": [
+          {
+            "id": "circle-m",
+            "label": "$S$ и $T$ лежат на окружности с центром $M$."
+          },
+          {
+            "id": "circle-n",
+            "label": "$S$ и $T$ лежат на окружности с центром $N$."
+          },
+          {
+            "id": "two",
+            "label": "$S$ и $T$ — две различные точки пересечения двух различных окружностей."
+          },
+          {
+            "id": "radii-m",
+            "label": "$MS=MT$."
+          },
+          {
+            "id": "radii-n",
+            "label": "$NS=NT$."
+          },
+          {
+            "id": "on-bis-m",
+            "label": "$M$ лежит на серединном перпендикуляре к $ST$."
+          },
+          {
+            "id": "on-bis-n",
+            "label": "$N$ лежит на серединном перпендикуляре к $ST$."
+          },
+          {
+            "id": "centers",
+            "label": "$M\\ne N$."
+          },
+          {
+            "id": "line",
+            "label": "Прямая $MN$ совпадает с серединным перпендикуляром к $ST$."
+          },
+          {
+            "id": "goal",
+            "label": "$MN\\perp ST$."
+          }
+        ],
+        "reasons": [
+          {
+            "id": "radii",
+            "label": "Все радиусы одной окружности равны."
+          },
+          {
+            "id": "bisector-locus",
+            "label": "Точка, равноудалённая от концов отрезка, лежит на его серединном перпендикуляре."
+          },
+          {
+            "id": "different-centers",
+            "label": "Различные окружности с общим центром не пересекаются."
+          },
+          {
+            "id": "unique-line",
+            "label": "Через две различные точки проходит единственная прямая."
+          },
+          {
+            "id": "definition",
+            "label": "Серединный перпендикуляр перпендикулярен отрезку и проходит через его середину."
+          },
+          {
+            "id": "angle-bisector",
+            "label": "Биссектриса делит угол пополам."
+          }
+        ],
+        "givenIds": [
+          "circle-m",
+          "circle-n",
+          "two"
+        ],
+        "goalIds": [
+          "goal"
+        ],
+        "rules": [
+          {
+            "id": "c01",
+            "claimId": "radii-m",
+            "reasonId": "radii",
+            "premiseIds": [
+              "circle-m"
+            ],
+            "hint": "MS и MT — радиусы первой окружности."
+          },
+          {
+            "id": "c02",
+            "claimId": "radii-n",
+            "reasonId": "radii",
+            "premiseIds": [
+              "circle-n"
+            ],
+            "hint": "NS и NT — радиусы второй окружности."
+          },
+          {
+            "id": "c03",
+            "claimId": "on-bis-m",
+            "reasonId": "bisector-locus",
+            "premiseIds": [
+              "radii-m"
+            ],
+            "hint": "Используй равноудалённость M от S и T."
+          },
+          {
+            "id": "c04",
+            "claimId": "on-bis-n",
+            "reasonId": "bisector-locus",
+            "premiseIds": [
+              "radii-n"
+            ],
+            "hint": "Используй равноудалённость N от S и T."
+          },
+          {
+            "id": "c05",
+            "claimId": "centers",
+            "reasonId": "different-centers",
+            "premiseIds": [
+              "two"
+            ],
+            "hint": "Окружности имеют ровно две общие точки; концентрические различные окружности общих точек не имеют."
+          },
+          {
+            "id": "c06",
+            "claimId": "line",
+            "reasonId": "unique-line",
+            "premiseIds": [
+              "on-bis-m",
+              "on-bis-n",
+              "centers"
+            ],
+            "hint": "Две различные точки лежат на одной определённой прямой."
+          },
+          {
+            "id": "c07",
+            "claimId": "goal",
+            "reasonId": "definition",
+            "premiseIds": [
+              "line"
+            ],
+            "hint": "Используй определение серединного перпендикуляра."
+          }
+        ],
+        "explanation": "Так как $MS=MT$ и $NS=NT$ (радиусы соответствующих окружностей), обе точки M и N лежат на серединном перпендикуляре к ST. Их центры различны; значит, прямая MN совпадает с серединным перпендикуляром. Следовательно, $MN\\perp ST$."
+      }
+    },
+    {
+      "id": "ege-17-25-a",
+      "source": {
+        "exam": "EGE",
+        "number": 17,
+        "taskId": "25",
+        "part": "a",
+        "revision": "e2acdf47a60693986f86736c5065ab903a517bf3",
+        "path": "EGA/17/tasks.html",
+        "blob": "5c216145fcb3056a8ea28eafe5fe2f295efcba32",
+        "originalIntro": "Медианы AA₁, BB₁ и CC₁ треугольника ABC пересекаются в точке M. Известно, что AC = 3MB.",
+        "originalPart": "Докажите, что треугольник ABC прямоугольный.",
+        "prototype": "Точка пересечения медиан"
+      },
+      "review": "Два самостоятельных корректных способа: обратная теорема о медиане или окружность с диаметром AC и теорема о вписанном угле. Оба используют строго доказанное равенство BB₁=AC/2; не используется исходное предположение о прямом угле.",
+      "reviewedPaths": [
+        [
+          "d01",
+          "d02",
+          "d03",
+          "d04"
+        ],
+        [
+          "d02",
+          "d03",
+          "d01",
+          "d04"
+        ],
+        [
+          "d02",
+          "d03",
+          "d01",
+          "d05",
+          "d06",
+          "d07"
+        ]
+      ],
+      "definition": {
+        "version": 1,
+        "title": "Мост: треугольник и медиана",
+        "statement": "Медианы $AA_1$, $BB_1$ и $CC_1$ треугольника $ABC$ пересекаются в точке $M$. Известно, что $AC=3MB$. Докажите, что треугольник $ABC$ прямоугольный.",
+        "claims": [
+          {
+            "id": "medians",
+            "label": "$AA_1$, $BB_1$, $CC_1$ — медианы треугольника $ABC$; $M$ — их точка пересечения."
+          },
+          {
+            "id": "given",
+            "label": "$AC=3MB$."
+          },
+          {
+            "id": "mid",
+            "label": "$B_1$ — середина $AC$."
+          },
+          {
+            "id": "ratio",
+            "label": "$MB=\\frac{2}{3}BB_1$."
+          },
+          {
+            "id": "half",
+            "label": "$BB_1=\\frac12 AC$."
+          },
+          {
+            "id": "equal",
+            "label": "$AB_1=B_1C=BB_1$."
+          },
+          {
+            "id": "circle",
+            "label": "Точки $A,B,C$ лежат на окружности с центром $B_1$ и диаметром $AC$."
+          },
+          {
+            "id": "goal",
+            "label": "$\\angle ABC=90^{\\circ}$, треугольник ABC прямоугольный."
+          }
+        ],
+        "reasons": [
+          {
+            "id": "median-def",
+            "label": "Медиана соединяет вершину с серединой противоположной стороны."
+          },
+          {
+            "id": "centroid",
+            "label": "Точка пересечения медиан делит каждую медиану в отношении 2:1, считая от вершины."
+          },
+          {
+            "id": "substitution",
+            "label": "Подстановка равных выражений и деление обеих частей равенства на ненулевое число."
+          },
+          {
+            "id": "converse",
+            "label": "Если медиана треугольника равна половине стороны, к которой проведена, то треугольник прямоугольный."
+          },
+          {
+            "id": "segments",
+            "label": "Середина отрезка делит его на равные половины; транзитивность равенства."
+          },
+          {
+            "id": "circle-def",
+            "label": "Точки, равноудалённые от заданной точки, лежат на одной окружности; хорда через центр — диаметр."
+          },
+          {
+            "id": "thales",
+            "label": "Вписанный угол, опирающийся на диаметр, прямой."
+          },
+          {
+            "id": "area",
+            "label": "Площадь треугольника равна половине произведения основания на высоту."
+          }
+        ],
+        "givenIds": [
+          "medians",
+          "given"
+        ],
+        "goalIds": [
+          "goal"
+        ],
+        "rules": [
+          {
+            "id": "d01",
+            "claimId": "mid",
+            "reasonId": "median-def",
+            "premiseIds": [
+              "medians"
+            ],
+            "hint": "BB₁ соединяет вершину B с серединой AC."
+          },
+          {
+            "id": "d02",
+            "claimId": "ratio",
+            "reasonId": "centroid",
+            "premiseIds": [
+              "medians"
+            ],
+            "hint": "BM — часть медианы от вершины до точки пересечения."
+          },
+          {
+            "id": "d03",
+            "claimId": "half",
+            "reasonId": "substitution",
+            "premiseIds": [
+              "given",
+              "ratio"
+            ],
+            "hint": "Подставь выражение для MB в AC=3MB."
+          },
+          {
+            "id": "d04",
+            "claimId": "goal",
+            "reasonId": "converse",
+            "premiseIds": [
+              "mid",
+              "half"
+            ],
+            "hint": "Медиана BB₁ равна половине AC; это обратное свойство медианы к гипотенузе."
+          },
+          {
+            "id": "d05",
+            "claimId": "equal",
+            "reasonId": "segments",
+            "premiseIds": [
+              "mid",
+              "half"
+            ],
+            "hint": "Каждая половина AC равна BB₁."
+          },
+          {
+            "id": "d06",
+            "claimId": "circle",
+            "reasonId": "circle-def",
+            "premiseIds": [
+              "equal",
+              "mid"
+            ],
+            "hint": "Все три вершины равноудалены от B₁, который лежит на AC."
+          },
+          {
+            "id": "d07",
+            "claimId": "goal",
+            "reasonId": "thales",
+            "premiseIds": [
+              "circle"
+            ],
+            "hint": "Вписанный угол ABC опирается на диаметр AC."
+          }
+        ],
+        "explanation": "По свойству центра тяжести $MB=\\frac23 BB_1$. Из условия $AC=3MB=2BB_1$, откуда $BB_1=\\frac12 AC$. По обратному свойству медианы к гипотенузе треугольник прямоугольный. Альтернативно: $AB_1=B_1C=BB_1$, поэтому $A,B,C$ лежат на окружности с диаметром $AC$, и $\\angle ABC=90^{\\circ}$."
+      }
+    }
+  ]
+}

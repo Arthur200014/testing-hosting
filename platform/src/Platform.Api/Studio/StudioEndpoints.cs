@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Configuration;
+using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Persistence;
 
@@ -25,6 +26,14 @@ internal static class StudioEndpoints
         builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter(WriteLimit, limiter =>
         {
             limiter.PermitLimit = 8;
+            limiter.QueueLimit = 0;
+        }));
+        // Register the bounded policy even when activation routes are disabled.
+        // Endpoint mapping independently gates nonproduction/config, and hosted
+        // test configuration can be supplied after builder registration.
+        builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter(StudioLessonActivationEndpoints.ReadLimiter, limiter =>
+        {
+            limiter.PermitLimit = 12;
             limiter.QueueLimit = 0;
         }));
         builder.Services.AddRateLimiter(options => options.AddConcurrencyLimiter("sa10-studio-media-reads", limiter =>
@@ -135,6 +144,7 @@ internal static class StudioEndpoints
         using var root = payload.Document!;
         if (!TryRequest(root.RootElement, saving: false, out var revision, out _)) return BadRequest();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await WorkspaceAccessEndpoints.LockReadsAsync(db,ct);
         if (!await HttpWriteAuthorization.TeacherAsync(p, db, authorization, ct, clock)) return Results.Forbid();
         var draft = await StudioLessonStore.Read(db, actor, id, true, ct);
         if (draft is null) return Results.NotFound();
@@ -148,6 +158,24 @@ internal static class StudioEndpoints
         if (invalid is not null) return invalid;
         if (!await StudioMediaPolicy.TeacherAllowed(p, db, actor.Workspace, draftDocument.RootElement, ct))
             return Results.Conflict(new { code = "material_unavailable" });
+        // An explicitly reviewed composition is bound to this exact revision.
+        // Never relabel a manually edited document as sourced; no receipt exists
+        // for its new revision. For new publication of a sourced draft, recheck
+        // live source metadata (not the original bytes) while preserving old
+        // published versions and their historical receipts.
+        var provenanceSchema=await StudioSchemaReadiness.Provenance(db,ct);
+        if(provenanceSchema==StudioSchemaReadiness.State.Partial)
+            return Results.Json(new {code="composition_schema_unavailable"},statusCode:503);
+        var receipt=provenanceSchema==StudioSchemaReadiness.State.Ready?
+            await StudioCompositionProvenanceStore.Read(db,actor,id,revision,ct):null;
+        if (receipt is not null)
+        {
+            if (!receipt.MatchesDocument(draft.Json)) return Results.Conflict(new { code="composition_changed" });
+            var pins=receipt.Pins();
+            if (pins.Any(x=>x.Kind is "private-source" or StudioLessonDefinition.PdfTranscriptKind)) await TeacherMaterialManagement.LockAsync(db,actor.Workspace,ct);
+            if (!await StudioCompositionEndpoints.RecheckPins(pins,p,actor,db,ct))
+                return Results.Conflict(new { code="composition_source_unavailable" });
+        }
         var version = await StudioLessonStore.Publish(db, actor, draft, clock.GetUtcNow(), ct);
         await tx.CommitAsync(ct);
         return Results.Ok(version.ToVersion());

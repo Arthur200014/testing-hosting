@@ -66,6 +66,7 @@ internal static class StudioRealtimeEndpoints
             .RequireCors("studio-browser").AddEndpointFilter(NoStore);
         pupil.MapGet("", StudentList);
         pupil.MapGet("/{id:guid}", StudentDetail);
+        StudioLessonActivationEndpoints.Map(app);
     }
 
     private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
