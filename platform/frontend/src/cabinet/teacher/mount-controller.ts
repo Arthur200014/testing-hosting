@@ -218,6 +218,9 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    }else if(path==='teacher/practice/variants'&&response.status===409){
     const value=await response.json().catch(()=>null);
     stimulusConflict=practiceStimulusConflict(response.status,value);
+   }else if(/^teacher\/studio\/assignments\/[a-f0-9-]{36}\/knowledge-review(?:\/(?:[a-f0-9-]{36}|next))?$/.test(path)&&[400,404,409,413,429,503].includes(response.status)){
+    const value=await response.json().catch(()=>null);
+    if(['reviewed_knowledge_unavailable','reviewed_knowledge_schema_unavailable','completed_bank_submission_required','review_already_committed','review_conflict','exact_answer_required','verified_skill_pin_required','reviewed_evidence_limit','reviewed_receipt_unavailable','review_time_unavailable','knowledge_scope_unavailable','knowledge_scope_too_large','knowledge_candidate_limit','knowledge_history_limit','knowledge_history_unavailable','pinned_submission_unavailable','invalid_request','request_too_large'].includes(value?.code))code=value.code;
    }else if(path.startsWith('teacher/studio/')&&[400,404,409,413,422].includes(response.status)){
     const value=await response.json().catch(()=>null);
     if(['revision_conflict','lesson_limit','version_limit','invalid_document','request_too_large','material_unavailable','attach_class_materials_first','source_unavailable','composition_provenance_unavailable','composition_changed','composition_receipt_conflict','composition_source_unavailable','source_format_unsupported','bank_assessment_not_activated','bank_assessment_unavailable','bank_assessment_conflict','reviewed_bank_pins_required','lesson_already_submitted','bank_task_already_protected','pinned_bank_unavailable'].includes(value?.code))code=value.code;

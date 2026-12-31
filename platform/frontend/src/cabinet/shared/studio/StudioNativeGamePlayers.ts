@@ -2,5 +2,6 @@
 export {StudioMazeBlock} from './StudioMazeBlock';
 export {StudioErrorDetectiveBlock} from './StudioErrorDetectiveBlock';
 export {StudioSafeQuestBlock} from './StudioSafeQuestBlock';
+export {StudioMathSortBlock} from './StudioMathSortBlock';
 export {StudioProofBridgeBlock} from './StudioProofBridgeBlock';
 export {StudioPaperFactoryBlock} from './StudioPaperFactoryBlock';

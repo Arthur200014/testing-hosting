@@ -1,4 +1,5 @@
 import {paperMaximumMoves,readPaperState,readPaperProgress,type PaperCommand} from '../../shared/studio/paper-factory-model';
+import {mathSortLimits,readSortState,readSortProgress,type SortCommand} from '../../shared/studio/math-sort-model';
 import {proofBridgeLimits,readBridgeState,readBridgeProgress,type BridgeCommand} from '../../shared/studio/proof-bridge-model';
 import {safeMaximumMoves,readSafeState,readSafeProgress,type SafeCommand} from '../../shared/studio/safe-quest-model';
 import {detectiveMaximumMoves,detectiveRequestBytes,readDetectiveState,readDetectiveProgress,type DetectiveCommand} from '../../shared/studio/detective-model';
@@ -77,6 +78,16 @@ export function createStudentStudioApi(session:StudentSessionAdapter){
    const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
    if(block?.type!=='maze'||commands.length>mazeMaximumMoves||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
    return readMazeState(await session.request(path(assignment.id)+'/maze/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readSort(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='math-sort'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSortProgress(await session.request(path(assignment.id)+'/games/math-sort/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkSort(assignment:StudentStudioAssignment,blockId:string,commands:SortCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='math-sort'||commands.length<1||commands.length>mathSortLimits.moves||new TextEncoder().encode(JSON.stringify({commands})).length>mathSortLimits.requestBytes||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSortState(await session.request(path(assignment.id)+'/games/math-sort/'+blockId+'/progress',{commands},{signal}),block.config);
   },
   async readBridge(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
    const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);

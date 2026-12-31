@@ -11,6 +11,7 @@ const Library=lazy(()=>load().then(m=>({default:m.StudioPresetLibrary})));
 const Fields=lazy(()=>loadTeacherNativePlayers().then(m=>({default:m.StudioBlockFields})));
 const Generation=lazy(()=>load().then(m=>({default:m.StudioGenerationDialog})));
 const Receipt=lazy(()=>load().then(m=>({default:m.StudioProvenance})));
+const History=lazy(()=>load().then(m=>({default:m.StudioHistoryDetail})));
 class AuthorBoundary extends Component<{children:ReactNode},{error:boolean}>{
  state={error:false};
  static getDerivedStateFromError(){return {error:true};}
@@ -29,3 +30,6 @@ export function StudioProvenance(props:Omit<ComponentProps<typeof Receipt>,'shar
   <Button onClick={()=>setOpen(true)}>Проверить происхождение</Button>
  </section>;
 }
+
+// Detailed history loads only on opening a single assignment; no native player.
+export function StudioHistoryDetail(props:Omit<ComponentProps<typeof History>,'shared'>){return <Frame><History {...props} shared={studioAuthorBridge}/></Frame>;}

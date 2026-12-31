@@ -33,7 +33,7 @@ const studioMazeProgress=(path:string)=>{const match=/^student\/studio\/assignme
 const studioMazeWrite=(path:string)=>{const match=/^student\/studio\/assignments\/([a-f0-9-]{36})\/maze\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})$/.exec(path);return !!match&&validStudentId(match[1]!)&&!/\s/.test(match[2]!);};
 // Native formative games reuse the same authenticated session and transport.
  // Exact known mechanic types only; no generic unscoped route or path segments.
-export const validStudioGameProgressPath=(path:string)=>{const match=/^student\/studio\/assignments\/([a-f0-9-]{36})\/games\/(?:maze|error-detective|safe-quest|proof-bridge|paper-factory)\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})\/progress$/.exec(path);return !!match&&match[0]===path&&validStudentId(match[1]!)&&!/\s/.test(match[2]!);};
+export const validStudioGameProgressPath=(path:string)=>{const match=/^student\/studio\/assignments\/([a-f0-9-]{36})\/games\/(?:maze|error-detective|safe-quest|proof-bridge|paper-factory|math-sort)\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})\/progress$/.exec(path);return !!match&&match[0]===path&&validStudentId(match[1]!)&&!/\s/.test(match[2]!);};
 const liveStudioBase='student/studio/sessions/';
 const studioLiveRead=(path:string)=>path==='student/studio/sessions'||path.length===liveStudioBase.length+36&&path.startsWith(liveStudioBase)&&validStudentId(path.slice(liveStudioBase.length));
 const studioRead=(path:string)=>studioMazeProgress(path)||validStudioGameProgressPath(path)||studioLiveRead(path)||path===studioBase||/^student\/studio\/assignments\?offset=(?:[1-9]\d{0,3}|10000)$/.test(path)||studioIdAt(path,'/bank-assessment')||studioIdAt(path,'');

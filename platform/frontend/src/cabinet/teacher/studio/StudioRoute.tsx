@@ -5,6 +5,7 @@ import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
 import {RouteSearch} from '../route-search';
 import {StudioPlanDialog,StudioProvenance,StudioBlockFields,StudioGenerationDialog} from './StudioAuthorLoader';
+import {StudioHistory} from './StudioHistory';
 import {createStudioPlanApi,planError,sameStudioDocument,type PendingComposition} from './studio-plan-api';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
@@ -21,7 +22,6 @@ import {createStudioApi,studioError,type StudioApi,type StudioDraft,type StudioL
 import {blockLabels} from './studio-block-labels';
 import {StudioAssign} from './StudioAssign';
 import type {StudioContext} from './studio-context';
-import {StudioHistory} from './StudioHistory';
 import {StudioSharedTeacherLauncher} from './StudioSharedTeacherLauncher';
 import {TeacherStudioLiveRoute} from './TeacherStudioLiveRoute';
 import {studioSessionId} from '../../shared/studio/location';

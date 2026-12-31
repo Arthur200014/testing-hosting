@@ -1,17 +1,18 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button} from '../../shared/Button';
 import {ErrorState} from '../../shared/ReadState';
-import {createPracticeApi} from '../../shared/practice/practice-api';
-import {bankCode,bankStatus,readBankAssessment,validBankPins,type BankAssessment,type BankPin,type TeacherBankItem} from '../../shared/studio/bank-assessment';
+import type {BankAssessment,BankPin,TeacherBankItem} from '../../shared/studio/bank-assessment';
 import type {TeacherCabinetController} from '../mount-controller';
-import {createStudioPlanApi} from './studio-plan-api';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 import type {StudioHistoryRow} from './studio-history-api';
+import {StudioReviewedKnowledge} from './StudioReviewedKnowledge';
 
 type Pin=BankPin&{sha256:string;prompt:string;label:string};
 type State={kind:'hidden'}|{kind:'loading'}|{kind:'choose';pins:Pin[]}|{kind:'assessment';value:BankAssessment<TeacherBankItem>}|{kind:'error';message:string};
 const label=(code:unknown)=>code==='bank_task_already_protected'?'Одна из задач уже защищена другой проверкой этого ученика.':code==='bank_assessment_conflict'?'Для назначения уже настроена другая проверка. Обновите состояние.':code==='lesson_already_submitted'?'Ученик уже сдал урок; активировать проверку нельзя.':code==='reviewed_bank_pins_required'||code==='pinned_bank_unavailable'?'Проверенные редакции банка недоступны. Проверьте опубликованную версию.':'Не удалось подтвердить активацию. Повторите с тем же выбором или обновите состояние.';
-export function StudioBankAssessment({host,row}:{host:TeacherCabinetController;row:StudioHistoryRow}){
- const [state,setState]=useState<State>({kind:'loading'}),[selected,setSelected]=useState<string[]>([]),[reviewed,setReviewed]=useState(false),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0);
+export function StudioBankAssessment({host,row,shared}:{host:TeacherCabinetController;row:StudioHistoryRow;shared:StudioAuthorBridge}){
+ const {createPracticeApi,createStudioPlanApi,bankCode,bankStatus,readBankAssessment,validBankPins}=shared;
+ const [state,setState]=useState<State>({kind:'loading'}),[selected,setSelected]=useState<string[]>([]),[reviewed,setReviewed]=useState(false),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false),[message,setMessage]=useState(''),[refresh,setRefresh]=useState(0),[knowledgeBusy,setKnowledgeBusy]=useState(false);
  const plan=useMemo(()=>createStudioPlanApi(host.authorizedRequest),[host]),practice=useMemo(()=>createPracticeApi({request:host.authorizedRequest,readAsset:host.readPracticeAsset}),[host]);
  const active=useRef<AbortController|null>(null),running=useRef(false),pending=useRef<BankPin[]|null>(null);
  const endpoint='studio/assignments/'+row.id+'/bank-assessment';
@@ -59,6 +60,6 @@ export function StudioBankAssessment({host,row}:{host:TeacherCabinetController;r
    <label className="tas-studio-check"><input type="checkbox" disabled={locked||!selected.length} checked={reviewed} onChange={e=>setReviewed(e.target.checked)}/>Я проверил условия и хочу открыть эту отдельную проверку ученику</label>
    <div className="tas-studio-actions"><Button variant="primary" disabled={busy||!reviewed||!selected.length} onClick={()=>void activate()}>{uncertain?'Повторить активацию':'Активировать проверку'}</Button><Button disabled={busy} onClick={()=>setRefresh(n=>n+1)}>Обновить состояние</Button></div>
    {message&&<ErrorState>{message}</ErrorState>}
-  </>:<><p role="status">{state.value.status==='submitted'?'Сдано':'Активировано · ожидает сдачи'}</p><ul className="tas-studio-rows">{state.value.items.map(p=><li key={p.itemId}><strong>{p.position}. {p.prompt}</strong>{p.result&&<><p>{p.result.text||'Ответ не введён'}</p><p>{p.result.correct===true?'Совпадает с ответом банка':p.result.correct===false?'Не совпадает с ответом банка':p.result.text?'Требуется ручная проверка':'Не проверено'}</p></>}</li>)}</ul><Button disabled={busy} onClick={()=>setRefresh(n=>n+1)}>Обновить проверку</Button></>}
+  </>:<><p role="status">{state.value.status==='submitted'?'Сдано':'Активировано · ожидает сдачи'}</p><ul className="tas-studio-rows">{state.value.items.map(p=><li key={p.itemId}><strong>{p.position}. {p.prompt}</strong>{p.result&&<><p>{p.result.text||'Ответ не введён'}</p><p>{p.result.correct===true?'Совпадает с ответом банка':p.result.correct===false?'Не совпадает с ответом банка':p.result.text?'Требуется ручная проверка':'Не проверено'}</p></>}</li>)}</ul><Button disabled={busy||knowledgeBusy} onClick={()=>setRefresh(n=>n+1)}>Обновить проверку</Button>{state.value.status==='submitted'&&<StudioReviewedKnowledge host={host} assessment={state.value} onBusy={setKnowledgeBusy}/>}</>}
  </section>;
 }

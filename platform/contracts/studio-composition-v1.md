@@ -4,7 +4,7 @@ No model, embedding, paid service, new renderer or worker. Preview endpoints are
 
 ## `POST /api/v1/teacher/studio/compositions/preview`
 
-Body: [LessonDefinition schema](studio-lesson-definition-v1.schema.json). 32 KiB maximum. `minutes` equals sum of steps; unique step IDs; 1–16 steps. Steps are ordered linear stages, not arbitrary graph transitions. The compiler uses `StudioGenerationTemplate.TryGenerate` for the existing deterministic local templates and the explicit five-game authored/snapshot registry described below; it combines admitted fragments into the existing teacher Studio v1. The authoritative registry validates the result (including 64 KiB document, 16 pages, ≤128 total blocks and all v1 constraints). Page/block IDs are remapped deterministically; intrinsic geometry/step IDs remain local. Media copying is unavailable in this slice.
+Body: [LessonDefinition schema](studio-lesson-definition-v1.schema.json). 32 KiB maximum. `minutes` equals sum of steps; unique step IDs; 1–16 steps. Steps are ordered linear stages, not arbitrary graph transitions. The compiler uses `StudioGenerationTemplate.TryGenerate` for the existing deterministic local templates and the explicit six-game authored/snapshot registry described below; it combines admitted fragments into the existing teacher Studio v1. The authoritative registry validates the result (including 64 KiB document, 16 pages, ≤128 total blocks and all v1 constraints). Page/block IDs are remapped deterministically; intrinsic geometry/step IDs remain local. Media copying is unavailable in this slice.
 
 Example:
 
@@ -113,7 +113,7 @@ candidate database; do not apply to production without its migration gate.
 
 ## Reviewed native game stages (model-free)
 
-`native-game` accepts exactly one **teacher-authored existing native Studio v1 game block** (`maze`, `error-detective`, `safe-quest`, `proof-bridge`, `paper-factory`):
+`native-game` accepts exactly one **teacher-authored existing native Studio v1 game block** (`maze`, `error-detective`, `safe-quest`, `proof-bridge`, `paper-factory`, `math-sort`):
 
 ```json
 {"id":"game","minutes":8,"kind":"native-game","block":{"id":"an-authored-block","type":"maze","version":1,"config":{},"rubric":{}}}
@@ -128,3 +128,9 @@ The empty config/rubric above are placeholders only; they are rejected. The teac
 ```
 
 The existing teacher version access policy resolves this exact version in the current workspace and block ID; no latest-version rebound, no unreviewed task-bank IDs, and no unrelated blocks copied. The source receipt uses `kind=native-game-version`, `sourceId=lessonId`, `revision=version`, canonical whole-document `sha256`, flattened zero-based `blockIndex` and canonical `blockSha256`; `grading` and `chunkIndex` remain null. The compiler checks the returned fragment matches the selected ID+block digest, and the existing authorized preview and reviewed-save transaction recheck whole version and exact block ordinal/digest. Changing the source or selecting another block cannot silently pass. A newer published version does not invalidate the immutable earlier authorized snapshot. Missing/foreign/inaccessible/unsupported block returns the ordinary `source_unavailable` error, not partial output. No new migration, source path or route is needed: the existing 32 KiB plan/64 KiB output bounds, source receipt, teacher ACL, review and student projection still apply. The private author rubric and source receipt cannot appear in the learner document or official numeric score. These games remain formative.
+
+### Teacher native formative history (candidate, off by default)
+
+The existing teacher assignment detail response has an additive nullable `nativeGames` array. The candidate gate is `Studio:GameSummaryEnabled` (false by default, denied in Production). No schema migration/write or new endpoint is involved; an absent old game table or revoked recipient yields null, not an invented zero. Existing assignment ACL and current role/class admission/recipient locks apply. Rows are read only for the precise tenant, assignment, student membership, student, lesson and immutable published version. All six admitted mechanics reuse their server reducers against every stored command prefix, with unique operation IDs and bounded revision. Invalid persisted history yields `unavailable` for that game, without guessed statistics.
+
+The response contains only block id/type/title, completion state, accepted command count, first correct/incorrect challenges and checked correct/incorrect actions; mechanic-specific hints or remediation count; first and last persisted activity timestamps (not elapsed working time). Maze remediation is a return from a correction room; Safe/Paper/MathSort count solved remedial tasks; Detective first attempt is error identification, Proof first attempt is first proof submission for a claim; Proof hint/finish itself is not a checked proof response; MathSort first placement per card and remedial correction are separated. MathSort formative history is not a BKT cue. These are guided formative counts, not independent performance, grades or BKT evidence. No raw command, key, answer, feedback text or private rubric is returned. A not-started result is only emitted after confirming schema, immutable block and absence of an assignment-scoped row. The UI validates the exact block identities/type/title against the immutable version before displaying it.
