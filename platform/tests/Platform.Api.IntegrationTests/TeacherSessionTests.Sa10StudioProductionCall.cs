@@ -94,6 +94,8 @@ public sealed partial class TeacherSessionTests
             // Never used: the fake lane throws on every media/store operation.
             ["VideoCallPreview:StoreConnectionString"]="Host=media-db.tests.invalid;Database=synthetic;Username=fixture;Password=synthetic;Ssl Mode=VerifyFull",
             ["BoardPrototype:Enabled"]="true",["BoardPrototype:HostedPilot"]="true",["BoardPrototype:HostedOrigin"]=origin,
+            ["BoardPrototype:SigningKey"]=Convert.ToBase64String(Enumerable.Repeat((byte)0x79,32).ToArray()),
+            ["BoardPrototype:SceneRootKey"]=Convert.ToBase64String(Enumerable.Repeat((byte)0x6b,32).ToArray()),
             ["Cors:AllowedOrigins:0"]="https://tests.invalid",["Cors:AllowedOrigins:1"]=origin};
         WebApplicationFactory<Program> Host(bool hasLane,bool omitNorth=false)=>factory.WithWebHostBuilder(b=>b
             .ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(omitNorth
