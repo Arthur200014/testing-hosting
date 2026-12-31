@@ -4,6 +4,7 @@ import {BASE_PAGE,PEN_PRESETS,boardPages,pageTarget,newPageSpec,timerLabel,statu
 
 const glyphs={
   pen:<><path d="m15 4 5 5M4 20l5-1 12-12-5-5L4 14z"/><path d="M4 20h15"/></>,
+  puzzle:<path d="M9 5V3a3 3 0 0 1 6 0v2h5v5h-2a3 3 0 0 0 0 6h2v5h-5v-2a3 3 0 0 0-6 0v2H4v-5h2a3 3 0 0 0 0-6H4V5Z"/>,
   marker:<><path d="m12 4 8 8-7 7-8-8zM5 11l-2 7 7-2M3 21h10"/></>,
   search:<><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></>,
   settings:<><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="white"/><circle cx="15" cy="17" r="2" fill="white"/></>,
@@ -101,7 +102,7 @@ function CanvasOverview({api}){
   </div>;
 }
 
-export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,panel,setPanel,filesToggle,attachments,presence,display}){
+export function BoardChrome({api,readOnly,loaded,openStudio,toggleLessonFullscreen,showSettings,setShowSettings,panel,setPanel,filesToggle,attachments,presence,display}){
   const [tools,setTools]=React.useState(null),[pages,setPages]=React.useState([{id:BASE_PAGE,name:"Основной холст"}]),[page,setPage]=React.useState(BASE_PAGE);
   const filesOpen=panel==="files";
   const [query,setQuery]=React.useState(""),[searchResult,setSearchResult]=React.useState(null),[notice,setNotice]=React.useState("");
@@ -157,8 +158,14 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,pa
   const current=Math.max(0,pages.findIndex(p=>p.id===page));
   const fullscreen=async()=>{
     setNotice("");
+    if(toggleLessonFullscreen){toggleLessonFullscreen();return;}
     try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
     catch{setNotice("Полноэкранный режим недоступен в этом окне");}
+  };
+  const studioAction=async()=>{
+    // Leave only a legacy child-frame fullscreen; the parent lesson dialog remains mounted.
+    if(document.fullscreenElement)try{await document.exitFullscreen();}catch{return;}
+    if(usable&&!readOnly)openStudio?.();
   };
   return <>
     <div className="tas-board-top-left tas-panel" aria-label="Действия доски">
@@ -168,7 +175,9 @@ export function BoardChrome({api,readOnly,loaded,showSettings,setShowSettings,pa
     {!readOnly&&<IconButton icon="pen" label="Перья и маркеры" className="tas-icon-button tas-pen-toggle tas-panel" disabled={!usable} aria-expanded={panel==="pens"} aria-controls="tas-quick-pens" onClick={e=>openPanel("pens",e)}/>}
     {!readOnly&&<div id="tas-quick-pens" className="tas-pens tas-panel" data-compact-open={panel==="pens"} ref={panel==="pens"?paneRef:null} tabIndex={panel==="pens"?-1:undefined} role="group" aria-label="Быстрые перья и маркеры">
       {PEN_PRESETS.map(p=><button type="button" className="tas-pen" key={p.id} title={p.label} aria-label={p.label} aria-pressed={tools?.type==="freedraw"&&tools.color?.toLowerCase()===p.color&&tools.opacity===p.opacity&&tools.width===p.width} disabled={!usable} onClick={()=>{choosePen(p);if(panel==="pens")closePanel();}} style={{"--pen":p.color}}><BoardIcon name={p.opacity<100?"marker":"pen"}/></button>)}
+      {!!openStudio&&<IconButton icon="puzzle" label="Интерактивы" className="tas-icon-button tas-studio-puzzle" disabled={!usable} onClick={studioAction}/>}
     </div>}
+    {!readOnly&&!!openStudio&&<IconButton icon="puzzle" label="Интерактивы" className="tas-icon-button tas-studio-puzzle-compact tas-panel" disabled={!usable} onClick={studioAction}/>}
     <div className="tas-board-top-right">
       <LocalTimer/>
       <span className={"tas-role-label"+(readOnly?" tas-role-readonly":"")} data-testid={readOnly?"board-read-only":undefined}>{!loaded?"Подключение":readOnly?"Только просмотр":"Редактирование"}</span>

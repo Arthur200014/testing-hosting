@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {Button} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
@@ -8,20 +8,21 @@ import {scheduledStudioRoom,scheduledStudioRooms,type ScheduledScope} from '../.
 import {studioSessionParticipantLimit,type StudioLaunchRequest,type StudioRoomSummary,type StudioSession} from '../../shared/studio/realtime-document';
 import type {StudioLiveMode} from '../../shared/studio/realtime-state';
 import type {TeacherEnginePort} from '../engine-bridge';
-import {scheduledCallCompositionEnabled,type RegisterCompositionExitGuard,type ShowCompositionView} from '../../lesson/composition';
+import {LessonMaterialCards,LessonEntryLink,type PickerState,type RegisterCompositionExitGuard,type ShowCompositionView} from '../../lesson/composition';
 import {TeacherStudioRoom} from './TeacherStudioLiveRoute';
 import {createStudioApi,type StudioLessonRow} from './studio-api';
 
-type Props={port:TeacherEnginePort;lessonId:string;valid:()=>boolean;registerExitGuard:RegisterCompositionExitGuard;showView:ShowCompositionView};
+type Props={port:TeacherEnginePort;lessonId:string;valid:()=>boolean;registerExitGuard:RegisterCompositionExitGuard;showView:ShowCompositionView;picker:PickerState;withCall:boolean};
 type Context=Required<ScheduledScope>&{participants:string[]};
 type Pending={id:string;input:StudioLaunchRequest};
-export function LessonStudioPane({port,lessonId,valid,registerExitGuard,showView}:Props){
+export function LessonStudioPane({port,lessonId,valid,registerExitGuard,showView,picker,withCall}:Props){
+ const picking=useSyncExternalStore(picker.subscribe,picker.getSnapshot);
  const [context,setContext]=useState<Context|null>(null),[rows,setRows]=useState<StudioRoomSummary[]>([]),[materials,setMaterials]=useState<StudioLessonRow[]>([]);
  const [room,setRoom]=useState<StudioSession|null>(null),[selected,setSelected]=useState(''),[mode,setMode]=useState<StudioLiveMode>('teacher-led');
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[reload,setReload]=useState(0),[uncertain,setUncertain]=useState(false);
  const mounted=useRef(false),running=useRef(false),pending=useRef<Pending|null>(null);
  const sharedGuard=useRef<()=>boolean>(()=>true),activationRunning=useRef(false),activationPending=useRef<ActivationCommand|null>(null);
- const [copied,setCopied]=useState(false),[showing,setShowing]=useState(false),[showError,setShowError]=useState(''),[showUncertain,setShowUncertain]=useState(false);
+ const [showing,setShowing]=useState(false),[showError,setShowError]=useState(''),[showUncertain,setShowUncertain]=useState(false);
  const registerShared=useCallback((guard:()=>boolean)=>{sharedGuard.current=guard;return()=>{if(sharedGuard.current===guard)sharedGuard.current=()=>true;};},[]);
  const pointerPath=activationPath('teacher',lessonId),pointerRead=useCallback((signal:AbortSignal)=>port.request<unknown>(pointerPath,{signal}),[port,pointerPath]);
  const activation=useLessonActivation({lessonId,valid,read:pointerRead});
@@ -68,21 +69,21 @@ export function LessonStudioPane({port,lessonId,valid,registerExitGuard,showView
   }finally{activationRunning.current=false;if(current())setShowing(false);}
  }
  async function open(id:string){
-  if(running.current||!context||!current()||!rows.some(r=>r.id===id))return;
+  if(running.current||activationRunning.current||!!activationPending.current||!sharedGuard.current()||!context||!current()||!rows.some(r=>r.id===id))return;
   running.current=true;setBusy(true);setError('');
-  try{const value=scheduledStudioRoom(await port.request<unknown>('studio/sessions/'+id,{signal:AbortSignal.timeout(10000)}),context,'teacher',id);if(current()){setRoom(value);if(value.status==='active')void activate(value.id);}}
+  try{const value=scheduledStudioRoom(await port.request<unknown>('studio/sessions/'+id,{signal:AbortSignal.timeout(10000)}),context,'teacher',id);if(current()){setRoom(value);showView('interactives');if(value.status==='active')void activate(value.id);}}
   catch{if(current())setError('Интерактив больше недоступен.');}finally{running.current=false;if(current())setBusy(false);}
  }
  async function launch(){
   const item=materials.find(x=>x.id===selected),ctx=context;
-  if(running.current||!current()||!ctx||!pending.current&&(!item?.latestVersion||ctx.participants.length<1||ctx.participants.length>studioSessionParticipantLimit))return;
+  if(running.current||activationRunning.current||!!activationPending.current||!sharedGuard.current()||!current()||!ctx||!pending.current&&(!item?.latestVersion||ctx.participants.length<1||ctx.participants.length>studioSessionParticipantLimit))return;
   const command=pending.current??{id:crypto.randomUUID(),input:{studioLessonId:item!.id,version:item!.latestVersion!,mode,classKind:ctx.classKind,classId:ctx.classId,lessonId,participantIds:ctx.participants}};
   pending.current=command;running.current=true;setBusy(true);setError('');
   try{
    const value=scheduledStudioRoom(await port.request<unknown>('studio/sessions/'+command.id,{method:'PUT',body:command.input,signal:AbortSignal.timeout(20000)}),ctx,'teacher',command.id);
    if(value.studioLessonId!==command.input.studioLessonId||value.version!==command.input.version||value.mode!==command.input.mode||value.participantCount!==command.input.participantIds.length||
      !value.participantAssignments?.every(a=>command.input.participantIds.includes(a.membershipId)))throw Error('Несовместимый ответ.');
-   pending.current=null;if(current()){setUncertain(false);setRoom(value);void activate(value.id);}
+   pending.current=null;if(current()){setUncertain(false);setRoom(value);showView('interactives');void activate(value.id);}
   }catch(caught){
    if(!current())return;const status=(caught as {status?:number})?.status??0;
    if(status&&status<500){pending.current=null;setUncertain(false);setError(status===404?'Урок или участники больше недоступны.':(caught as {code?:string})?.code==='attach_class_materials_first'?'Сначала прикрепите материалы к классу.':'Не удалось запустить интерактив. Проверьте участников.');}
@@ -90,16 +91,15 @@ export function LessonStudioPane({port,lessonId,valid,registerExitGuard,showView
   }finally{running.current=false;if(current())setBusy(false);}
  }
  const back=()=>{if(activationPending.current||activationRunning.current||!sharedGuard.current()){setShowError('Дождитесь сохранения или подтверждения общего экрана.');return;}setRoom(null);setReload(n=>n+1);};
- const liveLink=new URL('./student.html',location.href);liveLink.search='';liveLink.hash=(location.pathname.startsWith('/video-pilot/')||scheduledCallCompositionEnabled()?'lesson-call=':'lesson-room=')+lessonId;
- const entryLink=activation.available===true&&<details className="tas-studio-panel" aria-label="Вход в занятие"><summary>Одна ссылка на всё занятие</summary><label>Ссылка для учеников<input value={liveLink.href} readOnly onFocus={e=>e.currentTarget.select()}/></label><Button onClick={()=>void navigator.clipboard.writeText(liveLink.href).then(()=>setCopied(true)).catch(()=>setCopied(false))}>{copied?'Ссылка скопирована':'Скопировать ссылку на занятие'}</Button><p>Ученики открывают занятие один раз и получают выбранный материал автоматически.</p></details>;
+ const entryLink=activation.available===true&&<LessonEntryLink lessonId={lessonId} withCall={withCall}/>;
  if(!valid()||activation.denied)return <ErrorState>Занятие больше недоступно.</ErrorState>;
- if(room)return <section className="tas-studio" aria-label="Интерактив занятия" data-lesson-studio-pane="teacher">{entryLink}{activation.available===true&&<div className="tas-studio-actions" aria-label="Общий экран"><p role="status">{activation.state?.sessionId===room.id?'Ученикам открыт интерактив':'Интерактив не выбран на общем экране'}</p><Button disabled={showing||room.status==='ended'||showUncertain} onClick={()=>void activate(room.id)}>Показать ученикам</Button><Button disabled={showing||showUncertain} onClick={()=>void activate(null)}>Показать доску всем</Button>{showUncertain&&<Button disabled={showing} onClick={()=>void activate(activationPending.current?.sessionId??null)}>Повторить показ</Button>}</div>}{showError&&<ErrorState>{showError}</ErrorState>}<TeacherStudioRoom room={room} host={host} onBack={back} onBusy={value=>{running.current=value;setBusy(value);}} registerSharedExitGuard={registerShared} hideStudentLink={activation.available===true} annotationEnabled={activation.available===true} embedded/></section>;
- return <section className="tas-studio" aria-label="Интерактивы занятия" data-lesson-studio-pane="teacher"><div className="tas-studio-actions"><h2>Интерактивы занятия</h2><Button disabled={busy||loading||uncertain} onClick={()=>setReload(n=>n+1)}>Обновить</Button></div>
+ return <>{room&&<section hidden={picking} className="tas-studio" aria-label="Интерактив занятия" data-lesson-studio-pane="teacher">{entryLink}{activation.available===true&&<div className="tas-studio-actions" aria-label="Общий экран"><p role="status">{activation.state?.sessionId===room.id?'Ученикам открыт интерактив':'Интерактив не выбран на общем экране'}</p><Button disabled={showing||room.status==='ended'||showUncertain} onClick={()=>void activate(room.id)}>Показать ученикам</Button><Button disabled={showing||showUncertain} onClick={()=>void activate(null)}>Показать доску всем</Button>{showUncertain&&<Button disabled={showing} onClick={()=>void activate(activationPending.current?.sessionId??null)}>Повторить показ</Button>}</div>}{showError&&<ErrorState>{showError}</ErrorState>}<TeacherStudioRoom room={room} host={host} onBack={back} onBusy={value=>{running.current=value;setBusy(value);}} registerSharedExitGuard={registerShared} hideStudentLink={activation.available===true} annotationEnabled={activation.available===true} embedded/></section>}
+ {(!room||picking)&&<section className="tas-studio" aria-label="Интерактивы занятия" data-lesson-studio-pane="teacher"><div className="tas-studio-actions"><h2>Интерактивы занятия</h2><Button disabled={busy||loading||uncertain} onClick={()=>setReload(n=>n+1)}>Обновить</Button></div>
   {loading&&<LoadingState>Загружаем интерактивы…</LoadingState>}{error&&<ErrorState>{error}</ErrorState>}
-  {context&&<>{entryLink}<section className="tas-studio-panel" aria-label="Создать совместный интерактив"><h3>Открыть опубликованный материал</h3>
-   {materials.length?<><label>Материал<TasSelect disabled={busy||uncertain} value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Выберите материал</option>{materials.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</TasSelect></label><label>Режим<TasSelect disabled={busy||uncertain} value={mode} onChange={e=>setMode(e.target.value as StudioLiveMode)}><option value="teacher-led">Учитель ведёт</option><option value="shared">Работаем вместе</option></TasSelect></label>
+  {context&&<>{room&&<Button onClick={()=>{showView('interactives');if(room.status==='active')void activate(room.id);}}>Продолжить: {room.document.title}</Button>}{entryLink}<section className="tas-studio-panel" aria-label="Создать совместный интерактив"><h3>Открыть опубликованный материал</h3>
+   {materials.length?<>{picking?<LessonMaterialCards items={materials} selected={selected} disabled={busy||uncertain||showing||showUncertain} onSelect={setSelected}/>:<label>Материал<TasSelect disabled={busy||uncertain} value={selected} onChange={e=>setSelected(e.target.value)}><option value="">Выберите материал</option>{materials.map(x=><option key={x.id} value={x.id}>{x.title}</option>)}</TasSelect></label>}<label>Режим<TasSelect disabled={busy||uncertain} value={mode} onChange={e=>setMode(e.target.value as StudioLiveMode)}><option value="teacher-led">Учитель ведёт</option><option value="shared">Работаем вместе</option></TasSelect></label>
    <p>{context.participants.length} участн. из текущего занятия.</p>{context.participants.length>studioSessionParticipantLimit&&<p>Для первого запуска доступно не более {studioSessionParticipantLimit} участников.</p>}
-   <Button variant="primary" disabled={busy||!uncertain&&(!selected||!context.participants.length||context.participants.length>studioSessionParticipantLimit)} onClick={()=>void launch()}>{busy?'Подключаем…':uncertain?'Повторить запуск':'Открыть интерактив'}</Button></>:<p>Нет опубликованных уроков Studio. Сначала опубликуйте материал в Студии.</p>}
-  </section><section className="tas-studio-panel" aria-label="Ранее открытые интерактивы"><h3>Интерактивы этого занятия</h3>{rows.length?<ul className="tas-studio-rows">{rows.map(row=><li className="tas-studio-actions" key={row.id}><div><strong>{row.title}</strong><p>Версия {row.version} · {row.status==='ended'?'Завершён':'Доступен'}</p></div><Button disabled={busy||uncertain} onClick={()=>void open(row.id)}>Открыть</Button></li>)}</ul>:<p>Пока нет открытых интерактивов.</p>}</section></>}
- </section>;
+   <Button variant="primary" disabled={busy||showing||showUncertain||!uncertain&&(!selected||!context.participants.length||context.participants.length>studioSessionParticipantLimit)} onClick={()=>void launch()}>{busy?'Подключаем…':uncertain?'Повторить запуск':'Открыть интерактив'}</Button></>:<p>Нет опубликованных уроков Studio. Сначала опубликуйте материал в Студии.</p>}
+  </section><section className="tas-studio-panel" aria-label="Ранее открытые интерактивы"><h3>Интерактивы этого занятия</h3>{rows.length?<ul className="tas-studio-rows">{rows.map(row=><li className="tas-studio-actions" key={row.id}><div><strong>{row.title}</strong><p>Версия {row.version} · {row.status==='ended'?'Завершён':'Доступен'}</p></div><Button disabled={busy||uncertain||showing||showUncertain} onClick={()=>void open(row.id)}>Открыть</Button></li>)}</ul>:<p>Пока нет открытых интерактивов.</p>}</section></>}
+ </section>}</>;
 }

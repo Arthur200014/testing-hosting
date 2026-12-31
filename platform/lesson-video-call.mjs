@@ -119,7 +119,7 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
   if(page.protocol!=='https:'||(!production&&page.pathname!=='/video-pilot/cabinet/'+role+'.html')||
      new URL(import.meta.url).origin!==page.origin||
      doc.head.querySelector('meta[name="tas-video-call-preview"]')?.content!=='1')
-    return {sync(){},clear(){},reset(){}};
+    return {sync(){},clear(){},reset(){},openScheduledWorkspace(){return 'blocked';}};
   const apiOrigin=page.origin;
   // Only an admitted private cabinet needs its HttpOnly perimeter cookie.
   // This mount and all its API URLs are already constrained to this origin.
@@ -288,8 +288,8 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
     if(t.ui.board)t.ui.board.hidden=!!t.boardSlot||t.uiPhase!=='connected'||!!t.closeFence;
   }
   function showBoard(t){
-    if(!active(t)||t.uiPhase!=='connected'||t.closeFence||t.boardSlot)return;
-    openBoard(t.id,(slot,footer)=>{
+    if(!active(t)||t.uiPhase!=='connected'||t.closeFence||t.boardSlot||typeof openBoard!=='function')return false;
+    return openBoard(t.id,(slot,footer)=>{
       if(!active(t))return undefined;
       t.boardSlot=slot;t.boardFooter=footer;place(t);
       return ()=>{
@@ -724,5 +724,13 @@ export function createLessonVideoMount({role,getToken,doc=document,fetcher=fetch
       closeFence:null,endWrite:false,closeReading:false,recovery:false,networkCameraPending:false};
     void discovery(target);
   }
-  return {sync,clear,reset};
+  // A direct scheduled-board shortcut may reuse an already-connected call,
+  // but must never hide an active/connecting owner behind a separate board.
+  function openScheduledWorkspace(lessonId){
+    const t=target;if(!t||t.id!==lessonId||!active(t))return 'idle';
+    if(t.boardSlot)return 'opened';
+    if(t.uiPhase==='connected')return showBoard(t)?'opened':'blocked';
+    return t.handle||t.connectingHandle||t.busy||t.closeFence?'blocked':'idle';
+  }
+  return {sync,clear,reset,openScheduledWorkspace};
 }

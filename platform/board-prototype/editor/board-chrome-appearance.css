@@ -33,3 +33,7 @@
 [data-tas-board-chrome] .tas-board>.tas-pens button.tas-pen[aria-pressed=true]{border-color:#526681;box-shadow:inset 0 0 0 2px #526681}
 /* The generic themed hover/pressed rule must not darken a pen swatch. */
 [data-tas-board-chrome] .tas-board>.tas-pens button.tas-pen:is(:hover,[aria-pressed=true],[aria-current=page],[aria-expanded=true]){background:#fff!important;color:var(--pen)!important}
+
+[data-tas-board-chrome] .tas-board>button.tas-studio-puzzle-compact{font-family:var(--tas-board-chrome-font);background:var(--tas-board-chrome-surface-texture),var(--tas-board-chrome-dialog);color:var(--tas-board-chrome-ink);border-color:var(--tas-board-chrome-surface-edge);border-radius:var(--tas-board-chrome-radius-control)}
+[data-tas-board-chrome] .tas-board>button.tas-studio-puzzle-compact:hover:not(:disabled){background:color-mix(in srgb,var(--tas-board-chrome-dialog) 85%,var(--tas-board-chrome-accent) 15%)}
+[data-tas-board-chrome] .tas-board>button.tas-studio-puzzle-compact:focus-visible{outline:2px solid var(--tas-board-chrome-focus);outline-offset:2px}
