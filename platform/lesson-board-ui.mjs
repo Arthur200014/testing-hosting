@@ -37,7 +37,7 @@ export function boardDisplayContext(value,role){
 
 // Hosted pages are marked by the private pilot relay. Ordinary cabinets stay disabled.
 export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDisplayContext = () => null,
-  mountWorkspaceContent = null, mountPresentation = null) {
+  mountWorkspaceContent = null, mountPresentation = null, mountInteractiveWorkspace = null) {
   const pilot = hostedBoardPrefix();
   const staging = location.protocol === 'https:' && location.hostname === '127.0.0.1' &&
     ['/cabinet/teacher.html', '/cabinet/student.html'].includes(location.pathname);
@@ -69,7 +69,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     }
   }
 
-  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null, mountCompanion = null, onClosed = null, personalPreview = false) {
+  function open(lessonId, backLabel = 'Назад к занятию', independent = false, classTarget = null, sourceSelector = null, displayOverride = null, mountCompanion = null, onClosed = null, personalPreview = false, initialView = "board") {
     if (!(mountCompanion ? callEnabled : enabled) || dialog || !accessToken() || !lessonId) return false;
     const display=boardDisplayContext(displayOverride??getDisplayContext({id:lessonId,classKind:classTarget,independent}),role);
     const opener = document.activeElement;
@@ -94,6 +94,11 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     });
 
     let pendingExit, flushingPreview = false;
+    let interactiveExitGuard = () => true;
+    const registerInteractiveExitGuard = guard => {
+      interactiveExitGuard = guard;
+      return () => { if (interactiveExitGuard === guard) interactiveExitGuard = () => true; };
+    };
     const finishClose = (maySaveLater = false) => {
       close();
       if (classTarget) history.replaceState(history.state, '', location.pathname + location.search);
@@ -108,6 +113,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     };
     const requestClose = () => {
       if (pendingExit?.open || flushingPreview) return false;
+      if (!interactiveExitGuard()) return false;
       const status = frame.contentDocument?.getElementById('status')?.textContent;
       const pendingCheck=frame.contentWindow?.__TAS_BOARD_HAS_PENDING;
       const pending=typeof pendingCheck==='function'?pendingCheck():status&&!['Сохранено','Загрузка доски','Нет доступа к занятию'].includes(status);
@@ -168,10 +174,12 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
     if (typeof mountPresentation === 'function') {
       try {
         dialog.style.cssText = '';
-        const presentation = mountPresentation({dialog,frame,backLabel,contextTitle:display.title,contextKind,requestClose,
+        const presentation = mountPresentation({dialog,frame,backLabel,contextTitle:display.title,contextKind,requestClose,initialView,
           ...(mountCompanion ? {mountCompanion} : {}),
           ...(mountCompanion && typeof mountWorkspaceContent === 'function'
-            ? {mountWorkspace: host => mountWorkspaceContent(lessonId,host,requestClose)} : {})});
+            ? {mountWorkspace: host => mountWorkspaceContent(lessonId,host,requestClose)} : {}),
+          ...(!independent && !classTarget && typeof mountInteractiveWorkspace === 'function'
+            ? {mountInteractiveWorkspace: host => mountInteractiveWorkspace(lessonId,host,registerInteractiveExitGuard)} : {})});
         if (!presentation || typeof presentation.activate !== 'function' || typeof presentation.dispose !== 'function')
           throw new Error('Invalid board presentation');
         releasePresentation = () => presentation.dispose();

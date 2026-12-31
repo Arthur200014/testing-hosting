@@ -13,6 +13,7 @@ internal sealed class ReactCabinetAssets
     private const string Manifest = "react-cabinets.manifest.json";
     private const string Notice = "FONT_NOTICES.txt";
     private const int StudioCap = 240_000;
+    private const int StudioCssCap = 25_000;
     private const int PracticeCap = 170_000;
     private const int HomeworkCap = 240_000;
     private const int HomeworkCssCap = 55_000;
@@ -53,7 +54,7 @@ internal sealed class ReactCabinetAssets
     };
     private sealed record FileRow(string FileName, int Bytes, string Sha256, string Kind);
     private sealed record SiblingRow(string FileName, int Bytes, string Sha256);
-    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports, string? Studio = null, string? Practice = null, string? Homework = null, string? HomeworkStylesheet = null);
+    private sealed record RoleRow(string Script, string Stylesheet, string[] Imports, string? Studio = null, string? Practice = null, string? Homework = null, string? HomeworkStylesheet = null, string? StudioStylesheet = null);
     private sealed record Roles(RoleRow Teacher, RoleRow Student);
     private sealed record AssetManifest(int Schema, Roles Roles, FileRow[] Files, SiblingRow[] Dependencies);
     private sealed record Asset(byte[] Bytes, string ContentType, bool Immutable);
@@ -68,9 +69,9 @@ internal sealed class ReactCabinetAssets
             var raw = ReadFile(directory.FullName, Manifest, 20_000);
             if (raw is null) return null;
             var manifest = JsonSerializer.Deserialize<AssetManifest>(raw, ManifestOptions);
-            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4 or 5) || manifest.Roles is null ||
+            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4 or 5 or 6) || manifest.Roles is null ||
                 !ValidRole(manifest.Roles.Teacher, "teacher", false, manifest.Schema) || !ValidRole(manifest.Roles.Student, "student", true, manifest.Schema) ||
-                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema >= 3 ? 2 : 0) + (manifest.Schema >= 4 ? 2 : 0) + (manifest.Schema == 5 ? 4 : 0) ||
+                manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema >= 3 ? 2 : 0) + (manifest.Schema >= 4 ? 2 : 0) + (manifest.Schema >= 5 ? 4 : 0) + (manifest.Schema == 6 ? 1 : 0) ||
                 manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count)
                 return null;
 
@@ -112,13 +113,19 @@ internal sealed class ReactCabinetAssets
                     type = "text/javascript";
                     cap = PracticeCap;
                 }
-                else if (manifest.Schema == 5 && (file.FileName == manifest.Roles.Teacher.Homework || file.FileName == manifest.Roles.Student.Homework))
+                else if (manifest.Schema == 6 && file.FileName == manifest.Roles.Teacher.StudioStylesheet)
+                {
+                    if (file.Kind != "studio-css") return null;
+                    type = "text/css";
+                    cap = StudioCssCap;
+                }
+                else if (manifest.Schema >= 5 && (file.FileName == manifest.Roles.Teacher.Homework || file.FileName == manifest.Roles.Student.Homework))
                 {
                     if (file.Kind != "homework-script") return null;
                     type = "text/javascript";
                     cap = HomeworkCap;
                 }
-                else if (manifest.Schema == 5 && (file.FileName == manifest.Roles.Teacher.HomeworkStylesheet || file.FileName == manifest.Roles.Student.HomeworkStylesheet))
+                else if (manifest.Schema >= 5 && (file.FileName == manifest.Roles.Teacher.HomeworkStylesheet || file.FileName == manifest.Roles.Student.HomeworkStylesheet))
                 {
                     if (file.Kind != "homework-css") return null;
                     type = "text/css";
@@ -146,8 +153,9 @@ internal sealed class ReactCabinetAssets
                 manifest.Schema >= 2 && PdfAssets.Any(asset => !allowed.ContainsKey(asset.Name)) ||
                 manifest.Schema >= 3 && (!allowed.ContainsKey(manifest.Roles.Teacher.Studio!) || !allowed.ContainsKey(manifest.Roles.Student.Studio!)) ||
                 manifest.Schema >= 4 && (!allowed.ContainsKey(manifest.Roles.Teacher.Practice!) || !allowed.ContainsKey(manifest.Roles.Student.Practice!)) ||
-                manifest.Schema == 5 && (!allowed.ContainsKey(manifest.Roles.Teacher.Homework!) || !allowed.ContainsKey(manifest.Roles.Student.Homework!) ||
-                    !allowed.ContainsKey(manifest.Roles.Teacher.HomeworkStylesheet!) || !allowed.ContainsKey(manifest.Roles.Student.HomeworkStylesheet!))) return null;
+                manifest.Schema >= 5 && (!allowed.ContainsKey(manifest.Roles.Teacher.Homework!) || !allowed.ContainsKey(manifest.Roles.Student.Homework!) ||
+                    !allowed.ContainsKey(manifest.Roles.Teacher.HomeworkStylesheet!) || !allowed.ContainsKey(manifest.Roles.Student.HomeworkStylesheet!)) ||
+                manifest.Schema == 6 && !allowed.ContainsKey(manifest.Roles.Teacher.StudioStylesheet!)) return null;
             var actual = directory.EnumerateFileSystemInfos().Select(item => item.Name).ToHashSet(StringComparer.Ordinal);
             return actual.SetEquals(allowed.Keys.Append(Manifest)) ? new(allowed) : null;
         }
@@ -168,6 +176,12 @@ internal sealed class ReactCabinetAssets
                 !StudioSuffix.IsMatch(role.Studio[prefix.Length..])) return false;
         }
         else if (role.Studio is not null) return false;
+        if (schema == 6 && !student)
+        {
+            if (role.StudioStylesheet is null || !role.StudioStylesheet.StartsWith(prefix, StringComparison.Ordinal) ||
+                !HomeworkCssSuffix.IsMatch(role.StudioStylesheet[prefix.Length..])) return false;
+        }
+        else if (role.StudioStylesheet is not null) return false;
         var practicePrefix = name + "-practice-";
         if (schema >= 4)
         {
@@ -176,7 +190,7 @@ internal sealed class ReactCabinetAssets
         }
         else if (role.Practice is not null) return false;
         var homeworkPrefix = name + "-homework-";
-        if (schema == 5)
+        if (schema >= 5)
         {
             if (role.Homework is null || !role.Homework.StartsWith(homeworkPrefix, StringComparison.Ordinal) ||
                 !StudioSuffix.IsMatch(role.Homework[homeworkPrefix.Length..]) ||

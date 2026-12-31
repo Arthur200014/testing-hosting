@@ -110,7 +110,8 @@ public sealed partial class TeacherSessionTests
                 new { id = "q", type = "numeric-question", version = 1, config = new { prompt = "Вычислите число." },
                     rubric = new { correctAnswer = answer, tolerance = 0.1 } },
                 new { id = "g", type = "graph", version = 1, config = new { label = "График", points = new[] { new { x = -1, y = 1 }, new { x = 1, y = 1 } },
-                    parameter = new { label = "a", min = -1, max = 1, step = 0.5, initial = 0 } } }
+                    parameter = new { label = "a", min = -1, max = 1, step = 0.5, initial = 0 } } },
+                StudioMazeTests.MazeBlock(answer)
             } } }
         };
         async Task Publish(int version, string title, double answer)
@@ -161,6 +162,37 @@ public sealed partial class TeacherSessionTests
         Assert.DoesNotContain("tolerance", publicDocument, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(0.5, firstRead.GetProperty("document").GetProperty("pages")[0].GetProperty("blocks")[2]
             .GetProperty("config").GetProperty("parameter").GetProperty("step").GetDouble());
+        Assert.DoesNotContain("correctChoice", publicDocument, StringComparison.OrdinalIgnoreCase);
+        var mazePath = StudentPath(a1) + "/maze/maze-a";
+        var move = new { operationId = Guid.NewGuid(), nodeId = "q1", kind = "answer", answer = "-2" };
+        var command = new { commands = new[] { move } };
+        using var anonymous = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync(mazePath,command)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.PostAsJsonAsync(mazePath, command)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await classmate.PostAsJsonAsync(mazePath, command)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await foreignStudent.PostAsJsonAsync(mazePath, command)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await student.PostAsJsonAsync(StudentPath(a1)+"/maze/q", command)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await student.PostAsJsonAsync(mazePath,
+            new { commands = new[] { new { move.operationId,move.nodeId,move.kind,move.answer,correct=true } } })).StatusCode);
+        using var checkedMove = await student.PostAsJsonAsync(mazePath, command);
+        Assert.Equal(HttpStatusCode.OK, checkedMove.StatusCode);
+        Assert.True(checkedMove.Headers.CacheControl?.NoStore == true);
+        var mazeState = await checkedMove.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("q2", mazeState.GetProperty("nodeId").GetString());
+        Assert.Equal("correct", mazeState.GetProperty("lastResult").GetString());
+        Assert.Equal(1,mazeState.GetProperty("steps").GetInt32());
+        Assert.DoesNotContain("rubric",mazeState.GetRawText(),StringComparison.OrdinalIgnoreCase);
+        var repeated = await (await student.PostAsJsonAsync(mazePath,new { commands = new[] { move, move } })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(mazeState.GetRawText(),repeated.GetRawText());
+        var atLimit = await (await student.PostAsJsonAsync(mazePath,new { commands = Enumerable.Repeat(move,80).ToArray() })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(mazeState.GetRawText(),atLimit.GetRawText());
+        Assert.Equal(HttpStatusCode.BadRequest,(await student.PostAsJsonAsync(mazePath,new { commands = Enumerable.Repeat(move,81).ToArray() })).StatusCode);
+        using (var duplicateProperty = new StringContent("{\"commands\":[],\"commands\":[]}", Encoding.UTF8, "application/json"))
+            Assert.Equal(HttpStatusCode.BadRequest,(await student.PostAsync(mazePath,duplicateProperty)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.BadRequest,(await student.PostAsJsonAsync(mazePath,
+            new { commands = new[] { move, move with {answer="7"} } })).StatusCode);
+        Assert.Equal(JsonValueKind.Null,(await student.GetFromJsonAsync<JsonElement>(StudentPath(a1))).GetProperty("attempt").ValueKind);
         var attemptPath = StudentPath(a1) + "/attempt";
         var draft = new { operationId = Guid.NewGuid(), expectedRevision = 0, answers = new[] { new { blockId = "q", value = -1.9 } }, submit = false };
         Assert.Equal(HttpStatusCode.NotFound, (await classmate.PostAsJsonAsync(attemptPath, draft)).StatusCode);
@@ -183,6 +215,8 @@ public sealed partial class TeacherSessionTests
             draft with { expectedRevision = 1, operationId = Guid.NewGuid(), answers = [new { blockId = "g", value = 0d }] })).StatusCode);
 
         await Publish(2, "Studio pinned v2", 7);
+        // The game continues to check against the student's sealed v1, not v2.
+        Assert.Equal(mazeState.GetRawText(),(await (await student.PostAsJsonAsync(mazePath,command)).Content.ReadFromJsonAsync<JsonElement>()).GetRawText());
         Assert.Equal(HttpStatusCode.Conflict, (await teacher.PutAsJsonAsync(TeacherPath(a1), assignment with { version = 2 })).StatusCode);
         var reopened = await student.GetFromJsonAsync<JsonElement>(StudentPath(a1));
         Assert.Equal(publicDocument, reopened.GetProperty("document").GetRawText());
@@ -198,6 +232,7 @@ public sealed partial class TeacherSessionTests
         if (finishes[0].StatusCode != HttpStatusCode.OK) final = rival;
         var graded = await finishes.Single(x => x.StatusCode == HttpStatusCode.OK).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("submitted", graded.GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(mazePath,command)).StatusCode);
         Assert.Equal(2, graded.GetProperty("revision").GetInt32());
         Assert.Equal(1, graded.GetProperty("points").GetInt32()); // old -2 with tolerance; latest v2 answer 7 would be wrong
         Assert.Equal(1, graded.GetProperty("maxPoints").GetInt32());
@@ -229,6 +264,11 @@ public sealed partial class TeacherSessionTests
         Assert.DoesNotContain("answers", historyV1.GetRawText(), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("rubric", historyV1.GetRawText(), StringComparison.OrdinalIgnoreCase);
 
+        // A still-unsubmitted assignment must become unavailable after roster revocation.
+        var unsubmitted = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Created,(await teacher.PutAsJsonAsync(TeacherPath(unsubmitted),assignment)).StatusCode);
+        var revokedMazePath = StudentPath(unsubmitted) + "/maze/maze-a";
+        Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedMazePath,command)).StatusCode);
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
@@ -238,6 +278,7 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(0, await db.TestAttempts.CountAsync());
             Assert.Equal(0, await db.HomeworkSubmissions.CountAsync());
         }
+        Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedMazePath,command)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync(StudentPath(a1))).StatusCode);
         Assert.Empty((await student.GetFromJsonAsync<JsonElement>(own)).GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await student.PostAsJsonAsync(attemptPath, final)).StatusCode);

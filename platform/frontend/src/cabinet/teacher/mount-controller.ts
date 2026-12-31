@@ -756,7 +756,7 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
  const subscribe=(fn:()=>void)=>{listeners.add(fn);return ()=>listeners.delete(fn);};
  const enginePort=()=>({origin:apiOrigin,getToken:()=>session?.accessToken??null,
   fresh:async()=>{const expected=epoch;ensureScope(expected);await browser.fresh();ensureScope(expected);},epoch:()=>epoch,subscribe,getSnapshot:()=>snapshot,
-  request:authorizedRequest,readKey,readLesson,download,write,invalidate,registerLeaveGuard,openLesson,openRecordings,showFeature,refresh});
+  request:authorizedRequest,readKey,readLesson,readStudioMedia,download,write,invalidate,registerLeaveGuard,openLesson,openRecordings,showFeature,refresh});
  async function openHomework(intent:{kind:'compose'|'open';key?:string;memberId?:string;structured?:boolean;readonly?:boolean;recipientKind?:'student'|'individual'|'group';recipientId?:string;templateId?:string},requestedContext?:TeacherContext){
   if(intent.kind==='open'&&!intent.key)throw Error('Работа недоступна.');
   const f:FeatureSelection={kind:'homework',action:intent.kind==='open'?'detail':'create',key:intent.key,memberId:intent.memberId,structured:intent.structured,readonly:intent.readonly,recipientKind:intent.recipientKind,recipientId:intent.recipientId,templateId:intent.templateId};

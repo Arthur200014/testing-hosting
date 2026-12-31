@@ -194,8 +194,11 @@ try{
  // Reopen only through canonical routes; verify the saved fields (not the old
  // in-memory editor), then publish the second immutable version.
  await button(studio,'К списку уроков').click();await t.reload();await studio.waitFor();await button(studio,'Открыть: '+newTitle).click();
- await chooseSelect(role(studio,'combobox','Страница урока'),{label:'Страница 2'});
- assert.equal(await box(studio,'Подпись чертежа').inputValue(),geometryTitle);assert.equal(await box(studio,'Подпись пространственной фигуры').inputValue(),spatialTitle);assert.equal(await box(studio,'Доказать').inputValue(),proofGoal);assert.equal(await box(studio,'Подпись материала').inputValue(),mediaTitle);
+ await studio.locator('[data-studio-author-page]').nth(1).click();
+ await button(studio,'Настроить блок 2').click();assert.equal(await box(studio,'Подпись чертежа').inputValue(),geometryTitle);
+ await button(studio,'Настроить блок 3').click();assert.equal(await box(studio,'Подпись пространственной фигуры').inputValue(),spatialTitle);
+ await button(studio,'Настроить блок 4').click();assert.equal(await box(studio,'Доказать').inputValue(),proofGoal);
+ await button(studio,'Настроить блок 6').click();assert.equal(await box(studio,'Подпись материала').inputValue(),mediaTitle);
  const v2=await publish(2);assert.deepEqual(v2.document,saved.document);
  await button(studio,'Версия 1').click();const old=role(t,'dialog','Опубликованная версия 1');
  await old.getByRole('heading',{name:oldTitle,exact:true}).waitFor();assert.equal(await old.locator('[data-studio-block=geometry],[data-studio-block=geometry-3d],[data-studio-block=proof-practice],[data-studio-block=matching],[data-studio-block=media]').count(),0);

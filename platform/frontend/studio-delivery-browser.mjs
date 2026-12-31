@@ -13,17 +13,26 @@ const id='00009990-0000-4000-8000-000000009990',attemptId='00009991-0000-4000-80
 const title='QA: уровень параболы',futureTitle='QA: новая публикация';
 const question='Сколько пересечений у y = x² и y = 0?';
 const numericBlock='q0',graphBlock='g0';
+const mazeBlock='maze0',mazeConfig={label:'QA: лабиринт',start:'q-1',nodes:[
+ {id:'q-1',kind:'question',prompt:'Вычислите 2 + 4.',answerKind:'numeric',next:'q-2',wrong:'c-1'},
+ {id:'c-1',kind:'correction',text:'Проверьте сложение.',returnTo:'q-1'},
+ {id:'q-2',kind:'question',prompt:'Чему равно −2 × 3?',answerKind:'choice',options:[{id:'a',label:'6'},{id:'b',label:'−6'}],next:'exit',wrong:'c-2'},
+ {id:'c-2',kind:'correction',text:'Проверьте знак.',returnTo:'q-2'},{id:'exit',kind:'finish',text:'Путь пройден!'}
+]};
+
 const published={schemaVersion:1,title,pages:[{id:'p0',blocks:[
  {id:'t0',type:'theory',version:1,config:{text:'Сравните параболу и прямую на графике.'}},
  {id:graphBlock,type:'graph',version:1,config:{label:'Парабола',points:[{x:-1,y:1},{x:0,y:0},{x:1,y:1}],parameter:{label:'a',min:-2,max:2,step:.25,initial:0}}},
- {id:numericBlock,type:'numeric-question',version:1,config:{prompt:question},rubric:{correctAnswer:1,tolerance:0}}
+ {id:numericBlock,type:'numeric-question',version:1,config:{prompt:question},rubric:{correctAnswer:1,tolerance:0}},
+ {id:mazeBlock,type:'maze',version:1,config:mazeConfig,rubric:{answers:[{nodeId:'q-1',kind:'numeric',correctAnswer:6,tolerance:0},{nodeId:'q-2',kind:'choice',correctChoice:'b'}]}}
 ]}]};
 // Hand-constructed learner response: if a fixture accidentally includes a
 // teacher document the test must fail, not sanitize it at the UI boundary.
 const studentDocument={schemaVersion:1,title,pages:[{id:'p0',blocks:[
- ...published.pages[0].blocks.slice(0,2),{id:numericBlock,type:'numeric-question',version:1,config:{prompt:question}}
+ ...published.pages[0].blocks.slice(0,2),{id:numericBlock,type:'numeric-question',version:1,config:{prompt:question}},
+ {id:mazeBlock,type:'maze',version:1,config:mazeConfig}
 ]}]};
-const assignments=new Map(),reads=[],writes=[],bad=[],errors=[],nativeDialogs=[];
+const assignments=new Map(),reads=[],writes=[],mazeCalls=[],bad=[],errors=[],nativeDialogs=[];
 let revision=0,latest=1,attempt=null, browser, failDraft=false, previousDraft=null;
 const clone=x=>structuredClone(x);
 const lessonRoot='teacher/studio/lessons';
@@ -31,7 +40,7 @@ const teacherRoot='teacher/studio/assignments';
 const pupilRoot='student/studio/assignments';
 const relative=url=>url.pathname.replace(/^(?:\/board-pilot)?\/api\/v1\//,'');
 const exactId=value=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
-const pupilSafe=value=>assert.doesNotMatch(JSON.stringify(value),/"(?:rubric|correctAnswer|tolerance)"/,'learner response must not carry teacher scoring keys');
+const pupilSafe=value=>assert.doesNotMatch(JSON.stringify(value),/"(?:rubric|correctAnswer|correctChoice|tolerance)"/,'learner response must not carry teacher scoring keys');
 async function dispatch(route){
  const q=route.request(),u=new URL(q.url()),path=relative(u),method=q.method();
  if(u.origin!==f.origin){if(!['fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))bad.push('unexpected origin '+u.hostname);return route.abort('blockedbyclient');}
@@ -74,7 +83,21 @@ async function dispatch(route){
    return reply(200,{items,nextOffset:null});
   }
   if(path.startsWith(pupilRoot+'/')){
-   const [aid,operation,...rest]=path.slice(pupilRoot.length+1).split('/');assert.deepEqual(rest,[]);
+   const [aid,operation,...rest]=path.slice(pupilRoot.length+1).split('/');
+   if(method==='POST'&&operation==='maze'){
+    if(!assignments.has(aid)||rest.length!==1||rest[0]!==mazeBlock||attempt?.status==='submitted')return reply(404,{code:'not_found'});
+    const body=q.postDataJSON();assert.deepEqual(Object.keys(body),['commands']);
+    const commands=body.commands;
+    const expected=[['q-1','answer','5'],['c-1','continue',undefined],['q-1','answer','6,0'],['q-2','answer','b']];
+    assert.equal(commands.length,mazeCalls.length+1);
+    assert.deepEqual(commands.map(x=>[x.nodeId,x.kind,x.answer]),expected.slice(0,commands.length));
+    assert.equal(new Set(commands.map(c=>c.operationId)).size,commands.length);
+    assert(commands.every(c=>exactId(c.operationId)&&Object.keys(c).every(k=>['operationId','nodeId','kind','answer'].includes(k))));
+    const [nodeId,completed,solved,lastResult]=[['c-1',false,[],'wrong'],['q-1',false,[],'continued'],['q-2',false,['q-1'],'correct'],['exit',true,['q-1','q-2'],'correct']][mazeCalls.length];
+    mazeCalls.push(clone(body));
+    return reply(200,{nodeId,completed,solved,steps:commands.length,lastResult});
+   }
+   assert.deepEqual(rest,[]);
    const row=assignments.get(aid);if(!row)return reply(404,{code:'not_found'});
    if(method==='GET'&&!operation)return reply(200,{id:row.id,title,version:row.version,document:studentDocument,attempt:clone(attempt)});
    if(method==='POST'&&operation==='attempt'){
@@ -144,6 +167,20 @@ try{
  assert.notEqual(await level.getAttribute('y1'),before,'native viewer moves actual SVG line');
  assert.equal(writes.length,1,'navigation and slider are render-only');
  assert.equal(await detail.getByText(/правильный ответ|допуск|проверить ответ/i).count(),0,'teacher-only scoring controls must not be visible');
+ // Actual student cabinet renders native game and posts raw moves to the
+ // assignment-scoped fixture; independent C# tests cover authoritative replay.
+ const maze=detail.locator('[data-studio-block="maze"]');
+ await maze.getByRole('textbox',{name:'Ваш ответ'}).fill('5');
+ await button(maze,'Проверить и пройти').click();
+ await maze.locator('[data-maze-node="c-1"]').waitFor();
+ await button(maze,'Вернуться к заданию').click();
+ await maze.locator('[data-maze-node="q-1"]').waitFor();
+ await maze.getByRole('textbox',{name:'Ваш ответ'}).fill('6,0');
+ await maze.getByRole('textbox',{name:'Ваш ответ'}).press('Enter');
+ await maze.locator('[data-maze-node="q-2"]').waitFor();
+ await button(maze,'−6').click();
+ await maze.getByText('Путь пройден!',{exact:true}).waitFor();
+ assert.equal(mazeCalls.length,4);assert.equal(writes.length,1);assert.equal(attempt,null);
  const answer=detail.getByRole('textbox',{name:question,exact:true});
  await answer.fill('не число');
  await button(detail,'Сохранить ответы').click();

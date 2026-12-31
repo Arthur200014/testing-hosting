@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TAS deterministic LessonDefinition v1 (teacher preview)",
+  "$comment": "Ordered linear plan, not an executable runtime. The server additionally checks total minutes, unique step IDs, local template spec and exact workspace-authorized source references, v1 output bounds and safe text. No publication or grading occurs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "title", "minutes", "steps"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "title": {"type": "string", "minLength": 1, "maxLength": 140},
+    "minutes": {"$ref": "#/$defs/minutes"},
+    "steps": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"oneOf": [
+      {"$ref": "#/$defs/theory"}, {"$ref": "#/$defs/template"}, {"$ref": "#/$defs/practiceTask"},
+      {"$ref": "#/$defs/studioVersion"}, {"$ref": "#/$defs/privateSource"}
+    ]}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,47}(?![\\s\\S])"},
+    "guid": {"type": "string", "format": "uuid"},
+    "minutes": {"type": "integer", "minimum": 1, "maximum": 240},
+    "revision": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+    "theory": {"type": "object", "additionalProperties": false, "required": ["id", "minutes", "kind", "text"], "properties": {
+      "id": {"$ref": "#/$defs/id"}, "minutes": {"$ref": "#/$defs/minutes"}, "kind": {"const": "theory"},
+      "text": {"type": "string", "minLength": 1, "maxLength": 8000}
+    }},
+    "template": {"type": "object", "additionalProperties": false, "required": ["id", "minutes", "kind", "spec"], "properties": {
+      "id": {"$ref": "#/$defs/id"}, "minutes": {"$ref": "#/$defs/minutes"}, "kind": {"const": "template"},
+      "spec": {"type":"object", "additionalProperties": false, "required": ["schemaVersion", "title", "template", "options"], "properties": {
+        "schemaVersion": {"const": 1}, "title": {"type":"string", "minLength":1, "maxLength":140}, "template": {"enum": ["parameter-level", "right-triangle", "circle-radius", "cube", "cuboid", "square-pyramid", "fact-matching"]}, "options": {"type":"object"}
+      }}
+    }},
+    "practiceTask": {"type":"object", "additionalProperties":false, "required":["id","minutes","kind","taskId","revision"], "properties": {
+      "id": {"$ref":"#/$defs/id"}, "minutes":{"$ref":"#/$defs/minutes"}, "kind":{"const":"practice-task"}, "taskId":{"$ref":"#/$defs/guid"}, "revision":{"$ref":"#/$defs/revision"}
+    }},
+    "studioVersion": {"type":"object", "additionalProperties":false, "required":["id","minutes","kind","lessonId","version"], "properties": {
+      "id":{"$ref":"#/$defs/id"}, "minutes":{"$ref":"#/$defs/minutes"}, "kind":{"const":"studio-version"}, "lessonId":{"$ref":"#/$defs/guid"}, "version":{"type":"integer","minimum":1,"maximum":40}
+    }},
+    "privateSource": {"type":"object", "additionalProperties":false, "required":["id","minutes","kind","materialId","revision","fileSha256","chunkIndex"], "properties": {
+      "id":{"$ref":"#/$defs/id"}, "minutes":{"$ref":"#/$defs/minutes"}, "kind":{"const":"private-source"}, "materialId":{"$ref":"#/$defs/guid"}, "revision":{"$ref":"#/$defs/revision"},
+      "fileSha256":{"type":"string","pattern":"^[a-f0-9]{64}(?![\\s\\S])"}, "chunkIndex":{"type":"integer","minimum":0,"maximum":79}
+    }}
+  }
+}

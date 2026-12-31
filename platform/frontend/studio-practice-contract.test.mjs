@@ -25,7 +25,7 @@ test('registry and JSON schema agree; all default authoring blocks validated; ol
    Object.assign(config(d),{fileId:'aabbccdd-1111-2222-3333-444455556666',sha256:'abcdef0123456789'.repeat(4)});
   }
   assert.deepEqual(validateStudioDocument(d),[]);
-  if(type==='numeric-question')delete d.pages[0].blocks[0].rubric;
+  if(type==='numeric-question'||type==='maze')delete d.pages[0].blocks[0].rubric;
   if(type==='media'){delete config(d).fileId;delete config(d).sha256;}
   assert.deepEqual(validateStudioPublishedView(d),[]);
  }

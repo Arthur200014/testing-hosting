@@ -38,7 +38,8 @@ function EndStudioDialog({busy,error,onCancel,onConfirm}:{busy:boolean;error:str
   </footer>
  </dialog>;
 }
-export function TeacherStudioRoom({host,room,onBack,onBusy}:{host:TeacherCabinetController;room:StudioSession;onBack:()=>void;onBusy?:(busy:boolean)=>void}){
+type StudioRoomHost=Pick<TeacherCabinetController,'enginePort'|'authorizedRequest'|'registerLeaveGuard'|'readStudioMedia'>;
+export function TeacherStudioRoom({host,room,onBack,onBusy,embedded=false}:{host:StudioRoomHost;room:StudioSession;onBack:()=>void;onBusy?:(busy:boolean)=>void;embedded?:boolean}){
  const transport=useMemo(()=>host.enginePort(),[host]);
  const [ended,setEnded]=useState(room.status==='ended'),[endedAt,setEndedAt]=useState(room.endedAt);
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -84,12 +85,12 @@ export function TeacherStudioRoom({host,room,onBack,onBusy}:{host:TeacherCabinet
   <h2>Совместный урок завершён</h2><p>{room.document.title} · Версия {room.version}</p>
   {endedAt&&<p>Завершён {dateLabel.format(new Date(endedAt))}</p>}
   <p role="status">Общий экран закрыт. Сохранённые ответы учеников не удалены; личная работа остаётся доступной.</p>
-  <Button disabled={busy} onClick={onBack}>К урокам Studio</Button>
+  <Button disabled={busy} onClick={onBack}>{embedded?'К интерактивам занятия':'К урокам Studio'}</Button>
  </section>;
  return <section className="tas-studio-panel" aria-label="Совместный урок Studio">
   <div className="tas-studio-actions">
-   <Button disabled={busy} onClick={onBack}>Выйти из урока</Button>
-   <Button variant="danger" disabled={busy} onClick={()=>{setConfirm(true);setError('');}}>Завершить урок</Button>
+   <Button disabled={busy} onClick={onBack}>{embedded?'К интерактивам занятия':'Выйти из урока'}</Button>
+   <Button variant="danger" disabled={busy} onClick={()=>{setConfirm(true);setError('');}}>{embedded?'Завершить интерактив':'Завершить урок'}</Button>
   </div>
   <StudioStudentLink key={'link:'+room.id} roomId={room.id}/>
   <StudioLiveWorkspace key={'workspace:'+room.id} room={room} role="teacher" transport={transport} onEnded={remoteEnded} readMedia={(blockId,type,signal)=>host.readStudioMedia({kind:'session',sessionId:room.id,blockId},type,signal)}/>

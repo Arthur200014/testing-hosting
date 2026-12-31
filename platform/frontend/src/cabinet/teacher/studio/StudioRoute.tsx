@@ -1,3 +1,4 @@
+import './studio-composition.css';
 import {localZone} from '../../shared/local-time';
 import {BackButton} from '../../shared/BackButton';
 import {ChapterTitle} from '../../shared/ChapterTitle';
@@ -11,7 +12,7 @@ import {ErrorState,LoadingState,useReadReveal} from '../../shared/ReadState';
 import {useSectionMotion} from '../../shared/motion';
 import {TasSelect} from '../../shared/TasSelect';
 import {useNativeDialog} from '../../shared/useNativeDialog';
-import {createParameterLesson,createStudioBlock,createStudioDocument,validateStudioDocument,studioMediaLimits,type StudioBlock,type StudioBlockType,type StudioDocument} from '../../shared/studio/document';
+import {createParameterLesson,createStudioBlock,createStudioDocument,validateStudioDocument,type StudioBlock,type StudioBlockType,type StudioDocument} from '../../shared/studio/document';
 import {StudioRenderer} from '../../shared/studio/renderer';
 import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
@@ -23,10 +24,12 @@ import {StudioHistory} from './StudioHistory';
 import {StudioSharedTeacherLauncher} from './StudioSharedTeacherLauncher';
 import {TeacherStudioLiveRoute} from './TeacherStudioLiveRoute';
 import {studioSessionId} from '../../shared/studio/location';
+import {StudioPresetLibrary,StudioSceneList,StudioSlotSummary} from './StudioComposition';
+import {copyLesson,copyScene,createComposition,createScene,insertScene,mayAppendBlocks,moveScene,sceneName,scenePresetById,slotName,slotSummary,type ScenePresetId} from './studio-composition';
 
 type ReadState<T>={status:'loading'}|{status:'ready';value:T}|{status:'error';message:string};
 type Draft={id:string;document:StudioDocument;draftRevision:number;latestVersion:number|null};
-type Selected={kind:'new';draft:Draft}|{kind:'saved';id:string};
+type Selected={kind:'new';draft:Draft}|{kind:'saved'|'copy';id:string};
 const moscowDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const id=()=>crypto.randomUUID();
 
@@ -41,7 +44,7 @@ function StudioDialog({title,children,onClose,busy=false,drawer=false}:{title:st
 
 const cataloguePageSize=12;
 type Starter='explain'|'check'|'parameter';
-function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:Starter)=>void;onGenerate:()=>void;query:string;page:number;onQuery:(value:string)=>void;onPage:(value:number)=>void}){
+function StudioCatalogue({api,onOpen,onNew,onGenerate,onLibrary,query,page,onQuery,onPage}:{api:StudioApi;onOpen:(selected:Selected)=>void;onNew:(template:Starter)=>void;onGenerate:()=>void;onLibrary:()=>void;query:string;page:number;onQuery:(value:string)=>void;onPage:(value:number)=>void}){
  const [state,setState]=useState<ReadState<StudioLessonRow[]>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
@@ -64,6 +67,7 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
      <Button variant="primary" aria-label="Новый урок" onClick={()=>onNew('explain')}>Новый урок</Button>
      <Button aria-label="Сгенерировать урок" onClick={onGenerate}>Сгенерировать урок</Button>
      <Button aria-label="Настроить сопоставление" onClick={()=>onNew('check')}>Проверить понимание</Button>
+     <Button onClick={onLibrary}>Библиотека сцен</Button>
     </section>
     <section aria-label="Предметные примеры"><Button aria-label="Урок с параметром" onClick={()=>onNew('parameter')}>Урок с параметром</Button></section>
    </div>}
@@ -77,8 +81,8 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
     {matching.length>0&&<small role="status">Показано {start+1}–{start+visible.length} из {matching.length}</small>}
    </div>}
    {visible.length?<ul ref={catalogRef} className="tas-studio-rows">{visible.map(lesson=><li key={lesson.id} className="tas-studio-actions">
-    <div><strong>{lesson.title}</strong><p>{lesson.latestVersion?'Опубликована версия '+lesson.latestVersion:'Черновик'} · {moscowDate.format(new Date(lesson.updatedAt))}</p></div>
-    <Button aria-label={'Открыть: '+lesson.title} onClick={()=>onOpen({kind:'saved',id:lesson.id})}>Открыть</Button>
+    <div><strong id={'studio-lesson-title-'+lesson.id}>{lesson.title}</strong><p>{lesson.latestVersion?'Опубликована версия '+lesson.latestVersion:'Черновик'} · {moscowDate.format(new Date(lesson.updatedAt))}</p></div>
+    <div className="tas-studio-compose-catalogue-actions"><Button aria-label={'Открыть: '+lesson.title} onClick={()=>onOpen({kind:'saved',id:lesson.id})}>Открыть</Button><Button aria-label="Использовать как шаблон" aria-describedby={'studio-lesson-title-'+lesson.id} onClick={()=>onOpen({kind:'copy',id:lesson.id})}>Как шаблон</Button></div>
    </li>)}</ul>:state.value.length?<p>Уроки не найдены. <Button onClick={()=>onQuery('')}>Очистить поиск</Button></p>:<p>Уроков пока нет.</p>}
    {pages>1&&<nav className="tas-studio-actions" aria-label="Страницы каталога Studio">
     <Button disabled={current===0} onClick={()=>onPage(current-1)} aria-label="Предыдущая страница уроков">Предыдущие</Button>
@@ -88,18 +92,20 @@ function StudioCatalogue({api,onOpen,onNew,onGenerate,query,page,onQuery,onPage}
  </>;
 }
 
-function OpenStudioDraft({api,lessonId,onBack,host,context}:{api:StudioApi;lessonId:string;onBack:()=>void;host:TeacherCabinetController;context?:StudioContext|null}){
+function OpenStudioDraft({api,lessonId,onBack,host,context,copy=false}:{api:StudioApi;lessonId:string;onBack:()=>void;host:TeacherCabinetController;context?:StudioContext|null;copy?:boolean}){
  const [state,setState]=useState<ReadState<StudioDraft>>({status:'loading'}),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
   const controller=new AbortController();
   setState({status:'loading'});
   void api.read(lessonId,controller.signal).then(value=>{
-   if(!controller.signal.aborted)setState({status:'ready',value});
+   if(controller.signal.aborted)return;
+   if(copy){const document=copyLesson(value.document,id);setState({status:'ready',value:{...value,id:id(),document,title:document.title,draftRevision:0,latestVersion:null}});}
+   else setState({status:'ready',value});
   },error=>{
    if(!controller.signal.aborted)setState({status:'error',message:studioError(error,'Не удалось открыть урок.')});
   });
   return ()=>controller.abort();
- },[api,lessonId,attempt]);
+ },[api,lessonId,attempt,copy]);
  if(state.status==='ready')return <StudioEditor api={api} initial={state.value} host={host} onBack={onBack} context={context}/>;
  return <>
   <BackButton label="К списку уроков" onBack={onBack}/>
@@ -107,7 +113,7 @@ function OpenStudioDraft({api,lessonId,onBack,host,context}:{api:StudioApi;lesso
  </>;
 }
 
-type Modal='preview'|'publish'|'assign'|'shared'|'history'|{version:number}|{removePage:string};
+type Modal='preview'|'publish'|'assign'|'shared'|'history'|'presets'|{version:number}|{removePage:string};
 function previewReader(host:TeacherCabinetController,document:StudioDocument):StudioMediaReader{
  return (id,type,signal)=>{
   const block=document.pages.flatMap(page=>page.blocks).find(b=>b.id===id);
@@ -153,6 +159,7 @@ function issueText(code:string){
 }
 function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:StudioApi;host:TeacherCabinetController;onBack:()=>void;context?:StudioContext|null}){
  const [doc,setDoc]=useState(initial.document),[saved,setSaved]=useState(initial),[pageId,setPageId]=useState(initial.document.pages[0]!.id);
+ const [blockId,setBlockId]=useState(initial.document.pages[0]!.blocks[0]!.id),[previewPageId,setPreviewPageId]=useState(initial.document.pages[0]!.id);
  const [busy,setBusy]=useState<'save'|'publish'|'reload'|null>(null),[conflict,setConflict]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[issues,setIssues]=useState<readonly {code:string;path:string}[]>([]);
  const [modal,setModal]=useState<Modal|null>(null),[assignBusy,setAssignBusy]=useState(false),[sharedBusy,setSharedBusy]=useState(false),[newType,setNewType]=useState<StudioBlockType>('theory'),[versionGroup,setVersionGroup]=useState(0);
  const [mediaBusy,setMediaBusy]=useState(false),mediaPending=useRef(new Set<string>());
@@ -163,12 +170,16 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
  const mayLeave=()=>!inFlight.current&&!mediaPending.current.size&&!assignBusy&&!sharedBusy;
  useLeaveGuard(host.registerLeaveGuard,mayLeave);
  const pageIndex=Math.max(0,doc.pages.findIndex(p=>p.id===pageId)),page=doc.pages[pageIndex]!;
- const count=doc.pages.reduce((total,p)=>total+p.blocks.length,0);
- const mayAdd=page.blocks.length<24&&count<128;
- const mayAddType=mayAdd&&(newType!=='media'||doc.pages.flatMap(p=>p.blocks).filter(b=>b.type==='media').length<studioMediaLimits.blocks);
+ const activeBlockId=page.blocks.some(block=>block.id===blockId)?blockId:page.blocks[0]!.id;
+ const mayAdd=page.blocks.length<24&&doc.pages.reduce((total,p)=>total+p.blocks.length,0)<128;
+ const mayAddType=mayAppendBlocks(doc,[newType],page.id);
+ const selectPage=(nextId:string,nextDoc=doc)=>{if(nextId===page.id&&nextDoc===doc)return;const next=nextDoc.pages.find(p=>p.id===nextId);if(!next)return;setPageId(next.id);setBlockId(next.blocks[0]!.id);};
  const latest=saved.latestVersion??0,versionStart=Math.max(0,latest-versionGroup*6);
  const update=(next:StudioDocument)=>{setDoc(next);setIssues([]);setNotice('');if(!conflict)setError('');};
  const setBlocks=(blocks:StudioBlock[])=>update({...doc,pages:doc.pages.map(p=>p.id===page.id?{...p,blocks}:p)});
+ const addScene=(newPage:StudioDocument['pages'][number])=>{const next=insertScene(doc,page.id,newPage);if(next===doc)return;update(next);selectPage(newPage.id,next);};
+ const addPreset=(presetId:ScenePresetId)=>{const preset=scenePresetById(presetId);if(!preset||!mayAppendBlocks(doc,preset.slots))return;addScene(createScene(preset,id));setModal(null);};
+ const duplicatePage=()=>{const copied=copyScene(doc,page.id,id);if(!copied)return;update(copied.document);selectPage(copied.pageId,copied.document);};
  const valid=()=>{
   const validation=validateStudioDocument(doc);
   setIssues(validation);
@@ -209,7 +220,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
     <h1 ref={heading} tabIndex={-1}>Редактор урока</h1><p>{saved.draftRevision===0?'Новый черновик':dirty?'Есть несохранённые изменения':'Черновик сохранён'}{latest?' · Опубликована версия '+latest:''}</p>
    </div>
    <div className="tas-studio-actions">
-    <Button disabled={!!busy||mediaBusy} onClick={()=>{if(valid())setModal('preview');}}>Предпросмотр</Button>
+    <Button disabled={!!busy||mediaBusy} onClick={()=>{if(valid()){setPreviewPageId(page.id);setModal('preview');}}}>Предпросмотр</Button>
     <Button variant="primary" disabled={!!busy||mediaBusy||!dirty||conflict} onClick={()=>void write('save')}>{busy==='save'?'Сохраняем…':'Сохранить черновик'}</Button>
     <Button disabled={!!busy||mediaBusy||dirty||conflict||saved.draftRevision===0} onClick={()=>{setError('');setModal('publish');}}>Опубликовать</Button>
    </div>
@@ -217,33 +228,38 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
   {error&&<ErrorState>{error} {conflict&&<>{dirty&&<p>Загрузка с сервера заменит изменения в редакторе.</p>}<Button disabled={!!busy||mediaBusy} onClick={()=>void write('reload')}>Загрузить с сервера</Button></>}</ErrorState>}
   {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
   {issues.length>0&&<ErrorState><strong>Урок пока не готов.</strong><ul>{[...new Set(issues.map(x=>issueLabel(x.path)+': '+issueText(x.code)))].slice(0,8).map(x=><li key={x}>{x}</li>)}</ul></ErrorState>}
-  <section data-tas-surface aria-label="Содержание урока" className="tas-studio-panel">
+  <section data-tas-surface aria-label="Содержание урока" className="tas-studio-panel tas-studio-compose-workspace">
    <fieldset disabled={!!busy||mediaBusy}>
-    <label>Название урока<input required value={doc.title} maxLength={140} onChange={e=>update({...doc,title:e.target.value})}/></label>
-    <div className="tas-studio-actions" aria-label="Страницы урока">
-     <label><TasSelect aria-label="Страница урока" value={page.id} onChange={e=>setPageId(e.target.value)}>{doc.pages.map((p,i)=><option key={p.id} value={p.id}>Страница {i+1}</option>)}</TasSelect></label>
-     <div className="tas-studio-actions">
-      <Button disabled={doc.pages.length>=16||count>=128} onClick={()=>{
-       const next={id:id(),blocks:[createStudioBlock('theory',id())]};
-       update({...doc,pages:[...doc.pages,next]});setPageId(next.id);
-      }}>Добавить страницу</Button>
-      <IconButton icon="trash" tone="danger" label={'Удалить страницу '+(pageIndex+1)} disabled={doc.pages.length===1} onClick={()=>setModal({removePage:page.id})}/>
+    <label className="tas-studio-compose-title">Название урока<input required value={doc.title} maxLength={140} onChange={e=>update({...doc,title:e.target.value})}/></label>
+    <div className="tas-studio-compose-layout">
+     <StudioSceneList document={doc} pageId={page.id} disabled={!!busy||mediaBusy} onSelect={selectPage} onNew={()=>addScene({id:id(),blocks:[createStudioBlock('theory',id())]})} onPreset={()=>setModal('presets')}
+      onMove={offset=>{const next=moveScene(doc,page.id,offset);if(next!==doc)update(next);}} onCopy={duplicatePage} onRemove={()=>setModal({removePage:page.id})}/>
+     <div className="tas-studio-compose-canvas" aria-label="Рабочая сцена">
+      <div className="tas-studio-compose-canvas-heading"><div><small>Сцена {pageIndex+1} из {doc.pages.length}</small><h2>{sceneName(page)}</h2></div><p>Выберите блок, чтобы изменить содержимое.</p></div>
+      <StudioSlotSummary page={page} activeId={activeBlockId}/>
+      {page.blocks.map((block,i)=>{
+       const expanded=block.id===activeBlockId;
+       return <section key={block.id} className="tas-studio-block tas-studio-compose-slot" data-studio-author-block={block.id} data-active={expanded||undefined} aria-label={blockLabels[block.type]+' · блок '+(i+1)}>
+        <div className="tas-studio-compose-slot-heading"><div><small>{slotName(block.type)}</small><h3>{i+1}. {blockLabels[block.type]}</h3></div><div className="tas-studio-compose-slot-actions">
+         <Button aria-label={'Настроить блок '+(i+1)} aria-expanded={expanded} aria-controls={'studio-block-fields-'+block.id} onClick={()=>setBlockId(block.id)} disabled={expanded}>Настроить</Button>
+         <IconButton icon="left" label={'Переместить блок '+(i+1)+' раньше'} disabled={i===0} onClick={()=>moveBlock(i,i-1)}/>
+         <IconButton icon="right" label={'Переместить блок '+(i+1)+' позже'} disabled={i===page.blocks.length-1} onClick={()=>moveBlock(i,i+1)}/>
+         <IconButton icon="trash" tone="danger" label={'Удалить блок '+(i+1)} disabled={page.blocks.length<=1} onClick={()=>{const remaining=page.blocks.filter(b=>b.id!==block.id);if(expanded)setBlockId(remaining[Math.max(0,i-1)]!.id);setBlocks(remaining);}}/>
+        </div></div>
+        {!expanded&&<p className="tas-studio-compose-slot-summary">{slotSummary(block)}</p>}
+        <div id={'studio-block-fields-'+block.id} hidden={!expanded} className="tas-studio-compose-fields">
+         <StudioBlockFields block={block} host={host} onBusy={value=>mediaState(block.id,value)} onChange={value=>{
+          setDoc(current=>({...current,pages:current.pages.map(p=>({...p,blocks:p.blocks.map(b=>b.id===value.id?value:b)}))}));
+          setIssues([]);setNotice('');if(!conflict)setError('');
+         }}/>
+        </div>
+       </section>;
+      })}
+      <div className="tas-studio-compose-add-block">
+       <label><TasSelect aria-label="Тип нового блока" value={newType} disabled={!mayAdd} onChange={e=>setNewType(e.target.value as StudioBlockType)}>{Object.entries(blockLabels).map(([type,label])=><option key={type} value={type}>{label}</option>)}</TasSelect></label>
+       <Button disabled={!mayAddType} onClick={()=>{const added=createStudioBlock(newType,id());setBlocks([...page.blocks,added]);setBlockId(added.id);}}>Добавить блок</Button>
+      </div>
      </div>
-    </div>
-    {page.blocks.map((block,i)=><section key={block.id} className="tas-studio-block" aria-label={blockLabels[block.type]+' · блок '+(i+1)}>
-     <div className="tas-studio-actions"><h3>{i+1}. {blockLabels[block.type]}</h3><div className="tas-studio-actions">
-      <IconButton icon="left" label={'Переместить блок '+(i+1)+' раньше'} disabled={i===0} onClick={()=>moveBlock(i,i-1)}/>
-      <IconButton icon="right" label={'Переместить блок '+(i+1)+' позже'} disabled={i===page.blocks.length-1} onClick={()=>moveBlock(i,i+1)}/>
-      <IconButton icon="trash" tone="danger" label={'Удалить блок '+(i+1)} disabled={page.blocks.length<=1} onClick={()=>setBlocks(page.blocks.filter(b=>b.id!==block.id))}/>
-     </div></div>
-     <StudioBlockFields block={block} host={host} onBusy={value=>mediaState(block.id,value)} onChange={value=>{
-      setDoc(current=>({...current,pages:current.pages.map(p=>({...p,blocks:p.blocks.map(b=>b.id===value.id?value:b)}))}));
-      setIssues([]);setNotice('');if(!conflict)setError('');
-     }}/>
-    </section>)}
-    <div className="tas-studio-actions">
-     <label><TasSelect aria-label="Тип нового блока" value={newType} disabled={!mayAdd} onChange={e=>setNewType(e.target.value as StudioBlockType)}>{Object.entries(blockLabels).map(([type,label])=><option key={type} value={type}>{label}</option>)}</TasSelect></label>
-     <Button disabled={!mayAddType} onClick={()=>setBlocks([...page.blocks,createStudioBlock(newType,id())])}>Добавить блок</Button>
     </div>
    </fieldset>
   </section>
@@ -258,8 +274,9 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
    </div>}
   </section>
   {modal==='preview'&&<StudioDialog title="Предпросмотр урока" onClose={()=>setModal(null)}>
-   <p>Так выглядит урок для ученика. Ответы в предпросмотре не сохраняются.</p><StudioRenderer document={doc} mode="teacher-preview" readMedia={previewReader(host,doc)}/>
+   <p>Так выглядит урок для ученика. Ответы в предпросмотре не сохраняются.</p><StudioRenderer document={doc} mode="teacher-preview" pageId={previewPageId} onPage={setPreviewPageId} readMedia={previewReader(host,doc)}/>
   </StudioDialog>}
+  {modal==='presets'&&<StudioDialog drawer title="Добавить сцену" onClose={()=>setModal(null)}><StudioPresetLibrary document={doc} onChoose={addPreset}/></StudioDialog>}
   {modal==='publish'&&<StudioDialog title="Публикация урока" busy={busy==='publish'} onClose={()=>setModal(null)}>
    <p>Будет сохранена неизменяемая версия. Публикация не отправляет урок ученикам.</p>
    <footer><Button disabled={!!busy||mediaBusy} onClick={()=>setModal(null)}>Отмена</Button>
@@ -279,7 +296,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
    <p>Страница и её блоки будут убраны из черновика. Опубликованные версии не изменятся.</p>
    <footer><Button onClick={()=>setModal(null)}>Отмена</Button>
     <Button variant="primary" onClick={()=>{const next=doc.pages.filter(p=>p.id!==modal.removePage);if(next.length&&next.length!==doc.pages.length){
-     update({...doc,pages:next});setPageId(next[Math.max(0,pageIndex-1)]!.id);
+     const revised={...doc,pages:next};update(revised);selectPage(next[Math.max(0,pageIndex-1)]!.id,revised);
     }setModal(null);}}>Удалить страницу</Button></footer>
   </StudioDialog>}
   {modal&&typeof modal==='object'&&'version' in modal&&<StudioDialog title={'Опубликованная версия '+modal.version} onClose={()=>setModal(null)}>
@@ -291,7 +308,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
 export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController;context?:StudioContext|null}){
  const api=useMemo(()=>createStudioApi(host.authorizedRequest),[host]);
  const [catalogueQuery,setCatalogueQuery]=useState(''),[cataloguePage,setCataloguePage]=useState(0);
- const [selected,setSelected]=useState<Selected|null>(null),[generation,setGeneration]=useState(false),[generationBusy,setGenerationBusy]=useState(false),[room,setRoom]=useState(()=>studioSessionId(location.hash));
+ const [selected,setSelected]=useState<Selected|null>(null),[generation,setGeneration]=useState(false),[presetsOpen,setPresetsOpen]=useState(false),[generationBusy,setGenerationBusy]=useState(false),[room,setRoom]=useState(()=>studioSessionId(location.hash));
  useEffect(()=>{
   const sync=()=>setRoom(studioSessionId(location.hash));
   window.addEventListener('hashchange',sync);
@@ -299,7 +316,11 @@ export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController
  },[]);
  const closeRoom=()=>{if(studioSessionId(location.hash))history.replaceState(history.state,'',location.pathname+location.search);setRoom(null);};
  const back=()=>setSelected(null);
- function start(template:Starter){
+ function start(template:Starter|ScenePresetId){
+  const preset=template==='explain'||template==='check'||template==='parameter'?undefined:scenePresetById(template);
+  if(preset){const document=createComposition(preset,id);setPresetsOpen(false);setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});return;}
+  if(template!=='explain'&&template!=='check'&&template!=='parameter')return;
+  setPresetsOpen(false);
   const page=id(),block=id();
   const document=template==='parameter'?createParameterLesson(page,[block,id(),id()]):createStudioDocument(page,block,template==='check'?'Проверка понимания':undefined);
   if(template==='check'){
@@ -309,9 +330,12 @@ export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController
   setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});
  }
  return <div data-tas-studio data-tas-nested-page={room?'studio-live:'+room:selected?'studio:'+(selected.kind==='new'?selected.draft.id:selected.id):undefined} className="tas-studio">
-  {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)} query={catalogueQuery} page={cataloguePage} onQuery={value=>{setCatalogueQuery(value);setCataloguePage(0);}} onPage={setCataloguePage}/>:selected.kind==='new'?
+  {room?<TeacherStudioLiveRoute host={host} sessionId={room} onBack={closeRoom}/>:!selected?<StudioCatalogue api={api} onOpen={setSelected} onNew={start} onGenerate={()=>setGeneration(true)} onLibrary={()=>setPresetsOpen(true)} query={catalogueQuery} page={cataloguePage} onQuery={value=>{setCatalogueQuery(value);setCataloguePage(0);}} onPage={setCataloguePage}/>:selected.kind==='new'?
    <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back} context={context}/>:
-   <OpenStudioDraft key={selected.id} api={api} lessonId={selected.id} host={host} onBack={back} context={context}/>}
+   <OpenStudioDraft key={selected.kind+':'+selected.id} api={api} lessonId={selected.id} copy={selected.kind==='copy'} host={host} onBack={back} context={context}/>}
+  {presetsOpen&&!room&&!selected&&<StudioDialog drawer title="Библиотека сцен" onClose={()=>setPresetsOpen(false)}><StudioPresetLibrary onChoose={start}/></StudioDialog>}
   {generation&&!room&&!selected&&<StudioDialog drawer title="Создание по шаблону" busy={generationBusy} onClose={()=>setGeneration(false)}><StudioGenerationDialog host={host} onBusy={setGenerationBusy} onOpen={id=>{setGeneration(false);setSelected({kind:'saved',id});}}/></StudioDialog>}
  </div>;
 }
+
+export {LessonStudioPane} from './LessonStudioPane';

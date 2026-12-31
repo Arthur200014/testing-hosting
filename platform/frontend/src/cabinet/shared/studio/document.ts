@@ -1,3 +1,5 @@
+import {createStudioMaze,validateMazeConfig,validateMazeRubric,type MazeConfig,type StudioMaze,type StudioVisibleMaze} from './maze-model';
+export type {StudioMaze,StudioVisibleMaze} from './maze-model';
 import {studioDrawingLimits,type StudioDrawingConfig} from './drawing-model';
 import {createStudioGeometryPreset,studioGeometryLimits as studioGeometry3DLimits,type StudioGeometryConfig as StudioGeometry3DConfig} from './geometry-model';
 /** Declarative SA-10 v1. Keep parity with studio-document-v1.schema.json and StudioDocument.cs. */
@@ -26,8 +28,8 @@ export const studioMediaLimits={blocks:8,label:140} as const;
 export type StudioNumericPrompt=StudioBlockBase<'numeric-question',{prompt:string}>;
 export type StudioRubric={correctAnswer:number;tolerance:number};
 export type StudioQuestion=StudioNumericPrompt&{rubric:StudioRubric};
-export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioMedia|StudioQuestion;
-export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioVisibleMedia|StudioNumericPrompt;
+export type StudioBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioMedia|StudioQuestion|StudioMaze;
+export type StudioVisibleBlock=StudioTheory|StudioGraph|StudioGeometry|StudioGeometry3D|StudioProofPractice|StudioMatching|StudioDrawing|StudioVisibleMedia|StudioNumericPrompt|StudioVisibleMaze;
 export type StudioBlockType=StudioBlock['type'];
 export type StudioPage={id:string;blocks:StudioBlock[]};
 export type StudioDocument={schemaVersion:1;title:string;pages:StudioPage[]};
@@ -255,6 +257,7 @@ function templatePoints():StudioPoint[]{
 }
 /** Single authoring registry shared by editor type picker and renderer's exhaustive block switch. */
 export const studioRegistry={
+ maze:{version:1,label:'Лабиринт ответов',validate:validateMazeConfig,create:createStudioMaze},
  theory:{version:1,label:'Теория',validate:theory,create:(id:string):StudioTheory=>({id,type:'theory',version:1,config:{text:'Запишите объяснение понятия или разбор примера.'}})},
  'numeric-question':{version:1,label:'Вопрос с числом',validate:question,create:(id:string):StudioQuestion=>({id,type:'numeric-question',version:1,config:{prompt:'Введите числовой ответ.'},rubric:{correctAnswer:0,tolerance:0}})},
  geometry:{version:1,label:'Геометрический чертёж',validate:geometry,create:(id:string):StudioGeometry=>({id,type:'geometry',version:1,config:{
@@ -310,7 +313,7 @@ function validate(value:unknown,student:boolean):StudioDocumentIssue|undefined{
    const type=entry.type as StudioBlockType;
    if(type==='drawing'&&++drawings>studioDrawingLimits.blocks)return issue('limit',blockPath);
    if(type==='media'&&++materials>studioMediaLimits.blocks)return issue('limit',blockPath);
-   const hasRubric=type==='numeric-question'&&!student;
+   const hasRubric=(type==='numeric-question'||type==='maze')&&!student;
    const blockShape=shape(entry,blockPath,hasRubric?['id','type','version','config','rubric']:['id','type','version','config']);
    if(blockShape)return blockShape;
    if(entry.version!==studioRegistry[type].version)return issue('unsupported_version',blockPath+'.version');
@@ -320,6 +323,7 @@ function validate(value:unknown,student:boolean):StudioDocumentIssue|undefined{
    if(badConfig)return badConfig;
    if(hasRubric){
     const rubricPath=blockPath+'.rubric';
+    if(type==='maze'){const bad=validateMazeRubric(entry.config as MazeConfig,entry.rubric,rubricPath);if(bad)return bad;continue;}
     const rubricIssue=shape(entry.rubric,rubricPath,['correctAnswer','tolerance']);
     if(rubricIssue)return rubricIssue;
     const rubric=entry.rubric as Record<string,unknown>;

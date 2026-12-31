@@ -1,3 +1,4 @@
+import {mazeMaximumMoves,readMazeState,type MazeCommand} from '../../shared/studio/maze-model';
 import {validateStudioPublishedView,type StudioPublishedView,type StudioMediaType} from '../../shared/studio/document';
 import {validStudentId} from '../session-controller';
 import type {StudentSessionAdapter} from '../contracts';
@@ -59,6 +60,11 @@ export function createStudentStudioApi(session:StudentSessionAdapter){
    const document=result.document as StudioPublishedView;
    if(document.title!==result.title)throw malformed();
    return {id,title:result.title,version:result.version,document,attempt:result.attempt===null?null:readAttempt(result.attempt,questionIds(document))};
+  },
+  async checkMaze(assignment:StudentStudioAssignment,blockId:string,commands:MazeCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='maze'||commands.length>mazeMaximumMoves||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readMazeState(await session.request(path(assignment.id)+'/maze/'+blockId,{commands},{signal}),block.config);
   },
   async save(assignment:StudentStudioAssignment,input:SaveStudioAttempt){
    const response=readAttempt(await session.request(path(assignment.id)+'/attempt',input),questionIds(assignment.document));

@@ -22,6 +22,7 @@ internal sealed record StudioAssignmentInput(
     [property: JsonRequired] Guid RecipientMembershipId,
     Guid? LessonId);
 internal sealed record StudioAttemptAnswerInput([property: JsonRequired] string? BlockId, [property: JsonRequired] JsonElement Value);
+internal sealed record StudioMazeReplayInput([property: JsonRequired] StudioMazeCommand?[]? Commands);
 internal sealed record StudioSaveAttemptInput(
     [property: JsonRequired] Guid OperationId,
     [property: JsonRequired] int ExpectedRevision,
@@ -56,6 +57,8 @@ internal static class StudioPersonalEndpoints
         students.MapGet("/{id:guid}", StudentDetail);
         students.MapPost("/{id:guid}/attempt", Save).WithMetadata(new RequestSizeLimitAttribute(BodyLimit))
             .RequireRateLimiting("sa10-studio-writes");
+        students.MapPost("/{id:guid}/maze/{blockId}", ReplayMaze)
+            .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
     }
 
     private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -177,6 +180,32 @@ internal static class StudioPersonalEndpoints
         var attempt = await StudioPersonalStore.ReadAttempt(db, w, row, ct);
         return Results.Ok(new { row.Id, row.Title, row.Version, document = StudioDeliveryDocument.StudentView(validated),
             attempt = attempt?.View() });
+    }
+
+    // Read-only, formative checking against the same immutable assignment
+    // revision. Maze moves have no independent writer or official grade.
+    private static async Task<IResult> ReplayMaze(Guid id, string blockId, HttpRequest http,
+        ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        if (id == Guid.Empty || blockId.Length is < 1 or > 64 ||
+            blockId.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-'))) return BadRequest();
+        var body = await ReadBody<StudioMazeReplayInput>(http, ct);
+        if (body.Error is { } error) return error;
+        if (body.Value?.Commands is not {Length: <= StudioGameRegistry.MaximumMoves} commands) return BadRequest();
+        var row = await StudioPersonalStore.ReadStudent(db, w, member, student, id, ct);
+        if (row is null || !await ClassBoardAccess.CanAccessAsync(p, "student", row.ClassKind, row.ClassId, db, ct))
+            return Results.NotFound();
+        if (await StudioPersonalStore.ReadAttempt(db, w, row, ct) is { SubmittedAt: not null })
+            return Results.Conflict(new { code = "already_submitted" });
+        if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
+        // Neither the caller's document nor a caller-selected rubric is trusted.
+        var block = validated.GetProperty("pages").EnumerateArray()
+            .SelectMany(page => page.GetProperty("blocks").EnumerateArray())
+            .SingleOrDefault(item => item.GetProperty("id").ValueEquals(blockId) && item.GetProperty("type").ValueEquals("maze"));
+        if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
+        var state = StudioGameRegistry.Replay(block, commands);
+        return state is null ? Results.BadRequest(new { code = "invalid_maze_history" }) : Results.Ok(state);
     }
 
     private static async Task<IResult> Save(Guid id, HttpRequest http, ClaimsPrincipal p, PlatformDbContext db,

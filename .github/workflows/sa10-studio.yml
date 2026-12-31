@@ -9,6 +9,10 @@ on:
       - 'platform/frontend/src/cabinet/**'
       - 'platform/frontend/*studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioMazeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioKnowledge*Tests.cs'
+      - 'platform/tests/verify_studio_knowledge_fixture.py'
+      - 'platform/test-fixtures/studio-knowledge-oge13.json'
       - '.github/workflows/sa10-studio.yml'
   pull_request:
     paths:
@@ -18,6 +22,10 @@ on:
       - 'platform/frontend/src/cabinet/**'
       - 'platform/frontend/*studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioMazeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioKnowledge*Tests.cs'
+      - 'platform/tests/verify_studio_knowledge_fixture.py'
+      - 'platform/test-fixtures/studio-knowledge-oge13.json'
       - '.github/workflows/sa10-studio.yml'
 permissions:
   contents: read
@@ -35,7 +43,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
+          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMazeTests|FullyQualifiedName~StudioCompositionTests|FullyQualifiedName~StudioKnowledgeTests|FullyQualifiedName~StudioKnowledgeRehearsalTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -62,13 +70,20 @@ jobs:
           for file in "$RUNNER_TEMP/sa10-committed-dist"/*; do
             cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
           done
-      - run: node --test platform/frontend/studio-document.test.mjs
+      - run: node --test platform/frontend/studio-document.test.mjs platform/frontend/studio-maze.test.mjs platform/frontend/studio-composition.test.mjs
+      - name: Verify the six pinned knowledge rehearsal tasks from exact source blobs
+        run: |
+          pin=e2acdf47a60693986f86736c5065ab903a517bf3
+          git cat-file -e "$pin^{commit}" || git fetch --no-tags --depth=1 origin "$pin"
+          python3 platform/tests/verify_studio_knowledge_fixture.py
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - name: Studio teacher editor, preview, publication and immutable version flow
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
-        run: node platform/frontend/studio-workflow-browser.mjs
+        run: |
+          node platform/frontend/studio-workflow-browser.mjs
+          node platform/frontend/studio-composition-browser.mjs
       - name: Studio learner assignment, saved attempt and version pin
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
@@ -78,13 +93,15 @@ jobs:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: node platform/frontend/studio-legacy-sandbox-browser.mjs
       - name: Studio session SDK contract
-        run: node --test platform/frontend/studio-realtime-sdk.test.mjs
+        run: node --test platform/frontend/studio-realtime-sdk.test.mjs platform/frontend/studio-lesson-composition.test.mjs platform/frontend/react-cabinets-literals.test.mjs
       - name: Studio native renderer and shared session browser flows
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
+          node platform/frontend/studio-lesson-composition-browser.mjs
           node platform/frontend/studio-realtime-renderer-browser.mjs
           node platform/frontend/studio-live-browser.mjs
+          TAS_COMPOSITION_ROOM=1 node platform/frontend/studio-live-browser.mjs
       - name: Teacher Studio assignment history and pinned results
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright

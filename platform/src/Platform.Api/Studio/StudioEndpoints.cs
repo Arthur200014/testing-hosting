@@ -38,6 +38,7 @@ internal static class StudioEndpoints
     {
         StudioMediaEndpoints.Map(app);
         StudioGenerationEndpoints.Map(app);
+        StudioCompositionEndpoints.Map(app);
         var studio = app.MapGroup("/api/v1/teacher/studio/lessons")
             .RequireAuthorization("teacher").RequireCors(CorsPolicy)
             .WithMetadata(RestrictedAccessPilot.Covered)
