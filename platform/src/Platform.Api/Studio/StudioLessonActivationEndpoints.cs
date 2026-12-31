@@ -31,15 +31,15 @@ internal static class StudioLessonActivationEndpoints
     private const int BodyLimit = 1024;
     internal const string ReadLimiter = "sa10-studio-activation-reads";
     internal const string ScheduledCallMarker = "<meta name=\"tas-studio-call-composition\" content=\"1\">";
-    // Existing isolated gate remains unchanged. Production additionally needs the explicit
-    // scheduled composition rollout and the exact already-admitted video cabinet lane.
+    // Shipped Studio entry is on by default. Explicit false remains an emergency stop;
+    // production still requires the exact already-admitted video cabinet lane.
     internal static bool ProductionCallEnabled(IHostEnvironment env, IConfiguration config) =>
-        env.IsProduction() && config.GetValue<bool>("Studio:LessonActivationEnabled") &&
-        config.GetValue<bool>("Studio:ScheduledCallCompositionEnabled") &&
+        env.IsProduction() && config.GetValue("Studio:LessonActivationEnabled", true) &&
+        config.GetValue("Studio:ScheduledCallCompositionEnabled", true) &&
         config.GetValue<bool>("ReactCabinet:TeacherEnabled") && config.GetValue<bool>("ReactCabinet:StudentEnabled") &&
         VideoPreviewOptions.TryRead(env, config) is { ObservedCabinetOrigin: not null };
     internal static bool Enabled(IHostEnvironment env, IConfiguration config) =>
-        !env.IsProduction() && config.GetValue<bool>("Studio:LessonActivationEnabled") || ProductionCallEnabled(env, config);
+        !env.IsProduction() && config.GetValue("Studio:LessonActivationEnabled", true) || ProductionCallEnabled(env, config);
     internal static bool WorkspaceEnabled(IHostEnvironment env, IConfiguration config, Guid workspace) =>
         Enabled(env, config) && (!env.IsProduction() || VideoPreviewOptions.TryRead(env, config)?.Workspaces.Contains(workspace)==true);
     private static readonly JsonSerializerOptions Input = new(JsonSerializerDefaults.Web)
@@ -53,7 +53,7 @@ internal static class StudioLessonActivationEndpoints
 
     internal static void Map(WebApplication app)
     {
-        // Default off. Production accepts only the separately admitted scheduled-call lane.
+        // Enabled by default; production accepts only the already-admitted scheduled-call lane.
         if (!Enabled(app.Environment, app.Configuration)) return;
         var teacher = app.MapGroup("/api/v1/teacher/lessons/{lessonId:guid}/studio-active-material")
             .RequireAuthorization("teacher").RequireCors("studio-browser")

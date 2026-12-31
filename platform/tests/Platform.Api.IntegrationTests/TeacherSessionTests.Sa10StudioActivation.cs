@@ -50,16 +50,18 @@ public sealed partial class TeacherSessionTests
             }
             db.Lessons.AddRange(lesson,second);await db.SaveChangesAsync(ct);
         }
-        using var enabled=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{["Studio:LessonActivationEnabled"]="true"})));
-        using var teacher=enabled.CreateClient();using var foreign=enabled.CreateClient();using var defaultOff=factory.CreateClient();
+        // Default configuration exercises the same routes as the shipped application.
+        var enabled=factory;
+        using var disabled=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{["Studio:LessonActivationEnabled"]="false"})));
+        using var teacher=enabled.CreateClient();using var foreign=enabled.CreateClient();using var explicitOff=disabled.CreateClient();
         using var pupil=enabled.CreateClient();using var peer=enabled.CreateClient();using var outsider=enabled.CreateClient();
         async Task LoginTeacher(HttpClient c,string slug){using var response=await LoginAsync(c,slug,slug+"@example.invalid",Password);response.EnsureSuccessStatusCode();c.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await response.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct))!.AccessToken);}
         async Task LoginStudent(HttpClient c,int n){using var response=await c.PostAsJsonAsync("/api/v1/student-sessions",new{workspace=north,code=codes[n].code},ct);response.EnsureSuccessStatusCode();c.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await response.Content.ReadFromJsonAsync<StudentSessionResponse>(ct))!.AccessToken);}
-        await LoginTeacher(teacher,north);await LoginTeacher(foreign,south);await LoginTeacher(defaultOff,north);
+        await LoginTeacher(teacher,north);await LoginTeacher(foreign,south);await LoginTeacher(explicitOff,north);
         await LoginStudent(pupil,0);await LoginStudent(peer,1);await LoginStudent(outsider,2);
         var teacherPath=$"/api/v1/teacher/lessons/{lessonId:D}/studio-active-material";
         var pupilPath=$"/api/v1/student/lessons/{lessonId:D}/studio-active-material";
-        Assert.Equal(HttpStatusCode.NotFound,(await defaultOff.GetAsync(teacherPath,ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await explicitOff.GetAsync(teacherPath,ct)).StatusCode);
         using var anonymous=enabled.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(teacherPath,ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PutAsJsonAsync(teacherPath,new{operationId=Guid.NewGuid(),expectedRevision=0,sessionId=(Guid?)null},ct)).StatusCode);
@@ -95,10 +97,10 @@ public sealed partial class TeacherSessionTests
         // Actual hosted SignalR admission + the existing PostgreSQL journal,
         // with no authored drawing block. Teacher and learner annotate a theory
         // mechanic; private ink is never visible to another participant.
-        using var leader=await InteractiveConnect(enabled);using var learner=await InteractiveConnect(enabled);using var deniedWriter=await InteractiveConnect(factory);
+        using var leader=await InteractiveConnect(enabled);using var learner=await InteractiveConnect(enabled);using var deniedWriter=await InteractiveConnect(disabled);
         Assert.True((await RtCall(leader,"Join",teacher.DefaultRequestHeaders.Authorization!.Parameter!,room)).TryGetProperty("result",out _));
         Assert.True((await RtCall(learner,"Join",pupil.DefaultRequestHeaders.Authorization!.Parameter!,room)).TryGetProperty("result",out _));
-        Assert.True((await RtCall(deniedWriter,"Join",defaultOff.DefaultRequestHeaders.Authorization!.Parameter!,room)).TryGetProperty("result",out _));
+        Assert.True((await RtCall(deniedWriter,"Join",explicitOff.DefaultRequestHeaders.Authorization!.Parameter!,room)).TryGetProperty("result",out _));
         object Ink(int revision,string stream,Guid actor,int[][][] strokes)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="ink",target="studio:annotation:p0.b0:"+actor.ToString("N"),value=new{strokes}};
         int[][][] stroke=[[[0,0],[1000,600]]];
         var teacherInk=Ink(0,"shared",owner.MembershipId,stroke);
