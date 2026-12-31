@@ -24,7 +24,7 @@ internal sealed record PracticeImportPdfEvidence(string PdfSha256,int Ordinal,st
 internal sealed record PracticeImportTask(string SourceId,string? SourceUrl,string Exam,string Subject,int Number,string Topic,string Subtopic,
     string? FamilyId,string? Difficulty,PracticeImportBank[] Memberships,PracticeImportBlock[] Statement,
     PracticeImportAnswer Answer,PracticeImportSolution[] Solutions,PracticeImportClassification[]? Classifications,
-    string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null);
+    string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null,PracticeImportAuthorPdfEvidence? AuthorPdfEvidence=null);
 internal sealed record PracticeImportAsset(string Id,string Sha256,string MediaType,string File,int Bytes);
 internal sealed record PracticeImportTaskRef(string Provider,string SourceId);
 internal sealed record PracticeImportVariant(string SourceId,string Title,string Exam,string Subject,string[]? TaskSourceIds,
@@ -293,6 +293,7 @@ internal static class PracticeImport
         Need(manifest.InsertOnly!=true||quarantine==0&&
             (manifest.Quarantine is null or {ValueKind:JsonValueKind.Null or JsonValueKind.Array}),
             "PRACTICE_IMPORT_INSERT_ONLY_QUARANTINE");
+        PracticeAuthorPdfProvenance.Validate(manifest,Convert.ToHexStringLower(SHA256.HashData(bytes)));
         var summary=new PracticeImportResult(manifest.Tasks.Length,manifest.Variants.Length,manifest.Skills.Length,
             manifest.Assets.Length,mediaBytes,quarantine,manifest.Tasks.Count(x=>x.Answer.Kind=="manual"),
             manifest.Tasks.Count(x=>x.Solutions.Length==0));
@@ -492,12 +493,15 @@ internal static class PracticeImport
         if(receipt is not null)
         {
             Need(receipt==loaded.Digest,"PRACTICE_IMPORT_SNAPSHOT_CONFLICT");
+            await PracticeAuthorPdfProvenance.VerifyReplayAsync(db,workspace,loaded,ct);
             return loaded.Summary with {AlreadyCommitted=true};
         }
         Need(await AssetSchemaReadyAsync(db,loaded,ct),"PRACTICE_IMPORT_MIGRATION_REQUIRED");
         await RequireInsertOnlyAsync(db,workspace,m,ct);
+        await PracticeAuthorPdfProvenance.RequireFreshAsync(db,workspace,loaded,ct);
         await RequireRepairedBankPreservationAsync(db,workspace,provider,m.Tasks,ct);
         await PracticeOfficialFipiMembership.RequireNoOfficialAliasImport(db,workspace,provider,m.Tasks,ct);
+        await PracticeReviewedSelectedBankMembership.RequireNoAliasImport(db,workspace,provider,m.Tasks,ct);
         await PracticeReviewedClassification.RequireOrdinaryImportPreservationAsync(db,workspace,provider,m.Tasks,ct);
         await PracticeReviewedSolutions.RequireOrdinaryImportPreservationAsync(db,workspace,provider,m.Tasks,ct);
         await PracticeCatalogSuppression.GuardImports(db,workspace,provider,m.Tasks,ct);
@@ -597,6 +601,7 @@ internal static class PracticeImport
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
                     UPDATE platform."PracticeTasks" SET latest_revision={revision} WHERE workspace_id={workspace} AND id={id}
                     """,ct);
+            await PracticeAuthorPdfProvenance.RecordAsync(db,workspace,id,revision,digest,task.AuthorPdfEvidence,ct);
             pins.Add(task.SourceId,new(id,revision));
         }
         async Task<PracticeTaskPin> Pin(string sourceId)
