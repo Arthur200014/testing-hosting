@@ -198,21 +198,18 @@ public sealed class StudioErrorDetectiveTests
     private static StudioDetectiveCommand Command(string id, string kind, string? choice = null, string[]? tokens = null)
         => new(Guid.NewGuid(), id, kind, choice, tokens);
 
-    private static StudioDetectiveDefinition Fixture()
+    internal static StudioDetectiveDefinition Fixture()
     {
-        // Tests use the exact checked-in, CI-only mathematical artifact. No
-        // live PracticeBank lookup or official grade source, and no dynamic generation.
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            var path = Path.Combine(directory.FullName, "platform", "test-fixtures", "studio-error-detective-oge.json");
-            if (!File.Exists(path)) continue;
-            using var json = JsonDocument.Parse(File.ReadAllText(path));
-            return json.RootElement.GetProperty("definition").Deserialize<StudioDetectiveDefinition>(
-                new JsonSerializerOptions(JsonSerializerDefaults.Web)
-                {
-                    PropertyNameCaseInsensitive = false
-                }) ?? throw new InvalidOperationException("Missing error-detective definition");
-        }
-        throw new FileNotFoundException("The test expects the checked-in studio-error-detective-oge.json source fixture.");
+        // Embed the one exact, reviewed CI-only source artifact. The isolated
+        // Docker test-runner receives the compiled assembly, not a checkout.
+        using var stream = typeof(StudioErrorDetectiveTests).Assembly
+            .GetManifestResourceStream("studio-error-detective-oge.json")
+            ?? throw new InvalidOperationException("Missing embedded studio-error-detective-oge.json source fixture.");
+        using var json = JsonDocument.Parse(stream);
+        return json.RootElement.GetProperty("definition").Deserialize<StudioDetectiveDefinition>(
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+            {
+                PropertyNameCaseInsensitive = false
+            }) ?? throw new InvalidOperationException("Missing error-detective definition");
     }
 }
