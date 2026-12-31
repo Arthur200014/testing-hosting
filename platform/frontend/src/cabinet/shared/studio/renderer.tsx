@@ -305,13 +305,13 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
  }
 
  return <article aria-label={document.title} data-studio-renderer={mode} style={stack}>
-  <header style={stack}>
+  <header data-studio-scene-heading style={stack}>
    {feedbackAvailable?<div style={{...row,justifyContent:'space-between',alignItems:'center'}}><h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3><StudioFeedbackToggle/></div>:<h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3>}
    {mode==='teacher-preview'&&<small style={subtle}>Ответы в предпросмотре не сохраняются.</small>}
   </header>
-  {document.pages.length>1&&<nav aria-label="Страницы урока" style={row}>
+  {document.pages.length>1&&<div data-studio-scene-navigation><div className="tas-scene-position"><small>Этап {pageIndex+1} из {document.pages.length}</small><progress aria-label="Позиция в уроке" value={pageIndex+1} max={document.pages.length}/></div><nav aria-label="Страницы урока" style={row}>
    {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
-  </nav>}
+  </nav></div>}
   {annotations&&<AnnotationToolbar tool={annotationTool} setTool={setAnnotationTool} disabled={!!interaction.readOnly||!!interaction.readOnlyAnnotation} selected={selected?.label}
    canUndo={!!selected&&canAnnotate(selected.key)&&(annotationValue(selected.key).own.length>0||!!annotationHistory.current.get(historyKey(selected.key))?.length)}
    canClear={!!selected&&canAnnotate(selected.key)&&annotationValue(selected.key).own.length>0}
@@ -319,7 +319,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
   {annotations&&interaction.annotationRole==='student'&&scope==='shared'&&page.blocks.some(block=>block.type==='maze'||block.type==='error-detective'||block.type==='safe-quest'||block.type==='proof-bridge'||block.type==='paper-factory'||block.type==='math-sort')&&<small style={subtle}>В личных игровых этапах рисуйте в режиме «Свой экран».</small>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map((block,index)=>{
    const surface=visibleSurfaces[index]!;
-   return <AnnotationSurface key={block.id} layer={annotations&&scope&&annotationSurfaceParts(document,surface.key)?{surface:surface.key,scope,label:surface.label,tool:annotationTool,disabled:!canAnnotate(surface.key),selected:selectedAnnotation===surface.key,value:annotationValue(surface.key),onSelect:()=>setSelectedAnnotation(surface.key),onCommit:strokes=>rememberAnnotation(surface.key,strokes)}:undefined}>
+   return <AnnotationSurface key={block.id} game={(['maze','safe-quest','error-detective','proof-bridge','paper-factory','math-sort'].includes(block.type)?block.type:undefined)} layer={annotations&&scope&&annotationSurfaceParts(document,surface.key)?{surface:surface.key,scope,label:surface.label,tool:annotationTool,disabled:!canAnnotate(surface.key),selected:selectedAnnotation===surface.key,value:annotationValue(surface.key),onSelect:()=>setSelectedAnnotation(surface.key),onCommit:strokes=>rememberAnnotation(surface.key,strokes)}:undefined}>
    {renderBlock({block,mode,...interaction,readMedia,onAnnotationScene:i=>changeScene(block.id,i),mazeProgress:mazeProgress(block.id),changeMaze:next=>changeMaze(block.id,next),privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes),localParameter:block.type==='graph'?parameterFor(block.id):undefined,localAnswer:block.type==='numeric-question'?answerFor(block.id):undefined})}
    </AnnotationSurface>;})}</div>
  </article>;

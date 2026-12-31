@@ -45,11 +45,11 @@ try{
  await page.locator('[data-cabinet-nav=studio]').click();const studio=page.locator('[data-tas-studio]');await studio.getByRole('heading',{name:'Ваши уроки',exact:true}).waitFor();
  // The route owns the authoring palette and the same v1 document used by player.
  await button(studio,'Библиотека сцен').click();const library=page.getByRole('dialog',{name:'Библиотека сцен',exact:true});
- const demo=library.locator('[data-studio-mechanic-preview=guided-check]');await demo.locator('[data-studio-renderer=teacher-preview]').waitFor();
+ assert.equal(await library.locator('[data-studio-mechanic-preview]').count(),0,'gallery opens without a mounted demo');await button(library,'Посмотреть: Теория и задача').click();const demo=library.locator('[data-studio-mechanic-preview=guided-check]');await demo.locator('[data-studio-renderer=teacher-preview]').waitFor();
  await demo.getByRole('textbox',{name:'Периметр квадрата 28. Найдите сторону.',exact:true}).fill('7');await button(demo,'Проверить ответ').click();await demo.getByText('Верно. Это проверка в предпросмотре.',{exact:true}).waitFor();
  await button(library,'Игры').click();assert.equal(await library.locator('[data-studio-scene-preset=guided-check]').count(),0);
  await button(library,'Посмотреть: Сопоставление').click();await library.locator('[data-studio-mechanic-preview=pairs] [data-studio-renderer=teacher-preview]').waitFor();
- for(const id of ['detective','safe','proof-bridge','math-sort']){const row=library.locator('[data-studio-scene-preset='+id+']');assert.equal(await row.count(),1);if(await row.getAttribute('disabled')!==null)assert.equal(await row.isEnabled(),false);}
+ await button(library,'← К механикам').click();for(const id of ['detective','safe','proof-bridge','math-sort']){const row=library.locator('[data-studio-scene-preset='+id+']');assert.equal(await row.count(),1);if(await row.getAttribute('disabled')!==null)assert.equal(await row.isEnabled(),false);}
  assert.equal(writes.length,0,'live examples do not save attempts or drafts');await capture(page,'teacher-mechanics-library.png');
  await button(library,'Все').click();await library.locator('[data-studio-scene-preset=guided-check]').click();
  await field(studio,'Название урока').fill('QA Сборка урока');
@@ -77,7 +77,7 @@ try{
  const sourceId=writes[0].id,source=structuredClone(rows.get(sourceId).document);assert.deepEqual(source.pages.map(p=>p.id),[firstPage,duplicatePage,sourcePage]);
  assert.notEqual(source.pages[1].blocks[0].id,source.pages[2].blocks[0].id);assert.deepEqual(source.pages[1].blocks[0].config,source.pages[2].blocks[0].config);
  await button(studio,'К списку уроков').click();await button(studio,'Открыть: QA Сборка урока').click();await field(studio,'Название урока').waitFor();
- await studio.locator('[data-studio-author-page]').nth(2).click();assert.equal(await studio.locator('[data-studio-author-page][aria-current=page]').getAttribute('data-studio-author-page'),sourcePage);
+ await studio.locator('[data-studio-author-page]').nth(2).click();await button(studio,'Изменить этап').click();assert.equal(await studio.locator('[data-studio-author-page][aria-current=page]').getAttribute('data-studio-author-page'),sourcePage);
  if(!await field(studio,'Левая часть 1').isVisible())await studio.getByText('Пары · 2',{exact:true}).click();assert.equal(await field(studio,'Левая часть 1').inputValue(),'Сложение');
  await button(studio,'К списку уроков').click();await button(studio,'Использовать как шаблон').click();await field(studio,'Название урока').waitFor();assert.equal(await field(studio,'Название урока').inputValue(),'Копия: QA Сборка урока');assert.equal(writes.length,1,'reusing saved lesson is a local draft');
  for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`no author page overflow at ${width}`);}

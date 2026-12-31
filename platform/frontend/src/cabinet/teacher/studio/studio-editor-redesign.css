@@ -1,0 +1,34 @@
+/* Lesson authoring is separate from the learner renderer and the shared shell. */
+.tas-studio-editor-v2{gap:16px}
+.tas-studio .tas-studio-editor-head{align-items:flex-end;gap:14px;padding-block:0 10px}
+.tas-studio-editor-name{flex:1;min-inline-size:min(100%,260px);display:grid;gap:5px}
+.tas-studio .tas-studio-editor-name h1{font-size:.875rem;letter-spacing:.04em;font-weight:600;color:var(--tas-muted);margin:5px 0 0}
+.tas-studio .tas-studio-editor-title{font-size:.8125rem;color:var(--tas-muted);gap:2px;max-inline-size:68ch}
+.tas-studio .tas-studio-editor-title input{font-family:var(--tas-font-heading);font-size:clamp(1.35rem,2.4vw,2rem);font-weight:700;line-height:1.2;color:var(--tas-ink);padding:8px 10px;border-radius:var(--tas-radius-control);background:var(--tas-surface);min-block-size:var(--tas-target)}
+.tas-studio-editor-name>p{font-size:.875rem}
+.tas-studio .tas-studio-editor-command{justify-content:flex-end;gap:6px;max-inline-size:100%}
+.tas-studio-editor-v2 .tas-studio-compose-workspace{min-inline-size:0}
+.tas-studio-editor-v2 .tas-studio-compose-layout{grid-template-columns:minmax(265px,33%) minmax(0,1fr);gap:16px}
+.tas-studio-editor-v2 .tas-studio-compose-canvas{padding:clamp(12px,1.8vw,20px);background:var(--tas-surface);border:1px solid var(--tas-line);border-radius:var(--tas-radius-panel);gap:14px}
+.tas-studio-editor-v2 .tas-studio-compose-canvas-heading{align-items:center;border:0;padding:0;gap:8px}
+.tas-studio-editor-v2 .tas-studio-compose-canvas-heading>div{min-inline-size:0}
+.tas-studio-editor-v2 .tas-studio-compose-canvas-heading h2{font-family:var(--tas-font-heading);font-size:clamp(1rem,1.5vw,1.35rem);margin-block-start:4px}
+.tas-studio-editor-preview{min-inline-size:0;display:grid;gap:10px;padding:14px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);background:var(--tas-surface-raised,var(--tas-dialog))}
+.tas-studio-editor-preview>div{max-block-size:clamp(280px,54vh,560px);min-inline-size:0;overflow:auto;overscroll-behavior:contain}
+.tas-studio-editor-preview [data-studio-renderer]>header{display:none!important}
+.tas-studio-editor-preview>small{font-size:.8125rem;color:var(--tas-muted);overflow-wrap:anywhere}
+.tas-studio-editor-settings{display:grid;gap:9px;min-inline-size:0;animation:tas-stage-inspector-in .18s ease-out both}
+.tas-studio-editor-settings[hidden]{display:none}
+@keyframes tas-stage-inspector-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.tas-studio-editor-v2 .tas-studio-compose-slot{padding:10px;border-radius:var(--tas-radius-control)}
+.tas-studio-editor-v2 .tas-studio-compose-slot-heading h3{font-weight:650;font-size:1rem}
+.tas-studio-editor-v2 .tas-studio-compose-slot-summary{color:var(--tas-muted);font-size:.875rem}
+.tas-studio-editor-v2 .tas-studio-editor-versions{padding:12px 16px;gap:8px;background:var(--tas-surface-soft)}
+@container studio-compose (width < 740px){.tas-studio-editor-v2 .tas-studio-compose-layout{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.tas-studio .tas-studio-editor-command{justify-content:flex-start}.tas-studio-editor-title{max-inline-size:100%}.tas-studio-editor-preview{padding:8px}.tas-studio-editor-preview>div{max-block-size:440px}.tas-studio-editor-v2 .tas-studio-compose-canvas{padding:10px}.tas-studio-editor-v2 .tas-studio-compose-slot{padding:9px}}
+@media (prefers-reduced-motion:reduce){.tas-studio-editor-settings{animation:none}}
+.tas-studio-editor-v2>.tas-studio-editor-review{grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px 12px;gap:4px 12px}
+.tas-studio-editor-v2>.tas-studio-editor-review>p{font-size:.875rem}
+.tas-studio-editor-v2>.tas-studio-editor-review>label{grid-column:1;grid-row:2}
+.tas-studio-editor-v2>.tas-studio-editor-review>button{grid-column:2;grid-row:1/span 2;align-self:center}
+@media (max-width:620px){.tas-studio-editor-v2>.tas-studio-editor-review{grid-template-columns:1fr}.tas-studio-editor-v2>.tas-studio-editor-review>label,.tas-studio-editor-v2>.tas-studio-editor-review>button{grid-column:auto;grid-row:auto}}

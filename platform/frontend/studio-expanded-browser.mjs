@@ -130,7 +130,7 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const teacher=await context(true,{width:1440,height:900}),t=await cabinet(teacher,'teacher');
  await nav(t).click();const studio=t.locator('[data-tas-studio]');
- await button(studio,'Урок с параметром').click();await box(studio,'Название урока').fill(oldTitle);
+ await studio.getByText('Другие способы',{exact:true}).click();await button(studio,'Урок с параметром').click();await box(studio,'Название урока').fill(oldTitle);
  const save=async()=>{const r=await write(t,'PUT',x=>x.startsWith(lessonRoot+'/')&&x.endsWith('/draft'),()=>button(studio,'Сохранить черновик').click());await studio.getByText('Черновик сохранён.',{exact:true}).waitFor();return r;};
  const publish=async(version)=>{
   await button(studio,'Опубликовать').click();const confirm=role(t,'dialog','Публикация урока');
@@ -195,7 +195,7 @@ try{
  // Reopen only through canonical routes; verify the saved fields (not the old
  // in-memory editor), then publish the second immutable version.
  await button(studio,'К списку уроков').click();await t.reload();await studio.waitFor();await button(studio,'Открыть: '+newTitle).click();
- await studio.locator('[data-studio-author-page]').nth(1).click();
+ await studio.locator('[data-studio-author-page]').nth(1).click();await button(studio,'Изменить этап').click();
  await button(studio,'Настроить блок 2').click();assert.equal(await box(studio,'Подпись чертежа').inputValue(),geometryTitle);
  await button(studio,'Настроить блок 3').click();assert.equal(await box(studio,'Подпись пространственной фигуры').inputValue(),spatialTitle);
  await button(studio,'Настроить блок 4').click();assert.equal(await box(studio,'Доказать').inputValue(),proofGoal);

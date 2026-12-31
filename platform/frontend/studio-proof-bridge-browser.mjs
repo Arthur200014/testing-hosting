@@ -96,7 +96,7 @@ try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const {context:tctx,p:t}=await open('teacher',{width:1440,height:900});
  await t.locator('[data-cabinet-nav="studio"]').click();
- const studio=t.locator('[data-tas-studio]');await button(studio,'Открыть: '+title).click();
+ const studio=t.locator('[data-tas-studio]');await button(studio,'Открыть: '+title).click();await button(studio,'Изменить этап').click();
  const inspector=studio.locator('[data-studio-author-block="'+block+'"]');
  await inspector.getByRole('button',{name:'Настроить блок 2'}).click();
  await inspector.getByLabel('Условие задачи').waitFor();

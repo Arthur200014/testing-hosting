@@ -38,7 +38,7 @@ export function StudioPaperFactoryBlock({block,author,reader,checker,readOnly,on
  }
  const resource=state?.resources;
  return <section data-studio-block="paper-factory" aria-label={block.config.label} style={panel}>
-  <header style={{display:'grid',gap:4}}><h3 style={text}>{block.config.label}</h3><p style={quiet}>{author?'Предпросмотр, результаты не сохраняются':'Смена — тренировка отдельно от оценки урока'} · {state?.orders.filter(o=>o.status==='done').length??0} из 5 заказов</p></header>
+  <header style={{display:'grid',gap:4}}><h3 style={text}>{block.config.label}</h3><progress aria-label="Выполненные операции" max={5} value={state?.orders.filter(o=>o.status==='done').length??0}/><p style={quiet}>{author?'Предпросмотр, результаты не сохраняются':'Смена — тренировка отдельно от оценки урока'} · {state?.orders.filter(o=>o.status==='done').length??0} из 5 заказов</p></header>
   {resource&&<section aria-label="Склад и касса" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,100px),1fr))',gap:8}}>
    {([['A3 на складе',resource.a3,'a3'],['A4 на складе',resource.a4,'a4'],['Касса, ₽',resource.cashRubles,'cash']] as const).map(([label,n,key])=><div key={key} style={{...card,textAlign:'center',padding:9}}><small>{label}</small><strong data-factory-resource={key} style={{fontSize:'1.4em'}}>{n}</strong></div>)}
   </section>}
@@ -53,7 +53,7 @@ export function StudioPaperFactoryBlock({block,author,reader,checker,readOnly,on
     {resource&&<section style={card} aria-label="Журнал заказов"><h4 style={text}>Журнал смены</h4><p style={quiet}>Библиотека: {resource.libraryDelivered} листов, {resource.libraryPacks} пакетов.</p><p style={quiet}>Офис: {resource.officeDelivered} листов.</p><p style={quiet}>Упаковка: −{resource.packagingSpent} ₽ · закупка: −{resource.supplierSpent} ₽ · выручка офиса: +{resource.officeReceipts} ₽</p></section>}
    </div>
   </div>}
-  {state?.lastResult&&state.lastResult!=='factory_completed'&&<p role="status" style={quiet}>{({order_completed:'Операция выполнена. Ресурсы обновлены.',remedial_solved:'Пробный расчёт верный. Повторите основную операцию.',remedial_required:'Ответ неверный. Нужен пробный расчёт.',remedial_retry:'Пробный расчёт пока неверный.'})[state.lastResult]}</p>}
+  {state?.lastResult&&state.lastResult!=='factory_completed'&&<p role="status" data-studio-game-outcome={state.lastResult} style={quiet}>{({order_completed:'Операция выполнена. Ресурсы обновлены.',remedial_solved:'Пробный расчёт верный. Повторите основную операцию.',remedial_required:'Ответ неверный. Нужен пробный расчёт.',remedial_retry:'Пробный расчёт пока неверный.'})[state.lastResult]}</p>}
   {error&&<p role="alert" style={text}>{error}</p>}{error&&reader&&<button type="button" data-tas-button="secondary" disabled={loading||busy} onClick={()=>setReload(n=>n+1)}>Обновить смену</button>}
   {busy&&<p role="status" style={quiet}>Проверяем операцию…</p>}
  </section>;

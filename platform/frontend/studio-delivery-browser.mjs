@@ -233,7 +233,7 @@ try{
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const teacher=await makeContext('teacher',{width:1440,height:900}), t=await sign(teacher,'teacher');
  await navigation(t,'studio').click();
- const studio=t.locator('[data-tas-studio]');await button(studio,'Открыть: '+title).click();
+ const studio=t.locator('[data-tas-studio]');await button(studio,'Открыть: '+title).click();await button(studio,'Изменить этап').click();
  const detectiveAuthor=studio.locator('[data-studio-author-block="'+detectiveBlock+'"]');
  await detectiveAuthor.getByRole('button',{name:'Настроить блок 5'}).click();
  await detectiveAuthor.getByLabel('Исходное условие').waitFor();

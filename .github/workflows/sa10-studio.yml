@@ -110,7 +110,7 @@ jobs:
           for file in "$RUNNER_TEMP/sa10-committed-dist"/*; do
             cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
           done
-      - run: node --test platform/frontend/studio-document.test.mjs platform/frontend/studio-maze.test.mjs platform/frontend/studio-composition.test.mjs platform/frontend/studio-plan.test.mjs platform/frontend/studio-detective.test.mjs platform/frontend/studio-safe-quest.test.mjs platform/frontend/studio-proof-bridge.test.mjs platform/frontend/studio-paper-factory.test.mjs platform/frontend/studio-feedback.test.mjs platform/frontend/studio-lesson-notes.test.mjs platform/frontend/studio-pdf-transcript.test.mjs platform/frontend/studio-bank-assessment.test.mjs platform/frontend/studio-math-sort.test.mjs platform/frontend/studio-game-summary.test.mjs platform/frontend/studio-reviewed-knowledge.test.mjs
+      - run: node --test platform/frontend/studio-document.test.mjs platform/frontend/studio-maze.test.mjs platform/frontend/studio-composition.test.mjs platform/frontend/studio-plan.test.mjs platform/frontend/studio-quick-plan.test.mjs platform/frontend/studio-detective.test.mjs platform/frontend/studio-safe-quest.test.mjs platform/frontend/studio-proof-bridge.test.mjs platform/frontend/studio-paper-factory.test.mjs platform/frontend/studio-feedback.test.mjs platform/frontend/studio-lesson-notes.test.mjs platform/frontend/studio-pdf-transcript.test.mjs platform/frontend/studio-bank-assessment.test.mjs platform/frontend/studio-math-sort.test.mjs platform/frontend/studio-game-summary.test.mjs platform/frontend/studio-reviewed-knowledge.test.mjs
       - name: Verify pinned knowledge rehearsal, geometry proof and sorting tasks from exact source blobs
         run: |
           pin=e2acdf47a60693986f86736c5065ab903a517bf3
@@ -128,6 +128,7 @@ jobs:
           TAS_STUDIO_QA_ARTIFACTS: ${{ runner.temp }}/tas-studio-qa
         run: |
           node platform/frontend/studio-workflow-browser.mjs
+          node platform/frontend/studio-quick-redesign-browser.mjs
           node platform/frontend/studio-composition-browser.mjs
           node platform/frontend/studio-plan-browser.mjs
           node platform/frontend/studio-pdf-transcript-browser.mjs
@@ -214,6 +215,10 @@ jobs:
           name: tas-studio-synthetic-visual-qa
           path: |
             ${{ runner.temp }}/tas-studio-qa/teacher-scene-editor.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-graphite.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-pearl.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-composition.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-approved-draft.png
             ${{ runner.temp }}/tas-studio-qa/teacher-mechanics-library.png
             ${{ runner.temp }}/tas-studio-qa/teacher-source-composer.png
             ${{ runner.temp }}/tas-studio-qa/teacher-provenance.png

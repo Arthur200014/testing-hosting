@@ -57,7 +57,7 @@ async function scenario(role,fail=false){
   }
   if(fail){
    const requested=p.waitForRequest(r=>r.url().endsWith('/'+teacherPlayer));
-   await button(studio,'Открыть: '+row.title).click();await requested;
+   await button(studio,'Открыть: '+row.title).click();await button(studio,'Изменить этап').click();await requested;
    const title=studio.getByRole('textbox',{name:'Название урока',exact:true});await title.fill('QA unsaved edit retained');
    assert.equal(playerCount(teacherPlayer),1,'teacher inspector loads exact player only after opening editor');assert.equal(childCount(),0,'previews/provenance author child did not replace inspector');assert.equal(playerCount(studentPlayer),0);
    await p.getByText('Открываем инструмент Studio…',{exact:true}).waitFor();
@@ -71,10 +71,10 @@ async function scenario(role,fail=false){
    const library=p.getByRole('dialog',{name:'Библиотека сцен',exact:true});
    await library.getByText('Открываем инструмент Studio…',{exact:true}).waitFor();
    assert.equal(await library.locator('[data-studio-mechanic-preview]').count(),0,'no premature demo before child arrives');
-   release();await library.locator('[data-studio-mechanic-preview=guided-check] [data-studio-renderer=teacher-preview]').waitFor();
+   release();await button(library,'Посмотреть: Теория и задача').waitFor();assert.equal(await library.locator('[data-studio-mechanic-preview]').count(),0,'gallery does not initialize demo');await button(library,'Посмотреть: Теория и задача').click();await library.locator('[data-studio-mechanic-preview=guided-check] [data-studio-renderer=teacher-preview]').waitFor();
    assert.ok(await p.evaluate(name=>Array.from(document.styleSheets).some(sheet=>sheet.href?.endsWith('/'+name)&&sheet.cssRules.length>0),manifest.roles.teacher.studioStylesheet),'author CSS active before demo mounts');
    await button(library,'Закрыть').click();await library.waitFor({state:'detached'});
-   await button(studio,'Библиотека сцен').click();await library.locator('[data-studio-mechanic-preview=guided-check]').waitFor();
+   await button(studio,'Библиотека сцен').click();await button(library,'Посмотреть: Теория и задача').click();await library.locator('[data-studio-mechanic-preview=guided-check]').waitFor();
    assert.equal(childCount(),1,'cached author child only once on repeated open');assert.equal(playerCount(studentPlayer),0,'teacher never loads student player');assert.ok(playerCount(teacherPlayer)<=1,'native game preview shares one exact player child');
   }
  }finally{release();await ctx.close();}

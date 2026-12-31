@@ -26,8 +26,8 @@ export function AnnotationToolbar({tool,setTool,disabled,selected,canUndo,canCle
  </div>;
 }
 type Props={surface:string;scope:'shared'|'personal';label:string;tool:AnnotationTool;disabled:boolean;selected:boolean;value:StudioVisibleInk;onSelect:()=>void;onCommit:(value:StudioInkSnapshot)=>void};
-export function AnnotationSurface({children,layer}:{children:ReactNode;layer?:Props}){
- return <div style={layer?place:{minWidth:0}}>{children}{layer&&<AnnotationInkLayer key={layer.scope+':'+layer.surface} {...layer}/>}</div>;
+export function AnnotationSurface({children,layer,game}:{children:ReactNode;layer?:Props;game?:string}){
+ return <div data-studio-game-surface={game} style={layer?place:{minWidth:0}}>{children}{layer&&<AnnotationInkLayer key={layer.scope+':'+layer.surface} {...layer}/>}</div>;
 }
 function AnnotationInkLayer({surface,label,tool,disabled,selected,value,onSelect,onCommit}:Props){
  const [draft,setDraft]=useState<StudioInkStroke>([]),[erasePreview,setErasePreview]=useState<StudioInkSnapshot|null>(null),[cursor,setCursor]=useState(initial);

@@ -93,14 +93,14 @@ try{
  const north=await context('north'), p=await openCabinet(north);
  let root=await openStudio(p);
  assert.equal(new URL(p.url()).searchParams.get('tas-view'),'studio');
- await button(root,'Урок с параметром').click();
+ await root.getByText('Другие способы',{exact:true}).click();await button(root,'Урок с параметром').click();
  const name=field(root,'Название урока');await name.fill('Незавершённый локальный урок');
  const reloadAllowed=()=>p.evaluate(()=>window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
  assert.equal(await reloadAllowed(),true,'dirty Studio draft must not trigger a system prompt');
  await button(root,'К списку уроков').click();
  await root.getByRole('heading',{name:'Ваши уроки',exact:true}).waitFor();
  noWrites(0,'leaving a local draft does not publish or save it');
- await button(root,'Урок с параметром').click();await name.fill(title);
+ await root.getByText('Другие способы',{exact:true}).click();await button(root,'Урок с параметром').click();await name.fill(title);
  const theory=field(root,'Текст объяснения');const originalExplanation=await theory.inputValue();
  await theory.fill('<em>QA текст без исполнения</em>');
  await button(root,'Предпросмотр').click();

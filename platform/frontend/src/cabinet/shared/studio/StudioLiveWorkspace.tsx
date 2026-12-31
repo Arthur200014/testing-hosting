@@ -64,9 +64,9 @@ export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,r
    annotationRole:role,annotationMode:room.mode}:{}),
  };
  return <div className="tas-studio-editor" data-tas-studio-live={role} data-tas-studio-mode={room.mode}>
-  <header className="tas-studio-actions">
+  <header className="tas-studio-actions" data-studio-live-heading>
    <div><h2>{room.mode==='teacher-led'?'Урок ведёт преподаватель':'Совместный урок'}</h2><p>Версия {room.version}</p></div>
-   <p role="status" data-tas-read-state={snapshot.status==='syncing'?'loading':undefined}>{labels[snapshot.status]}</p>
+   <p role="status" data-studio-live-status={snapshot.status} data-tas-read-state={snapshot.status==='syncing'?'loading':undefined}>{labels[snapshot.status]}</p>
   </header>
   {snapshot.notice&&<ErrorState>{snapshot.notice}</ErrorState>}
   {annotations&&<LessonReferenceTools room={room} role={role} snapshot={snapshot} readMedia={readMedia} canExport={()=>runtime.current?.canDispose()===true}/>}

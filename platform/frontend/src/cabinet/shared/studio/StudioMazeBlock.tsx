@@ -63,7 +63,7 @@ export function StudioMazeBlock({block,rubric,checker,reader,progress,change,rea
  }
  return <section data-studio-block="maze" aria-label={block.config.label} style={panel}>
   <header style={{display:'grid',gap:4}}><h3 style={compact}>{block.config.label}</h3>
-   <p style={subdued}>Проверено {state.solved.length} из {nodes.length} · {rubric?'Предпросмотр, результаты не сохраняются':reader?'Маршрут сохраняется отдельно от оценки урока':'Тренировка, отдельная от оценки урока'}</p>
+   <progress aria-label="Пройденные ворота" max={nodes.length} value={state.solved.length}/><p style={subdued}>Проверено {state.solved.length} из {nodes.length} · {rubric?'Предпросмотр, результаты не сохраняются':reader?'Маршрут сохраняется отдельно от оценки урока':'Тренировка, отдельная от оценки урока'}</p>
   </header>
   <div aria-label="Маршрут лабиринта" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,130px),1fr))',gap:10}}>
    {nodes.map((q,i)=>{
@@ -101,7 +101,7 @@ export function StudioMazeBlock({block,rubric,checker,reader,progress,change,rea
     <p style={compact}>{node.text}</p>
     <button type="button" data-tas-button="primary" disabled={disabled} style={{minHeight:44,justifySelf:'start'}} onClick={()=>void apply('continue')}>Вернуться к заданию</button>
    </>:<p style={compact}>{node.text}</p>}
-   {state.lastResult&&<p role="status" style={subdued}>{state.lastResult==='wrong'?'Неверный ответ. Пройдите разбор.':state.lastResult==='correct'?'Верно! Путь открыт.':'Попробуйте ещё раз.'}</p>}
+   {state.lastResult&&<p role="status" data-studio-game-outcome={state.lastResult} style={subdued}>{state.lastResult==='wrong'?'Неверный ответ. Пройдите разбор.':state.lastResult==='correct'?'Верно! Путь открыт.':'Попробуйте ещё раз.'}</p>}
    {error&&<p role="alert" style={compact}>{error}</p>}
    {loading&&<p role="status" style={subdued}>Восстанавливаем маршрут…</p>}
    {loadError&&<p role="alert" style={compact}>Не удалось восстановить маршрут. Проверьте подключение.</p>}

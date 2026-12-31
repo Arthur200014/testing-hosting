@@ -82,14 +82,14 @@ export function assertSingleReactRuntime(moduleIds,role){
 // lexical constants are added. Byte spans preserve all import/export spelling,
 // object keys, directives, legal comments, and the original source everywhere
 // else. Never alter dynamic-import arguments, direct eval, or arbitrary syntax.
-export async function poolRepeatedLiterals(code){
+export async function poolRepeatedLiterals(code,minimumBytes=16){
   const ast=await parse(code,{syntax:'ecmascript',target:'es2022'});
   const bytes=Buffer.from(code);const groups=new Map(),identifiers=new Set();let directEval=false;
   const add=node=>{
     if(node?.type!=='StringLiteral')return;
     const from=node.span.start-1,to=node.span.end-1;
     const raw=bytes.subarray(from,to);
-    if(raw.length<16||raw[0]!==34&&raw[0]!==39||raw[0]!==raw.at(-1))return;
+    if(raw.length<minimumBytes||raw[0]!==34&&raw[0]!==39||raw[0]!==raw.at(-1))return;
     const list=groups.get(node.value)||[];list.push({from,to,raw});groups.set(node.value,list);
   };
   function visit(node){
@@ -152,7 +152,10 @@ async function buildRole(role,config,homeworkEnabled) {
       // A pinned secondary minification pass keeps the existing asset admission
       // bounds intact; preserve module exports and required legal notices.
       const result=await minify(code,{module:true,ecma:2022,compress:{passes:3},mangle:true,format:{asciiOnly:false,comments:'some'}});
-      return {code:chunk.isEntry?await poolRepeatedLiterals(result.code):result.code,map:null};
+      // Reuse the same syntax-checked, read-only literal pooling for Studio's
+      // admitted lazy roles. Keep all byte limits and module graph checks.
+      const studioChunk=chunk.facadeModuleId?.includes('/studio/');
+      return {code:chunk.isEntry||studioChunk?await poolRepeatedLiterals(result.code,studioChunk?8:16):result.code,map:null};
     }}},{name:'tas-cabinet-files',enforce:'pre',resolveId(specifier,importer){
       if(!importer||!specifier.startsWith('.'))return null;
       const name=relative(platform,resolve(dirname(importer.split('?')[0]),specifier));
