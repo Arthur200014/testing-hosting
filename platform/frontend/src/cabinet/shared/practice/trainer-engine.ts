@@ -1,3 +1,5 @@
+import {ABS_LOG_LEVELS,absoluteLogQuestion} from './log-absolute-engine';
+import {MOMENT_LEVELS,momentQuestion} from './probability-moments-engine';
 export const TRAINERS=[
  {id:'logs',title:'Свойства логарифмов',hint:'Сумма, разность, основание и степень'},
  {id:'intervals',title:'Метод интервалов',hint:'Знаки произведения и границы промежутков'},
@@ -6,7 +8,9 @@ export const TRAINERS=[
  {id:'vectors',title:'Векторы',hint:'Координаты и скалярное произведение'},
  {id:'triangle',title:'Элементы треугольника',hint:'Катеты, гипотенуза и теорема Пифагора'},
  {id:'sections',title:'Сечения многогранников',hint:'Вершины сечения разных многогранников'},
- {id:'mental',title:'Устный счёт',hint:'Проценты, умножение и сложение'}
+ {id:'mental',title:'Устный счёт',hint:'Проценты, умножение и сложение'},
+ {id:'absolute-logs',title:'Модуль в логарифмах',hint:'ОДЗ, уравнения и неравенства'},
+ {id:'probability-moments',title:'Случайные величины',hint:'Математическое ожидание, дисперсия, Чебышёв'}
 ] as const;
 export type TrainerId=typeof TRAINERS[number]['id'];
 export type Choice={id:string;label:string;latex?:string};
@@ -30,6 +34,8 @@ export function angle(n:number){if(!n)return '0';const d=gcd(Math.abs(n),6),k=Ma
 export function makeQuestion(id:TrainerId,seed:number):TrainerQuestion{
  const r=random(seed^(TRAINERS.findIndex(x=>x.id===id)+1)*0x45d9f3b);
  switch(id){
+  case 'absolute-logs':return absoluteLogQuestion(r(0,ABS_LOG_LEVELS.length-1),seed);
+  case 'probability-moments':return momentQuestion(r(0,MOMENT_LEVELS.length-1),seed>>>0);
   case 'logs':{const b=r(2,5),u=r(1,4),v=r(1,4),k=r(2,3),t=r(0,3),a=b**u,c=b**v;
    if(t===0)return {instruction:'Вычислите, используя свойство суммы логарифмов.',latex:ln(b,a)+'+'+ln(b,c),mode:'integer',answer:u+v,explanation:'Сумма логарифмов с одинаковым основанием равна логарифму произведения: '+a+' · '+c+' = '+(b**(u+v))+'. Ответ: '+(u+v)+'.'};
    if(t===1)return {instruction:'Вычислите разность логарифмов.',latex:ln(b,a)+'-'+ln(b,c),mode:'integer',answer:u-v,explanation:'Степени с основанием '+b+' имеют показатели '+u+' и '+v+'. Вычитаем показатели: '+u+' − '+v+' = '+(u-v)+'.'};

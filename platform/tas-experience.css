@@ -988,3 +988,7 @@ html[data-tas-react-role="student"] .tas-entry-loading-screen{max-width:none;mar
 .practice-statement-display>div{display:flex;align-items:baseline;justify-content:center;gap:0;min-width:max-content;max-width:100%}
 .practice-statement-asset{min-width:0;max-width:100%;white-space:normal}
 .practice-statement-asset img{display:block;max-width:100%;height:auto;object-fit:contain}
+
+/* Native source array rules; scoped to explicitly parsed cells only. */
+math mtd[data-math-hline]{border-block-start:1px solid currentColor}
+math mtd[data-math-vline]{border-inline-start:1px solid currentColor}

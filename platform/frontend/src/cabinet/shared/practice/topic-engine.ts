@@ -2,9 +2,12 @@ import type {TrainerQuestion,SolidId,SectionDifficulty} from './trainer-engine';
 import {ALGEBRA_LEVELS,intervalQuestion,rationalQuestion,trigQuestion,type AlgebraId} from './algebra-engine';
 import {solidSectionQuestion,sectionLevelsFor} from './solid-engine';
 import {GEOMETRY_LEVELS,triangleQuestion,sectionQuestion,type GeometryId} from './geometry-engine';
-export type TopicTrainerId='logs'|'vectors'|AlgebraId|GeometryId;
+import {ABS_LOG_LEVELS,absoluteLogQuestion} from './log-absolute-engine';
+import {MOMENT_LEVELS,momentQuestion} from './probability-moments-engine';
+export type TopicTrainerId='logs'|'vectors'|'absolute-logs'|'probability-moments'|AlgebraId|GeometryId;
 export type TopicConfig={id:TopicTrainerId;mode:'learn'|'free'|'exam';level:number|null;sectionSolid?:SolidId|'mixed';sectionDifficulty?:SectionDifficulty};
 export const TOPIC_LEVELS={...ALGEBRA_LEVELS,...GEOMETRY_LEVELS,
+ 'absolute-logs':ABS_LOG_LEVELS, 'probability-moments':MOMENT_LEVELS,
  logs:[
   ['Определение и тождество','Логарифм числа b по основанию a — показатель степени, в которую возводят a для получения b. a>0, a≠1, b>0.'],
   ['Сумма логарифмов','Логарифм произведения положительных чисел равен сумме логарифмов с одинаковым основанием.'],
@@ -33,6 +36,7 @@ export const TOPIC_LEVELS={...ALGEBRA_LEVELS,...GEOMETRY_LEVELS,
 function rng(seed:number){let s=(seed>>>0)||0x9e3779b9;return (a:number,b:number)=>{s^=s<<13;s^=s>>>17;s^=s<<5;return a+(s>>>0)%(b-a+1)}}
 export function makeTopicQuestion(c:TopicConfig,seed:number):TrainerQuestion{
  const r=rng(seed^0x54f27d13),i=c.level??r(0,TOPIC_LEVELS[c.id].length-1);
+ if(c.id==='absolute-logs')return absoluteLogQuestion(i,seed);if(c.id==='probability-moments')return momentQuestion(i,seed>>>0);
  if(c.id==='triangle')return triangleQuestion(c.mode==='exam'?21:i,seed);if(c.id==='sections'){if(c.sectionSolid&&c.sectionDifficulty){const levels=sectionLevelsFor(c.sectionSolid),level=c.level??levels[r(0,levels.length-1)];return solidSectionQuestion(level,seed,c.sectionSolid,c.sectionDifficulty)}return sectionQuestion(i,seed);}if(c.id==='intervals')return intervalQuestion(i,seed);if(c.id==='rationalization')return rationalQuestion(i,seed);if(c.id==='trig')return trigQuestion(i,seed);
  const q=(latex:string,answer:number,explanation:string,instruction='Вычислите.'):TrainerQuestion=>({instruction,latex,mode:'integer',answer,explanation});
  if(c.id==='logs'){

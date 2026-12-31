@@ -268,6 +268,10 @@ test('skill practice pins are validated, separated from source exercises and bac
  let fixture=base;const api=createPracticeApi({request:async()=>fixture,readAsset:async()=>{throw Error('not needed')}});
  const signal=new AbortController().signal;
  assert.deepEqual((await api.skill(id,signal)).practiceTasks,[]);
+ assert.equal((await api.skill(id,signal)).nativeTrainerId,null);
+ for(const nativeTrainerId of ['absolute-logs','probability-moments']){fixture={...base,nativeTrainerId};assert.equal((await api.skill(id,signal)).nativeTrainerId,nativeTrainerId);}
+ for(const nativeTrainerId of ['other',null,42,'https://external.test']){fixture={...base,nativeTrainerId};assert.equal((await api.skill(id,signal)).nativeTrainerId,null);}
+ fixture=base;
  fixture={...base,practiceTasks:[supplementary]};const result=await api.skill(id,signal);assert.deepEqual(result.practiceTasks,[supplementary]);assert.deepEqual(result.tasks,[]);assert.equal(result.taskCount,0);
  for(const invalid of [[supplementary,supplementary],[{...supplementary,revision:0}],[{...supplementary,id:'https://external.test'}],null,Array(11).fill(supplementary)]){fixture={...base,practiceTasks:invalid};await assert.rejects(api.skill(id,signal));}
  fixture={...base,taskCount:1,tasks:[{id,revision}],practiceTasks:[supplementary]};assert.deepEqual((await api.skill(id,signal)).tasks,[{id,revision}]);
@@ -415,4 +419,15 @@ test('teacher exact linked kit fetches only the clicked provider/stimulus and re
  ]){returned=bad;await assert.rejects(api.linkedFamily(parseTask(group[2]),'official',signal));}
  const before=reads.length;
  await assert.rejects(api.linkedFamily({...parseTask(group[2]),provider:undefined},undefined,signal));assert.equal(reads.length,before);
+});
+
+// Native authored theory, not arbitrary TeX: only middle row rules in an array.
+test('native theory arrays retain exact row and column separators and diamond operator',()=>{
+ const table=parsePracticeMath(String.raw`\begin{array}{c|cc}x&-3&2\\\hline x-2&-&+\\x+3&+&+\\\hline F(x)&-&+\end{array}`);
+ assert.ok(table);assert.equal(table.tag,'mtable');assert.equal(table.children.length,4);
+ const cells=table.children.map(row=>row.children);assert.equal(cells.flat().length,12);
+ assert.deepEqual(cells.map(row=>row.map(cell=>Object.keys(cell.attrs??{}))),[[[],['data-math-vline'],[]],[['data-math-hline'],['data-math-hline','data-math-vline'],['data-math-hline']],[[],['data-math-vline'],[]],[['data-math-hline'],['data-math-hline','data-math-vline'],['data-math-hline']]]);
+ assert.match(JSON.stringify(parsePracticeMath(String.raw`F(x)\diamond 0`)),/⋄/);
+ const untreated=parsePracticeMath(String.raw`\begin{array}{c|c}x&y\\1&2\end{array}`);assert.ok(untreated);assert.doesNotMatch(JSON.stringify(untreated),/data-math-/);
+ for(const source of [String.raw`\hline`,String.raw`\begin{aligned}x\\\hline y\end{aligned}`,String.raw`\begin{array}{c}\hline x\end{array}`,String.raw`\begin{array}{c}x\\\hline\end{array}`,String.raw`\begin{array}{c}x\\\hline\hline y\end{array}`,String.raw`\begin{array}{c}x\\\hlinebad y\end{array}`,String.raw`\begin{array}{c}x\hline y\end{array}`])assert.equal(parsePracticeMath(source),null,source);
 });

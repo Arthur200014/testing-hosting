@@ -225,6 +225,8 @@ jobs:
           node platform/frontend/studio-practice-browser.mjs
           node platform/frontend/studio-expanded-browser.mjs
           node platform/frontend/studio-math-display-browser.mjs
+          node --test platform/frontend/practice-trainers.test.mjs platform/frontend/practice-contract.test.mjs
+          node --test platform/frontend/practice-native-skill-trainers-browser.mjs
       - name: Studio drawing SDK and session termination
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright

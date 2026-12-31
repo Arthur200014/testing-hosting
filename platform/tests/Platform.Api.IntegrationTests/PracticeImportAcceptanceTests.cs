@@ -209,6 +209,11 @@ public sealed partial class TeacherSessionTests
                 return await PracticeImport.ApplyAsync(db,store,workspace,await PracticeImport.LoadAsync(path,ct),0,ct);
             }
             var seed=JsonNode.Parse("""{"schemaVersion":1,"source":{"provider":"bank-zadach","snapshotId":"skill-and-task"},"assets":[],"variants":[],"tasks":[{"sourceId":"task:one","exam":"ОГЭ","subject":"Математика","number":6,"topic":"QA","subtopic":"QA","memberships":[{"bankId":"qa","title":"QA"}],"statement":[{"type":"text","text":"Synthetic task"}],"answer":{"kind":"exact","accepted":["1"]},"solutions":[{"blocks":[{"type":"text","text":"Synthetic solution"}]}]}],"skills":[{"sourceId":"skill:one","title":"QA skill","exam":"ОГЭ","subject":"Математика","category":"QA","taskSourceIds":[],"theory":[{"type":"text","text":"Original theory"}]}]}""")!;
+            var nativeSkillIds=new[]{"modul-v-logarifmah","sluchajnye-velichiny-matematicheskoe-ozhidanie-dispersiya-i-neravenstvo-chebyshyova"};
+            foreach(var nativeId in nativeSkillIds)
+            {
+                var skill=seed["skills"]![0]!.DeepClone();skill["sourceId"]=nativeId;skill["title"]="Synthetic native skill (not a localized lookup)";skill["exam"]=PracticeMathBlueprint.ProfileExam;skill["sourceUrl"]="https://bank-zadach.ru/handbooks/"+nativeId;skill["trainerRef"]="untrusted-ignored";seed["skills"]!.AsArray().Add(skill);
+            }
             var w=north.WorkspaceId;
             await Apply(seed,w);
             var foreignSeed=seed.DeepClone();foreignSeed["source"]!["snapshotId"]="foreign-skill";foreignSeed["skills"]![0]!["sourceId"]="skill:foreign";
@@ -249,7 +254,17 @@ public sealed partial class TeacherSessionTests
             const string api="/api/v1/teacher/practice";
             var detail=await teacher.GetFromJsonAsync<JsonElement>($"{api}/skills/{originalSkillId}",ct);
             Assert.Empty(detail.GetProperty("tasks").EnumerateArray());
+            Assert.True(detail.GetProperty("nativeTrainerId").ValueKind==JsonValueKind.Null);
             Assert.Equal("Original theory",detail.GetProperty("theory")[0].GetProperty("text").GetString());
+            foreach(var (source,expected) in new[]{(nativeSkillIds[0],"absolute-logs"),(nativeSkillIds[1],"probability-moments")})
+            {
+                var nativeId=PracticeImport.StableId(w,"bank-zadach","skill",source);
+                var native=await teacher.GetFromJsonAsync<JsonElement>($"{api}/skills/{nativeId}",ct);
+                Assert.Equal(expected,native.GetProperty("nativeTrainerId").GetString());
+                Assert.Empty(native.GetProperty("tasks").EnumerateArray());Assert.Empty(native.GetProperty("practiceTasks").EnumerateArray());
+                Assert.Equal("Original theory",native.GetProperty("theory")[0].GetProperty("text").GetString());
+                Assert.Equal(HttpStatusCode.NotFound,(await foreignTeacher.GetAsync($"{api}/skills/{nativeId}",ct)).StatusCode);
+            }
             var practice=detail.GetProperty("practiceTasks").EnumerateArray().Single();
             Assert.Equal(1,practice.GetProperty("revision").GetInt32());
             Assert.Equal(PracticeImport.StableId(w,"bank-zadach","task","task:one"),practice.GetProperty("id").GetGuid());
