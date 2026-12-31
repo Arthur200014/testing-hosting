@@ -24,7 +24,7 @@ internal sealed record PracticeImportPdfEvidence(string PdfSha256,int Ordinal,st
 internal sealed record PracticeImportTask(string SourceId,string? SourceUrl,string Exam,string Subject,int Number,string Topic,string Subtopic,
     string? FamilyId,string? Difficulty,PracticeImportBank[] Memberships,PracticeImportBlock[] Statement,
     PracticeImportAnswer Answer,PracticeImportSolution[] Solutions,PracticeImportClassification[]? Classifications,
-    string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null,PracticeImportAuthorPdfEvidence? AuthorPdfEvidence=null);
+    string? StimulusId,int? Position,PracticeImportPdfEvidence? PdfEvidence=null,PracticeImportAuthorPdfEvidence? AuthorPdfEvidence=null,PracticeImportAuthorCorpusEvidence? AuthorCorpusEvidence=null);
 internal sealed record PracticeImportAsset(string Id,string Sha256,string MediaType,string File,int Bytes);
 internal sealed record PracticeImportTaskRef(string Provider,string SourceId);
 internal sealed record PracticeImportVariant(string SourceId,string Title,string Exam,string Subject,string[]? TaskSourceIds,
@@ -602,6 +602,7 @@ internal static class PracticeImport
                     UPDATE platform."PracticeTasks" SET latest_revision={revision} WHERE workspace_id={workspace} AND id={id}
                     """,ct);
             await PracticeAuthorPdfProvenance.RecordAsync(db,workspace,id,revision,digest,task.AuthorPdfEvidence,ct);
+            await PracticeAuthorCorpusProof.RecordAsync(db,workspace,id,revision,digest,task,ct);
             pins.Add(task.SourceId,new(id,revision));
         }
         async Task<PracticeTaskPin> Pin(string sourceId)

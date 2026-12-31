@@ -22,7 +22,7 @@ internal static class PracticeAuthorPdfProvenance
     private static void Need([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition,string code){if(!condition)throw new PracticeImportRejected("PRACTICE_AUTHOR_PDF_"+code);}
     private static bool Sha(string? v)=>PracticeAssetRef.ValidDigest(v);
     private static bool Text(string? v,int max)=>v is {Length:>0}&&v.Length<=max&&v==v.Trim()&&!v.Any(char.IsControl);
-    private static bool Reserved(PracticeImportManifest m)=>Scopes.Any(s=>string.Equals(m.Source.Provider,s.Provider,StringComparison.OrdinalIgnoreCase)||m.Tasks.Any(t=>t is not null&&(t.SourceId?.StartsWith(s.IdPrefix+":",StringComparison.OrdinalIgnoreCase)==true||t.Memberships?.Any(b=>b is not null&&(string.Equals(b.BankId,s.BankId,StringComparison.OrdinalIgnoreCase)||string.Equals(b.Title,s.BankTitle,StringComparison.OrdinalIgnoreCase)))==true))||m.Variants.Any(v=>string.Equals(v?.BankId,s.BankId,StringComparison.OrdinalIgnoreCase)))||m.Tasks.Any(t=>t?.AuthorPdfEvidence is not null);
+    private static bool Reserved(PracticeImportManifest m)=>Scopes.Any(s=>string.Equals(m.Source.Provider,s.Provider,StringComparison.OrdinalIgnoreCase)||m.Tasks.Any(t=>t is not null&&(t.SourceId?.StartsWith(s.IdPrefix+":",StringComparison.OrdinalIgnoreCase)==true||t.Memberships?.Any(b=>b is not null&&(string.Equals(b.BankId,s.BankId,StringComparison.OrdinalIgnoreCase)||string.Equals(b.Title,s.BankTitle,StringComparison.OrdinalIgnoreCase)))==true))||m.Variants.Any(v=>string.Equals(v?.BankId,s.BankId,StringComparison.OrdinalIgnoreCase)))||m.Tasks.Any(t=>t?.AuthorPdfEvidence is not null||t?.AuthorCorpusEvidence is not null);
     internal static string Ref(Scope scope,PracticeImportAuthorPdfEvidence p)=>$"{scope.SourceLabel} | PDF SHA-256 {p.PdfSha256} | №{p.SectionId} | с. {p.QuestionPage} | ответ с. {p.AnswerPage} ({p.AnswerDestination})";
     // Proof source is the registered original PDF and independently reviewed
     // exact source-draft/evidence hashes; not an invented physical ordinal.
@@ -48,7 +48,7 @@ internal static class PracticeAuthorPdfProvenance
     }
     internal static Scope? Validate(PracticeImportManifest m,string manifestSha)
     {
-        if(!Reserved(m))return null;var scope=Scopes.SingleOrDefault(x=>x.Provider==m.Source.Provider&&x.ManifestSha==manifestSha);Need(scope is not null,"UNREGISTERED_PROOF");
+        if(!Reserved(m))return null;if(PracticeAuthorCorpusProof.IsV2(m)){Need(PracticeAuthorCorpusProof.Valid(Scopes[0],m),"CORPUS_EVIDENCE");return Scopes[0];}var scope=Scopes.SingleOrDefault(x=>x.Provider==m.Source.Provider&&x.ManifestSha==manifestSha);Need(scope is not null,"UNREGISTERED_PROOF");
         Need(m.InsertOnly==true&&m.Variants.Length==0&&m.Skills.Length==0&&m.Tasks.Length==scope!.TaskCount,"SCOPE");
         var assets=m.Assets.ToDictionary(a=>a.Id,StringComparer.Ordinal);Need(m.Tasks.All(t=>ValidTask(scope,t,assets))&&ValidGroups(m.Tasks),"EVIDENCE");return scope;
     }
@@ -56,9 +56,10 @@ internal static class PracticeAuthorPdfProvenance
     private sealed record Existing(Guid Id,string Statement);
     // Read-only plan and commit share this check; commit invokes it under the
     // existing workspace catalogue lock before any asset provider I/O.
-    internal static async Task RequireFreshAsync(PlatformDbContext db,Guid w,PracticeImportLoaded loaded,CancellationToken ct)
+    internal static async Task RequireFreshAsync(PlatformDbContext db,Guid w,PracticeImportLoaded loaded,CancellationToken ct,bool reviewPlan=false)
     {
         var scope=Validate(loaded.Manifest,loaded.Digest);if(scope is null)return;
+        if(PracticeAuthorCorpusProof.IsV2(loaded.Manifest)&&!reviewPlan)Need(await PracticeAuthorCorpusProof.RegisteredAsync(db,w,loaded,ct),"CORPUS_REGISTRATION_REQUIRED");
         var bank=await db.Database.SqlQuery<Bank>($"""SELECT bank_id AS "Id",title AS "Title" FROM platform."PracticeBanks" WHERE workspace_id={w} AND (lower(bank_id)=lower({scope.BankId}) OR lower(title)=lower({scope.BankTitle})) LIMIT 3""").ToArrayAsync(ct);Need(bank.Length==0||bank is [var b]&&b.Id==scope.BankId&&b.Title==scope.BankTitle,"BANK_CONFLICT");
         var fps=loaded.Manifest.Tasks.Select(t=>{var doc=JsonSerializer.SerializeToElement(t.Statement,Json);return PracticeAliasFingerprintV1.Statement(doc);}).ToArray();
         var exact=fps.Select(x=>x.StatementExactDigest).ToHashSet(StringComparer.Ordinal);var reading=fps.Select(x=>x.ReadingCandidateDigest).ToHashSet(StringComparer.Ordinal);Need(exact.Count==fps.Length&&reading.Count==fps.Length,"DUPLICATE_CONDITION");long bytes=0;int count=0;
@@ -76,6 +77,7 @@ internal static class PracticeAuthorPdfProvenance
     internal static async Task VerifyReplayAsync(PlatformDbContext db,Guid w,PracticeImportLoaded loaded,CancellationToken ct)
     {
         var scope=Validate(loaded.Manifest,loaded.Digest);if(scope is null)return;
+        if(PracticeAuthorCorpusProof.IsV2(loaded.Manifest)){await PracticeAuthorCorpusProof.ReplayAsync(db,w,loaded,ct);return;}
         foreach(var t in loaded.Manifest.Tasks){var p=t.AuthorPdfEvidence!;var id=PracticeImport.StableId(w,scope.Provider,"task",t.SourceId);const int revision=1;var digest=await db.Database.SqlQuery<string>($"""SELECT r.content_digest AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id)=(r.workspace_id,r.task_id) WHERE t.workspace_id={w} AND t.id={id} AND t.provider={scope.Provider} AND t.source_id={t.SourceId} AND r.revision={revision}""").SingleOrDefaultAsync(ct);var key=Key(id,revision,p);var receipt=await db.Database.SqlQuery<string>($"""SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={ReceiptProvider} AND snapshot_id={key}""").SingleOrDefaultAsync(ct);Need(digest is not null&&receipt==ProofDigest(id,revision,digest,p),"REPLAY_MISMATCH");}
     }
 }

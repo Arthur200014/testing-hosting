@@ -13,16 +13,19 @@ test('owner insert-only package requires exact plan count and shape, no network 
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {PracticeRoute} from './src/cabinet/shared/practice/PracticeRoute';
 const hash=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',b)),v=>v.toString(16).padStart(2,'0')).join('');
-const manifest='b'.repeat(64),transport={request:async()=>({tracks:[],banks:[],topics:[]}),readAsset:async()=>{throw Error('not used')}};
-window.calls=[];
+const manifest='b'.repeat(64),transport={request:async(path,opts)=>{if(path==='practice/bank-metadata/identity/inspect'){window.inspectCalls++;return {schema:'tas-bank-identity-snapshot-v1',aliasBankId:'profimatika',canonicalBankId:'bank-zadach-profimatika',rawLabel:'Профиматика',legacyMemberships:[{sourceId:'verified'}],sourceCardUrl:'https://bank-zadach.ru/task/proof',scopeAdmissible:true,active:false,registered:false,aliasRevision:0,ambiguousRelations:0,snapshotDigest:'c'.repeat(64),canonicalScope:{latestTasks:11,membershipRows:13,verifiedLatestCards:9}};}window.catalogCalls++;return {tracks:[],banks:[],topics:[]}},readAsset:async()=>{throw Error('not used')}};
+window.calls=[];window.inspectCalls=0;window.catalogCalls=0;let registered=false;
 const sender=async(file,plan)=>{
  window.calls.push({name:file.name,plan});
  const archiveSha256=await hash(await file.arrayBuffer());const exactRetry=file.name==='replay.zip';
  const summary={tasks:7,variants:file.name==='variant.zip'?1:0,skills:file.name==='skill.zip'?1:0,assets:1,assetBytes:87733,quarantined:0,manual:0,withoutSolutions:0,alreadyCommitted:exactRetry};
  const result={archiveSha256,manifestSha256:manifest,summary};
- if(plan)return result;
+ const registration=file.name==='author.zip'&&!registered,malformed=file.name==='author-invalid.zip';
+ if(plan){if(registration){registered=true;return {...result,authorReviewRegistered:true};}return result;}
  const newUniqueBytes=exactRetry?0:87733,existingBytes=100000,projectedBytes=existingBytes+newUniqueBytes,cap=1000000;
  const planResult={...result,plan:Math.floor(Date.now()/1000)+':'+archiveSha256+':'+manifest+':'+('a'.repeat(64)),expiresAt:new Date(Date.now()+300000).toISOString(),assetsWritable:true,assetBudget:{existingBytes,newUniqueBytes,projectedBytes,remainingBytes:cap-projectedBytes,fits:true},budgetAllowsApply:true,exactRetry,maxTotalPracticeAssetBytes:cap};
+ if(registration)return {...planResult,insertOnly:true,insertTaskCount:7,authorReviewRegistrationRequired:true,assetsWritable:false};
+ if(malformed)return {...planResult,insertOnly:false,insertTaskCount:null,authorReviewRegistrationRequired:true};
  return file.name==='normal.zip'?{...planResult,insertOnly:false,insertTaskCount:null}:{...planResult,insertOnly:true,insertTaskCount:exactRetry?0:file.name==='count.zip'?6:7};
 };
 createRoot(document.getElementById('root')).render(<PracticeRoute role={location.pathname==='/student'?'student':'teacher'} transport={transport} importPackage={sender}/>);
@@ -45,10 +48,14 @@ createRoot(document.getElementById('root')).render(<PracticeRoute role={location
    await load('replay.zip');await page.getByText(/Только новые задачи: 0/).waitFor();assert.equal(await apply.isEnabled(),true);
    await load('normal.zip');await page.getByText('Пакет проверен. Изменения ещё не внесены.').waitFor();assert.equal(await apply.isEnabled(),true);assert.equal(await page.getByText(/Только новые задачи:/).count(),0);
    assert.deepEqual(await page.evaluate(()=>window.calls.map(x=>[x.name,x.plan===null])),['ok.zip','count.zip','variant.zip','skill.zip','replay.zip','normal.zip'].map(x=>[x,true]));
+   await load('author-invalid.zip');await page.getByText('Сервер не подтвердил регистрацию источника.').waitFor();assert.equal(await page.getByRole('button',{name:'Подтвердить проверку источника'}).count(),0);
+   await load('author.zip');const registrationButton=page.getByRole('button',{name:'Подтвердить проверку источника'});await registrationButton.waitFor();assert.equal(await registrationButton.isEnabled(),true);assert.equal(await apply.count(),0);const catalogCount=await page.evaluate(()=>window.catalogCalls);await registrationButton.click();await page.getByText('Источник зарегистрирован. Задачи ещё не добавлены. Проверьте пакет повторно.').waitFor();assert.equal(await page.evaluate(()=>window.catalogCalls),catalogCount);assert.equal(await apply.count(),0);
+   await page.getByRole('button',{name:'Проверить пакет'}).click();await apply.waitFor();await apply.click();await page.getByText('Пакет сохранён.').waitFor();await page.waitForFunction(count=>window.catalogCalls>count,catalogCount);
+   await root.getByText('Сверка принадлежности банка «Профиматика»',{exact:true}).click();await page.getByRole('button',{name:'Проверить идентификаторы банка'}).click();await page.getByText('Проверено. Банк не изменён.').waitFor();assert.equal(await page.evaluate(()=>window.inspectCalls),1);assert.equal(await root.getByText('Исходная карточка: https://bank-zadach.ru/task/proof').count(),1);assert.equal(await root.getByRole('button',{name:'Скачать снимок для сверки'}).count(),1);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
    await page.goto('http://127.0.0.1:'+server.address().port+'/student');
-   await page.locator('[data-practice-role=student]').waitFor();assert.equal(await page.getByText('Импорт материалов',{exact:true}).count(),0);
+   await page.locator('[data-practice-role=student]').waitFor();assert.equal(await page.getByText('Импорт материалов',{exact:true}).count(),0);assert.equal(await page.getByText('Сверка принадлежности банка «Профиматика»',{exact:true}).count(),0);
    await page.close();console.log('PASS',width,'7 new / wrong count and mixed shape rejected / replay 0 / ordinary unchanged / student hidden');
   }
  }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}

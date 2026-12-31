@@ -9,7 +9,7 @@
         "../lesson-video-call.mjs"
       ],
       "studio": "teacher-studio-BrMYKKPm.mjs",
-      "practice": "teacher-practice-lg1kutEg.mjs",
+      "practice": "teacher-practice-Cvlrs2VE.mjs",
       "practiceTrainer": "teacher-practice-trainer-BpItvUUv.mjs",
       "practiceOwner": "teacher-practice-owner-DNvUXYAo.mjs",
       "studioStylesheet": "teacher-studio-By00jVte.css",
@@ -26,7 +26,7 @@
         "../lesson-video-call.mjs"
       ],
       "studio": "student-studio-8VTgl3Ja.mjs",
-      "practice": "student-practice-D71aX9Ah.mjs",
+      "practice": "student-practice-CyXz7vF7.mjs",
       "practiceTrainer": "student-practice-trainer-C3tWOCdt.mjs",
       "studioPlayer": "student-studio-player-m5CryAf3.mjs",
       "homework": "student-homework-OAmrlAH5.mjs",
@@ -161,9 +161,9 @@
       "kind": "homework-script"
     },
     {
-      "fileName": "student-practice-D71aX9Ah.mjs",
-      "bytes": 69789,
-      "sha256": "bb9a88f8a99a0ee7f004053f6eced09aa295dddb449217c88052a205b8ec764d",
+      "fileName": "student-practice-CyXz7vF7.mjs",
+      "bytes": 71416,
+      "sha256": "632458ccf7cb238ba59209a2ad2de95f6f345f2d88fa91304856b748498cad0f",
       "kind": "practice-script"
     },
     {
@@ -181,7 +181,7 @@
     {
       "fileName": "student-react.mjs",
       "bytes": 431560,
-      "sha256": "02a499e30cb182261fa4362e304d13fc3b0952961c05bb44c7096e7236989e8a",
+      "sha256": "bba5d46e002fa9e5db48482303caf181e3f844cc199cfe107260a3d95d47b3ac",
       "kind": "script"
     },
     {
@@ -209,9 +209,9 @@
       "kind": "homework-script"
     },
     {
-      "fileName": "teacher-practice-lg1kutEg.mjs",
-      "bytes": 59864,
-      "sha256": "f43c71b91587d3ff9e738f1e06ac9fad9eeba5fc1446fa667bae4dee30bf7d28",
+      "fileName": "teacher-practice-Cvlrs2VE.mjs",
+      "bytes": 64736,
+      "sha256": "92d2c1b86a407b20f6ece9e41c0b190b0ebd696da9e53d1237ce279ae6fd48d5",
       "kind": "practice-script"
     },
     {
@@ -235,7 +235,7 @@
     {
       "fileName": "teacher-react.mjs",
       "bytes": 999557,
-      "sha256": "8c31218edf45cf43fcde8daf12322019993bf259cc8fd8625875337b525dd121",
+      "sha256": "402754772e0a605ecae32f326c822be6dc8ff0eed72a59a693ddfbe40afcbade",
       "kind": "script"
     },
     {
