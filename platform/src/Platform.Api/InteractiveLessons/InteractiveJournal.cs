@@ -5,15 +5,19 @@ using NpgsqlTypes;
 using TestingHosting.Platform.Configuration;
 using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Studio;
+using TestingHosting.Platform.VideoConferencing;
 using static TestingHosting.Platform.InteractiveLessons.InteractiveProtocol;
 
 namespace TestingHosting.Platform.InteractiveLessons;
 
 // All durable state lives in additive PostgreSQL tables, never in the hub process.
-internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? clock = null, IHostEnvironment? environment = null)
+internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? clock = null, IHostEnvironment? environment = null,
+    ILessonVideoPreviewLane? videoLane = null)
 {
-    internal bool StudioAnnotationsEnabled => environment is not null &&
-        StudioLessonActivationEndpoints.Enabled(environment, config);
+    internal bool StudioAnnotationsEnabled(Guid workspace) => environment is not null &&
+        StudioLessonActivationEndpoints.WorkspaceEnabled(environment, config, workspace) &&
+        (!environment.IsProduction() || videoLane is not null && videoLane.Allows(workspace) &&
+            videoLane.ObservedCabinetOrigin is { } admitted && admitted == LessonVideoPreviewCabinet.ReadOrigin(environment, config));
     private async Task<NpgsqlConnection> Open(CancellationToken ct)
     {
         var connection = new NpgsqlConnection(StartupConfiguration.GetConnectionString(config));
@@ -319,7 +323,19 @@ internal sealed class InteractiveJournal(IConfiguration config, TimeProvider? cl
         if(studentScope is not null)
             await RestrictedStudentClassWrite.RequireAsync(c,tx,studentScope,clock??TimeProvider.System,ct);
         if(studioScope is not null)
+        {
+            if(request.Kind=="ink" && request.Target.StartsWith(StudioAnnotationSurface.Prefix,StringComparison.Ordinal))
+            {
+                // Scheduled ink is narrower than an ordinary standalone Studio stream.
+                // Lock the scheduled lesson/participant after identity and class, before
+                // the binding lock (same order as activation). Closed/removed roster fails
+                // even for duplicate receipts; no journal write survives the transaction.
+                if(!StudioAnnotationsEnabled(workspace)) throw new HubException("ACCESS_DENIED");
+                await StudioLiveSessionStore.RequireScheduledAnnotationWriter(c,tx,workspace,session,actor,
+                    studioScope.Teacher,studentScope?.Identity.Actor,ct);
+            }
             await StudioLiveSessionStore.RequireWriter(c,tx,workspace,session,actor,studioScope,ct);
+        }
         int? prior = null;
         await using (var q = Scoped(c,tx,workspace,session,stream,"""
             SELECT revision,kind=@kind AND target=@target AND value=@value AND base_revision=@base

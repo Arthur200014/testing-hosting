@@ -52,7 +52,13 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
   });
   // A combined cabinet can open only the lesson board. Do not mount the
   // ordinary cabinet's class, independent board, or interactive navigation.
-  const callEnabled = !!pilot && videoCabinet(role) && apiBase === location.origin;
+  // Only the separately server-admitted production composition marker widens the
+  // existing video-pilot path; ordinary hosted board/class entry stays untouched.
+  const productionComposition = location.origin === 'https://arthur200014-testing-hosting-8c4e.twc1.net' &&
+    location.pathname === '/board-pilot/cabinet/' + role + '.html' &&
+    ['tas-video-call-preview','tas-video-production-access','tas-studio-call-composition'].every(name =>
+      document.head.querySelector(`meta[name="${name}"][content="1"]`)) && typeof mountInteractiveWorkspace === 'function';
+  const callEnabled = !!pilot && (videoCabinet(role) || productionComposition) && apiBase === location.origin;
   let dialog, releaseCompanion, releaseContent, releasePresentation;
 
   function close() {

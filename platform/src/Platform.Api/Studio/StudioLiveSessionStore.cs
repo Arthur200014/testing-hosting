@@ -220,6 +220,41 @@ internal static class StudioLiveSessionStore
         return reader.GetFieldValue<DateTimeOffset>(0);
     }
 
+    // A scheduled annotation only belongs to a still-open exact lesson roster.
+    // The caller already holds class/identity locks. Do not lock the binding
+    // before the lesson: activation acquires class, lesson, then binding.
+    internal static async Task RequireScheduledAnnotationWriter(NpgsqlConnection c, NpgsqlTransaction tx,
+        Guid workspace, Guid session, Guid member, bool teacher, Guid? studentActor, CancellationToken ct)
+    {
+        Guid lesson;
+        await using(var q=Command(c,tx,workspace,session,"""
+            SELECT l."Id" FROM platform."StudioInteractiveSessionBindings" b
+            JOIN platform."InteractiveSessions" i ON i.workspace_id=b.workspace_id AND i.id=b.session_id
+            JOIN platform."Lessons" l ON l."WorkspaceId"=b.workspace_id AND l."Id"=b.scheduled_lesson_id
+            WHERE b.workspace_id=@w AND b.session_id=@s AND l."CompletedAt" IS NULL
+              AND ((i.individual_class_id=l."IndividualClassId" AND i.group_class_id IS NULL AND l."GroupClassId" IS NULL)
+                OR (i.group_class_id=l."GroupClassId" AND i.individual_class_id IS NULL AND l."IndividualClassId" IS NULL))
+            FOR SHARE OF l
+            """))
+        {
+            if(await q.ExecuteScalarAsync(ct) is not Guid id)throw new HubException("ACCESS_DENIED");
+            lesson=id;
+        }
+        if(teacher)return;
+        if(studentActor is null || studentActor==Guid.Empty)throw new HubException("ACCESS_DENIED");
+        await using var participant=Command(c,tx,workspace,session,"""
+            SELECT 1 FROM platform."LessonParticipants" p
+            JOIN platform."WorkspaceStudentMemberships" m ON m."WorkspaceId"=p."WorkspaceId" AND m."Id"=p."MembershipId"
+              AND m."StudentId"=p."StudentId" AND m."ProgramId"=p."ProgramId"
+            WHERE p."WorkspaceId"=@w AND p."LessonId"=@lesson AND p."MembershipId"=@member AND p."StudentId"=@actor
+            FOR SHARE OF p
+            """);
+        participant.Parameters.AddWithValue("lesson",lesson);
+        participant.Parameters.AddWithValue("member",member);
+        participant.Parameters.AddWithValue("actor",studentActor.Value);
+        if(await participant.ExecuteScalarAsync(ct) is null)throw new HubException("ACCESS_DENIED");
+    }
+
     // Recheck the exact immutable binding and authorized entitlement inside the
     // existing journal transaction, after identity/class/roster write locks.
     internal static async Task RequireWriter(NpgsqlConnection c, NpgsqlTransaction tx, Guid workspace, Guid session,

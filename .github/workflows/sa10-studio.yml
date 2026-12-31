@@ -79,12 +79,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --env-file .env.example --profile test build tests
+      - name: Prepare disposable test result directory
+        run: mkdir -p "$RUNNER_TEMP/sa10-trx-raw"
       - name: Studio tenant isolation, validation, version persistence and HTTP contract
         run: >-
-          docker compose --env-file .env.example --profile test run --rm tests
+          docker compose --env-file .env.example --profile test run --rm
+          -v "$RUNNER_TEMP/sa10-trx-raw:/sa10-test-results" tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
+          '--ResultsDirectory:/sa10-test-results'
+          '--logger:trx;LogFileName=sa10-studio.trx'
           '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMazeTests|FullyQualifiedName~StudioCompositionTests|FullyQualifiedName~StudioKnowledgeTests|FullyQualifiedName~StudioKnowledgeRehearsalTests|FullyQualifiedName~StudioFormativeKnowledgeTests|FullyQualifiedName~StudioErrorDetectiveTests|FullyQualifiedName~StudioSafeQuestTests|FullyQualifiedName~StudioSafeQuestNativeTests|FullyQualifiedName~StudioProofBridgeTests|FullyQualifiedName~StudioProofBridgeNativeTests|FullyQualifiedName~StudioPaperFactoryTests|FullyQualifiedName~StudioPaperFactoryNativeTests|FullyQualifiedName~StudioNativeGameCompositionTests|FullyQualifiedName~StudioMathSortTests|FullyQualifiedName~StudioMathSortNativeTests|FullyQualifiedName~StudioFormativeGameSummaryTests|FullyQualifiedName~StudioDetectiveNativeTests|FullyQualifiedName~StudioLessonActivationTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
           '--logger:console;verbosity=normal'
+      - name: Keep bounded synthetic test outcomes (no raw stdout or settings)
+        if: always()
+        run: >-
+          python3 platform/scripts/studio-ci-trx-diagnostics.py
+          "$RUNNER_TEMP/sa10-trx-raw/sa10-studio.trx"
+          "$RUNNER_TEMP/sa10-trx-diagnostics/sa10-studio.trx"
+      - name: Upload synthetic backend test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tas-studio-synthetic-backend-trx
+          path: ${{ runner.temp }}/sa10-trx-diagnostics/sa10-studio.trx
+          if-no-files-found: warn
+          retention-days: 3
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
   browser:
@@ -163,6 +182,7 @@ jobs:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
           node platform/frontend/studio-lesson-composition-browser.mjs
+          node platform/frontend/studio-scheduled-call-browser.mjs
           node platform/frontend/studio-realtime-renderer-browser.mjs
           node platform/frontend/studio-live-browser.mjs
           TAS_COMPOSITION_ROOM=1 node platform/frontend/studio-live-browser.mjs
