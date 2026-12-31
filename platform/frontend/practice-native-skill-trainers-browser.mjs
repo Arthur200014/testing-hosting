@@ -46,7 +46,7 @@ test('native skills: both role chunks are lazy, exact linked and gallery trainer
       await setup.getByRole('button',{name:'Обучение',exact:true}).click();await setup.getByRole('button',{name:'Начать тренировку',exact:true}).click();
       const session=detail.locator('[data-trainer='+s.nativeTrainerId+']');await session.waitFor();assert.ok(await session.locator('math').count());
       if(index===1){const answer=session.getByRole('textbox',{name:'Ваш ответ'});await answer.fill('0');await session.getByRole('button',{name:'Проверить',exact:true}).click();await session.getByRole('status').first().waitFor();}else{await session.getByRole('button',{name:'Показать разбор',exact:true}).click();}
-      await session.getByText('Ответ:',{exact:false}).waitFor();await session.getByRole('button',{name:'Следующее →',exact:true}).click();await session.getByText('Задание 2',{exact:false}).waitFor();
+      await session.locator('strong').filter({hasText:/^Ответ:/}).waitFor();await session.getByRole('button',{name:'Следующее →',exact:true}).click();await session.getByText('Задание 2',{exact:false}).waitFor();
       await session.getByRole('button',{name:'← К навыку',exact:true}).click();await launch.waitFor();await page.waitForFunction(()=>document.activeElement?.textContent?.trim()==='Начать тренажёр');await detail.getByText('Исходная теория сохранена.',{exact:true}).waitFor();
      }else assert.equal(await launch.count(),0);
      await detail.getByRole('button',{name:'← К навыкам',exact:true}).click();await gallery.waitFor();
