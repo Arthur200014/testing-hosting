@@ -25,7 +25,8 @@ test('registry and JSON schema agree; all default authoring blocks validated; ol
    Object.assign(config(d),{fileId:'aabbccdd-1111-2222-3333-444455556666',sha256:'abcdef0123456789'.repeat(4)});
   }
   assert.deepEqual(validateStudioDocument(d),[]);
-  if(type==='numeric-question'||type==='maze')delete d.pages[0].blocks[0].rubric;
+  if(type==='numeric-question'||type==='maze'||type==='error-detective'||type==='safe-quest')delete d.pages[0].blocks[0].rubric;
+  if(type==='error-detective'){const b=d.pages[0].blocks[0];b.config={title:b.config.title,caseCount:b.config.cases.length};}
   if(type==='media'){delete config(d).fileId;delete config(d).sha256;}
   assert.deepEqual(validateStudioPublishedView(d),[]);
  }

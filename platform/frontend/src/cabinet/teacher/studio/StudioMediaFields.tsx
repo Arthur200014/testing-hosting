@@ -2,12 +2,13 @@ import {useEffect,useRef,useState} from 'react';
 import {Button} from '../../shared/Button';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
-import {isStudioMediaType,studioMediaLimits,type StudioBlock,type StudioMedia} from '../../shared/studio/document';
-import {validStudioMediaId} from '../../shared/studio/media-binary';
+import type {StudioBlock,StudioMedia} from '../../shared/studio/document';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 import type {TeacherCabinetController} from '../mount-controller';
 
 type Item={fileId:string,title:string};
-export function StudioMediaFields({block,onChange,host,onBusy}:{block:StudioMedia;onChange:(block:StudioBlock)=>void;host?:TeacherCabinetController;onBusy?:(busy:boolean)=>void}){
+export function StudioMediaFields({block,onChange,host,onBusy,shared}:{shared:StudioAuthorBridge;block:StudioMedia;onChange:(block:StudioBlock)=>void;host?:TeacherCabinetController;onBusy?:(busy:boolean)=>void}){
+ const {isStudioMediaType,studioMediaLimits,validStudioMediaId}=shared;
  const [open,setOpen]=useState(false),[cursors,setCursors]=useState<(string|undefined)[]>([undefined]),[page,setPage]=useState<{items:Item[],next:string|null}|null>(null);
  const [selected,setSelected]=useState(''),[error,setError]=useState(''),[reload,setReload]=useState(0),[busy,setBusy]=useState(false);
  const lookup=useRef<AbortController|null>(null),cursor=cursors.at(-1);

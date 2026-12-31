@@ -9,9 +9,9 @@ import {StudentStudioAttemptRoute} from './StudentStudioRoute';
 
 type Props={
  session:StudentSessionAdapter;transport:StudioSessionTransport;sessionId:string;expectedLessonId?:string;onBack:()=>void;
- registerExitGuard:(guard:()=>boolean)=>()=>void;registerSharedExitGuard?:(guard:()=>boolean)=>()=>void;
+ registerExitGuard:(guard:()=>boolean)=>()=>void;registerSharedExitGuard?:(guard:()=>boolean)=>()=>void;annotationEnabled?:boolean;
 };
-export function StudentStudioLiveRoute({session,transport,sessionId,expectedLessonId,onBack,registerExitGuard,registerSharedExitGuard}:Props){
+export function StudentStudioLiveRoute({session,transport,sessionId,expectedLessonId,onBack,registerExitGuard,registerSharedExitGuard,annotationEnabled=false}:Props){
  const [state,setState]=useState<{forId?:string;room?:StudioSession;error?:string}>({}),[retry,setRetry]=useState(0);
  const [endedId,setEndedId]=useState('');
  const current=useRef<AbortController|null>(null);
@@ -55,9 +55,9 @@ export function StudentStudioLiveRoute({session,transport,sessionId,expectedLess
   </section>}
   <StudentStudioAttemptRoute session={session} assignmentId={room.assignmentId!} expectedVersion={room.version} back={onBack} registerExitGuard={registerExitGuard}
    renderLesson={answer=>answer.version!==room.version?<ErrorState>Версия попытки не совпала с открытым уроком.</ErrorState>:
-    ended?<StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} checkMaze={answer.checkMaze} readMaze={answer.readMaze} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange} readOnlyAnswers={answer.readOnly}/>:
-    <StudioLiveWorkspace key={room.id} room={room} role="student" transport={transport} onEnded={observedEnd} registerExitGuard={registerSharedExitGuard}
-     render={live=><StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} checkMaze={answer.checkMaze} readMaze={answer.readMaze} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange}
+    ended?<StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} checkMaze={answer.checkMaze} readMaze={answer.readMaze} readSafe={answer.readSafe} checkSafe={answer.checkSafe} readDetective={answer.readDetective} checkDetective={answer.checkDetective} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange} readOnlyAnswers={answer.readOnly}/>:
+    <StudioLiveWorkspace key={room.id} room={room} role="student" transport={transport} onEnded={observedEnd} registerExitGuard={registerSharedExitGuard} annotationEnabled={annotationEnabled}
+     render={live=><StudioRenderer document={answer.document} mode="student" readMedia={answer.readMedia} checkMaze={answer.checkMaze} readMaze={answer.readMaze} readSafe={answer.readSafe} checkSafe={answer.checkSafe} readDetective={answer.readDetective} checkDetective={answer.checkDetective} answerValues={answer.answerValues} onAnswerChange={answer.onAnswerChange}
       readOnlyAnswers={answer.readOnly} {...live}/>}/>}
   />
  </section>;

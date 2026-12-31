@@ -1,3 +1,5 @@
+import {safeMaximumMoves,readSafeState,readSafeProgress,type SafeCommand} from '../../shared/studio/safe-quest-model';
+import {detectiveMaximumMoves,detectiveRequestBytes,readDetectiveState,readDetectiveProgress,type DetectiveCommand} from '../../shared/studio/detective-model';
 import {mazeMaximumMoves,readMazeState,readMazeProgress,type MazeCommand} from '../../shared/studio/maze-model';
 import {validateStudioPublishedView,type StudioPublishedView,type StudioMediaType} from '../../shared/studio/document';
 import {validStudentId} from '../session-controller';
@@ -70,6 +72,26 @@ export function createStudentStudioApi(session:StudentSessionAdapter){
    const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
    if(block?.type!=='maze'||commands.length>mazeMaximumMoves||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
    return readMazeState(await session.request(path(assignment.id)+'/maze/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readSafe(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='safe-quest'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSafeProgress(await session.request(path(assignment.id)+'/games/safe-quest/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkSafe(assignment:StudentStudioAssignment,blockId:string,commands:SafeCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='safe-quest'||commands.length<1||commands.length>safeMaximumMoves||new TextEncoder().encode(JSON.stringify({commands})).length>16384||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readSafeState(await session.request(path(assignment.id)+'/games/safe-quest/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readDetective(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='error-detective'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readDetectiveProgress(await session.request(path(assignment.id)+'/games/error-detective/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkDetective(assignment:StudentStudioAssignment,blockId:string,commands:DetectiveCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='error-detective'||commands.length<1||commands.length>detectiveMaximumMoves||new TextEncoder().encode(JSON.stringify({commands})).length>detectiveRequestBytes||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readDetectiveState(await session.request(path(assignment.id)+'/games/error-detective/'+blockId+'/progress',{commands},{signal}),block.config);
   },
   async save(assignment:StudentStudioAssignment,input:SaveStudioAttempt){
    const response=readAttempt(await session.request(path(assignment.id)+'/attempt',input),questionIds(assignment.document));

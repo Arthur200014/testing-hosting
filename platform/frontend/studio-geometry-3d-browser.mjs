@@ -13,13 +13,14 @@ import React,{useState} from 'react';import {createRoot} from 'react-dom/client'
 import {createStudioGeometryPreset} from './src/cabinet/shared/studio/geometry-model';
 import {GeometryBlock} from './src/cabinet/shared/studio/GeometryBlock';
 import {StudioGeometryFields} from './src/cabinet/teacher/studio/StudioGeometryFields';
+import {studioAuthorBridge} from './src/cabinet/teacher/studio/StudioAuthorBridge';
 import {NumberField} from './src/cabinet/teacher/studio/StudioBlocks';
 function Fixture(){
  const [config,change]=useState(()=>createStudioGeometryPreset('cube'));
  window.geometryFixture={get:()=>structuredClone(config)};
  const student=new URL(location.href).searchParams.has('student');
  return <><GeometryBlock config={config}/>
-  {!student&&<StudioGeometryFields config={config} onChange={change} NumberField={NumberField}/>}
+  {!student&&<StudioGeometryFields shared={studioAuthorBridge} config={config} onChange={change} NumberField={NumberField}/>}
  </>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);

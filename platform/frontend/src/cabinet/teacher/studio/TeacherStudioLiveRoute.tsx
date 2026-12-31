@@ -39,7 +39,7 @@ function EndStudioDialog({busy,error,onCancel,onConfirm}:{busy:boolean;error:str
  </dialog>;
 }
 type StudioRoomHost=Pick<TeacherCabinetController,'enginePort'|'authorizedRequest'|'registerLeaveGuard'|'readStudioMedia'>;
-export function TeacherStudioRoom({host,room,onBack,onBusy,embedded=false,registerSharedExitGuard,hideStudentLink=false}:{host:StudioRoomHost;room:StudioSession;onBack:()=>void;onBusy?:(busy:boolean)=>void;embedded?:boolean;hideStudentLink?:boolean;registerSharedExitGuard?:(guard:()=>boolean)=>()=>void}){
+export function TeacherStudioRoom({host,room,onBack,onBusy,embedded=false,registerSharedExitGuard,hideStudentLink=false,annotationEnabled=false}:{host:StudioRoomHost;room:StudioSession;onBack:()=>void;onBusy?:(busy:boolean)=>void;embedded?:boolean;hideStudentLink?:boolean;annotationEnabled?:boolean;registerSharedExitGuard?:(guard:()=>boolean)=>()=>void}){
  const transport=useMemo(()=>host.enginePort(),[host]);
  const [ended,setEnded]=useState(room.status==='ended'),[endedAt,setEndedAt]=useState(room.endedAt);
  const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -93,7 +93,7 @@ export function TeacherStudioRoom({host,room,onBack,onBusy,embedded=false,regist
    <Button variant="danger" disabled={busy} onClick={()=>{setConfirm(true);setError('');}}>{embedded?'Завершить интерактив':'Завершить урок'}</Button>
   </div>
   {!hideStudentLink&&<StudioStudentLink key={'link:'+room.id} roomId={room.id}/>}
-  <StudioLiveWorkspace key={'workspace:'+room.id} room={room} role="teacher" transport={transport} onEnded={remoteEnded} registerExitGuard={registerSharedExitGuard} readMedia={(blockId,type,signal)=>host.readStudioMedia({kind:'session',sessionId:room.id,blockId},type,signal)}/>
+  <StudioLiveWorkspace key={'workspace:'+room.id} room={room} role="teacher" transport={transport} onEnded={remoteEnded} registerExitGuard={registerSharedExitGuard} annotationEnabled={annotationEnabled} readMedia={(blockId,type,signal)=>host.readStudioMedia({kind:'session',sessionId:room.id,blockId},type,signal)}/>
   {confirm&&<EndStudioDialog busy={busy} error={error} onCancel={()=>setConfirm(false)} onConfirm={()=>void end()}/>}
  </section>;
 }

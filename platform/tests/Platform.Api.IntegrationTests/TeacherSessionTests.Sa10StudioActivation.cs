@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Routing;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -58,6 +60,15 @@ public sealed partial class TeacherSessionTests
         var teacherPath=$"/api/v1/teacher/lessons/{lessonId:D}/studio-active-material";
         var pupilPath=$"/api/v1/student/lessons/{lessonId:D}/studio-active-material";
         Assert.Equal(HttpStatusCode.NotFound,(await defaultOff.GetAsync(teacherPath,ct)).StatusCode);
+        using var anonymous=enabled.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(teacherPath,ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.PutAsJsonAsync(teacherPath,new{operationId=Guid.NewGuid(),expectedRevision=0,sessionId=(Guid?)null},ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(pupilPath,ct)).StatusCode);
+        var activationRoutes=enabled.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e=>e.RoutePattern.RawText?.Contains("studio-active-material",StringComparison.Ordinal)==true).ToArray();
+        Assert.Equal(3,activationRoutes.Length);
+        Assert.All(activationRoutes,e=>Assert.Contains(e.Metadata.GetOrderedMetadata<IAuthorizeData>(),a=>a.Policy==(e.RoutePattern.RawText!.Contains("/teacher/")?"teacher":"student")));
+
         Assert.Equal(HttpStatusCode.NotFound,(await foreign.GetAsync(teacherPath,ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await outsider.GetAsync(pupilPath,ct)).StatusCode);
         async Task<JsonElement> Read(HttpClient client,string path)
@@ -81,6 +92,27 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Forbidden,(await pupil.PutAsJsonAsync(teacherPath,command,ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await teacher.PutAsJsonAsync(teacherPath,command,ct)).StatusCode);
         Assert.Equal(room,(await Read(pupil,pupilPath)).GetProperty("sessionId").GetGuid());
+        // Actual hosted SignalR admission + the existing PostgreSQL journal,
+        // with no authored drawing block. Teacher and learner annotate a theory
+        // mechanic; private ink is never visible to another participant.
+        using var leader=await InteractiveConnect(enabled);using var learner=await InteractiveConnect(enabled);using var deniedWriter=await InteractiveConnect(factory);
+        Assert.True((await RtCall(leader,"Join",teacher.DefaultRequestHeaders.Authorization!.Parameter!,room)).TryGetProperty("result",out _));
+        Assert.True((await RtCall(learner,"Join",pupil.DefaultRequestHeaders.Authorization!.Parameter!,room)).TryGetProperty("result",out _));
+        Assert.True((await RtCall(deniedWriter,"Join",defaultOff.DefaultRequestHeaders.Authorization!.Parameter!,room)).TryGetProperty("result",out _));
+        object Ink(int revision,string stream,Guid actor,int[][][] strokes)=>new{protocolVersion=1,operationId=Guid.NewGuid(),baseRevision=revision,stream,kind="ink",target="studio:annotation:p0.b0:"+actor.ToString("N"),value=new{strokes}};
+        int[][][] stroke=[[[0,0],[1000,600]]];
+        var teacherInk=Ink(0,"shared",owner.MembershipId,stroke);
+        Assert.Contains("INVALID_EVENT",(await RtCall(deniedWriter,"Submit",teacherInk)).GetProperty("error").GetString());
+        Assert.Equal(1,(await RtCall(leader,"Submit",teacherInk)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(leader,"Submit",teacherInk)).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(learner,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
+        Assert.True((await RtCall(learner,"Submit",Ink(1,"shared",learners[0],stroke))).TryGetProperty("error",out _));
+        Assert.True((await RtCall(learner,"Submit",Ink(0,"personal",owner.MembershipId,[]))).TryGetProperty("error",out _));
+        Assert.Equal(1,(await RtCall(learner,"Submit",Ink(0,"personal",learners[0],stroke))).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(2,(await RtCall(learner,"Submit",Ink(1,"personal",learners[0],[]))).GetProperty("result").GetProperty("revision").GetInt32());
+        Assert.Equal(1,(await RtCall(leader,"Replay","shared",0)).GetProperty("result").GetProperty("head").GetInt32());
+        Assert.True((await RtCall(leader,"Replay","student/"+learners[0].ToString("N"),0)).TryGetProperty("error",out _));
+
         var privatePeer=await Read(peer,pupilPath);Assert.Equal(1,privatePeer.GetProperty("revision").GetInt32());Assert.Equal(JsonValueKind.Null,privatePeer.GetProperty("sessionId").ValueKind);
         Assert.Equal(HttpStatusCode.OK,(await teacher.PutAsJsonAsync(teacherPath,command,ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await teacher.PutAsJsonAsync(teacherPath,command with{sessionId=(Guid?)null},ct)).StatusCode);

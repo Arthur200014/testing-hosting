@@ -1,3 +1,4 @@
+import {annotationSurfaceParts,annotationRoleCanWrite,studioAnnotationPrefix} from './annotation-model';
 import type {StudioParameter,StudioPublishedView} from './document';
 import {studioInkActor,studioInkPrefix,validStudioInkSnapshot,type StudioInkSnapshot} from './drawing-model';
 
@@ -14,6 +15,7 @@ export type StudioRuntimeSnapshot=Readonly<{
  status:StudioRuntimeStatus;page:string;sharedParameters:Readonly<Record<string,number>>;
  personalParameters:Readonly<Record<string,number>>;notice:string;
  sharedInk:Readonly<Record<string,StudioVisibleInk>>;personalInk:Readonly<Record<string,StudioVisibleInk>>;
+ sharedAnnotations:Readonly<Record<string,StudioVisibleInk>>;personalAnnotations:Readonly<Record<string,StudioVisibleInk>>;annotationAvailable:boolean;
 }>;
 export type StudioRealtimeTransport={
  connect:()=>Promise<unknown>;leave:()=>void;readonly memberId?:string|null;
@@ -49,7 +51,7 @@ export function createStudioRealtime(options:StudioRuntimeOptions){
  const listeners=new Set<()=>void>(),releases:(()=>void)[]=[];
  const optimistic=new Map<string,Operation>(),pending=new Map<string,Operation>();
  const active=()=>!closed&&joined&&status!=='blocked'&&status!=='closed'&&status!=='ended';
- let snapshot:StudioRuntimeSnapshot={status,page,sharedParameters,personalParameters,notice,sharedInk:{},personalInk:{}};
+ let snapshot:StudioRuntimeSnapshot={status,page,sharedParameters,personalParameters,notice,sharedInk:{},personalInk:{},sharedAnnotations:{},personalAnnotations:{},annotationAvailable:false};
 
  const transport=options.transport(({state,code})=>{
   if(closed)return;
@@ -66,6 +68,18 @@ export function createStudioRealtime(options:StudioRuntimeOptions){
    return [id,{own:values.get(prefix+member)??[],peers:[...values].filter(([key])=>key.startsWith(prefix)&&key!==prefix+member).map(([,value])=>value)}];
   }));
  }
+ function annotationView(values:Map<string,StudioInkSnapshot>){
+  const surfaces=new Map<string,{own:StudioInkSnapshot;peers:StudioInkSnapshot[]}>();
+  for(const [target,strokes] of values){
+   if(!target.startsWith(studioAnnotationPrefix))continue;
+   const body=target.slice(studioAnnotationPrefix.length),i=body.lastIndexOf(':'),surface=body.slice(0,i);
+   if(i<1||!annotationSurfaceParts(document,surface))continue;
+   const entry=surfaces.get(surface)??{own:[],peers:[]};
+   if(body.slice(i+1)===member)entry.own=strokes;else entry.peers.push(strokes);
+   surfaces.set(surface,entry);
+  }
+  return Object.fromEntries(surfaces);
+ }
  function publish(){
   let currentPage=page;
   const shared={...sharedParameters},personal={...personalParameters};
@@ -75,7 +89,7 @@ export function createStudioRealtime(options:StudioRuntimeOptions){
    else if(entry.kind==='ink')(entry.stream==='shared'?sharedInk:personalInk).set(entry.target,(entry.value as {strokes:StudioInkSnapshot}).strokes);
    else (entry.stream==='shared'?shared:personal)[entry.target.slice(parameterPrefix.length)]=(entry.value as {value:number}).value;
   }
-  snapshot={status:running&&status==='ready'?'pending':status,page:currentPage,sharedParameters:shared,personalParameters:personal,notice,sharedInk:inkView(sharedInk),personalInk:inkView(personalInk)};
+  snapshot={status:running&&status==='ready'?'pending':status,page:currentPage,sharedParameters:shared,personalParameters:personal,notice,sharedInk:inkView(sharedInk),personalInk:inkView(personalInk),sharedAnnotations:annotationView(sharedInk),personalAnnotations:annotationView(personalInk),annotationAvailable:!!member};
   listeners.forEach(fn=>fn());
  }
  function apply(op:Operation,revision:number){
@@ -98,12 +112,13 @@ export function createStudioRealtime(options:StudioRuntimeOptions){
    if(parameter&&value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===1&&Object.hasOwn(value,'value')&&validLevel(parameter,(value as {value:unknown}).value))
     op={stream,kind:'object',target:frame.target,value:{value:(value as {value:number}).value}};
   }
-  else if(frame.kind==='ink'&&frame.target.startsWith(studioInkPrefix)){
-   const actor=studioInkActor(frame.actor),target=frame.target.slice(studioInkPrefix.length),i=target.lastIndexOf(':'),blockId=target.slice(0,i);
+  else if(frame.kind==='ink'&&(frame.target.startsWith(studioInkPrefix)||frame.target.startsWith(studioAnnotationPrefix))){
+   const annotation=frame.target.startsWith(studioAnnotationPrefix),wirePrefix=annotation?studioAnnotationPrefix:studioInkPrefix;
+   const actor=studioInkActor(frame.actor),target=frame.target.slice(wirePrefix.length),i=target.lastIndexOf(':'),surface=target.slice(0,i);
    const v=frame.value;
-   if(actor&&i>0&&target.slice(i+1)===actor&&drawings.has(blockId)&&(stream==='shared'||actor===member)&&
+   if(actor&&i>0&&target.slice(i+1)===actor&&(annotation?!!annotationSurfaceParts(document,surface):drawings.has(surface))&&(stream==='shared'||actor===member)&&
     v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===1&&Object.hasOwn(v,'strokes')&&validStudioInkSnapshot((v as {strokes:unknown}).strokes)){
-    const prefix=studioInkPrefix+blockId+':',keys=ink[stream];
+    const prefix=wirePrefix+surface+':',keys=ink[stream];
     if(keys.has(frame.target)||[...keys.keys()].filter(k=>k.startsWith(prefix)).length<24)
      op={stream,kind:'ink',target:frame.target,value:{strokes:(v as {strokes:StudioInkSnapshot}).strokes}};
    }
@@ -180,11 +195,19 @@ export function createStudioRealtime(options:StudioRuntimeOptions){
   const copy=strokes.map(stroke=>stroke.map(([x,y])=>[x,y] as const));
   return enqueue({stream,kind:'ink',target:studioInkPrefix+blockId+':'+member,value:{strokes:copy}},0);
  }
+ function setAnnotation(surface:string,strokes:StudioInkSnapshot,stream:Stream){
+  if(!member||!validStudioInkSnapshot(strokes)||(stream!=='shared'&&stream!=='personal')||
+    !annotationRoleCanWrite(document,surface,role,stream,mode))return false;
+  const old=(stream==='shared'?snapshot.sharedAnnotations:snapshot.personalAnnotations)[surface]?.own??[];
+  if(JSON.stringify(old)===JSON.stringify(strokes))return false;
+  const copy=strokes.map(stroke=>stroke.map(([x,y])=>[x,y] as const));
+  return enqueue({stream,kind:'ink',target:studioAnnotationPrefix+surface+':'+member,value:{strokes:copy}},0);
+ }
  function dispose(){
   if(closed)return;closed=true;joined=false;status='closed';
   if(timer!==undefined)clearTimeout(timer);pending.clear();optimistic.clear();
   for(const release of releases.splice(0))release();
   transport.leave();listeners.clear();publish();
  }
- return {start,setPage,setParameter,setDrawing,dispose,canDispose:()=>!running&&!pending.size&&!optimistic.size,subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn);};},getSnapshot:()=>snapshot};
+ return {start,setPage,setParameter,setDrawing,setAnnotation,dispose,canDispose:()=>!running&&!pending.size&&!optimistic.size,subscribe(fn:()=>void){listeners.add(fn);return ()=>{listeners.delete(fn);};},getSnapshot:()=>snapshot};
 }

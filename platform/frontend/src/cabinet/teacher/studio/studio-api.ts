@@ -22,7 +22,7 @@ function content(x:unknown):StudioDocument{
  if(validateStudioDocument(x).length!==0)throw malformed();
  return x as StudioDocument;
 }
-function draft(x:unknown,id:string):StudioDraft{
+export function parseStudioDraft(x:unknown,id:string):StudioDraft{
  const m=row(x),document=content(record(x).document);
  if(m.id!==id||m.title!==document.title)throw malformed();
  return {...m,document};
@@ -46,9 +46,9 @@ export function createStudioApi(request:Request){
    if(new Set(lessons.map(x=>x.id)).size!==lessons.length)throw malformed();
    return lessons;
   },
-  async read(id:string,signal?:AbortSignal){return draft(await request<unknown>(resource(id),{signal}),id);},
+  async read(id:string,signal?:AbortSignal){return parseStudioDraft(await request<unknown>(resource(id),{signal}),id);},
   async save(id:string,expectedRevision:number,document:StudioDocument){
-   return draft(await request<unknown>(resource(id)+'/draft',{method:'PUT',body:{expectedRevision,document}}),id);
+   return parseStudioDraft(await request<unknown>(resource(id)+'/draft',{method:'PUT',body:{expectedRevision,document}}),id);
   },
   async publish(id:string,expectedRevision:number){
    const result=version(await request<unknown>(resource(id)+'/publish',{method:'POST',body:{expectedRevision}}),id);
@@ -66,6 +66,7 @@ export function studioError(caught:unknown,fallback:string){
  const e=caught as {status?:number;code?:string}|undefined;
  switch(e?.code){
   case 'material_unavailable':return 'Материал больше недоступен. Выберите его заново из библиотеки.';
+  case 'composition_source_unavailable':return 'Исходник связанной редакции недоступен или изменился. Проверьте его и соберите новую версию; публикация не выполнена.';
   case 'revision_conflict':return 'Черновик уже изменился на сервере. Локальные правки не потеряны. Загрузите сохранённую версию, только если хотите заменить ими свои изменения.';
   case 'lesson_limit':return 'В рабочем пространстве уже 100 уроков. Новый черновик не создан.';
   case 'version_limit':return 'Этот урок достиг предела в 40 опубликованных версий. Новая версия не создана.';

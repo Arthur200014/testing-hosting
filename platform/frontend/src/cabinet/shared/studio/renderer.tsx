@@ -1,3 +1,9 @@
+import {StudioSafeQuestBlock} from './StudioSafeQuestBlock';
+import type {SafeReader,SafeChecker,StudioSafeQuest} from './safe-quest-model';
+import {StudioErrorDetectiveBlock} from './StudioErrorDetectiveBlock';
+import type {DetectiveChecker,DetectiveProgressReader,StudioDetective} from './detective-model';
+import {AnnotationSurface,AnnotationToolbar,emptyAnnotation,type AnnotationTool} from './AnnotationOverlay';
+import {annotationRoleCanWrite,annotationSurface,annotationSurfaceParts} from './annotation-model';
 import {StudioMazeBlock,type MazeProgress} from './StudioMazeBlock';
 import type {MazeChecker,MazeProgressReader,StudioMaze} from './maze-model';
 import {StudioMediaBlock,type StudioMediaReader} from './StudioMediaBlock';
@@ -16,6 +22,10 @@ export type StudioRendererProps={
  readMedia?:StudioMediaReader;
  checkMaze?:MazeChecker;
  readMaze?:MazeProgressReader;
+ checkDetective?:DetectiveChecker;
+ readDetective?:DetectiveProgressReader;
+ readSafe?:SafeReader;
+ checkSafe?:SafeChecker;
  onAnswer?:(blockId:string,answer:number)=>void|Promise<void>;
  answerValues?:Readonly<Record<string,string>>;
  onAnswerChange?:(blockId:string,rawText:string)=>void;
@@ -31,6 +41,12 @@ export type StudioRendererProps={
  drawingValues?:Readonly<Record<string,StudioVisibleInk>>;
  readOnlyDrawing?:boolean;
  onDrawing?:(blockId:string,strokes:StudioInkSnapshot)=>void;
+ annotationScope?:'shared'|'personal';
+ annotationValues?:Readonly<Record<string,StudioVisibleInk>>;
+ readOnlyAnnotation?:boolean;
+ annotationRole?:'teacher'|'student';
+ annotationMode?:'teacher-led'|'shared';
+ onAnnotation?:(surface:string,strokes:StudioInkSnapshot)=>boolean;
 };
 const card:CSSProperties={minWidth:0,padding:'clamp(12px, 3vw, 22px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel, 16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',overflowWrap:'anywhere'};
 const stack:CSSProperties={display:'grid',gap:12,minWidth:0};
@@ -118,8 +134,11 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
 }
 
 type LocalControl<T>={value:T|undefined;epoch:number;change:(value:T)=>void};
-type BlockProps=Omit<StudioRendererProps,'document'>&{block:StudioVisibleBlock;mazeProgress?:MazeProgress;changeMaze:(p:MazeProgress)=>void;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
-const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<StudioVisibleBlock,{type:T}>})=>ReactNode}={
+type RenderableBlock=StudioVisibleBlock|StudioDetective|StudioSafeQuest;
+type BlockProps=Omit<StudioRendererProps,'document'>&{onAnnotationScene?:(index:number|null)=>void;block:RenderableBlock;mazeProgress?:MazeProgress;changeMaze:(p:MazeProgress)=>void;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
+const components:{[T in RenderableBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<RenderableBlock,{type:T}>})=>ReactNode}={
+ 'safe-quest':({block,mode,readOnly,readOnlyAnswers,readSafe,checkSafe,onAnnotationScene})=><StudioSafeQuestBlock block={block} author={mode==='teacher-preview'&&'rubric' in block?block:undefined} reader={mode==='student'?readSafe:undefined} checker={mode==='student'?checkSafe:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
+ 'error-detective':({block,mode,readOnly,readOnlyAnswers,checkDetective,readDetective,onAnnotationScene})=><StudioErrorDetectiveBlock block={block} checker={mode==='student'?checkDetective:undefined} reader={mode==='student'?readDetective:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
  maze:({block,mode,readOnly,readOnlyAnswers,mazeProgress,changeMaze,checkMaze,readMaze})=><StudioMazeBlock block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioMaze).rubric:undefined} progress={mazeProgress} change={changeMaze} checker={mode==='student'?checkMaze:undefined} reader={mode==='student'?readMaze:undefined} readOnly={readOnly||readOnlyAnswers}/>,
  media:({block,readMedia})=><StudioMediaBlock block={block} read={readMedia} style={card}/>,
  geometry:({block})=><StudioGeometryFigure config={block.config}/>,
@@ -146,6 +165,8 @@ const components:{[T in StudioVisibleBlock['type']]:(props:Omit<BlockProps,'bloc
 };
 function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
+  case 'safe-quest':return components['safe-quest']({...props,block});
+  case 'error-detective':return components['error-detective']({...props,block});
   case 'maze':return components.maze({...props,block});
   case 'media':return components.media({...props,block});
   case 'theory':return components.theory({...props,block});
@@ -163,6 +184,14 @@ const emptyPrivateValues:StudioPrivateValues=new Map();
 const emptyInk:StudioInkSnapshot=[];
 export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,readOnlyNavigation,...interaction}:StudioRendererProps){
  const [active,setActive]=useState('');
+ const [annotationTool,setAnnotationTool]=useState<AnnotationTool>('work'),[selectedAnnotation,setSelectedAnnotation]=useState('');
+ const [gameScenes,setGameScenes]=useState<{document:StudioDocument|StudioPublishedView;blocks:Map<string,number>}|null>(null);
+ const annotationHistory=useRef(new Map<string,StudioInkSnapshot[]>()),historyDocument=useRef(document);
+ if(historyDocument.current!==document){annotationHistory.current.clear();historyDocument.current=document;}
+ const changeScene=(blockId:string,index:number|null)=>{if(index!==null&&(!Number.isSafeInteger(index)||index<0||index>999))return;setGameScenes(previous=>{
+  if(previous?.document===document&&previous.blocks.get(blockId)===index)return previous;
+  const blocks=new Map(previous?.document===document?previous.blocks:undefined);if(index===null)blocks.delete(blockId);else blocks.set(blockId,index);return {document,blocks};
+ });};
  const pendingMedia=useRef(false);
  // Retain committed standalone lines while switching pages. They stay private
  // to this mounted document; live drawing still uses its separate room state.
@@ -219,6 +248,39 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
  const invalid=mode==='student'?validateStudioPublishedView(document):validateStudioDocument(document);
  if(invalid.length)return <p role="alert" data-studio-renderer-error>Урок содержит недопустимые или неполные данные.</p>;
  const page=document.pages.find(entry=>entry.id===(pageId??active))??document.pages[0];
+ const pageIndex=document.pages.findIndex(p=>p.id===page.id),scope=interaction.annotationScope,annotations=!!scope&&!!interaction.annotationValues&&!!interaction.annotationRole&&!!interaction.annotationMode;
+ const annotationValue=(key:string)=>interaction.annotationValues?.[key]??emptyAnnotation;
+ const visibleSurfaces=page.blocks.map((block,blockIndex)=>{
+  let scene:number|undefined;
+  if(block.type==='maze'){
+   const node=mazeProgress(block.id)?.state.nodeId??block.config.start;
+   const i=block.config.nodes.findIndex(n=>n.id===node);if(i>=0)scene=i;
+  }else if(block.type==='error-detective'||block.type==='safe-quest'){
+   scene=gameScenes?.document===document?gameScenes.blocks.get(block.id):undefined;
+   if(scene===undefined&&interaction.annotationRole==='teacher')scene=0;
+  }
+  const key=annotationSurface(pageIndex,blockIndex,scene);
+  return {key,label:'блок '+(blockIndex+1)+(scene===undefined?'':' · этап '+(scene+1))};
+ });
+ const canAnnotate=(key:string)=>!!scope&&!!interaction.annotationRole&&!!interaction.annotationMode&&!!interaction.onAnnotation&&
+  !interaction.readOnly&&!interaction.readOnlyAnnotation&&annotationRoleCanWrite(document,key,interaction.annotationRole,scope,interaction.annotationMode);
+ const selected=visibleSurfaces.find(x=>x.key===selectedAnnotation&&annotationSurfaceParts(document,x.key));
+ const historyKey=(key:string)=>(scope??'shared')+':'+key;
+ function rememberAnnotation(key:string,strokes:StudioInkSnapshot,remember=true){
+  if(!canAnnotate(key))return;
+  const prior=annotationValue(key).own;
+  if(interaction.onAnnotation?.(key,strokes)&&remember){
+   const id=historyKey(key),previous=annotationHistory.current.get(id)??[];
+   annotationHistory.current.delete(id);annotationHistory.current.set(id,[...previous.slice(-7),prior]);
+   while(annotationHistory.current.size>8)annotationHistory.current.delete(annotationHistory.current.keys().next().value!);
+  }
+ }
+ function undoAnnotation(){
+  if(!selected||!canAnnotate(selected.key))return;const id=historyKey(selected.key),history=annotationHistory.current.get(id),own=annotationValue(selected.key).own;
+  if(history?.length){const previous=history.at(-1)!;if(interaction.onAnnotation?.(selected.key,previous)){annotationHistory.current.set(id,history.slice(0,-1));}return;}
+  if(own.length)rememberAnnotation(selected.key,own.slice(0,-1),false);
+ }
+
  return <article aria-label={document.title} data-studio-renderer={mode} style={stack}>
   <header style={stack}>
    <h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3>
@@ -227,8 +289,15 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
   {document.pages.length>1&&<nav aria-label="Страницы урока" style={row}>
    {document.pages.map((item,index)=><button key={item.id} type="button" data-tas-button="secondary" aria-current={page.id===item.id?'page':undefined} disabled={readOnlyNavigation&&page.id!==item.id} onClick={()=>{if(readOnlyNavigation)return;if(onPage)onPage(item.id);else setActive(item.id);}}>Страница {index+1}</button>)}
   </nav>}
-  <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map(block=><div key={block.id} style={{minWidth:0}}>
-   {renderBlock({block,mode,...interaction,readMedia,mazeProgress:mazeProgress(block.id),changeMaze:next=>changeMaze(block.id,next),privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes),localParameter:block.type==='graph'?parameterFor(block.id):undefined,localAnswer:block.type==='numeric-question'?answerFor(block.id):undefined})}
-  </div>)}</div>
+  {annotations&&<AnnotationToolbar tool={annotationTool} setTool={setAnnotationTool} disabled={!!interaction.readOnly||!!interaction.readOnlyAnnotation} selected={selected?.label}
+   canUndo={!!selected&&canAnnotate(selected.key)&&(annotationValue(selected.key).own.length>0||!!annotationHistory.current.get(historyKey(selected.key))?.length)}
+   canClear={!!selected&&canAnnotate(selected.key)&&annotationValue(selected.key).own.length>0}
+   undo={undoAnnotation} clear={()=>{if(selected)rememberAnnotation(selected.key,[]);}}/>}
+  {annotations&&interaction.annotationRole==='student'&&scope==='shared'&&page.blocks.some(block=>block.type==='maze'||block.type==='error-detective'||block.type==='safe-quest')&&<small style={subtle}>В личных игровых этапах рисуйте в режиме «Свой экран».</small>}
+  <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map((block,index)=>{
+   const surface=visibleSurfaces[index]!;
+   return <AnnotationSurface key={block.id} layer={annotations&&scope&&annotationSurfaceParts(document,surface.key)?{surface:surface.key,scope,label:surface.label,tool:annotationTool,disabled:!canAnnotate(surface.key),selected:selectedAnnotation===surface.key,value:annotationValue(surface.key),onSelect:()=>setSelectedAnnotation(surface.key),onCommit:strokes=>rememberAnnotation(surface.key,strokes)}:undefined}>
+   {renderBlock({block,mode,...interaction,readMedia,onAnnotationScene:i=>changeScene(block.id,i),mazeProgress:mazeProgress(block.id),changeMaze:next=>changeMaze(block.id,next),privateValues:privateValues(block.id),changePrivate:values=>changePrivate(block.id,values),localInk:inkFor(block.id),changeLocalInk:strokes=>changeLocalInk(block.id,strokes),localParameter:block.type==='graph'?parameterFor(block.id):undefined,localAnswer:block.type==='numeric-question'?answerFor(block.id):undefined})}
+   </AnnotationSurface>;})}</div>
  </article>;
 }

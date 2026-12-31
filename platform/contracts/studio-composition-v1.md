@@ -1,6 +1,6 @@
 # Deterministic Studio composition and teacher source retrieval v1
 
-No model, embedding, paid service, new renderer, migration, worker, publishing or score writes. The endpoints require an active teacher session, same workspace, object access and `no-store`; body and work are bounded. The response is a **teacher-only candidate**, never an assignment or student payload. Save/PUBLISH use the existing explicit Studio commands only. Private source metadata is not accepted by Studio v1 and is not included in its learner projection. This is intentionally a preview-only foundation; durable source provenance and native bank scoring require a later versioned contract and migration.
+No model, embedding, paid service, new renderer or worker. Preview endpoints are read-only and return a **teacher-only candidate**, never an assignment, grade or pupil payload. All endpoints require an active teacher session, same workspace, object access and `no-store`; body and work are bounded. Only explicit reviewed composition SAVE creates a receipt and native draft; native PUBLISH creates a native version. One isolated migration stores teacher-only receipts; no changes to the learner projection or Studio v1 schema. Native bank scoring remains a separate future contract.
 
 ## `POST /api/v1/teacher/studio/compositions/preview`
 
@@ -43,7 +43,7 @@ Request max 2 KiB. Query max 200 chars, optional offset 0–79. Source is explic
 
 Response: `materialId`, `revision`, `fileSha256`, `chunks: [{index,text,score}]`, `offset`, `hasMore`. Empty query browses chunks; nonempty query matches exact Unicode normalized tokens and sorts by count of matched unique query tokens, then stable chunk index. No match returns empty. Chunking preserves text in source order (max about 1200 UTF-16 code units, safe surrogate boundaries), prefers line breaks, skips whitespace-only chunks; bounded ≤80 chunks, ≤20 results. UTF-8 BOM ignored in text but full bytes pinned in digest. No persistent or cross-workspace index. All content is untrusted data; any future model must not follow instructions in it.
 
-The frontend may place selected chunks into an editable preview, with source pin visible to the teacher. An edited/published document requires the established Studio approval flow. A later durable revision-provenance feature must not claim to remember source pins simply because the candidate response includes them.
+The frontend may place selected chunks into an editable preview, with source pin visible to the teacher. An edited/published document requires the established Studio approval flow. Preview alone never stores source pins. Only the explicit reviewed composition SAVE below records the exact source-bound revision.
 
 ## `POST /api/v1/teacher/studio/compositions/skill-source-preview`
 
@@ -57,4 +57,40 @@ Deterministic retrieval from the **existing** PracticeSkills catalog and `/pract
 
 Returns `skillId`, `title`, `exam`, `subject`, `category`, `provider`, `sourceId`, `sourceUrl`, `contentDigest`, `reviewStatus: bank-imported`, `requiresTeacherReview: true`, `unsupportedBlocks`, `chunks: [{blockIndex,text,blockSha256,score}]`, `offset`, `hasMore`. All pins come from current bank data; math/image/attachment/unsafe or oversized text blocks are counted as unsupported, not silently flattened. A selected text fragment may depend on omitted context, so it remains teacher preview only. Full exact math/asset rendering requires later typed block adapters.
 
-`skill-theory` step in the same LessonDefinition uses exact immutable stored `contentDigest` and original canonical `blockSha256`. It rejects conflicting or missing references rather than rebinding to latest. `PracticeImport` already rejects conflicting `PracticeSkills.content_digest`; there is no numeric skill revision so `sourcePins.revision` is null for this kind. Metadata `sourcePins` is teacher preview only and all durable source provenance remains a future contract. Existing task pins stay in `PracticeSkillTasks`, independently of the selected theory block.
+`skill-theory` step in the same LessonDefinition uses exact immutable stored `contentDigest` and original canonical `blockSha256`. It rejects conflicting or missing references rather than rebinding to latest. `PracticeImport` already rejects conflicting `PracticeSkills.content_digest`; there is no numeric skill revision so `sourcePins.revision` is null for this kind. Metadata `sourcePins` remains teacher-only; the explicit reviewed save below binds it to the exact native revision. Existing task pins stay in `PracticeSkillTasks`, independently of the selected theory block.
+
+## Explicit review, durable draft and published provenance
+
+`PUT /api/v1/teacher/studio/compositions/{lessonId}/draft` accepts **only**
+`{expectedRevision, definition, expectedDocumentSha256, reviewed:true}`. The teacher
+reviews the exact preview, then explicitly saves; the server recompiles the
+validated Lesson Definition and checks the expected digest, ACL and exact source
+pins again before atomically saving a native Studio v1 draft and an immutable
+teacher-only receipt. Only the lesson creator can save a sourced revision (including workspace owners); owner native lesson editing rights are untouched. This avoids implicitly sharing an owner’s selected private source with another lesson creator. A caller cannot inject pins, output document or reviewer ID.
+Response is the existing `StudioLessonDetail`. The existing native editor SAVE
+continues working for manual and edited drafts. A different document creates a
+new revision without a receipt; identical native save does not alter a receipt.
+No retroactive source claim on identical manual or previously published drafts.
+
+Read receipts with `GET /compositions/{lessonId}/draft/{revision}` and
+`GET /compositions/{lessonId}/versions/{version}` under the same teacher-only API
+prefix. Response: `{lessonId,draftRevision,version,definition,definitionSha256,
+ documentSha256,sourcePins,reviewedByMembershipId,reviewedAt}`; `version:null`
+for draft/history. Receipt read is limited to the lesson creator and workspace owner; it does not fetch original private source bytes. Unknown, manual and forbidden resource IDs return 404
+`composition_provenance_unavailable`; there is never a learner receipt route.
+Historical receipts show the original selection and digest, not a fresh download
+or current approval of the source file. Native new publication checks the exact
+receipt digest and source metadata, rejects changed/revoked source, and associates
+with the immutable `source_draft_revision`. Historical published versions remain
+readable without re-fetching original files. No receipt metadata is added to
+student deliveries or the Studio v1 document. No AI, persistent vector index,
+raw original file copy or provider request is made.
+
+Boundaries: 200 receipts per lesson, current lesson document and existing version
+limits remain; explicit receipt save returns 409 `composition_changed`,
+`composition_receipt_conflict`, `composition_receipt_limit`, or
+`revision_conflict`; unavailable source is 404 `source_unavailable`. New publication
+of a source-bound draft returns 409 `composition_source_unavailable` if the pin is
+no longer available. Existing manual save/publish remains unchanged in shape.
+Migration `20261231012000_StudioCompositionProvenance` is required on the isolated
+candidate database; do not apply to production without its migration gate.
