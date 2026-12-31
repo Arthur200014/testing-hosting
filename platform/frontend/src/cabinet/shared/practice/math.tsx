@@ -18,7 +18,7 @@ class Parser{
  space(){while(/\s/u.test(this.peek()??'')&&this.pos<this.raw.length)this.pos++;}
  budget(){if(++this.nodes>3000||this.depth>32)throw Error('TeX too complex');}
  command(){if(this.next()!=='\\')throw Error('Expected command');const match=this.raw.slice(this.pos).match(/^[A-Za-z]+/);if(match){const prefix=Object.hasOwn(joinedSourceTokens,match[0])?joinedSourceTokens[match[0]]:match[0];this.pos+=prefix.length;return prefix;}if(this.pos>=this.raw.length)throw Error('Missing command');return this.next();}
- groupText(){this.space();if(this.next()!=='{')throw Error('Expected text group');let depth=1,text='';while(this.pos<this.raw.length){const c=this.next();if(c==='{')depth++;if(c==='}'&&!--depth)return text;if(c==='}'){}if(c==='\\')throw Error('Unsupported text macro');text+=c;}throw Error('Unclosed text');}
+ groupText(){this.space();if(this.next()!=='{')throw Error('Expected text group');let depth=1,text='';while(this.pos<this.raw.length){const c=this.next();if(c==='{')depth++;if(c==='}'&&!--depth)return text;if(c==='}'){}if(c==='\\'){if(this.peek()!=='%')throw Error('Unsupported text macro');text+=this.next();continue;}text+=c;}throw Error('Unclosed text');}
  // Preserve exact mathematical contents while adapting only verified decorative
  // source wrappers to native MathML. Raw groups are balanced, not executed.
  rawGroup(){this.space();if(this.next()!=='{')throw Error('Expected raw group');let d=1,start=this.pos;while(this.pos<this.raw.length){const c=this.next();if(c==='\\'&&this.pos<this.raw.length&&['{','}'].includes(this.peek())){this.next();continue;}if(c==='{')d++;else if(c==='}'&&!--d)return this.raw.slice(start,this.pos-1);}throw Error('Unclosed raw group');}

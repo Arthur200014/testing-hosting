@@ -3,6 +3,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode} fr
 import {PracticeMath} from '../shared/practice/math';
 import {DataProgress} from '../shared/data-motion';
 import {practiceTextBoundary} from '../shared/practice/practice-text';
+import {PracticeStatement} from '../shared/practice/practice-statement';
 import type {Block} from '../shared/practice/practice-api';
 import {OrderedTableAnswer} from '../shared/practice/OrderedTableAnswer';
 import {blankOrderedTable,parseOrderedTableSpec,validateOrderedTable,type OrderedTableRows} from '../shared/practice/practice-ordered-table';
@@ -212,8 +213,8 @@ export function NativeHomeworkWorkspace({session,assignmentId,onBack,onDirty}:{s
   <nav className="native-hw-task-nav" aria-label="Задания">{work.items.map((it,i)=><button type="button" key={it.itemId} data-item-id={it.itemId} aria-current={i===index?'step':undefined} aria-label={'Задание '+(i+1)+' из '+work.items.length+', номер '+it.number+(isAnswered(it,drafts[it.itemId])?', заполнено':', не заполнено')} data-filled={isAnswered(it,drafts[it.itemId])?'true':'false'} className="tas-student-secondary" onClick={()=>void go(i)} disabled={!!action||refreshing}><span aria-hidden="true">{i+1}</span><small aria-hidden="true" className="native-hw-exam-number">· №{it.number}</small></button>)}</nav>
   <div className="native-hw-grid">
     <article className="tas-student-panel native-hw-task"><h2 ref={heading} tabIndex={-1}>Задание {index+1} из {work.items.length} <span className="native-hw-exam-number">· №{item.number}</span></h2><p className="tas-student-muted">{item.topic}{item.subtopic?' · '+item.subtopic:''}</p>{work.prompt&&<p className="tas-student-copy">{work.prompt}</p>}
-      {item.sharedStatement?.length?<section className="native-hw-common"><h3>Общее условие и контекст первого задания</h3><NativeBlocks blocks={item.sharedStatement} session={session} item={sharedOwner}/></section>:null}
-      <NativeBlocks blocks={item.statement} session={session} item={item}/>{answerField()}
+      {item.sharedStatement?.length?<section className="native-hw-common"><h3>Общее условие и контекст первого задания</h3><PracticeStatement className="native-hw-statement" blocks={item.sharedStatement} renderAsset={block=><NativeAsset item={sharedOwner} session={session} block={block}/>}/></section>:null}
+      <PracticeStatement className="native-hw-statement" blocks={item.statement} renderAsset={block=><NativeAsset item={item} session={session} block={block}/>}/>{answerField()}
       {training&&item.result&&<button type="button" className="tas-student-secondary" onClick={()=>setTrainingReveal(v=>!v)}>{trainingReveal?'Скрыть разбор':'Показать разбор для самопроверки'}</button>}
       {submitted&&item.result&&(!training||trainingReveal)&&<section className="native-hw-result" data-testid="native-homework-item-result"><h3>{training?'Разбор исходной сдачи':item.result.correct===true?'Верно':item.result.correct===false?(item.result.points&&item.result.points>0?'Частично верно':'Неверно'):'Проверка преподавателем'}</h3>{item.result.points!=null&&<p>Баллы: {item.result.points} из {item.result.maxPoints??item.maxPoints??1}</p>}{item.result.feedback&&<p>{item.result.feedback}</p>}{expectedAnswer(item.result.answer)}{item.result.solution&&solutionBody(item.result.solution)}</section>}
     </article>

@@ -6,6 +6,7 @@ export {mountStudentCabinet} from './student/mount';
 // native homework reuse them without an unadmitted common lazy chunk.
 export {PracticeMath,renderPracticeMathText} from './shared/practice/math';
 export {practiceTextBoundary} from './shared/practice/practice-text';
+export {PracticeStatement} from './shared/practice/practice-statement';
 export {OrderedTableAnswer} from './shared/practice/OrderedTableAnswer';
 export {blankOrderedTable,parseOrderedTableSpec} from './shared/practice/practice-ordered-table';
 export {StudioDrawingPractice} from './shared/studio/drawing';
