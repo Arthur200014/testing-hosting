@@ -101,7 +101,30 @@ public sealed partial class TeacherSessionTests
         Assert.NotEmpty(endpoints);
         var denied=new List<string>();
         var publicSeen=new HashSet<string>(StringComparer.Ordinal);
-        var ownerRoutes=0;var scopedRoutes=0;
+        var scopedRoutes=0;
+        var ownerWorkspaceSeen=new HashSet<string>(StringComparer.Ordinal);
+        // Workspace management and practice maintenance are independent owner
+        // surfaces. Exact route sets, not an aggregate count, prevent an
+        // added route in one surface hiding a missing route in the other.
+        string[] ownerWorkspaceRoutes =
+        [
+            "GET /api/v1/teacher/workspace-access",
+            "GET /api/v1/teacher/workspace-access/feature-controls",
+            "PATCH /api/v1/teacher/workspace-access/feature-controls",
+            "GET /api/v1/teacher/workspace-access/usage",
+            "POST /api/v1/teacher/workspace-access/invitations",
+            "POST /api/v1/teacher/workspace-access/invitations/{id:guid}/revoke",
+            "POST /api/v1/teacher/workspace-access/members/{id:guid}/revoke",
+            "GET /api/v1/teacher/workspace-access/class-assignments",
+            "POST /api/v1/teacher/workspace-access/class-assignments",
+            "POST /api/v1/teacher/workspace-access/class-assignments/{id:guid}/revoke",
+            "GET /api/v1/teacher/workspace-access/finance-grants",
+            "POST /api/v1/teacher/workspace-access/finance-grants",
+            "POST /api/v1/teacher/workspace-access/finance-grants/{id:guid}/revoke",
+            "GET /api/v1/teacher/workspace-access/material-shares",
+            "POST /api/v1/teacher/workspace-access/material-shares",
+            "POST /api/v1/teacher/workspace-access/material-shares/{id:guid}/revoke"
+        ];
         var ownerPracticeSeen=new HashSet<string>(StringComparer.Ordinal);
         string[] ownerPracticeRoutes =
         [
@@ -161,8 +184,11 @@ public sealed partial class TeacherSessionTests
                         Assert.True(covered,key);
                         Assert.True(ownerPracticeSeen.Add(key),key);
                     }
-                    else Assert.StartsWith("/api/v1/teacher/workspace-access",path);
-                    ownerRoutes++;
+                    else
+                    {
+                        Assert.Contains(key,ownerWorkspaceRoutes);
+                        Assert.True(ownerWorkspaceSeen.Add(key),key);
+                    }
                 }
                 else if(covered)
                 {
@@ -180,11 +206,24 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(publicPaths.OrderBy(x=>x).ToArray(),publicSeen.OrderBy(x=>x).ToArray());
         Assert.Equal(RestrictedDeniedRoutes.OrderBy(x=>x).ToArray(),denied.OrderBy(x=>x).ToArray());
-        Assert.Equal(29,ownerRoutes);
+        Assert.Equal(ownerWorkspaceRoutes.OrderBy(x=>x).ToArray(),ownerWorkspaceSeen.OrderBy(x=>x).ToArray());
         Assert.Equal(ownerPracticeRoutes.OrderBy(x=>x).ToArray(),ownerPracticeSeen.OrderBy(x=>x).ToArray());
         Assert.True(scopedRoutes>40);
         using var ownerResponse=await ownerClient.GetAsync("/api/v1/teacher/workspace-access");
         Assert.Equal(HttpStatusCode.OK,ownerResponse.StatusCode);
+        // These four maintenance routes are reviewed owner-only operations:
+        // a real owner session is still insufficient on this unauthorized
+        // non-primary test host (no ExactOrigin / primary binding). Exercise
+        // denial with a bindable request, without a signed plan, confirmation,
+        // primary workspace config or external storage credentials.
+        foreach(var route in new[]{"purge/plan","purge/apply","purge-assets/plan","purge-assets/apply"})
+        {
+            using var response=await ownerClient.PostAsJsonAsync(
+                "/api/v1/teacher/practice/bank-metadata/"+route,
+                new{includePersonalVariants=false,confirmation=""});
+            Assert.True(response.StatusCode==HttpStatusCode.Forbidden,
+                $"{route}: owner without primary host/origin got {response.StatusCode}");
+        }
         using var invalidPermit=await anonymous.PostAsJsonAsync("/api/v1/board-prototype/access",new{token="invalid"});
         Assert.Equal(HttpStatusCode.NotFound,invalidPermit.StatusCode);
     }
