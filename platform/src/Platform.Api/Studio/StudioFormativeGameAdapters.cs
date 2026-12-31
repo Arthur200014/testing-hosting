@@ -21,10 +21,20 @@ internal static class StudioFormativeGameAdapters
         state => state.Steps, command => command.OperationId, (left, right) => left == right,
         "invalid_maze_history", "maze_revision_conflict");
 
+    internal static readonly StudioGameAdapter<PaperFactoryCommand, PaperFactoryState> PaperFactory = new(
+        "paper-factory", 1, (block, history) => StudioDocument.ReadPaperFactory(block)?.Replay(history),
+        state => state.Steps, command => command.OperationId, (left,right) => left == right,
+        "invalid_paper_factory_history", "paper_factory_revision_conflict");
+
     internal static readonly StudioGameAdapter<SafeQuestCommand, SafeQuestState> SafeQuest = new(
         "safe-quest", 1, (block, history) => StudioDocument.ReadSafeQuest(block)?.Replay(history),
         state => state.Steps, command => command.OperationId, (left,right) => left == right,
         "invalid_safe_quest_history", "safe_quest_revision_conflict");
+
+    internal static readonly StudioGameAdapter<StudioProofBridgeCommand, StudioProofBridgeState> ProofBridge = new(
+        "proof-bridge", 1, (block, history) => StudioProofBridge.Replay(StudioDocument.ReadBridgeDefinition(block), history),
+        state => state.Moves, command => command.OperationId, StudioProofBridge.SameCommand,
+        "invalid_proof_bridge_history", "proof_bridge_revision_conflict");
 
     internal static readonly StudioGameAdapter<StudioDetectiveCommand, StudioDetectiveState> Detective = new(
         "error-detective", 1, (block, history) => StudioErrorDetective.Replay(StudioDocument.ReadDetectiveDefinition(block), history),

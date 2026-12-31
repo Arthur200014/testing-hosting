@@ -3,5 +3,4 @@
 export {StudioPlanDialog} from './StudioPlanDialog';
 export {StudioPresetLibrary} from './StudioMechanicLibrary';
 export {StudioProvenance} from './StudioProvenance';
-export {StudioBlockFields} from './StudioBlocks';
 export {StudioGenerationDialog} from './StudioGenerationDialog';

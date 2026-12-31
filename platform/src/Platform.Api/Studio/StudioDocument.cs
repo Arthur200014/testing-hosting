@@ -36,6 +36,8 @@ internal static partial class StudioDocument
             [("maze", 1)] = ValidateMaze,
             [("error-detective", 1)] = ValidateDetective,
             [("safe-quest", 1)] = ValidateSafeQuest,
+            [("paper-factory", 1)] = ValidatePaperFactory,
+            [("proof-bridge", 1)] = ValidateProofBridge,
         };
 
     // Stable diagnostics contain only fixed field names and array offsets, never supplied text/keys.
@@ -85,11 +87,13 @@ internal static partial class StudioDocument
                     typeValue.ValueEquals("media") ? "media" :
                     typeValue.ValueEquals("maze") ? "maze" :
                     typeValue.ValueEquals("error-detective") ? "error-detective" :
-                    typeValue.ValueEquals("safe-quest") ? "safe-quest" : string.Empty;
+                    typeValue.ValueEquals("safe-quest") ? "safe-quest" :
+                    typeValue.ValueEquals("proof-bridge") ? "proof-bridge" :
+                    typeValue.ValueEquals("paper-factory") ? "paper-factory" : string.Empty;
                 if (type == "drawing" && ++drawings > 4) return Issue("limit", blockPath);
                 if (type == "media" && ++materials > StudioMediaContract.MaximumBlocks) return Issue("limit", blockPath);
                 if (!Registry.TryGetValue((type, 1), out var validator)) return Issue("unknown_type", blockPath + ".type");
-                var required = type is "numeric-question" or "maze" or "error-detective" or "safe-quest" ? new[] { "id", "type", "version", "config", "rubric" } :
+                var required = type is "numeric-question" or "maze" or "error-detective" or "safe-quest" or "proof-bridge" or "paper-factory" ? new[] { "id", "type", "version", "config", "rubric" } :
                     ["id", "type", "version", "config"];
                 if (Shape(block, blockPath, required) is { } blockShape) return blockShape;
                 if (!IsV1(block.GetProperty("version"))) return Issue("unsupported_version", blockPath + ".version");

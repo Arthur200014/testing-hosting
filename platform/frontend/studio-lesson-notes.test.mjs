@@ -1,0 +1,30 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {fileURLToPath} from 'node:url';
+import {build} from 'esbuild';
+const result=await build({entryPoints:[fileURLToPath(new URL('./src/cabinet/shared/studio/lesson-notes.ts',import.meta.url))],bundle:true,format:'esm',write:false,logLevel:'silent'});
+const {buildLessonNotes,noteSurfaces,printLessonNotes}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].contents).toString('base64'));
+const doc={schemaVersion:1,title:'Параметры <1',pages:[{id:'p0',blocks:[{id:'q',type:'numeric-question',version:1,config:{prompt:'2 + 2'},rubric:{correctAnswer:999999,tolerance:0}},{id:'media',type:'media',version:1,config:{label:'Таблица',fileId:'private-id',sha256:'private-hash',contentType:'application/pdf'}},{id:'theory',type:'theory',version:1,config:{text:'<img src=x onerror=alert(1)> a & b'}}]},{id:'p1',blocks:[{id:'g',type:'safe-quest',version:1,config:{label:'Сейф',pockets:[{id:'p',label:'Отсек'}]},rubric:{pockets:[{fragment:'HIDDEN_GAME_KEY'}]}}]}]};
+const ink=(x,y)=>[[[x,y],[x+1,y+1]]];
+const snapshot={status:'ready',page:'p0',sharedParameters:{},personalParameters:{},notice:'',sharedInk:{},personalInk:{},annotationAvailable:true,sharedAnnotations:{'p0.b0':{own:ink(1,1),peers:[ink(2,2)]},'p1.b0.s0':{own:ink(3,3),peers:[]}},personalAnnotations:{'p0.b0':{own:ink(7,7),peers:[ink(98,98)]},'p1.b0.s1':{own:ink(8,8),peers:[]},'p1.b0.s99':{own:ink(9,9),peers:[]}}};
+test('export selects pinned page and exact game surface, projects only safe content and permitted ink',()=>{
+ const student=buildLessonNotes(doc,7,snapshot,'student');const html=printLessonNotes(student);
+ assert.equal(student.version,7);assert.equal(student.pages.length,2);assert.deepEqual(student.pages[0].blocks[0].ink[0].layers,[ink(1,1),ink(2,2)]);
+ for(const forbidden of ['999999','private-id','private-hash','HIDDEN_GAME_KEY','98,98','9,9 10,10','<img','<script','src="'])assert(!html.includes(forbidden),forbidden);
+ assert(html.includes('1,1 2,2')&&html.includes('2,2 3,3')&&html.includes('7,7 8,8')&&html.includes('8,8 9,9'));
+ assert(html.includes('&lt;img src=x onerror=alert(1)&gt; a &amp; b'));
+ assert(html.includes('default-src \'none\''));
+ const teacher=printLessonNotes(buildLessonNotes(doc,7,snapshot,'teacher'));
+ assert(!teacher.includes('7,7 8,8')&&!teacher.includes('8,8 9,9'));
+ assert.deepEqual(noteSurfaces(doc,snapshot,'student').map(s=>s.key),['p1.b0.s0','p1.b0.s1']);
+ const selected=buildLessonNotes(doc,7,snapshot,'student',{pageId:'p1',surface:'p1.b0.s1'});
+ assert.equal(selected.pages[0].number,2);assert.equal(selected.pages[0].blocks.length,1);assert.deepEqual(selected.pages[0].blocks[0].ink.flatMap(x=>x.layers),[ink(8,8)]);
+ assert.throws(()=>buildLessonNotes(doc,7,snapshot,'teacher',{surface:'p1.b0.s1'}));
+ assert.throws(()=>buildLessonNotes(doc,7,snapshot,'student',{pageId:'p0',surface:'p1.b0.s1'}));
+ assert.throws(()=>buildLessonNotes(doc,7,{...snapshot,status:'pending'},'student'));
+});
+test('corrupt ink or invalid versions are rejected, no silent truncation',()=>{
+ assert.throws(()=>buildLessonNotes(doc,0,snapshot,'student'));
+ const malformed=structuredClone(snapshot);malformed.sharedAnnotations['p0.b0'].own=[[[1001,600]]];
+ assert.throws(()=>buildLessonNotes(doc,7,malformed,'student'));
+});

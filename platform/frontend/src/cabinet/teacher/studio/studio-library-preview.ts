@@ -13,7 +13,9 @@ export const mechanismPurpose:Record<ScenePresetId,string>={
  material:'Выберите реальный файл библиотеки и поставьте задачу рядом.',
  maze:'Отвечайте на вопросы маршрута: верный ответ открывает следующий шаг.',
  detective:'Найдите неверный шаг, классифицируйте ошибку и исправьте.',
- safe:'Решите задания в нужном порядке, чтобы получить код.',
+ 'proof-bridge':'Соедините уже доказанные утверждения с теоремой и докажите все цели.',
+ safe:'Выберите порядок независимых заданий и соберите код.',
+ factory:'Решайте пять связанных задач о бумаге: каждый расчёт изменяет склад или кассу.',
 };
 export function libraryPresets(filter:LibraryFilter,query=''){
  const active=new Set(activeScenePresets().map(p=>p.id)),needle=query.trim().toLocaleLowerCase('ru-RU');

@@ -1,14 +1,15 @@
 import {useEffect,useLayoutEffect,useRef,useState,type CSSProperties} from 'react';
-import {matchesStudioPreviewRubric,parseStudioNumericAnswer} from './document';
-import {readSafeState,replaySafePreview,safeMaximumMoves,type SafeChecker,type SafeCommand,type SafeProgress,type SafeReader,type StudioSafeQuest,type VisibleSafeQuest} from './safe-quest-model';
+import type {StudioNativePlayerRuntime} from './StudioNativePlayerRuntime';
+import type {SafeChecker,SafeCommand,SafeProgress,SafeReader,StudioSafeQuest,VisibleSafeQuest} from './safe-quest-model';
 
-type Props={block:VisibleSafeQuest;author?:StudioSafeQuest;reader?:SafeReader;checker?:SafeChecker;readOnly?:boolean;onAnnotationScene?:(index:number|null)=>void};
+type Props={runtime:StudioNativePlayerRuntime;block:VisibleSafeQuest;author?:StudioSafeQuest;reader?:SafeReader;checker?:SafeChecker;readOnly?:boolean;onAnnotationScene?:(index:number|null)=>void};
 const panel:CSSProperties={minWidth:0,padding:'clamp(12px,3vw,20px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel,16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',display:'grid',gap:12};
 const text:CSSProperties={margin:0,whiteSpace:'pre-wrap',overflowWrap:'anywhere',lineHeight:1.55};
 const quiet:CSSProperties={...text,color:'var(--tas-muted)',fontSize:'.9em'};
 const button:CSSProperties={minHeight:44,whiteSpace:'normal',overflowWrap:'anywhere'};
-const preview=(block:StudioSafeQuest,history:SafeCommand[])=>replaySafePreview(block,history,(raw,key)=>{const n=parseStudioNumericAnswer(raw);return n===null?null:matchesStudioPreviewRubric(n,key);});
-export function StudioSafeQuestBlock({block,author,reader,checker,readOnly,onAnnotationScene}:Props){
+export function StudioSafeQuestBlock({block,author,reader,checker,readOnly,onAnnotationScene,runtime}:Props){
+ const {studioFeedback,matchesStudioPreviewRubric,parseStudioNumericAnswer,readSafeState,replaySafePreview,safeMaximumMoves}=runtime;
+ const preview=(block:StudioSafeQuest,history:SafeCommand[])=>replaySafePreview(block,history,(raw,key)=>{const n=parseStudioNumericAnswer(raw);return n===null?null:matchesStudioPreviewRubric(n,key);});
  const [progress,setProgress]=useState<SafeProgress|null>(()=>{const state=author?preview(author,[]):null;return state?{history:[],state}:null;});
  const [selected,setSelected]=useState<string|undefined>(block.config.pockets[0]?.id),[value,setValue]=useState(''),[code,setCode]=useState('');
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(!!reader),[error,setError]=useState(''),[reload,setReload]=useState(0);
@@ -37,14 +38,15 @@ export function StudioSafeQuestBlock({block,author,reader,checker,readOnly,onAnn
   const nextFields=kind==='answer'?{kind,answer:normalized,lockId:pocket!.id,challenge:question!.challenge}:{kind,answer:normalized};
   const prior=pending.current;
   const command:SafeCommand=prior&&prior.kind===nextFields.kind&&prior.answer===nextFields.answer&&prior.lockId===nextFields.lockId&&prior.challenge===nextFields.challenge?prior:{operationId:crypto.randomUUID(),...nextFields};
-  pending.current=command;const next=[...history,command],controller=new AbortController();request.current=controller;setBusy(true);setError('');
+  pending.current=command;const sound=studioFeedback.begin({mechanic:'safe-quest',blockId:block.id,operationId:command.operationId,command:kind,previousCount:progress.state.steps,server:!!checker});const next=[...history,command],controller=new AbortController();request.current=controller;setBusy(true);setError('');
   try{
    const result=checker?readSafeState(await checker(block.id,next,controller.signal),block.config):author?preview(author,next):null;
    if(!result||result.steps!==progress.state.steps+1)throw Error('Некорректный результат.');
    if(controller.signal.aborted||!active.current)return;setProgress({history:next,state:result});pending.current=null;setValue('');
+   studioFeedback.confirm(sound,result.steps,result.lastResult);
    if(kind==='answer'&&result.pockets.find(p=>p.id===pocket?.id)?.phase==='earned')setSelected(result.pockets.find(p=>p.phase!=='earned')?.id??pocket?.id);
   }catch{if(!controller.signal.aborted&&active.current)setError('Не удалось проверить действие. Повторите или обновите сейф.');}
-  finally{if(request.current===controller){request.current=null;if(active.current)setBusy(false);}}
+  finally{studioFeedback.cancel(sound);if(request.current===controller){request.current=null;if(active.current)setBusy(false);}}
  }
  const computed=state?.pockets.filter(p=>p.phase==='earned').length??0;
  return <section data-studio-block="safe-quest" aria-label={block.config.label} style={panel}>

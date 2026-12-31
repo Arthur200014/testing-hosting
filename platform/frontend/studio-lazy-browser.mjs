@@ -6,12 +6,12 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const fixture=await makeIntegrationFixture(),manifest=fixture.manifest;
 // Schema 4 was the exact pre-homework package; schema 5 adds one role-local
 // JS/CSS pair per role. No unknown schema or extra assets are admitted here.
-assert.ok([4,5,6,7].includes(manifest.schema),'known exact role package');
-assert.equal(manifest.files.length,manifest.schema===7?33:manifest.schema===6?32:manifest.schema===5?31:27);
+assert.ok([4,5,6,7,8].includes(manifest.schema),'known exact role package');
+assert.equal(manifest.files.length,manifest.schema===8?35:manifest.schema===7?33:manifest.schema===6?32:manifest.schema===5?31:27);
 const hasHomework=manifest.schema>=5;
 const studioCss=manifest.roles.teacher.studioStylesheet,studioAuthor=manifest.roles.teacher.studioAuthor;
 assert.equal(manifest.roles.student.studioAuthor,undefined);
-if(manifest.schema===7){assert.match(studioAuthor,/^teacher-studio-author-[A-Za-z0-9_-]{8}\.mjs$/);const rows=manifest.files.filter(row=>row.kind==='studio-author-script');assert.equal(rows.length,1);assert.equal(rows[0].fileName,studioAuthor);assert.ok(rows[0].bytes>0&&rows[0].bytes<=100000);}else assert.equal(studioAuthor,undefined);
+if(manifest.schema>=7){assert.match(studioAuthor,/^teacher-studio-author-[A-Za-z0-9_-]{8}\.mjs$/);const rows=manifest.files.filter(row=>row.kind==='studio-author-script');assert.equal(rows.length,1);assert.equal(rows[0].fileName,studioAuthor);assert.ok(rows[0].bytes>0&&rows[0].bytes<=100000);}else assert.equal(studioAuthor,undefined);
 assert.equal(manifest.roles.student.studioStylesheet,undefined);
 if(manifest.schema>=6){assert.match(studioCss,/^teacher-studio-[A-Za-z0-9_-]{8}\.css$/);const rows=manifest.files.filter(row=>row.kind==='studio-css');assert.equal(rows.length,1);assert.equal(rows[0].fileName,studioCss);assert.ok(rows[0].bytes>0&&rows[0].bytes<=25000);}else assert.equal(studioCss,undefined);
 assert.equal(manifest.files.filter(row=>row.kind==='homework-script'||row.kind==='homework-css').length,hasHomework?4:0);
@@ -20,6 +20,7 @@ for(const role of ['teacher','student']){
  assert.match(row.fileName,new RegExp('^'+role+'-studio-[A-Za-z0-9_-]{8}\\.mjs$'));
  assert.equal(row.kind,'studio-script');assert.ok(row.bytes>0&&row.bytes<=240000);
  assert.ok(manifest.files.find(row=>row.fileName===manifest.roles[role].script).bytes<=1000000);
+ if(manifest.schema>=8){const player=manifest.roles[role].studioPlayer;assert.match(player,new RegExp('^'+role+'-studio-player-[A-Za-z0-9_-]{8}\\.mjs$'));const entry=manifest.files.find(row=>row.fileName===player);assert.equal(entry.kind,'studio-player-script');assert.ok(entry.bytes>0&&entry.bytes<=120000);}else assert.equal(manifest.roles[role].studioPlayer,undefined);
  if(hasHomework){
   for(const [field,kind,extension,cap] of [['homework','homework-script','mjs',240000],['homeworkStylesheet','homework-css','css',55000]]){
    const file=manifest.roles[role][field];
@@ -98,6 +99,7 @@ async function run(role,fail=false,cssGate=false){
   assert.equal(chunks.filter(path=>path.endsWith('/'+urlForRole)).length,expectedJs,'CSS failure prevents Studio module loading');
   assert.equal(chunks.filter(path=>studioCss&&path.endsWith('/'+studioCss)).length,expectedCss);
   if(studioAuthor)assert.equal(requested.filter(path=>path.endsWith('/'+studioAuthor)).length,0,'Author child is not fetched by catalogue or student');
+  for(const name of [manifest.roles.teacher.studioPlayer,manifest.roles.student.studioPlayer].filter(Boolean))assert.equal(requested.filter(path=>path.endsWith('/'+name)).length,0,'Native player child is not fetched by empty catalogue');
   assert.equal(requested.filter(path=>/\/(?:teacher|student)-homework-/.test(path)).length,0,'Opening Studio must not fetch role homework JS/CSS');
  }finally{release();releaseCss();await ctx.close();}
 }

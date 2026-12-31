@@ -49,7 +49,7 @@ try{
  await demo.getByRole('textbox',{name:'Периметр квадрата 28. Найдите сторону.',exact:true}).fill('7');await button(demo,'Проверить ответ').click();await demo.getByText('Верно. Это проверка в предпросмотре.',{exact:true}).waitFor();
  await button(library,'Игры').click();assert.equal(await library.locator('[data-studio-scene-preset=guided-check]').count(),0);
  await button(library,'Посмотреть: Сопоставление').click();await library.locator('[data-studio-mechanic-preview=pairs] [data-studio-renderer=teacher-preview]').waitFor();
- for(const id of ['detective','safe']){const row=library.locator('[data-studio-scene-preset='+id+']');assert.equal(await row.count(),1);if(await row.getAttribute('disabled')!==null)assert.equal(await row.isEnabled(),false);}
+ for(const id of ['detective','safe','proof-bridge']){const row=library.locator('[data-studio-scene-preset='+id+']');assert.equal(await row.count(),1);if(await row.getAttribute('disabled')!==null)assert.equal(await row.isEnabled(),false);}
  assert.equal(writes.length,0,'live examples do not save attempts or drafts');await capture(page,'teacher-mechanics-library.png');
  await button(library,'Все').click();await library.locator('[data-studio-scene-preset=guided-check]').click();
  await field(studio,'Название урока').fill('QA Сборка урока');

@@ -73,7 +73,7 @@ test('actual student adapter transports only scoped raw moves, rejects wrong blo
 
 test('session transport allows exact native game paths only, no unknown mechanics or path traversal',()=>{
  const base='student/studio/assignments/'+uuid+'/games/';
- for(const type of ['maze','error-detective','safe-quest'])assert.equal(validStudioGameProgressPath(base+type+'/valid-block_1/progress'),true);
+ for(const type of ['maze','error-detective','safe-quest','proof-bridge','paper-factory'])assert.equal(validStudioGameProgressPath(base+type+'/valid-block_1/progress'),true);
  for(const path of [
   base+'unknown/detective/progress',base+'ERROR-DETECTIVE/detective/progress',base+'maze/detective/progress?x=1',
   base+'maze/detective/progress/',base+'maze/detective/progress\n',base+'maze/%2e%2e/progress',

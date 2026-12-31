@@ -1,3 +1,5 @@
+import {StudioPaperFactoryFields} from './StudioPaperFactoryFields';
+import {StudioProofBridgeFields} from './StudioProofBridgeFields';
 import {StudioSafeQuestFields} from './StudioSafeQuestFields';
 import {StudioDetectiveFields} from './StudioDetectiveFields';
 import {StudioMediaFields} from './StudioMediaFields';
@@ -113,9 +115,11 @@ function GeometryForm({block,onChange,limit}:{block:StudioGeometry;onChange:(blo
 
 export function StudioBlockFields({block,onChange,host,onBusy,shared}:{shared:StudioAuthorBridge;block:StudioBlock;onChange:(value:StudioBlock)=>void;host?:TeacherCabinetController;onBusy?:(busy:boolean)=>void}){
  // Keep this author-only branch independent until the native maze contract is merged.
+ if(block.type==='paper-factory')return <StudioPaperFactoryFields block={block} NumberField={NumberField} onChange={onChange} shared={shared}/>;
  if(block.type==='safe-quest')return <StudioSafeQuestFields block={block} NumberField={NumberField} onChange={onChange}/>;
  if((block as {type:string}).type==='maze')return <StudioMazeFields shared={shared} block={block as unknown as MazeAuthorBlock} NumberField={NumberField} onChange={value=>onChange(value as unknown as StudioBlock)}/>;
  switch(block.type){
+  case 'proof-bridge':return <StudioProofBridgeFields shared={shared} block={block} onChange={onChange}/>;
   case 'error-detective':return <StudioDetectiveFields shared={shared} block={block} onChange={onChange}/>;
   case 'media':return <StudioMediaFields shared={shared} block={block} onChange={onChange} host={host} onBusy={onBusy}/>;
   case 'theory':return <label>Текст объяснения<textarea required maxLength={8000} rows={4} value={block.config.text} onChange={e=>onChange({...block,config:{text:e.target.value}})}/></label>;

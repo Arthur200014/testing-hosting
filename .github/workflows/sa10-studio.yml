@@ -13,6 +13,12 @@ on:
       - 'platform/tests/Platform.Api.IntegrationTests/StudioDetectiveNativeTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Fixtures/studio-proof-bridge.json'
+      - 'platform/tests/verify_studio_proof_bridge_fixture.py'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioKnowledge*Tests.cs'
       - 'platform/tests/verify_studio_knowledge_fixture.py'
       - 'platform/test-fixtures/studio-knowledge-oge13.json'
@@ -29,6 +35,12 @@ on:
       - 'platform/tests/Platform.Api.IntegrationTests/StudioDetectiveNativeTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestTests.cs'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Fixtures/studio-proof-bridge.json'
+      - 'platform/tests/verify_studio_proof_bridge_fixture.py'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioKnowledge*Tests.cs'
       - 'platform/tests/verify_studio_knowledge_fixture.py'
       - 'platform/test-fixtures/studio-knowledge-oge13.json'
@@ -49,7 +61,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMazeTests|FullyQualifiedName~StudioCompositionTests|FullyQualifiedName~StudioKnowledgeTests|FullyQualifiedName~StudioKnowledgeRehearsalTests|FullyQualifiedName~StudioErrorDetectiveTests|FullyQualifiedName~StudioSafeQuestTests|FullyQualifiedName~StudioSafeQuestNativeTests|FullyQualifiedName~StudioDetectiveNativeTests|FullyQualifiedName~StudioLessonActivationTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
+          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMazeTests|FullyQualifiedName~StudioCompositionTests|FullyQualifiedName~StudioKnowledgeTests|FullyQualifiedName~StudioKnowledgeRehearsalTests|FullyQualifiedName~StudioFormativeKnowledgeTests|FullyQualifiedName~StudioErrorDetectiveTests|FullyQualifiedName~StudioSafeQuestTests|FullyQualifiedName~StudioSafeQuestNativeTests|FullyQualifiedName~StudioProofBridgeTests|FullyQualifiedName~StudioProofBridgeNativeTests|FullyQualifiedName~StudioPaperFactoryTests|FullyQualifiedName~StudioPaperFactoryNativeTests|FullyQualifiedName~StudioDetectiveNativeTests|FullyQualifiedName~StudioLessonActivationTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -76,12 +88,13 @@ jobs:
           for file in "$RUNNER_TEMP/sa10-committed-dist"/*; do
             cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
           done
-      - run: node --test platform/frontend/studio-document.test.mjs platform/frontend/studio-maze.test.mjs platform/frontend/studio-composition.test.mjs platform/frontend/studio-plan.test.mjs platform/frontend/studio-detective.test.mjs platform/frontend/studio-safe-quest.test.mjs
-      - name: Verify the six pinned knowledge rehearsal tasks from exact source blobs
+      - run: node --test platform/frontend/studio-document.test.mjs platform/frontend/studio-maze.test.mjs platform/frontend/studio-composition.test.mjs platform/frontend/studio-plan.test.mjs platform/frontend/studio-detective.test.mjs platform/frontend/studio-safe-quest.test.mjs platform/frontend/studio-proof-bridge.test.mjs platform/frontend/studio-paper-factory.test.mjs platform/frontend/studio-feedback.test.mjs platform/frontend/studio-lesson-notes.test.mjs
+      - name: Verify pinned knowledge rehearsal and geometry proof tasks from exact source blobs
         run: |
           pin=e2acdf47a60693986f86736c5065ab903a517bf3
           git cat-file -e "$pin^{commit}" || git fetch --no-tags --depth=1 origin "$pin"
           python3 platform/tests/verify_studio_knowledge_fixture.py
+          python3 platform/tests/verify_studio_proof_bridge_fixture.py
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - name: Prepare synthetic-only visual QA output
@@ -100,6 +113,13 @@ jobs:
           TAS_STUDIO_QA_ARTIFACTS: ${{ runner.temp }}/tas-studio-qa
         run: |
           node platform/frontend/studio-delivery-browser.mjs
+          node platform/frontend/studio-proof-bridge-browser.mjs
+      - name: Native formative sound feedback, private lesson recap and protected materials
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node platform/frontend/studio-feedback-browser.mjs
+          node platform/frontend/studio-lesson-notes-browser.mjs
       - name: Approved legacy sandbox contract
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
@@ -169,5 +189,10 @@ jobs:
             ${{ runner.temp }}/tas-studio-qa/student-detective.png
             ${{ runner.temp }}/tas-studio-qa/student-detective-mobile.png
             ${{ runner.temp }}/tas-studio-qa/student-safe-quest.png
+            ${{ runner.temp }}/tas-studio-qa/student-proof-bridge.png
+            ${{ runner.temp }}/tas-studio-qa/student-proof-bridge-mobile.png
+            ${{ runner.temp }}/tas-studio-qa/student-proof-bridge-result.png
+            ${{ runner.temp }}/tas-studio-qa/student-factory.png
+            ${{ runner.temp }}/tas-studio-qa/student-factory-mobile.png
           if-no-files-found: warn
           retention-days: 7

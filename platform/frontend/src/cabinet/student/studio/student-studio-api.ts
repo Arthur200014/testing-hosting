@@ -1,3 +1,5 @@
+import {paperMaximumMoves,readPaperState,readPaperProgress,type PaperCommand} from '../../shared/studio/paper-factory-model';
+import {proofBridgeLimits,readBridgeState,readBridgeProgress,type BridgeCommand} from '../../shared/studio/proof-bridge-model';
 import {safeMaximumMoves,readSafeState,readSafeProgress,type SafeCommand} from '../../shared/studio/safe-quest-model';
 import {detectiveMaximumMoves,detectiveRequestBytes,readDetectiveState,readDetectiveProgress,type DetectiveCommand} from '../../shared/studio/detective-model';
 import {mazeMaximumMoves,readMazeState,readMazeProgress,type MazeCommand} from '../../shared/studio/maze-model';
@@ -72,6 +74,26 @@ export function createStudentStudioApi(session:StudentSessionAdapter){
    const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
    if(block?.type!=='maze'||commands.length>mazeMaximumMoves||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
    return readMazeState(await session.request(path(assignment.id)+'/maze/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readBridge(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='proof-bridge'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readBridgeProgress(await session.request(path(assignment.id)+'/games/proof-bridge/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkBridge(assignment:StudentStudioAssignment,blockId:string,commands:BridgeCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='proof-bridge'||commands.length<1||commands.length>proofBridgeLimits.moves||new TextEncoder().encode(JSON.stringify({commands})).length>proofBridgeLimits.requestBytes||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readBridgeState(await session.request(path(assignment.id)+'/games/proof-bridge/'+blockId+'/progress',{commands},{signal}),block.config);
+  },
+  async readFactory(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='paper-factory'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readPaperProgress(await session.request(path(assignment.id)+'/games/paper-factory/'+blockId+'/progress',undefined,{signal}),block.config);
+  },
+  async checkFactory(assignment:StudentStudioAssignment,blockId:string,commands:PaperCommand[],signal:AbortSignal){
+   const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);
+   if(block?.type!=='paper-factory'||commands.length<1||commands.length>paperMaximumMoves||new TextEncoder().encode(JSON.stringify({commands})).length>16384||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(blockId)||/\s/.test(blockId))throw malformed();
+   return readPaperState(await session.request(path(assignment.id)+'/games/paper-factory/'+blockId+'/progress',{commands},{signal}),block.config);
   },
   async readSafe(assignment:StudentStudioAssignment,blockId:string,signal:AbortSignal){
    const block=assignment.document.pages.flatMap(page=>page.blocks).find(b=>b.id===blockId);

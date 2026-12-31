@@ -1,9 +1,9 @@
 import {useEffect,useId,useRef,useState,type CSSProperties} from 'react';
-import {matchesStudioPreviewRubric,parseStudioNumericAnswer} from './document';
-import {initialMazeState,mazeMaximumMoves,readMazeState,replayMazePreview,type MazeChecker,type MazeProgressReader,type MazeProgress,type MazeCommand,type MazeQuestion,type MazeState,type StudioVisibleMaze,type StudioMaze} from './maze-model';
+import type {StudioNativePlayerRuntime} from './StudioNativePlayerRuntime';
+import type {MazeChecker,MazeProgressReader,MazeProgress,MazeCommand,MazeQuestion,MazeState,StudioVisibleMaze,StudioMaze} from './maze-model';
 
 export type {MazeProgress} from './maze-model';
-type Props={block:StudioVisibleMaze;rubric?:StudioMaze['rubric'];checker?:MazeChecker;reader?:MazeProgressReader;progress?:MazeProgress;change:(next:MazeProgress)=>void;readOnly?:boolean};
+type Props={runtime:StudioNativePlayerRuntime;block:StudioVisibleMaze;rubric?:StudioMaze['rubric'];checker?:MazeChecker;reader?:MazeProgressReader;progress?:MazeProgress;change:(next:MazeProgress)=>void;readOnly?:boolean};
 const panel:CSSProperties={minWidth:0,padding:'clamp(12px, 3vw, 22px)',border:'1px solid var(--tas-line)',borderRadius:'var(--tas-radius-panel, 16px)',background:'var(--tas-surface)',color:'var(--tas-ink)',display:'grid',gap:12};
 const compact:CSSProperties={margin:0,overflowWrap:'anywhere',whiteSpace:'pre-wrap',lineHeight:1.55};
 const subdued:CSSProperties={...compact,color:'var(--tas-muted)',fontSize:'.9em'};
@@ -15,7 +15,8 @@ function path(block:StudioVisibleMaze):MazeQuestion[]{
  while(current?.kind==='question'&&found.length<8){found.push(current);const next=current.next;current=block.config.nodes.find(n=>n.id===next);}
  return found;
 }
-export function StudioMazeBlock({block,rubric,checker,reader,progress,change,readOnly}:Props){
+export function StudioMazeBlock({block,rubric,checker,reader,progress,change,readOnly,runtime}:Props){
+ const {studioFeedback,matchesStudioPreviewRubric,parseStudioNumericAnswer,initialMazeState,mazeMaximumMoves,readMazeState,replayMazePreview}=runtime;
  const {history,state}=progress??{history:[],state:initialMazeState(block.config)};
  const [value,setValue]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [loading,setLoading]=useState(!!reader&&!progress),[loadError,setLoadError]=useState(false),[reload,setReload]=useState(0);
@@ -45,6 +46,7 @@ export function StudioMazeBlock({block,rubric,checker,reader,progress,change,rea
   const command:MazeCommand=previous?.nodeId===node.id&&previous.kind===kind&&previous.answer===normalized?previous:
    {operationId:crypto.randomUUID(),nodeId:node.id,kind,...(normalized===undefined?{}:{answer:normalized})};
   pending.current=command;
+  const sound=studioFeedback.begin({mechanic:'maze',blockId:block.id,operationId:command.operationId,command:kind,previousCount:state.steps,server:!!checker});
   const next=[...history,command],controller=new AbortController();request.current=controller;
   setBusy(true);setError('');
   try{
@@ -55,8 +57,9 @@ export function StudioMazeBlock({block,rubric,checker,reader,progress,change,rea
    if(!result||result.steps!==state.steps+1)throw Error('Некорректный результат шага.');
    if(controller.signal.aborted||!active.current)return;
    change({history:next,state:result});pending.current=null;setValue('');
+   studioFeedback.confirm(sound,result.steps,result.lastResult);
   }catch{if(active.current&&!controller.signal.aborted)setError('Не удалось проверить ход. Повторите отправку.');}
-  finally{if(request.current===controller){request.current=null;if(active.current)setBusy(false);}}
+  finally{studioFeedback.cancel(sound);if(request.current===controller){request.current=null;if(active.current)setBusy(false);}}
  }
  return <section data-studio-block="maze" aria-label={block.config.label} style={panel}>
   <header style={{display:'grid',gap:4}}><h3 style={compact}>{block.config.label}</h3>

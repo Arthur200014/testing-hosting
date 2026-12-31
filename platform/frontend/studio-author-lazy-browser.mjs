@@ -6,8 +6,12 @@ import {makeIntegrationFixture} from './react-integration-fixture.mjs';
 // This does not claim the static JS URL is a server-side entitlement boundary.
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const f=await makeIntegrationFixture(),manifest=f.manifest;
-assert.equal(manifest.schema,7);assert.equal(manifest.files.length,33);
+assert.equal(manifest.schema,8);assert.equal(manifest.files.length,35);
 const author=manifest.roles.teacher.studioAuthor;
+const teacherPlayer=manifest.roles.teacher.studioPlayer,studentPlayer=manifest.roles.student.studioPlayer;
+assert.match(teacherPlayer,/^teacher-studio-player-[A-Za-z0-9_-]{8}\.mjs$/);assert.match(studentPlayer,/^student-studio-player-[A-Za-z0-9_-]{8}\.mjs$/);
+assert.deepEqual(manifest.files.filter(x=>x.kind==='studio-player-script').map(x=>x.fileName).sort(),[studentPlayer,teacherPlayer].sort());
+assert.ok(manifest.files.filter(x=>x.kind==='studio-player-script').every(x=>x.bytes>0&&x.bytes<=120000));
 assert.match(author,/^teacher-studio-author-[A-Za-z0-9_-]{8}\.mjs$/);
 assert.equal(manifest.roles.student.studioAuthor,undefined);
 assert.deepEqual(manifest.files.filter(x=>x.kind==='studio-author-script').map(x=>x.fileName),[author]);
@@ -26,7 +30,7 @@ async function scenario(role,fail=false){
   const q=r.request(),u=new URL(q.url()),path=apiPath(u);
   if(u.origin!==f.origin)return r.abort('blockedbyclient');
   observed.push(u.pathname);
-  if(u.pathname.endsWith('/'+author)){await hold;return fail?r.fulfill({status:404,body:''}):r.continue();}
+  if(u.pathname.endsWith('/'+(fail?teacherPlayer:author))){await hold;return fail?r.fulfill({status:404,body:''}):r.continue();}
   if(path.includes('/studio/')){
    if(q.method()!=='GET'){unexpectedWrites.push([role,path,q.method()]);return r.fulfill({status:500,json:{code:'unexpected_write'}});}
    if(path==='teacher/studio/lessons')return r.fulfill({json:[row]});
@@ -39,27 +43,28 @@ async function scenario(role,fail=false){
  });
  const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));
  const childCount=()=>observed.filter(x=>x.endsWith('/'+author)).length;
+ const playerCount=name=>observed.filter(x=>x.endsWith('/'+name)).length;
  try{
   await p.goto(f.url+role+'.html');const shell=p.locator('[data-tas-react-shell][data-cabinet-role="'+role+'"]'),retry=button(p,'Повторить');
   await shell.or(retry).first().waitFor();if(await retry.isVisible())await retry.click();await shell.waitFor();
-  assert.equal(childCount(),0,'no author child in initial cabinet');
+  assert.equal(childCount(),0,'no author child in initial cabinet');assert.equal(playerCount(teacherPlayer)+playerCount(studentPlayer),0,'no player in initial cabinet');
   await p.locator('[data-cabinet-nav=studio]').click();
   const studio=p.locator(role==='teacher'?'[data-tas-studio]':'[data-tas-studio-student]');await studio.waitFor();
-  assert.equal(childCount(),0,'no author child on plain Studio list');
+  assert.equal(childCount(),0,'no author child on plain Studio list');assert.equal(playerCount(teacherPlayer)+playerCount(studentPlayer),0,'no player on plain Studio list');
   if(role==='student'){
    assert.equal(observed.filter(x=>x.endsWith('/'+manifest.roles.teacher.studioStylesheet)).length,0);
    return;
   }
   if(fail){
-   const requested=p.waitForRequest(r=>r.url().endsWith('/'+author));
+   const requested=p.waitForRequest(r=>r.url().endsWith('/'+teacherPlayer));
    await button(studio,'Открыть: '+row.title).click();await requested;
    const title=studio.getByRole('textbox',{name:'Название урока',exact:true});await title.fill('QA unsaved edit retained');
-   assert.equal(childCount(),1,'author inspector loads only after opening editor');
+   assert.equal(playerCount(teacherPlayer),1,'teacher inspector loads exact player only after opening editor');assert.equal(childCount(),0,'previews/provenance author child did not replace inspector');assert.equal(playerCount(studentPlayer),0);
    await p.getByText('Открываем инструмент Studio…',{exact:true}).waitFor();
    assert.equal(await title.inputValue(),'QA unsaved edit retained');release();
    await p.getByText(/Не удалось открыть инструмент Studio\. Черновик не изменён/).waitFor();
    assert.equal(await title.inputValue(),'QA unsaved edit retained');assert.ok(await button(studio,'Сохранить черновик').isEnabled());
-   assert.equal(childCount(),1,'one failed exact child; no fallback script/provider');
+   assert.equal(playerCount(teacherPlayer),1,'one failed exact inspector child; no fallback script/provider');assert.equal(playerCount(studentPlayer),0);
   }else{
    const requested=p.waitForRequest(r=>r.url().endsWith('/'+author));
    await button(studio,'Библиотека сцен').click();await requested;
@@ -70,7 +75,7 @@ async function scenario(role,fail=false){
    assert.ok(await p.evaluate(name=>Array.from(document.styleSheets).some(sheet=>sheet.href?.endsWith('/'+name)&&sheet.cssRules.length>0),manifest.roles.teacher.studioStylesheet),'author CSS active before demo mounts');
    await button(library,'Закрыть').click();await library.waitFor({state:'detached'});
    await button(studio,'Библиотека сцен').click();await library.locator('[data-studio-mechanic-preview=guided-check]').waitFor();
-   assert.equal(childCount(),1,'cached child only once on repeated open');
+   assert.equal(childCount(),1,'cached author child only once on repeated open');assert.equal(playerCount(studentPlayer),0,'teacher never loads student player');assert.ok(playerCount(teacherPlayer)<=1,'native game preview shares one exact player child');
   }
  }finally{release();await ctx.close();}
 }

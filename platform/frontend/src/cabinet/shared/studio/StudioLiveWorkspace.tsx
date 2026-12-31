@@ -1,3 +1,4 @@
+import {LessonReferenceTools} from './LessonReferenceTools';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Button} from '../Button';
 import {LoadingState,ErrorState} from '../ReadState';
@@ -68,6 +69,7 @@ export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,r
    <p role="status" data-tas-read-state={snapshot.status==='syncing'?'loading':undefined}>{labels[snapshot.status]}</p>
   </header>
   {snapshot.notice&&<ErrorState>{snapshot.notice}</ErrorState>}
+  {annotations&&<LessonReferenceTools room={room} role={role} snapshot={snapshot} readMedia={readMedia} canExport={()=>runtime.current?.canDispose()===true}/>}
   {role==='student'&&(hasParameter||hasDrawing||annotations)&&<nav aria-label={hasDrawing||annotations?'Режим работы с экраном':'Режим работы с графиком'} className="tas-studio-actions">
    <Button aria-pressed={!privateView} onClick={()=>setPrivateView(false)}>{hasDrawing||annotations?'Общий экран':'Общий график'}</Button>
    <Button aria-pressed={privateView} onClick={()=>setPrivateView(true)}>{hasDrawing||annotations?'Свой экран':'Свой график'}</Button>

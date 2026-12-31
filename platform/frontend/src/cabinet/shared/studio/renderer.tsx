@@ -1,10 +1,12 @@
-import {StudioSafeQuestBlock} from './StudioSafeQuestBlock';
+import {StudioFeedbackToggle} from './StudioFeedbackToggle';
+import type {PaperReader,PaperChecker,StudioPaperFactory} from './paper-factory-model';
+import type {BridgeReader,BridgeChecker,StudioProofBridge} from './proof-bridge-model';
 import type {SafeReader,SafeChecker,StudioSafeQuest} from './safe-quest-model';
-import {StudioErrorDetectiveBlock} from './StudioErrorDetectiveBlock';
 import type {DetectiveChecker,DetectiveProgressReader,StudioDetective} from './detective-model';
 import {AnnotationSurface,AnnotationToolbar,emptyAnnotation,type AnnotationTool} from './AnnotationOverlay';
 import {annotationRoleCanWrite,annotationSurface,annotationSurfaceParts} from './annotation-model';
-import {StudioMazeBlock,type MazeProgress} from './StudioMazeBlock';
+import type {MazeProgress} from './StudioMazeBlock';
+import {deferredNative} from './StudioNativePlayerLoader';
 import type {MazeChecker,MazeProgressReader,StudioMaze} from './maze-model';
 import {StudioMediaBlock,type StudioMediaReader} from './StudioMediaBlock';
 import {useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
@@ -16,6 +18,12 @@ import {GeometryBlock} from './GeometryBlock';
 import {StudioMatchingBlock,StudioProofPracticeBlock,type StudioPrivateValues} from './practice-blocks';
 import {matchesStudioPreviewRubric,parseStudioNumericAnswer,validateStudioDocument,validateStudioPublishedView,type StudioDocument,type StudioGraph,type StudioNumericPrompt,type StudioParameter,type StudioPublishedView,type StudioRubric,type StudioVisibleBlock} from './document';
 
+const StudioMazeBlock=deferredNative('StudioMazeBlock');
+const StudioErrorDetectiveBlock=deferredNative('StudioErrorDetectiveBlock');
+const StudioSafeQuestBlock=deferredNative('StudioSafeQuestBlock');
+const StudioProofBridgeBlock=deferredNative('StudioProofBridgeBlock');
+const StudioPaperFactoryBlock=deferredNative('StudioPaperFactoryBlock');
+
 export type StudioRendererProps={
  document:StudioDocument|StudioPublishedView;
  mode?:'teacher-preview'|'student';
@@ -26,6 +34,10 @@ export type StudioRendererProps={
  readDetective?:DetectiveProgressReader;
  readSafe?:SafeReader;
  checkSafe?:SafeChecker;
+ readFactory?:PaperReader;
+ checkFactory?:PaperChecker;
+ readBridge?:BridgeReader;
+ checkBridge?:BridgeChecker;
  onAnswer?:(blockId:string,answer:number)=>void|Promise<void>;
  answerValues?:Readonly<Record<string,string>>;
  onAnswerChange?:(blockId:string,rawText:string)=>void;
@@ -134,9 +146,11 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
 }
 
 type LocalControl<T>={value:T|undefined;epoch:number;change:(value:T)=>void};
-type RenderableBlock=StudioVisibleBlock|StudioDetective|StudioSafeQuest;
+type RenderableBlock=StudioVisibleBlock|StudioDetective|StudioSafeQuest|StudioProofBridge|StudioPaperFactory;
 type BlockProps=Omit<StudioRendererProps,'document'>&{onAnnotationScene?:(index:number|null)=>void;block:RenderableBlock;mazeProgress?:MazeProgress;changeMaze:(p:MazeProgress)=>void;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
 const components:{[T in RenderableBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<RenderableBlock,{type:T}>})=>ReactNode}={
+ 'proof-bridge':({block,mode,readOnly,readOnlyAnswers,readBridge,checkBridge,onAnnotationScene})=><StudioProofBridgeBlock block={block} reader={mode==='student'?readBridge:undefined} checker={mode==='student'?checkBridge:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
+ 'paper-factory':({block,mode,readOnly,readOnlyAnswers,readFactory,checkFactory,onAnnotationScene})=><StudioPaperFactoryBlock block={block} author={mode==='teacher-preview'&&'rubric' in block?block:undefined} reader={mode==='student'?readFactory:undefined} checker={mode==='student'?checkFactory:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
  'safe-quest':({block,mode,readOnly,readOnlyAnswers,readSafe,checkSafe,onAnnotationScene})=><StudioSafeQuestBlock block={block} author={mode==='teacher-preview'&&'rubric' in block?block:undefined} reader={mode==='student'?readSafe:undefined} checker={mode==='student'?checkSafe:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
  'error-detective':({block,mode,readOnly,readOnlyAnswers,checkDetective,readDetective,onAnnotationScene})=><StudioErrorDetectiveBlock block={block} checker={mode==='student'?checkDetective:undefined} reader={mode==='student'?readDetective:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
  maze:({block,mode,readOnly,readOnlyAnswers,mazeProgress,changeMaze,checkMaze,readMaze})=><StudioMazeBlock block={block} rubric={mode==='teacher-preview'&&'rubric' in block?(block as StudioMaze).rubric:undefined} progress={mazeProgress} change={changeMaze} checker={mode==='student'?checkMaze:undefined} reader={mode==='student'?readMaze:undefined} readOnly={readOnly||readOnlyAnswers}/>,
@@ -165,6 +179,8 @@ const components:{[T in RenderableBlock['type']]:(props:Omit<BlockProps,'block'>
 };
 function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
+  case 'proof-bridge':return components['proof-bridge']({...props,block});
+  case 'paper-factory':return components['paper-factory']({...props,block});
   case 'safe-quest':return components['safe-quest']({...props,block});
   case 'error-detective':return components['error-detective']({...props,block});
   case 'maze':return components.maze({...props,block});
@@ -248,6 +264,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
  const invalid=mode==='student'?validateStudioPublishedView(document):validateStudioDocument(document);
  if(invalid.length)return <p role="alert" data-studio-renderer-error>Урок содержит недопустимые или неполные данные.</p>;
  const page=document.pages.find(entry=>entry.id===(pageId??active))??document.pages[0];
+ const feedbackAvailable=mode==='student'&&!interaction.readOnly&&!interaction.readOnlyAnswers&&page.blocks.some(block=>block.type==='maze'&&!!interaction.checkMaze||block.type==='error-detective'&&!!interaction.checkDetective||block.type==='safe-quest'&&!!interaction.checkSafe||block.type==='paper-factory'&&!!interaction.checkFactory||block.type==='proof-bridge'&&!!interaction.checkBridge);
  const pageIndex=document.pages.findIndex(p=>p.id===page.id),scope=interaction.annotationScope,annotations=!!scope&&!!interaction.annotationValues&&!!interaction.annotationRole&&!!interaction.annotationMode;
  const annotationValue=(key:string)=>interaction.annotationValues?.[key]??emptyAnnotation;
  const visibleSurfaces=page.blocks.map((block,blockIndex)=>{
@@ -255,7 +272,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
   if(block.type==='maze'){
    const node=mazeProgress(block.id)?.state.nodeId??block.config.start;
    const i=block.config.nodes.findIndex(n=>n.id===node);if(i>=0)scene=i;
-  }else if(block.type==='error-detective'||block.type==='safe-quest'){
+  }else if(block.type==='error-detective'||block.type==='safe-quest'||block.type==='proof-bridge'||block.type==='paper-factory'){
    scene=gameScenes?.document===document?gameScenes.blocks.get(block.id):undefined;
    if(scene===undefined&&interaction.annotationRole==='teacher')scene=0;
   }
@@ -283,7 +300,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
 
  return <article aria-label={document.title} data-studio-renderer={mode} style={stack}>
   <header style={stack}>
-   <h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3>
+   {feedbackAvailable?<div style={{...row,justifyContent:'space-between',alignItems:'center'}}><h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3><StudioFeedbackToggle/></div>:<h3 style={{margin:0,overflowWrap:'anywhere'}}>{document.title}</h3>}
    {mode==='teacher-preview'&&<small style={subtle}>Ответы в предпросмотре не сохраняются.</small>}
   </header>
   {document.pages.length>1&&<nav aria-label="Страницы урока" style={row}>
@@ -293,7 +310,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
    canUndo={!!selected&&canAnnotate(selected.key)&&(annotationValue(selected.key).own.length>0||!!annotationHistory.current.get(historyKey(selected.key))?.length)}
    canClear={!!selected&&canAnnotate(selected.key)&&annotationValue(selected.key).own.length>0}
    undo={undoAnnotation} clear={()=>{if(selected)rememberAnnotation(selected.key,[]);}}/>}
-  {annotations&&interaction.annotationRole==='student'&&scope==='shared'&&page.blocks.some(block=>block.type==='maze'||block.type==='error-detective'||block.type==='safe-quest')&&<small style={subtle}>В личных игровых этапах рисуйте в режиме «Свой экран».</small>}
+  {annotations&&interaction.annotationRole==='student'&&scope==='shared'&&page.blocks.some(block=>block.type==='maze'||block.type==='error-detective'||block.type==='safe-quest'||block.type==='proof-bridge'||block.type==='paper-factory')&&<small style={subtle}>В личных игровых этапах рисуйте в режиме «Свой экран».</small>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map((block,index)=>{
    const surface=visibleSurfaces[index]!;
    return <AnnotationSurface key={block.id} layer={annotations&&scope&&annotationSurfaceParts(document,surface.key)?{surface:surface.key,scope,label:surface.label,tool:annotationTool,disabled:!canAnnotate(surface.key),selected:selectedAnnotation===surface.key,value:annotationValue(surface.key),onSelect:()=>setSelectedAnnotation(surface.key),onCommit:strokes=>rememberAnnotation(surface.key,strokes)}:undefined}>

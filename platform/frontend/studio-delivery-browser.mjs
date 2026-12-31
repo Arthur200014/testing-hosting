@@ -30,13 +30,17 @@ const qSafe=(id,prompt,correctNumber)=>({source:'authored',id,prompt,kind:'numer
 const safePrivate={pockets:[{id:'frac',primary:qSafe('fp','3/4 + 1/4 = ?',1),remedial:qSafe('fr','1/5 + 2/5 = ?',.6),fragment:'8'},
  {id:'sign',primary:qSafe('sp','−3 × 2 = ?',-6),remedial:qSafe('sr','−1 × 2 = ?',-2),fragment:'2'},
  {id:'eq',primary:qSafe('ep','2x + 5 = 13',4),remedial:qSafe('er','x + 5 = 9',4),fragment:'7'}]};
+const factoryBlock='factory0',factoryConfig={label:'QA: фабрика',theme:'paper',orderCount:5};
+const factoryPrivate={source:'authored',authoredGroupId:'factory-authored',authoredRevision:1,openingA3:18,openingRubles:300,librarySheets:20,packCapacity:5,packRubles:10,officeSheets:20,supplierRublesPerSheet:4,officeRublesPerSheet:6};
+const factoryPrompt='В типографии 18 листов A3 и 300 руб. Из одного A3 получается два A4. Библиотека заказала 20 A4; пакет вмещает 5 листов, стоит 10 руб. Оплата библиотеки уже в кассе. Офис заказал 20 A4 по 6 руб. за каждый; недостающие A4 купите по 4 руб. Остатки A3 раскроите. Других расходов нет.';
 const published={schemaVersion:1,title,pages:[{id:'p0',blocks:[
  {id:'t0',type:'theory',version:1,config:{text:'Сравните параболу и прямую на графике.'}},
  {id:graphBlock,type:'graph',version:1,config:{label:'Парабола',points:[{x:-1,y:1},{x:0,y:0},{x:1,y:1}],parameter:{label:'a',min:-2,max:2,step:.25,initial:0}}},
  {id:numericBlock,type:'numeric-question',version:1,config:{prompt:question},rubric:{correctAnswer:1,tolerance:0}},
  {id:mazeBlock,type:'maze',version:1,config:mazeConfig,rubric:{answers:[{nodeId:'q-1',kind:'numeric',correctAnswer:6,tolerance:0},{nodeId:'q-2',kind:'choice',correctChoice:'b'}]}},
  {id:detectiveBlock,type:'error-detective',version:1,config:detectiveConfig,rubric:{cases:[detectiveKey]}},
- {id:safeBlock,type:'safe-quest',version:1,config:safeConfig,rubric:safePrivate}
+ {id:safeBlock,type:'safe-quest',version:1,config:safeConfig,rubric:safePrivate},
+ {id:factoryBlock,type:'paper-factory',version:1,config:factoryConfig,rubric:factoryPrivate}
 ]}]};
 // Hand-constructed learner response: if a fixture accidentally includes a
 // teacher document the test must fail, not sanitize it at the UI boundary.
@@ -44,9 +48,10 @@ const studentDocument={schemaVersion:1,title,pages:[{id:'p0',blocks:[
  ...published.pages[0].blocks.slice(0,2),{id:numericBlock,type:'numeric-question',version:1,config:{prompt:question}},
  {id:mazeBlock,type:'maze',version:1,config:mazeConfig},
  {id:detectiveBlock,type:'error-detective',version:1,config:{title:detectiveConfig.title,caseCount:1}},
- {id:safeBlock,type:'safe-quest',version:1,config:safeConfig}
+ {id:safeBlock,type:'safe-quest',version:1,config:safeConfig},
+ {id:factoryBlock,type:'paper-factory',version:1,config:factoryConfig}
 ]}]};
-const assignments=new Map(),reads=[],writes=[],mazeCalls=[],detectiveCalls=[],safeCalls=[],bad=[],errors=[],nativeDialogs=[];
+const assignments=new Map(),reads=[],writes=[],mazeCalls=[],detectiveCalls=[],safeCalls=[],factoryCalls=[],bad=[],errors=[],nativeDialogs=[];
 let revision=0,latest=1,attempt=null, browser, failDraft=false, previousDraft=null, lostDetectiveResponse=false;
 const clone=x=>structuredClone(x);
 const lessonRoot='teacher/studio/lessons';
@@ -54,7 +59,7 @@ const teacherRoot='teacher/studio/assignments';
 const pupilRoot='student/studio/assignments';
 const relative=url=>url.pathname.replace(/^(?:\/board-pilot)?\/api\/v1\//,'');
 const exactId=value=>/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
-const pupilSafe=value=>assert.doesNotMatch(JSON.stringify(value),/"(?:rubric|correctAnswer|correctChoice|correctNumber|tolerance|errorStepId|errorTypeId|acceptedRepairs|repairHint)"/,'learner response must not carry teacher scoring keys');
+const pupilSafe=value=>assert.doesNotMatch(JSON.stringify(value),/"(?:rubric|correctAnswer|correctChoice|correctNumber|authoredGroupId|tolerance|errorStepId|errorTypeId|acceptedRepairs|repairHint)"/,'learner response must not carry teacher scoring keys');
 async function dispatch(route){
  const q=route.request(),u=new URL(q.url()),path=relative(u),method=q.method();
  if(u.origin!==f.origin){if(!['fonts.googleapis.com','fonts.gstatic.com'].includes(u.hostname))bad.push('unexpected origin '+u.hostname);return route.abort('blockedbyclient');}
@@ -98,6 +103,28 @@ async function dispatch(route){
   }
   if(path.startsWith(pupilRoot+'/')){
    const [aid,operation,...rest]=path.slice(pupilRoot.length+1).split('/');
+   if(operation==='games'&&rest.join('/')==='paper-factory/'+factoryBlock+'/progress'){
+    if(!assignments.has(aid))return reply(404,{code:'not_found'});
+    const expected=[['cut','cut:primary','11'],['cut','cut:remedial','6'],['cut','cut:primary','10'],['pack','pack:primary','4'],['source','source:primary','4'],['ship','ship:primary','120'],['close','close:primary','64']];
+    const stages=['cut','pack','source','ship','close'],labels=['Раскрой бумаги','Заказ библиотеки','Заказ снабжения','Заказ офиса','Закрытие кассы'];
+    const states=[
+     [0,'primary','Минимальное число A3 для библиотеки?','листов A3',18,0,300,0,0,0,0,0,0,null],
+     [0,'remedial','Из 3 A3 сколько A4 получится?','листов A4',18,0,300,0,0,0,0,0,0,'remedial_required'],
+     [0,'primary','Минимальное число A3 для библиотеки?','листов A3',18,0,300,0,0,0,0,0,0,'remedial_solved'],
+     [1,'primary','Сколько пакетов понадобится?','пакетов',8,20,300,0,0,0,0,0,0,'order_completed'],
+     [2,'primary','Сколько A4 нужно докупить для офиса?','листов A4',8,0,260,4,20,0,40,0,0,'order_completed'],
+     [3,'primary','Какова сумма оплаты офиса?','руб.',0,20,244,4,20,0,40,16,0,'order_completed'],
+     [4,'primary','На сколько рублей изменилась касса?','руб.',0,0,364,4,20,20,40,16,120,'order_completed'],
+     [5,'completed',null,null,0,0,364,4,20,20,40,16,120,'factory_completed']
+    ];
+    const stateAt=count=>{const [i,phase,prompt,unit,a3,a4,cashRubles,libraryPacks,libraryDelivered,officeDelivered,packagingSpent,supplierSpent,officeReceipts,lastResult]=states[count];return {label:factoryConfig.label,theme:'paper',sharedPrompt:factoryPrompt,resources:{a3,a4,cashRubles,libraryPacks,libraryDelivered,officeDelivered,packagingSpent,supplierSpent,officeReceipts},orders:stages.map((id,n)=>({id,label:labels[n],status:n<i?'done':n===i?'active':'waiting'})),stage:stages[i]??null,phase,question:i===5?null:{challenge:stages[i]+':'+phase,prompt,unit},steps:count,errors:count>0?1:0,completed:i===5,lastResult};};
+    if(method==='GET')return reply(200,{commands:factoryCalls.at(-1)?.commands??[],state:stateAt(factoryCalls.length)});
+    if(method!=='POST'||attempt?.status==='submitted')return reply(409,{code:'already_submitted'});
+    const body=q.postDataJSON();assert.deepEqual(Object.keys(body),['commands']);const commands=body.commands;
+    assert.equal(commands.length,factoryCalls.length+1);assert.deepEqual(commands.slice(0,-1),factoryCalls.at(-1)?.commands??[]);
+    assert.deepEqual(commands.map(x=>[x.stage,x.challenge,x.answer]),expected.slice(0,commands.length));assert.equal(new Set(commands.map(c=>c.operationId)).size,commands.length);assert(commands.every(c=>exactId(c.operationId)&&c.kind==='answer'&&Object.keys(c).every(k=>['operationId','kind','stage','challenge','answer'].includes(k))));
+    factoryCalls.push(clone(body));return reply(200,stateAt(commands.length));
+   }
    if(operation==='games'&&rest.join('/')==='safe-quest/'+safeBlock+'/progress'){
     if(!assignments.has(aid))return reply(404,{code:'not_found'});
     const expected=[['answer','eq','eq:primary','4'],['answer','sign','sign:primary','6'],['answer','frac','frac:primary','1'],['answer','sign','sign:remedial','-2'],['answer','sign','sign:primary','-6'],['open',undefined,undefined,'827']];
@@ -213,6 +240,8 @@ try{
  await detectiveAuthor.getByRole('combobox',{name:'Единственная неверная строка',exact:true}).waitFor();
  const safeAuthor=studio.locator('[data-studio-author-block="'+safeBlock+'"]');
  await safeAuthor.getByRole('button',{name:'Настроить блок 6'}).click();await safeAuthor.getByLabel('Название сейфа').waitFor();assert.equal(await safeAuthor.getByLabel('Название сейфа').inputValue(),safeConfig.label);
+ const factoryAuthor=studio.locator('[data-studio-author-block="'+factoryBlock+'"]');
+ await factoryAuthor.getByRole('button',{name:'Настроить блок 7'}).click();await factoryAuthor.getByLabel('Название фабрики').waitFor();assert.equal(await factoryAuthor.getByLabel('Название фабрики').inputValue(),factoryConfig.label);
  await button(studio,'Назначить ученику').click();
  const assign=named(t,'dialog','Назначить урок ученику');
  await chooseSelect(named(assign,'combobox','Опубликованная версия'),'1');
@@ -307,6 +336,25 @@ try{
  await safeAnswer('sign','-6');await safe.locator('[data-safe-fragment="sign"]').filter({hasText:'2'}).waitFor();
  await safe.getByRole('textbox',{name:'Код сейфа'}).fill('827');await button(safe,'Открыть сейф').click();await safe.getByText('Сейф открыт! Все задания освоены.',{exact:true}).waitFor();
  assert.equal(safeCalls.length,6);assert.equal(writes.length,1);assert.equal(attempt,null);
+ // Factory: one shared stimulus, actual resource movement, correction first, then close cash.
+ const factory=detail.locator('[data-studio-block="paper-factory"]');await factory.locator('[data-factory-stage="cut"]').waitFor();
+ const common=factory.getByRole('region',{name:'Общее условие'});await common.getByText(factoryPrompt,{exact:true}).waitFor();
+ async function factoryMove(raw,remedial=false){await factory.getByRole('textbox',{name:'Ваш ответ'}).fill(raw);await button(factory,remedial?'Проверить расчёт':'Выполнить операцию').click();}
+ await factoryMove('11');await factory.locator('[data-factory-phase="remedial"]').waitFor();assert.equal(await factory.locator('[data-factory-resource="a3"]').innerText(),'18');
+ await factoryMove('6',true);await factory.locator('[data-factory-phase="primary"]').waitFor();await factoryMove('10');await factory.locator('[data-factory-stage="pack"]').waitFor();assert.equal(await factory.locator('[data-factory-resource="a4"]').innerText(),'20');
+ await factoryMove('4');await factory.locator('[data-factory-stage="source"]').waitFor();assert.equal(await factory.locator('[data-factory-resource="cash"]').innerText(),'260');
+ if(process.env.TAS_STUDIO_QA_ARTIFACTS){
+  const dir=process.env.TAS_STUDIO_QA_ARTIFACTS;await mkdir(dir,{recursive:true});
+  // Actual viewport evidence, as in Detective. Retain the 390px mobile test.
+  await factory.locator('[data-factory-stage="source"]').scrollIntoViewIfNeeded();
+  await p.screenshot({path:join(dir,'student-factory-mobile.png'),animations:'disabled'});
+  const viewport=p.viewportSize();await p.setViewportSize({width:1280,height:1050});
+  await factory.evaluate(el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'auto'}));
+  await p.screenshot({path:join(dir,'student-factory.png'),animations:'disabled'});
+  if(viewport)await p.setViewportSize(viewport);
+ }
+ await factoryMove('4');await factory.locator('[data-factory-stage="ship"]').waitFor();await factoryMove('120');await factory.locator('[data-factory-stage="close"]').waitFor();assert.equal(await factory.locator('[data-factory-resource="cash"]').innerText(),'364');
+ await factoryMove('64');await factory.getByText('Оба заказа выполнены. Касса сверена!',{exact:true}).waitFor();assert.equal(factoryCalls.length,7);assert.equal(writes.length,1);assert.equal(attempt,null);await common.getByText(factoryPrompt,{exact:true}).waitFor();
  const answer=detail.getByRole('textbox',{name:question,exact:true});
  await answer.fill('не число');
  await button(detail,'Сохранить ответы').click();
@@ -340,6 +388,7 @@ try{
  await detail.locator('[data-studio-block=error-detective]').getByText(/Все дела раскрыты/).waitFor();
  assert.equal(detectiveCalls.length,8,'restoring Detective must not resubmit moves');
  await detail.locator('[data-studio-block=safe-quest]').getByText('Сейф открыт! Все задания освоены.',{exact:true}).waitFor();assert.equal(safeCalls.length,6);
+ await detail.locator('[data-studio-block=paper-factory]').getByText('Оба заказа выполнены. Касса сверена!',{exact:true}).waitFor();assert.equal(factoryCalls.length,7);
  const restored=detail.getByRole('textbox',{name:question,exact:true});
  assert.equal(Number((await restored.inputValue()).replace(',','.')),1,'durable draft restores numerical response');
  assert.equal(writes.length,2,'open/reload does not emit a write');
@@ -356,6 +405,7 @@ try{
  await detail.locator('[data-studio-block=error-detective]').getByText(/Все дела раскрыты/).waitFor();
  assert.equal(detectiveCalls.length,8);
  await detail.locator('[data-studio-block=safe-quest]').getByText('Сейф открыт! Все задания освоены.',{exact:true}).waitFor();assert.equal(safeCalls.length,6);
+ await detail.locator('[data-studio-block=paper-factory]').getByText('Оба заказа выполнены. Касса сверена!',{exact:true}).waitFor();assert.equal(factoryCalls.length,7);
  assert.deepEqual(attempt,final);assert.equal(writes.length,3,'read-only submitted reopen');
  await detail.getByRole('heading',{name:'Результат: 1 из 1',exact:true}).waitFor();
  assert.equal(await button(detail,'Сдать урок').count(),0,'cannot submit again');
