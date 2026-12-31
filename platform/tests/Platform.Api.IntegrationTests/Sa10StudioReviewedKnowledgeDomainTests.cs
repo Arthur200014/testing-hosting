@@ -64,6 +64,27 @@ public sealed class Sa10StudioReviewedKnowledgeDomainTests
         Assert.Null(StudioReviewedKnowledgeStore.Completed(header,[item],[answer with{Kind="manual"}]));
     }
     [Fact]
+    public void SubmittedBlankDoesNotDisqualifyOtherIndependentExactItemsOrCountAsEvidence()
+    {
+        var assignment=Guid.NewGuid();var now=DateTimeOffset.UnixEpoch;var digest=new string('a',64);
+        var exact=new StudioBankAssessmentStore.Item(Guid.NewGuid(),1,Guid.NewGuid(),1,digest,digest,digest,"exact");
+        var blank=new StudioBankAssessmentStore.Item(Guid.NewGuid(),2,Guid.NewGuid(),1,digest,digest,digest,"exact");
+        var answer=new StudioBankAssessmentStore.Answer(exact.ItemId,"2",true,"exact",now);
+        var omitted=new StudioBankAssessmentStore.Answer(blank.ItemId,null,null,"exact",now);
+        var header=new StudioBankAssessmentStore.Header(assignment,digest,now,now,Guid.NewGuid(),
+            StudioBankAssessmentStore.SubmissionDigest([(exact.ItemId,answer.Text),(blank.ItemId,omitted.Text)]));
+        var completed=StudioReviewedKnowledgeStore.Completed(header,[blank,exact],[omitted,answer]);
+        Assert.NotNull(completed);
+        Assert.Equal(exact.ItemId,completed.Items[0].Item.ItemId);
+        Assert.Null(StudioReviewedKnowledgeStore.Completed(header,[exact,blank],[answer,omitted with{Text=""}]));
+        var rubric=new TestingHosting.Platform.Practice.PracticePrivateAnswer("""{"kind":"exact","accepted":["2"]}""","[]","ОГЭ","Математика","exact",null);
+        Assert.True(StudioReviewedKnowledgeStore.Reviewable(completed.Items[0],new(exact,"Synthetic",rubric)));
+        Assert.False(StudioReviewedKnowledgeStore.Reviewable(completed.Items[1],new(blank,"Synthetic",rubric)));
+        Assert.Equal(StudioReviewedKnowledgeStore.Hash(new[]{new{itemId=exact.ItemId,answer=answer.Text}}),
+            StudioBankAssessmentStore.SubmissionDigest([(exact.ItemId,answer.Text)])); // pre-fix non-null identity preserved
+    }
+
+    [Fact]
     public void RecomputedNativeCorrectnessRejectsBlankManualAndContradictoryRows()
     {
         var digest=new string('a',64);var id=Guid.NewGuid();var item=new StudioBankAssessmentStore.Item(id,1,Guid.NewGuid(),1,digest,digest,digest,"exact");

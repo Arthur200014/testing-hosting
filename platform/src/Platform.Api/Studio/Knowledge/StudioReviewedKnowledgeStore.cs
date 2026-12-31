@@ -74,8 +74,8 @@ internal static class StudioReviewedKnowledgeStore
                 !byId.TryGetValue(i.ItemId,out var answer)||answer.SubmittedAt!=header.SubmittedAt||answer.Kind!=i.AnswerKind)return null;
             completed.Add(new(i,answer));
         }
-        var normalized=completed.Select(i=>new{itemId=i.Item.ItemId,answer=i.Answer.Text}).ToArray();
-        return Hash(normalized)==header.SubmissionDigest?new(header,completed.ToArray()):null;
+        var normalized=completed.Select(i=>(i.Item.ItemId,i.Answer.Text));
+        return StudioBankAssessmentStore.SubmissionDigest(normalized)==header.SubmissionDigest?new(header,completed.ToArray()):null;
     }
     internal static bool Reviewable(CompletedItem item,StudioBankAssessmentStore.Resolved? resolved)
     {
@@ -94,7 +94,8 @@ internal static class StudioReviewedKnowledgeStore
         receipt.SubmissionOperationId==completed.Header.SubmissionOperationId&&receipt.SubmittedAt==completed.Header.SubmittedAt&&
         receipt.SubmissionDigest==completed.Header.SubmissionDigest&&receipt.TaskId==item.Item.TaskId&&receipt.TaskRevision==item.Item.TaskRevision&&
         receipt.StatementSha256==item.Item.StatementSha256&&receipt.TaskDigest==item.Item.TaskDigest&&receipt.RubricDigest==item.Item.RubricDigest&&
-        receipt.AnswerSha256==Hash(item.Answer.Text!)&&receipt.Correct==item.Answer.Correct&&receipt.ConfirmedUnaided;
+        item.Item.AnswerKind=="exact"&&item.Answer.Kind=="exact"&&!string.IsNullOrWhiteSpace(item.Answer.Text)&&item.Answer.Correct is not null&&
+        receipt.AnswerSha256==Hash(item.Answer.Text)&&receipt.Correct==item.Answer.Correct&&receipt.ConfirmedUnaided;
 
     internal static Task<List<Skill>> Skills(PlatformDbContext db,Guid workspace,Guid task,int revision,CancellationToken ct)=>db.Database.SqlQuery<Skill>($"""
         SELECT s.id AS "Id",s.title AS "Title",s.content_digest AS "Digest",min(st.position)::int AS "Position",s.exam AS "Exam",s.subject AS "Subject"

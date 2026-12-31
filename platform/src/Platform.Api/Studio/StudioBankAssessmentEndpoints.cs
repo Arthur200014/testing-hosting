@@ -67,7 +67,7 @@ internal static class StudioBankAssessmentEndpoints
     internal static bool ValidCancellation(CancelInput? input)=>input is {OperationId:var op,Reason:var reason}&&op!=Guid.Empty&&
         CancellationReason(reason);
     private static bool CancellationReason(string? reason)=>reason is "assignment_withdrawn" or "class_changed" or "duplicate" or "other";
-    private static string Digest(object value)=>StudioLessonDefinition.Hash(StudioDocument.CanonicalJson(JsonSerializer.SerializeToElement(value,Wire)));
+    private static string Digest(object value)=>StudioLessonDefinition.Hash(StudioDocument.CanonicalPracticeBankJson(JsonSerializer.SerializeToElement(value,Wire)));
 
     private static bool Student(ClaimsPrincipal p,out Guid w,out Guid member,out Guid student)
     {
@@ -267,7 +267,7 @@ internal static class StudioBankAssessmentEndpoints
         if(input.Answers!.Any(x=>!items.Any(i=>i.Item.ItemId==x!.ItemId)))return Error(400,"invalid_answer");
         var supplied=input.Answers!.ToDictionary(x=>x!.ItemId,x=>x!.Answer);
         var normalized=items.Select(i=>new{itemId=i.Item.ItemId,answer=supplied.GetValueOrDefault(i.Item.ItemId)}).ToArray();
-        var digest=Digest(normalized);
+        var digest=StudioBankAssessmentStore.SubmissionDigest(normalized.Select(x=>(x.itemId,x.answer)));
         if(header.SubmittedAt.HasValue)return header.SubmissionOperationId==input.OperationId&&header.SubmissionDigest==digest?
             await View(db,actor,a,header,false,clock,ct):Error(409,"already_submitted");
         var now=clock.GetUtcNow();List<StudioBankAssessmentStore.Answer> answers=[];
