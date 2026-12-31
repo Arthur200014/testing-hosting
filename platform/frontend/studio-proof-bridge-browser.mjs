@@ -50,6 +50,9 @@ async function dispatch(route){
   if(method==='GET'&&path==='student/studio/sessions')return reply(200,[]);
   if(method==='GET'&&path===studentRoot)return reply(200,{items:assignment?[{id:assignment.id,title,version:1,createdAt:stamp,status:attempt?'submitted':'assigned'}]:[],nextOffset:null});
   if(assignment&&path===studentRoot+'/'+assignment.id&&method==='GET')return reply(200,{id:assignment.id,title,version:1,document:studentDoc,attempt});
+  // Dedicated formative fixture: the protected bank sidecar is intentionally off.
+  // Admit only the exact own-assignment read probe, never a bank write.
+  if(assignment&&path===studentRoot+'/'+assignment.id+'/bank-assessment'&&method==='GET')return reply(404,{code:'bank_assessment_unavailable'});
   if(assignment&&path===studentRoot+'/'+assignment.id+'/games/proof-bridge/'+block+'/progress'){
    if(method==='GET')return reply(200,{commands:calls.at(-1)?.commands??[],state:stateAt(calls.length)});
    if(attempt||method!=='POST')return reply(409,{code:'already_submitted'});
