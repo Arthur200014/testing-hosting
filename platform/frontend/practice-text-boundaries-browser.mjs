@@ -42,11 +42,10 @@ test('shared plain blocks have separate visual rows in bank, answer, solution an
     });
     assert.equal(result.text,statement.join('\n'));assert.ok(result.rows.every((y,i)=>i===0||y>result.rows[i-1]+5),'separate actual line boxes');
     await card.getByRole('button',{name:'Ответ',exact:true}).click();await card.getByText('2300',{exact:true}).waitFor();await card.getByRole('button',{name:'Решение',exact:true}).click();
-    const sol=card.getByText('Решение: отдельный абзац.',{exact:true}).locator('..');await sol.waitFor();
-    assert.equal(await sol.textContent(),'Решение: отдельный абзац.\nВторая строка.\nЯвный перенос сохранён.\nПусть x2 — выражение.');
+    const sol=card.locator('.practice-statement').filter({hasText:'Решение: отдельный абзац.'});await sol.waitFor();
+    assert.deepEqual(await sol.locator(':scope>p').evaluateAll(xs=>xs.map(x=>x.textContent.trim())),['Решение: отдельный абзац.','Вторая строка.','Явный перенос сохранён.','Пусть x2 — выражение.']);
     assert.equal(await sol.locator('math').count(),1);
-    // Prefix break is only for adjacent plain text; inline math surrounding spans stay unchanged.
-    assert.deepEqual(await sol.locator(':scope>span').evaluateAll(xs=>xs.map(x=>x.textContent)),['Решение: отдельный абзац.','\nВторая строка.\n','Явный перенос сохранён.','\nПусть ','x2',' — выражение.']);
+    assert.equal(await sol.locator('math').getAttribute('display'),'inline');
     if(process.env.TAS_BOUNDARY_SCREENSHOTS&&(width===320||width===1440))await page.screenshot({path:process.env.TAS_BOUNDARY_SCREENSHOTS+'/'+role+'-'+width+'-bank.png'});
     await root.getByRole('tab',{name:'Навыки'}).click();await root.getByRole('button',{name:'Открыть',exact:true}).click();const th=root.getByText('Теория: отдельный абзац.',{exact:true}).locator('..');await th.waitFor();assert.equal(await th.textContent(),'Теория: отдельный абзац.\nСписок запросов.\nЯвный перенос.\nОбозначим x2 следующим образом.');assert.equal(await th.locator('math').count(),1);
     if(process.env.TAS_BOUNDARY_SCREENSHOTS&&(width===320||width===1440))await page.screenshot({path:process.env.TAS_BOUNDARY_SCREENSHOTS+'/'+role+'-'+width+'-skill.png'});

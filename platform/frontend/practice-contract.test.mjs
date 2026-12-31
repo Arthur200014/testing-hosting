@@ -431,3 +431,14 @@ test('native theory arrays retain exact row and column separators and diamond op
  const untreated=parsePracticeMath(String.raw`\begin{array}{c|c}x&y\\1&2\end{array}`);assert.ok(untreated);assert.doesNotMatch(JSON.stringify(untreated),/data-math-/);
  for(const source of [String.raw`\hline`,String.raw`\begin{aligned}x\\\hline y\end{aligned}`,String.raw`\begin{array}{c}\hline x\end{array}`,String.raw`\begin{array}{c}x\\\hline\end{array}`,String.raw`\begin{array}{c}x\\\hline\hline y\end{array}`,String.raw`\begin{array}{c}x\\\hlinebad y\end{array}`,String.raw`\begin{array}{c}x\hline y\end{array}`])assert.equal(parsePracticeMath(source),null,source);
 });
+
+// Native source solution mathematics, strict data-only MathML.
+test('native solution congruences, arrows, numeric tags and grouped colors',()=>{
+ const pmod=parsePracticeMath(String.raw`x\equiv 1\pmod{7}`);assert.ok(pmod);assert.match(JSON.stringify(pmod),/"mod"/);
+ const vector=parsePracticeMath(String.raw`\overrightarrow{AB}`);assert.equal(vector.tag,'mover');assert.equal(vector.children[1].attrs.stretchy,'true');assert.equal(vector.children[1].children[0],'→');
+ const transition=parsePracticeMath(String.raw`\xrightarrow{x\to0}`);assert.equal(transition.tag,'mover');assert.equal(transition.children[0].children[0],'⟶');
+ assert.deepEqual(parsePracticeMath(String.raw`\tag{12}`).children,['(12)']);
+ assert.equal(parsePracticeMath(String.raw`\color{orange}{x}`).attrs.mathcolor,'orange');
+ for(const [cmd,sym] of Object.entries({vdots:'⋮',nearrow:'↗',searrow:'↘',Longrightarrow:'⟹',longrightarrow:'⟶',cong:'≅',mapsto:'↦'}))assert.deepEqual(parsePracticeMath('\\'+cmd).children,[sym]);
+ for(const expr of [String.raw`\tag{evil}`,String.raw`\tag{1234}`,String.raw`\color{url(javascript:evil)}{x}`,String.raw`\color{orange}{\href{https://evil.test}{x}}`,String.raw`\xrightarrow{\href{https://evil.test}{x}}`,String.raw`\xrightarrow[below]{above}`,String.raw`\xrightarrow x`])assert.equal(parsePracticeMath(expr),null);
+});
