@@ -16,11 +16,17 @@ internal static class StudioPrivateSource
     private const int ChunkCharacters = 1200;
     internal const int MaxResultChunks = 20;
 
+    // Native TeacherFileAsset stores uppercase hexadecimal SHA-256. Normalize
+    // only trusted stored metadata; all public plan pins remain lowercase.
+    internal static string? NormalizeStoredDigest(string value) => value.Length == 64 &&
+        value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F')
+            ? value.ToLowerInvariant() : null;
+
     internal static StudioSourceIndex? Create(Guid materialId, int revision, byte[] bytes, string expectedDigest)
     {
         if (materialId == Guid.Empty || revision <= 0 || bytes.Length is < 1 or > MaximumBytes) return null;
         var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        if (digest != expectedDigest) return null;
+        if (digest != NormalizeStoredDigest(expectedDigest)) return null;
         try
         {
             var text = new UTF8Encoding(false, true).GetString(bytes);

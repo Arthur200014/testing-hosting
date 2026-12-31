@@ -126,10 +126,12 @@ internal static class StudioCompositionEndpoints
             var owned = TeacherLibraryOwnership.Materials(p, db);
             scope = scope.Where(m => owned.Any(x => x.WorkspaceId == m.WorkspaceId && x.ResourceId == m.Id));
         }
-        return await scope.Where(m => m.WorkspaceId == actor.Workspace && m.Id == material && m.Revision == revision &&
+        var stored = await scope.Where(m => m.WorkspaceId == actor.Workspace && m.Id == material && m.Revision == revision &&
                 m.FileAssetId != null && m.FileAsset != null && m.FileAsset.ContentType == "text/plain" &&
                 m.FileAsset.SizeBytes > 0 && m.FileAsset.SizeBytes <= StudioPrivateSource.MaximumBytes)
             .Select(m => new SourceFile(m.FileAssetId!.Value, m.Revision, m.FileAsset!.Sha256, m.FileAsset.SizeBytes)).SingleOrDefaultAsync(ct);
+        return stored is not null && StudioPrivateSource.NormalizeStoredDigest(stored.Sha256) is { } digest
+            ? stored with { Sha256 = digest } : null;
     }
     private static async Task<StudioSourceIndex?> ReadSource(ClaimsPrincipal p, StudioTeacher actor, PlatformDbContext db,
         TeacherFileService files, IAuthorizationService authorization, Guid material, int revision, string? expectedSha, CancellationToken ct)

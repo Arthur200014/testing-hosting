@@ -77,6 +77,11 @@ public sealed class StudioCompositionTests
         var bytes = Encoding.UTF8.GetBytes(text); var digest = StudioLessonDefinition.Hash(text);
         var index = Assert.IsType<StudioSourceIndex>(StudioPrivateSource.Create(id, 1, bytes, digest));
         Assert.Equal(text, Assert.Single(StudioPrivateSource.Search(index, "знак")).Text);
+        var nativeStoredUppercase = digest.ToUpperInvariant();
+        Assert.Equal(digest, StudioPrivateSource.NormalizeStoredDigest(nativeStoredUppercase));
+        Assert.Equal(digest, Assert.IsType<StudioSourceIndex>(StudioPrivateSource.Create(id, 1, bytes, nativeStoredUppercase)).FileSha256);
+        Assert.Null(StudioPrivateSource.NormalizeStoredDigest(new string('G',64)));
+        Assert.Null(StudioPrivateSource.Create(id, 1, bytes, new string('A',64)));
         Assert.Empty(StudioPrivateSource.Search(index, "проценты"));
         Assert.Null(StudioPrivateSource.Create(id, 1, bytes, new string('0',64)));
         var plan = Read(Plan(JsonSerializer.Serialize(new[]{new { id="a", minutes=10, kind="private-source",materialId=id,revision=1,fileSha256=digest,chunkIndex=0 }})));
