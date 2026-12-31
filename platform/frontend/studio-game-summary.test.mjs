@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {build} from 'esbuild';
-const built=await build({stdin:{resolveDir:process.cwd(),loader:'ts',contents:`export {readNativeGameSummary} from './src/cabinet/teacher/studio/studio-history-api';`},write:false,bundle:true,format:'esm',platform:'node'});
+import {dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const built=await build({stdin:{resolveDir:dirname(fileURLToPath(import.meta.url)),loader:'ts',contents:`export {readNativeGameSummary} from './src/cabinet/teacher/studio/studio-history-api';`},write:false,bundle:true,format:'esm',platform:'node'});
 const {readNativeGameSummary}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
 const date='2026-12-30T12:00:00Z';
 const game={blockId:'a',type:'maze',title:'Лабиринт',status:'complete',commands:3,firstCorrect:0,firstWrong:1,correctMoves:1,wrongMoves:1,remediations:1,hints:null,firstActivityAt:date,lastActivityAt:date};

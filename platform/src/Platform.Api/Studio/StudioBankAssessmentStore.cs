@@ -47,11 +47,19 @@ internal static class StudioBankAssessmentStore
           WHERE r.workspace_id={w} AND r.task_id={task} AND r.revision={revision}
             AND octet_length(a.answer::text)<={MaximumAnswerBytes} AND octet_length(a.solutions::text)<={MaximumSolutionsBytes}
           """).SingleOrDefaultAsync(ct);
-    private static string RubricDigest(PracticePrivateAnswer a)=>StudioLessonDefinition.Hash(StudioDocument.CanonicalJson(JsonSerializer.SerializeToElement(new
+    internal static string RubricDigest(PracticePrivateAnswer a)=>StudioLessonDefinition.Hash(StudioDocument.CanonicalPracticeBankJson(JsonSerializer.SerializeToElement(new
     {
         a.Exam,a.Subject,a.AnswerKind,answer=PracticeEndpoints.Json(a.AnswerJson),solutions=PracticeEndpoints.Json(a.SolutionsJson),
         spec=a.AnswerSpecJson is null?(JsonElement?)null:PracticeEndpoints.Json(a.AnswerSpecJson)
     })));
+
+    // Shared receipt codec for the server submit and reviewed BKT
+    // revalidation. Position order is authoritative, null remains explicit,
+    // a missing answer is normalized to null BEFORE this method. Empty
+    // string, literal "null", changed order and changed answer remain distinct.
+    internal static string SubmissionDigest(IEnumerable<(Guid ItemId,string? Answer)> items)=>
+        StudioLessonDefinition.Hash(StudioDocument.CanonicalPracticeBankJson(JsonSerializer.SerializeToElement(
+            items.Select(x=>new{itemId=x.ItemId,answer=x.Answer}).ToArray())));
 
     internal static async Task<Resolved?> Resolve(PlatformDbContext db,PracticeActor actor,Guid task,int revision,Guid itemId,int position,CancellationToken ct)
     {

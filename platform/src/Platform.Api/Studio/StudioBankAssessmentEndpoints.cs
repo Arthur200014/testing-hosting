@@ -56,7 +56,7 @@ internal static class StudioBankAssessmentEndpoints
     private static bool Valid(SubmitInput? input)=>input is {OperationId:var op,Answers:{Length:<=StudioBankAssessmentStore.MaximumItems}}&&op!=Guid.Empty&&
         input.Answers.All(a=>a is {ItemId:var id}&&id!=Guid.Empty&&(a.Answer is null||a.Answer.Length<=StructuredHomeworkScoring.ManualAnswerLimit))&&
         input.Answers.Select(a=>a!.ItemId).Distinct().Count()==input.Answers.Length;
-    private static string Digest(object value)=>StudioLessonDefinition.Hash(StudioDocument.CanonicalJson(JsonSerializer.SerializeToElement(value,Wire)));
+    private static string Digest(object value)=>StudioLessonDefinition.Hash(StudioDocument.CanonicalPracticeBankJson(JsonSerializer.SerializeToElement(value,Wire)));
 
     private static bool Student(ClaimsPrincipal p,out Guid w,out Guid member,out Guid student)
     {
@@ -182,7 +182,7 @@ internal static class StudioBankAssessmentEndpoints
         if(input.Answers!.Any(x=>!items.Any(i=>i.Item.ItemId==x!.ItemId)))return Error(400,"invalid_answer");
         var supplied=input.Answers!.ToDictionary(x=>x!.ItemId,x=>x!.Answer);
         var normalized=items.Select(i=>new{itemId=i.Item.ItemId,answer=supplied.GetValueOrDefault(i.Item.ItemId)}).ToArray();
-        var digest=Digest(normalized);
+        var digest=StudioBankAssessmentStore.SubmissionDigest(normalized.Select(x=>(x.itemId,x.answer)));
         if(header.SubmittedAt.HasValue)return header.SubmissionOperationId==input.OperationId&&header.SubmissionDigest==digest?
             await View(db,actor,a,header,false,clock,ct):Error(409,"already_submitted");
         var now=clock.GetUtcNow();List<StudioBankAssessmentStore.Answer> answers=[];

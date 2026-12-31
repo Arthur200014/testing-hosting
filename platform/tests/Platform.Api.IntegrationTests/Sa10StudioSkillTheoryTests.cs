@@ -30,6 +30,19 @@ public sealed class Sa10StudioSkillTheoryTests
     }
 
     [Fact]
+    public void Admitted_text_block_null_metadata_remains_part_of_exact_source_digest()
+    {
+        var workspace=Guid.NewGuid();var row=Fixture(workspace) with
+        {TheoryJson="""[{"type":"text","text":"Теория.","assetId":null}]"""};
+        var index=Assert.IsType<StudioSkillTheoryIndex>(StudioSkillTheory.Create(workspace,row));
+        var block=Assert.Single(index.Blocks);
+        Assert.Equal(StudioLessonDefinition.Hash("""{"assetId":null,"text":"Теория.","type":"text"}"""),block.BlockSha256);
+        Assert.Equal("Теория.",block.Text);
+        Assert.Null(StudioSkillTheory.Create(workspace,row with
+            {TheoryJson="""[{"type":"text","text":"Теория.","assetId":"not-null"}]"""}));
+    }
+
+    [Fact]
     public async Task Compiler_pins_exact_content_and_original_block_hash_without_a_skill_revision()
     {
         var workspace=Guid.NewGuid(); var row=Fixture(workspace);

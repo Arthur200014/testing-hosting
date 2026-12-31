@@ -69,7 +69,7 @@ internal static class StudioSkillTheory
                     !block.EnumerateObject().Any(p => p.Name is not ("type" or "text") && p.Value.ValueKind != JsonValueKind.Null) &&
                     text.GetString() is { } value && StudioLessonDefinition.SafeTheory(value))
                 {
-                    blocks.Add(new(index, value, StudioLessonDefinition.Hash(StudioDocument.CanonicalJson(block))));
+                    blocks.Add(new(index, value, StudioLessonDefinition.Hash(StudioDocument.CanonicalPracticeBankJson(block))));
                 }
                 else unsupported++;
                 index++;
