@@ -69,7 +69,7 @@ public sealed partial class TeacherSessionTests
         const string studentBank = "/api/v1/student/studio/assignments/{id:guid}/bank-assessment";
         var bankEndpoints = endpoints.Where(e => Path(e).StartsWith(teacherBank, StringComparison.Ordinal) ||
             Path(e).StartsWith(studentBank, StringComparison.Ordinal)).ToArray();
-        var expectedBank = new[] { "GET " + teacherBank, "PUT " + teacherBank, "GET " + studentBank, "POST " + studentBank + "/submit" };
+        var expectedBank = new[] { "GET " + teacherBank, "PUT " + teacherBank, "POST " + teacherBank + "/cancel", "GET " + studentBank, "POST " + studentBank + "/submit" };
         Assert.Equal(expectedBank.Order(), bankEndpoints.SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => m + " " + Path(e))).Order());
         foreach (var endpoint in bankEndpoints)
         {

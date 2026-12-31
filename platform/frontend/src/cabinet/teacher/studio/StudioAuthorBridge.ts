@@ -6,7 +6,7 @@ import {StudioRenderer} from '../../shared/studio/renderer';
 import {createStudioApi,studioError} from './studio-api';
 import {BackButton} from '../../shared/BackButton';
 import {createPracticeApi} from '../../shared/practice/practice-api';
-import {bankCode,bankStatus,readBankAssessment,validBankPins} from '../../shared/studio/bank-assessment';
+import {bankCode,bankStatus,readBankAssessment,cancelBankAssessment,bankCancelLabels,validBankPins} from '../../shared/studio/bank-assessment';
 import {createStudioPlanApi,planError,validPlan,isNativeGameBlock,type NativeGameBlock,transcriptSha256,verifiedPdfBlob,PDF_SOURCE_MAX_BYTES,PDF_TRANSCRIPT_MAX_CHARACTERS} from './studio-plan-api';
 import {extractPdfText} from '../homework/pdf-text';
 import {PdfPreview} from '../library/pdf-preview';
@@ -21,5 +21,5 @@ import {changeMazeAnswerKind,createMazeRow,mazeAuthorLimits,readMazeComposition,
 import {mayAppendBlocks} from './studio-composition';
 import {createMechanicDemo,libraryPresets,mechanismPurpose} from './studio-library-preview';
 const createNativeGame=(type:NativeGameBlock['type'],id:string):NativeGameBlock=>studioRegistry[type].create(id) as NativeGameBlock;
-export const studioAuthorBridge={BackButton,studioError,createPracticeApi,bankCode,bankStatus,readBankAssessment,validBankPins,createNativeGame,isNativeGameBlock,validatePaperRubric,StudioRenderer,createStudioApi,createStudioPlanApi,planError,validPlan,transcriptSha256,verifiedPdfBlob,PDF_SOURCE_MAX_BYTES,PDF_TRANSCRIPT_MAX_CHARACTERS,extractPdfText,PdfPreview,createStudioGenerationApi,generationError,validGenerationSpec,generationTemplates,geometry2dLimits,studioPracticeLimits,studioMediaLimits,isStudioMediaType,createStudioGeometryPreset,geometry3dLimits,studioGeometryPresets,validStudioMediaId,createStudioDetective,proofBridgeLimits,mathSortLimits,changeMazeAnswerKind,createMazeRow,mazeAuthorLimits,readMazeComposition,writeMazeComposition,mayAppendBlocks,createMechanicDemo,libraryPresets,mechanismPurpose} as const;
+export const studioAuthorBridge={BackButton,studioError,createPracticeApi,bankCode,bankStatus,readBankAssessment,cancelBankAssessment,bankCancelLabels,validBankPins,createNativeGame,isNativeGameBlock,validatePaperRubric,StudioRenderer,createStudioApi,createStudioPlanApi,planError,validPlan,transcriptSha256,verifiedPdfBlob,PDF_SOURCE_MAX_BYTES,PDF_TRANSCRIPT_MAX_CHARACTERS,extractPdfText,PdfPreview,createStudioGenerationApi,generationError,validGenerationSpec,generationTemplates,geometry2dLimits,studioPracticeLimits,studioMediaLimits,isStudioMediaType,createStudioGeometryPreset,geometry3dLimits,studioGeometryPresets,validStudioMediaId,createStudioDetective,proofBridgeLimits,mathSortLimits,changeMazeAnswerKind,createMazeRow,mazeAuthorLimits,readMazeComposition,writeMazeComposition,mayAppendBlocks,createMechanicDemo,libraryPresets,mechanismPurpose} as const;
 export type StudioAuthorBridge=typeof studioAuthorBridge;

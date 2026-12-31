@@ -22,7 +22,8 @@ export function StudioMathSortBlock({block,...props}:Props){
 }
 function SortPlayer({block,runtime,reader,checker,readOnly,onAnnotationScene}:Omit<Props,'block'>&{block:StudioVisibleMathSort}){
  const {mathSortLimits:limits,readSortState,studioFeedback}=runtime,{config}=block;
- const [progress,setProgress]=useState<SortProgress|null>(null),[selection,setSelection]=useState<{card:string;buckets:string[]}|null>(null);
+ const [progress,setProgress]=useState<SortProgress|null>(null),[selection,setSelection]=useState<{card:string;buckets:string[]}|null>(null),[compact,setCompact]=useState(false);
+ useEffect(()=>{const query=window.matchMedia('(max-width: 560px)'),update=()=>setCompact(query.matches);update();query.addEventListener('change',update);return()=>query.removeEventListener('change',update);},[]);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[limit,setLimit]=useState(false),[pending,setPending]=useState<SortCommand|null>(null),[over,setOver]=useState('');
  const inflight=useRef<AbortController|null>(null),dragging=useRef(''),read=useRef(reader),check=useRef(checker),annotation=useRef(onAnnotationScene);
  read.current=reader;check.current=checker;annotation.current=onAnnotationScene;
@@ -37,7 +38,7 @@ function SortPlayer({block,runtime,reader,checker,readOnly,onAnnotationScene}:Om
  const state=progress?.state,history=progress?.history??[];
  useEffect(()=>{annotation.current?.(state?0:null);},[!!state]);
  const placed=state?.cards.filter(c=>c.phase==='placed').length??0,available=!!checker&&!readOnly&&!!state&&!state.completed&&state.moves<limits.moves,disabled=!available||busy||!!pending;
- const selected=state?.cards.find(c=>c.id===selection?.card&&c.phase==='unplaced');
+ const selected=state?.cards.find(c=>c.id===selection?.card&&c.phase==='unplaced'),compactActive=compact&&!!selected;
  async function apply(command:SortCommand){
   if(!available||inflight.current||!progress||!check.current)return;
   const next=[...history,command];if(new TextEncoder().encode(JSON.stringify({commands:next})).length>limits.requestBytes){setLimit(true);return;}
@@ -64,16 +65,16 @@ function SortPlayer({block,runtime,reader,checker,readOnly,onAnnotationScene}:Om
  }
  function drop(event:DragEvent<HTMLElement>,bucketId:string){event.preventDefault();setOver('');const cardId=dragging.current;dragging.current='';if(cardId&&event.dataTransfer.getData('text/plain')===cardId)chooseBucket(cardId,bucketId);}
  const deckCard=(c:SortCardState)=><button type="button" key={c.id} data-sort-card={c.id} data-tas-button="secondary" style={cardStyle(c.id===selected?.id)} disabled={disabled} aria-pressed={c.id===selected?.id} draggable={!disabled} onDragStart={e=>startDrag(e,c.id)} onDragEnd={()=>{dragging.current='';setOver('');}} onClick={()=>selectCard(c.id)}>{cardText(c.label)}</button>;
- return <section data-studio-block="math-sort" data-sort-completed={!!state?.completed} aria-label="Математическая сортировка" style={panel}>
+ return <section data-studio-block="math-sort" data-sort-completed={!!state?.completed} data-sort-compact-active={compactActive} aria-label="Математическая сортировка" style={panel}>
   <header style={{display:'grid',gap:6}}><small style={{color:'var(--tas-muted)'}}>КАРТОЧКИ · {placed}/{config.cardCount}</small><h2 style={{margin:0}}>{config.title}</h2><progress aria-label="Распределённые карточки" value={placed} max={config.cardCount} style={{width:'100%',accentColor:'var(--tas-accent)'}}/></header>
   {!state&&!error&&<p role="status">{reader?'Восстанавливаем карточки…':'Доступно в персональном назначенном уроке.'}</p>}
   {state&&<>
    <div style={{...box,fontSize:'clamp(16px,2.2vw,20px)'}}>{math(state.instruction)}</div>
    {!state.completed&&<>
-    <section aria-label="Карточки для распределения" style={{display:'grid',gap:8}}><h3 style={{margin:0}}>1. Возьми карточку</h3>
-     <p style={{margin:0,color:'var(--tas-muted)'}}>Перетащи в корзину или выбери карточку, затем корзину. Клавиатура и касание работают без перетаскивания.</p>
-     <div style={grid}>{state.cards.filter(c=>c.phase==='unplaced').map(deckCard)}</div>
-     {selected&&<div role="status" style={{...box,borderInlineStart:'4px solid var(--tas-accent)'}}><strong>Выбрана карточка: </strong>{math(selected.label)}<div style={{...buttons,marginTop:8}}><button type="button" data-tas-button="secondary" style={action} disabled={disabled} onClick={()=>move({kind:'hint',cardId:selected.id})}>Подсказка</button><button type="button" data-tas-button="secondary" style={action} disabled={disabled} onClick={()=>setSelection(null)}>Отменить выбор</button></div></div>}
+    <section aria-label="Карточки для распределения" style={{display:'grid',gap:8}}><h3 style={{margin:0}}>{compactActive?'1. Выбранная карточка':'1. Возьми карточку'}</h3>
+     <p style={{margin:0,color:'var(--tas-muted)'}}>{compactActive?'Выбери подходящие корзины. Остальные карточки вернутся после проверки или отмены выбора.':'Перетащи в корзину или выбери карточку, затем корзину. Клавиатура и касание работают без перетаскивания.'}</p>
+     <div style={grid}>{state.cards.filter(c=>c.phase==='unplaced'&&(!compactActive||c.id===selected?.id)).map(deckCard)}</div>
+     {selected&&<div role="status" style={{...box,borderInlineStart:'4px solid var(--tas-accent)'}}>{!compactActive&&<><strong>Выбрана карточка: </strong>{math(selected.label)}</>}<div style={{...buttons,marginTop:8}}><button type="button" data-tas-button="secondary" style={action} disabled={disabled} onClick={()=>move({kind:'hint',cardId:selected.id})}>Подсказка</button><button type="button" data-tas-button="secondary" style={action} disabled={disabled} onClick={()=>setSelection(null)}>Отменить выбор</button></div></div>}
      {!state.cards.some(c=>c.phase==='unplaced')&&placed<config.cardCount&&<p>Осталось исправить ошибки в карточках ниже.</p>}
     </section>
    </>}
@@ -83,7 +84,7 @@ function SortPlayer({block,runtime,reader,checker,readOnly,onAnnotationScene}:Om
       onDragOver={e=>{if(!disabled&&dragging.current){e.preventDefault();e.dataTransfer.dropEffect='move';setOver(b.id);}}} onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setOver('');}} onDrop={e=>drop(e,b.id)}>
      <header><strong>{math(b.label)}</strong><p style={{margin:'4px 0',color:'var(--tas-muted)'}}>{math(b.criterion)}</p></header>
      {!state.completed&&<button type="button" data-sort-target={b.id} data-tas-button="secondary" style={{...action,width:'100%',border:marked?'2px solid var(--tas-accent)':undefined}} aria-pressed={state.mode==='all'?marked:undefined} disabled={disabled||!selected} onClick={()=>selected&&chooseBucket(selected.id,b.id)}>{state.mode==='all'?(marked?'✓ Выбрано':'Выбрать свойство'):'Положить сюда'}</button>}
-     <small>{inside.length?`${inside.length} карточек`:'Пока пусто'}</small><div style={{display:'grid',gap:6}}>{inside.map(c=><div key={c.id} data-sort-placed={c.id} style={{...box,borderInlineStart:'4px solid var(--tas-accent)',fontSize:16}}>✓ {math(c.label)}</div>)}</div>
+     <small>{inside.length?`${inside.length} карточек`:'Пока пусто'}</small><div style={{display:'grid',gap:6}}>{!compactActive&&inside.map(c=><div key={c.id} data-sort-placed={c.id} style={{...box,borderInlineStart:'4px solid var(--tas-accent)',fontSize:16}}>✓ {math(c.label)}</div>)}</div>
     </section>;})}</div>
     {state.mode==='all'&&selected&&<button type="button" data-sort-check="" data-tas-button="primary" disabled={disabled||!selection?.buckets.length} style={{...action,justifySelf:'start'}} onClick={()=>move({kind:'place',cardId:selected.id,bucketIds:[...selection!.buckets]})}>Проверить выбранные свойства · {selection?.buckets.length??0}</button>}
    </section>

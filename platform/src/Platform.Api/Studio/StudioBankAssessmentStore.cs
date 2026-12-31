@@ -14,7 +14,8 @@ internal static class StudioBankAssessmentStore
     internal const string FeedbackLabel="Учебная проверка, не официальный балл экзамена";
     private const int MaximumAnswerBytes=256*1024, MaximumSolutionsBytes=512*1024;
     internal sealed record Header(Guid AssignmentId, string RequestDigest,DateTimeOffset CreatedAt,DateTimeOffset? SubmittedAt,
-        Guid? SubmissionOperationId,string? SubmissionDigest);
+        Guid? SubmissionOperationId,string? SubmissionDigest,DateTimeOffset? CancelledAt=null,Guid? CancellationOperationId=null,
+        Guid? CancelledByMembershipId=null,string? CancellationReason=null);
     internal sealed record Item(Guid ItemId,int Position,Guid TaskId,int TaskRevision,string StatementSha256,string TaskDigest,string RubricDigest,string AnswerKind);
     internal sealed record Answer(Guid ItemId,string? Text,bool? Correct,string Kind,DateTimeOffset SubmittedAt);
     internal sealed record Resolved(Item Item,string Prompt,PracticePrivateAnswer Rubric);
@@ -22,7 +23,8 @@ internal static class StudioBankAssessmentStore
     internal static Task<Header?> Read(PlatformDbContext db,Guid w,StudioPersonalStore.AssignmentRow a,CancellationToken ct)=>
         db.Database.SqlQuery<Header>($"""
           SELECT assignment_id AS "AssignmentId",request_digest AS "RequestDigest",created_at AS "CreatedAt",submitted_at AS "SubmittedAt",
-            submission_operation_id AS "SubmissionOperationId",submission_digest AS "SubmissionDigest"
+            submission_operation_id AS "SubmissionOperationId",submission_digest AS "SubmissionDigest",cancelled_at AS "CancelledAt",
+            cancellation_operation_id AS "CancellationOperationId",cancelled_by_membership_id AS "CancelledByMembershipId",cancellation_reason AS "CancellationReason"
           FROM platform."StudioBankAssessments" WHERE workspace_id={w} AND assignment_id={a.Id}
             AND recipient_membership_id={a.RecipientMembershipId} AND recipient_student_id={a.RecipientStudentId}
             AND studio_lesson_id={a.StudioLessonId} AND published_version={a.Version}
@@ -105,6 +107,16 @@ internal static class StudioBankAssessmentStore
     internal static Task<int> Complete(PlatformDbContext db,Guid w,Guid assignment,Guid op,string digest,DateTimeOffset now,CancellationToken ct)=>
         db.Database.ExecuteSqlInterpolatedAsync($"""
           UPDATE platform."StudioBankAssessments" SET submitted_at={now},submission_operation_id={op},submission_digest={digest}
-          WHERE workspace_id={w} AND assignment_id={assignment} AND submitted_at IS NULL
+          WHERE workspace_id={w} AND assignment_id={assignment} AND submitted_at IS NULL AND cancelled_at IS NULL
+          """,ct);
+    internal static Task<bool> HasAnswers(PlatformDbContext db,Guid w,Guid assignment,CancellationToken ct)=>
+        db.Database.SqlQuery<bool>($"""
+          SELECT EXISTS(SELECT 1 FROM platform."StudioBankAssessmentAnswers" WHERE workspace_id={w} AND assignment_id={assignment}) AS "Value"
+          """).SingleAsync(ct);
+    internal static Task<int> Cancel(PlatformDbContext db,StudioTeacher teacher,Guid assignment,Guid op,string reason,DateTimeOffset now,CancellationToken ct)=>
+        db.Database.ExecuteSqlInterpolatedAsync($"""
+          UPDATE platform."StudioBankAssessments" SET cancelled_at={now},cancellation_operation_id={op},
+            cancelled_by_membership_id={teacher.Membership},cancellation_reason={reason}
+          WHERE workspace_id={teacher.Workspace} AND assignment_id={assignment} AND submitted_at IS NULL AND cancelled_at IS NULL
           """,ct);
 }
