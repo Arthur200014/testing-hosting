@@ -681,18 +681,18 @@ export function createTeacherCabinetController(options:TeacherControllerOptions)
    return new Blob([bytes.subarray(0,size)],{type:'image/jpeg'});
   }finally{void reader.cancel().catch(()=>{});reader.releaseLock();}
  }
- async function practiceImportPackage(file:File,plan:string|null,signal:AbortSignal,kind:'import'|'metadata'='import'):Promise<unknown>{
-  const primary='https://arthur200014-testing-hosting-8c4e.twc1.net';
+ async function practiceImportPackage(file:File,plan:string|null,signal:AbortSignal,kind:'import'|'metadata'|'source'='import',descriptor?:File):Promise<unknown>{
+  const primary='https://arthur200014-testing-hosting-8c4e.twc1.net',source=kind==='source',metadata=kind==='metadata';
   if(route!=='practice'||!permitted('practice')||scope?.role!=='owner'||apiOrigin!==primary||location.origin!==primary||
-     !(file instanceof File)||!file.size||file.size>8*1024*1024||plan!==null&&!/^\d{9,14}:[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(plan))
+     !(file instanceof File)||!file.size||file.size>(source?16:8)*1024*1024||source&&(!(descriptor instanceof File)||!descriptor.size||descriptor.size>65536)||!source&&descriptor!==undefined||plan!==null&&!/^\d{9,14}:[a-f0-9]{64}:[a-f0-9]{64}:[a-f0-9]{64}$/.test(plan))
     throw Error('Импорт недоступен.');
-  const expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(plan===null?50000:250000)]);
+  const expected=epoch,requestSignal=AbortSignal.any([life.signal,signal,AbortSignal.timeout(plan===null?(source?70000:50000):250000)]);
   ensureScope(expected);await browser.fresh();const token=ensureScope(expected).accessToken;requestSignal.throwIfAborted();
   if(scope?.role!=='owner'||route!=='practice')throw Error('Раздел закрыт.');
-  const form=new FormData();form.append('file',file,'practice.zip');const metadata=kind==='metadata';
+  const form=new FormData();form.append('file',file,source?'original.pdf':'practice.zip');if(source)form.append('descriptor',descriptor!,'source.json');
   const headers:Record<string,string>={Authorization:'Bearer '+token,Accept:'application/json'};
   if(plan!==null)headers['X-Practice-Plan']=plan;if(metadata)headers['Content-Type']='application/zip';
-  const response=await requestFetch(apiOrigin+boardApiPath('teacher/practice/'+(metadata?'bank-metadata':'import')+'/'+(plan===null?'plan':'apply')),{method:'POST',
+  const response=await requestFetch(apiOrigin+boardApiPath('teacher/practice/'+(metadata?'bank-metadata':source?'import/source':'import')+'/'+(plan===null?'plan':'apply')),{method:'POST',
     cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:requestSignal,headers,body:metadata?file:form});
   ensureScope(expected);requestSignal.throwIfAborted();
   if(response.status===401){void response.body?.cancel().catch(()=>{});end('Сессия завершилась. Войдите ещё раз.');throw Error('Сессия завершилась.');}

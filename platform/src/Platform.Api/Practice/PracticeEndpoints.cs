@@ -97,6 +97,7 @@ internal static class PracticeEndpoints
             options.AddConcurrencyLimiter("practice-bank-audit",o=>{o.PermitLimit=1;o.QueueLimit=0;});
         });
         builder.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
+        builder.Services.AddSingleton<IPracticeSourcePdfStore,UnavailablePracticeSourcePdfStore>();
         builder.Services.AddSingleton<PracticeImportPlanSigner>();
     }
     internal static void Map(WebApplication app)

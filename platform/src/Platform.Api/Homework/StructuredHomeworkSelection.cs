@@ -14,7 +14,7 @@ internal static class StructuredHomeworkSelection
 
     private static bool Supported(string exam, string subject) =>
         subject == PracticeMathBlueprint.Subject && exam is ("ОГЭ" or PracticeMathBlueprint.ProfileExam or
-            "ЕГЭ (базовый уровень)" or PracticeMathBlueprint.ProfileCollectionExam);
+            "ЕГЭ (базовый уровень)" or PracticeMathBlueprint.ProfileCollectionExam or PracticeMathBlueprint.Profile2027Exam);
 
     private static bool Text(string? value) =>
         !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);

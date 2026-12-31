@@ -65,6 +65,8 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
             sp.GetRequiredService<IPrimaryTeacherMaterialStore>() as Sa09PrimaryMaterialStore));
         builder.Services.AddSingleton<IPracticeAssetStore>(sp => new PracticeAssetAdapter(
             sp.GetRequiredService<IPrimaryTeacherMaterialStore>() as Sa09PrimaryMaterialStore));
+        builder.Services.AddSingleton<IPracticeSourcePdfStore>(sp=>new PracticeSourcePdfAdapter(
+            sp.GetRequiredService<IPrimaryTeacherMaterialStore>() as Sa09PrimaryMaterialStore));
     }
 
     private static AmazonS3Client Client(IConfiguration section, bool put) =>
@@ -330,6 +332,36 @@ internal sealed class Sa09PrimaryMaterialStore(IAmazonS3? writer, IAmazonS3 read
     // Catalog assets share the configured private bucket and bounded permits,
     // but their content-addressed keys and authorization are separate from class library files.
     internal IPracticeAssetStore PracticeAssets() => new PracticeAssetAdapter(this);
+
+    // Private source originals reuse the existing configured clients, bucket,
+    // workspace binding and bounded permits. No source download/public route.
+    private sealed class PracticeSourcePdfAdapter(Sa09PrimaryMaterialStore? owner):IPracticeSourcePdfStore
+    {
+        public bool WritesTo(Guid workspace)=>owner?.WritesTo(workspace)==true;
+        public Task<PracticeAssetWrite> PutVerifiedAsync(PracticeSourcePdfRef reference,Stream bytes,CancellationToken ct)=>owner?.PutSourcePdfAsync(reference,bytes,ct)??Task.FromResult(PracticeAssetWrite.Unavailable);
+        public Task<bool> ReadVerifiedAsync(PracticeSourcePdfRef reference,CancellationToken ct)=>owner?.ReadSourcePdfAsync(reference,ct)??Task.FromResult(false);
+    }
+    private bool BoundSource(PracticeSourcePdfRef reference)=>reference.WorkspaceId==workspaceId&&reference.IsValid;
+    private static string SourceIntent(PracticeSourcePdfRef r)=>Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new object[]{"practice-source-pdf-v1",r.WorkspaceId,r.Sha256,r.SizeBytes})));
+    private async Task<bool> ReadSourcePdfAsync(PracticeSourcePdfRef r,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();if(!BoundSource(r)||!reads.Wait(0))return false;
+        using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);attempt.CancelAfter(TimeSpan.FromSeconds(30));
+        try{using var check=await reader.GetObjectAsync(new GetObjectRequest{BucketName=bucket,Key=r.ObjectKey},attempt.Token);
+            return check.HttpStatusCode==HttpStatusCode.OK&&check.ResponseStream is not null&&MatchesIntent(check,SourceIntent(r))&&await TeacherFileCopyVerifier.VerifySourcePdfBytesAsync(r.SizeBytes,r.Sha256,check.ResponseStream,attempt.Token)==TeacherFileCopyVerification.Verified;
+        }catch(Exception e)when((ProviderFailure(e)||e is OperationCanceledException)&&!ct.IsCancellationRequested){return false;}finally{reads.Release();}
+    }
+    private async Task<PracticeAssetWrite> PutSourcePdfAsync(PracticeSourcePdfRef r,Stream bytes,CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();if(!WritesTo(r.WorkspaceId)||!BoundSource(r)||!bytes.CanSeek||!bytes.CanRead||bytes.Length!=r.SizeBytes||!writes.Wait(0))return PracticeAssetWrite.Unavailable;
+        using var attempt=CancellationTokenSource.CreateLinkedTokenSource(ct);attempt.CancelAfter(TimeSpan.FromSeconds(60));var verifyingRead=false;
+        try{bytes.Position=0;if(await TeacherFileCopyVerifier.VerifySourcePdfBytesAsync(r.SizeBytes,r.Sha256,bytes,attempt.Token)!=TeacherFileCopyVerification.Verified)return PracticeAssetWrite.Integrity;bytes.Position=0;
+            var intent=SourceIntent(r);var request=new PutObjectRequest{BucketName=bucket,Key=r.ObjectKey,InputStream=bytes,AutoCloseStream=false,ContentType="application/octet-stream",IfNoneMatch="*"};request.Metadata[IntentHeader]=intent;if(fixedLengthSignedPut){request.UseChunkEncoding=false;request.DisablePayloadSigning=false;}
+            var created=true;try{var response=await writer!.PutObjectAsync(request,attempt.Token);if(response.HttpStatusCode!=HttpStatusCode.OK)return PracticeProviderOutcome(response.HttpStatusCode,null,verifyingRead);}catch(AmazonS3Exception e)when(e.StatusCode==HttpStatusCode.PreconditionFailed&&e.ErrorCode=="PreconditionFailed"){created=false;}
+            verifyingRead=true;using var check=await reader.GetObjectAsync(new GetObjectRequest{BucketName=bucket,Key=r.ObjectKey},attempt.Token);if(check.HttpStatusCode!=HttpStatusCode.OK)return PracticeProviderOutcome(check.HttpStatusCode,null,true);if(check.ResponseStream is null||!MatchesIntent(check,intent))return created?PracticeAssetWrite.Integrity:PracticeAssetWrite.Conflict;
+            return await TeacherFileCopyVerifier.VerifySourcePdfBytesAsync(r.SizeBytes,r.Sha256,check.ResponseStream,attempt.Token)==TeacherFileCopyVerification.Verified?PracticeAssetWrite.Verified:PracticeAssetWrite.Integrity;
+        }catch(OperationCanceledException)when(!ct.IsCancellationRequested){return PracticeAssetWrite.Timeout;}catch(AmazonServiceException e)when(!ct.IsCancellationRequested){return PracticeProviderOutcome(e.StatusCode,e.ErrorCode,verifyingRead);}catch(Exception e)when(ProviderFailure(e)&&!ct.IsCancellationRequested){return PracticeAssetWrite.Other;}finally{writes.Release();}
+    }
 
     private sealed class PracticeAssetAdapter(Sa09PrimaryMaterialStore? owner):IPracticeAssetStore
     {

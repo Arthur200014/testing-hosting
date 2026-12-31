@@ -6,6 +6,7 @@ internal static class PracticeMathBlueprint
 {
     internal const string Subject="Математика";
     internal const string ProfileExam="ЕГЭ (профильный уровень)";
+    internal const string Profile2027Exam="ЕГЭ (профильный уровень, 2027)";
     internal const string ProfileCollectionExam="ЕГЭ (профильный уровень, сборник Ященко 2027)";
     internal static string CanonicalExam(string exam,string subject) =>
         subject==Subject&&exam==ProfileCollectionExam?ProfileExam:exam;

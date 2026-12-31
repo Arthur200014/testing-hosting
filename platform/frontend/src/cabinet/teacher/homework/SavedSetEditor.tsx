@@ -18,8 +18,8 @@ import './saved-sets.css';
 
 export type SetIntent={kind:'create'}|{kind:'view'|'edit'|'duplicate';source:SavedBankSet};
 type Mode='topics'|'manual'|'selected';
-const exams=['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, сборник Ященко 2027)'];
-const examShort=(exam:string)=>exam===exams[0]?'ЕГЭ · профиль':exam===exams[1]?'ЕГЭ · база':exam===exams[3]?'ЕГЭ · Ященко 2027':exam;
+const exams=['ЕГЭ (профильный уровень)','ЕГЭ (базовый уровень)','ОГЭ','ЕГЭ (профильный уровень, сборник Ященко 2027)','ЕГЭ (профильный уровень, 2027)'];
+const examShort=(exam:string)=>exam===exams[0]?'ЕГЭ · профиль':exam===exams[1]?'ЕГЭ · база':exam===exams[3]?'ЕГЭ · Ященко 2027':exam===exams[4]?'ЕГЭ · профиль 2027':exam;
 const profileExam=exams[0],baseExam=exams[1],ogeExam=exams[2],relatedExam=exams[3];
 const canonicalExam=(exam:string)=>exam===relatedExam?profileExam:exam;
 const initialExam=(name:string)=>name.toLocaleLowerCase('ru').includes('огэ')?exams[2]:name.toLocaleLowerCase('ru').includes('баз')?exams[1]:name.toLocaleLowerCase('ru').includes('ященко')?exams[3]:exams[0];

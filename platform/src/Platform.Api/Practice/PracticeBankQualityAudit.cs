@@ -12,7 +12,7 @@ internal static class PracticeBankQualityAudit
 {
     internal const string Name="practiceQualityV1";
     private const int MaxTasks=50_000,MaxDetailRows=2_000,MaxRows=10_000,MaxOutputBytes=16*1024*1024,MaxRowBytes=256*1024,MaxInputBytes=1024*1024;
-    private static readonly string[] Exams=["ЕГЭ","ОГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam];
+    private static readonly string[] Exams=["ЕГЭ","ОГЭ",PracticeMathBlueprint.ProfileExam,"ЕГЭ (базовый уровень)",PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam];
     private static void Need(bool condition,string code){if(!condition)throw new PracticeBankAuditRejected(code);}
     internal static async Task AuditAsync(NpgsqlConnection connection,Guid workspace,TextWriter output,CancellationToken ct)
     {
