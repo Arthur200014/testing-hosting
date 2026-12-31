@@ -18,6 +18,9 @@ internal static class StudioInteractiveEventPolicy
         if (binding is null || !StudioLiveSessionStore.Matches(session, binding) ||
             StudioDeliveryDocument.Read(binding.Document) is not { } doc)
             throw new HubException("ACCESS_DENIED");
+        if (request.Kind=="ink" && request.Target.StartsWith(StudioAnnotationSurface.Prefix,StringComparison.Ordinal) &&
+            (!journal.StudioAnnotationsEnabled || binding.ScheduledLessonId is null))
+            throw new HubException("INVALID_EVENT");
         ValidateDocument(doc, session.Mode, role, member, stream, request);
         return new(0, false);
     }
@@ -64,15 +67,26 @@ internal static class StudioInteractiveEventPolicy
     // revision/room/recipient scope, counts bytes and persists receipts.
     private static void ValidateInk(JsonElement pages, string mode, string role, Guid member, string stream, Submission request)
     {
-        if (member == Guid.Empty || !request.Target.StartsWith(InkPrefix, StringComparison.Ordinal) ||
+        var annotation=request.Target.StartsWith(StudioAnnotationSurface.Prefix,StringComparison.Ordinal);
+        if (member == Guid.Empty || !annotation && !request.Target.StartsWith(InkPrefix, StringComparison.Ordinal) ||
             !(role == "teacher" && stream == "shared" || role == "student" &&
               (stream == "shared" && mode == "shared" || stream == "student/" + member.ToString("N"))))
             throw new HubException("INVALID_EVENT");
-        var target = request.Target[InkPrefix.Length..];
+        var target = request.Target[(annotation ? StudioAnnotationSurface.Prefix.Length : InkPrefix.Length)..];
         var separator = target.IndexOf(':');
-        if (separator <= 0 || target[(separator+1)..] != member.ToString("N") ||
-            !pages.EnumerateArray().SelectMany(p => p.GetProperty("blocks").EnumerateArray())
-                .Any(b => b.GetProperty("id").ValueEquals(target[..separator]) && b.GetProperty("type").ValueEquals("drawing")))
+        if (separator <= 0 || target[(separator+1)..] != member.ToString("N"))
+            throw new HubException("INVALID_EVENT");
+        var surface=target[..separator];
+        if (annotation)
+        {
+            if (!StudioAnnotationSurface.Valid(pages,surface,out var dynamicScene) ||
+                // A learner's adaptive-game node can reveal their private
+                // answer path. Never expose their scene ordinal on shared ink.
+                dynamicScene && role=="student" && stream=="shared")
+                throw new HubException("INVALID_EVENT");
+        }
+        else if (!pages.EnumerateArray().SelectMany(p => p.GetProperty("blocks").EnumerateArray())
+                .Any(b => b.GetProperty("id").ValueEquals(surface) && b.GetProperty("type").ValueEquals("drawing")))
             throw new HubException("INVALID_EVENT");
         var value = request.Value;
         if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Count() != 1 ||

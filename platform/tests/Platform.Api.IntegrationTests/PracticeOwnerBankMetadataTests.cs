@@ -110,6 +110,7 @@ public sealed class PracticeOwnerBankMetadataTests
         b.Services.AddRateLimiter(o=>o.AddConcurrencyLimiter("file-uploads",r=>{r.PermitLimit=2;r.QueueLimit=0;}));
         b.Services.AddDbContext<PlatformDbContext>();
         b.Services.AddSingleton<PracticeImportPlanSigner>();
+        b.Services.AddSingleton<IPracticeAssetStore,UnavailablePracticeAssetStore>();
         b.Services.AddSingleton(TimeProvider.System);
         await using var app=b.Build();
         app.UseRateLimiter();app.UseAuthentication();app.UseAuthorization();PracticeOwnerBankMetadataEndpoints.Map(app);

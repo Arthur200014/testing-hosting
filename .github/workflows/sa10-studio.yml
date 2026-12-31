@@ -4,12 +4,32 @@ on:
     branches: [main, 'codex/sa10-*']
     paths:
       - 'platform/src/Platform.Api/Studio/**'
+      - 'platform/src/Platform.Api/Practice/PracticeRevealGuard.cs'
+      - 'platform/src/Platform.Api/Practice/PracticeEndpoints.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkService.Structured.cs'
+      - 'platform/src/Platform.Api/Homework/StructuredHomeworkScoring.cs'
       - 'platform/src/Platform.Api/Persistence/**'
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/frontend/src/cabinet/**'
       - 'platform/frontend/*studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioMazeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioDetectiveNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioNativeGameCompositionTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioMathSortTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioMathSortNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioFormativeGameSummaryTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Fixtures/studio-math-sort.json'
+      - 'platform/tests/verify_studio_math_sort_fixture.py'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.StudioNativeGameComposition.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Fixtures/studio-proof-bridge.json'
+      - 'platform/tests/verify_studio_proof_bridge_fixture.py'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioKnowledge*Tests.cs'
       - 'platform/tests/verify_studio_knowledge_fixture.py'
       - 'platform/test-fixtures/studio-knowledge-oge13.json'
@@ -17,12 +37,32 @@ on:
   pull_request:
     paths:
       - 'platform/src/Platform.Api/Studio/**'
+      - 'platform/src/Platform.Api/Practice/PracticeRevealGuard.cs'
+      - 'platform/src/Platform.Api/Practice/PracticeEndpoints.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkService.Structured.cs'
+      - 'platform/src/Platform.Api/Homework/StructuredHomeworkScoring.cs'
       - 'platform/src/Platform.Api/Persistence/**'
       - 'platform/src/Platform.Api/Program.cs'
       - 'platform/frontend/src/cabinet/**'
       - 'platform/frontend/*studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/*Sa10Studio*'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioMazeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioDetectiveNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioSafeQuestNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioProofBridgeNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioPaperFactoryNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioNativeGameCompositionTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioMathSortTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioMathSortNativeTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/StudioFormativeGameSummaryTests.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Fixtures/studio-math-sort.json'
+      - 'platform/tests/verify_studio_math_sort_fixture.py'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.StudioNativeGameComposition.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/Fixtures/studio-proof-bridge.json'
+      - 'platform/tests/verify_studio_proof_bridge_fixture.py'
       - 'platform/tests/Platform.Api.IntegrationTests/StudioKnowledge*Tests.cs'
       - 'platform/tests/verify_studio_knowledge_fixture.py'
       - 'platform/test-fixtures/studio-knowledge-oge13.json'
@@ -43,7 +83,7 @@ jobs:
         run: >-
           docker compose --env-file .env.example --profile test run --rm tests
           dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll
-          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMazeTests|FullyQualifiedName~StudioCompositionTests|FullyQualifiedName~StudioKnowledgeTests|FullyQualifiedName~StudioKnowledgeRehearsalTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
+          '--TestCaseFilter:FullyQualifiedName~Sa10Studio|FullyQualifiedName~StudioDocumentTests|FullyQualifiedName~StudioGeometryTests|FullyQualifiedName~StudioPracticeTests|FullyQualifiedName~StudioDrawingTests|FullyQualifiedName~StudioMazeTests|FullyQualifiedName~StudioCompositionTests|FullyQualifiedName~StudioKnowledgeTests|FullyQualifiedName~StudioKnowledgeRehearsalTests|FullyQualifiedName~StudioFormativeKnowledgeTests|FullyQualifiedName~StudioErrorDetectiveTests|FullyQualifiedName~StudioSafeQuestTests|FullyQualifiedName~StudioSafeQuestNativeTests|FullyQualifiedName~StudioProofBridgeTests|FullyQualifiedName~StudioProofBridgeNativeTests|FullyQualifiedName~StudioPaperFactoryTests|FullyQualifiedName~StudioPaperFactoryNativeTests|FullyQualifiedName~StudioNativeGameCompositionTests|FullyQualifiedName~StudioMathSortTests|FullyQualifiedName~StudioMathSortNativeTests|FullyQualifiedName~StudioFormativeGameSummaryTests|FullyQualifiedName~StudioDetectiveNativeTests|FullyQualifiedName~StudioLessonActivationTests|FullyQualifiedName~StudioMediaContractTests|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventory|FullyQualifiedName~InteractiveLessonsOffByDefault|FullyQualifiedName~InteractiveLessonsRealSessionsDurablePrivateStreamsAndModes|FullyQualifiedName~SubscriptionDashboardCountsAttendanceNotDebtAndRespectsTenantAndFinanceScope'
           '--logger:console;verbosity=normal'
       - if: always()
         run: docker compose --env-file .env.example --profile test down -v
@@ -70,30 +110,54 @@ jobs:
           for file in "$RUNNER_TEMP/sa10-committed-dist"/*; do
             cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"
           done
-      - run: node --test platform/frontend/studio-document.test.mjs platform/frontend/studio-maze.test.mjs platform/frontend/studio-composition.test.mjs
-      - name: Verify the six pinned knowledge rehearsal tasks from exact source blobs
+      - run: node --test platform/frontend/studio-document.test.mjs platform/frontend/studio-maze.test.mjs platform/frontend/studio-composition.test.mjs platform/frontend/studio-plan.test.mjs platform/frontend/studio-quick-plan.test.mjs platform/frontend/studio-detective.test.mjs platform/frontend/studio-safe-quest.test.mjs platform/frontend/studio-proof-bridge.test.mjs platform/frontend/studio-paper-factory.test.mjs platform/frontend/studio-feedback.test.mjs platform/frontend/studio-lesson-notes.test.mjs platform/frontend/studio-pdf-transcript.test.mjs platform/frontend/studio-bank-assessment.test.mjs platform/frontend/studio-math-sort.test.mjs platform/frontend/studio-game-summary.test.mjs platform/frontend/studio-reviewed-knowledge.test.mjs
+      - name: Verify pinned knowledge rehearsal, geometry proof and sorting tasks from exact source blobs
         run: |
           pin=e2acdf47a60693986f86736c5065ab903a517bf3
           git cat-file -e "$pin^{commit}" || git fetch --no-tags --depth=1 origin "$pin"
           python3 platform/tests/verify_studio_knowledge_fixture.py
+          python3 platform/tests/verify_studio_proof_bridge_fixture.py
+          python3 platform/tests/verify_studio_math_sort_fixture.py
       - run: npm install --no-save --no-package-lock playwright@1.56.1
       - run: npx playwright install --with-deps chromium
+      - name: Prepare synthetic-only visual QA output
+        run: mkdir -p "$RUNNER_TEMP/tas-studio-qa"
       - name: Studio teacher editor, preview, publication and immutable version flow
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          TAS_STUDIO_QA_ARTIFACTS: ${{ runner.temp }}/tas-studio-qa
         run: |
           node platform/frontend/studio-workflow-browser.mjs
+          node platform/frontend/studio-quick-redesign-browser.mjs
           node platform/frontend/studio-composition-browser.mjs
+          node platform/frontend/studio-plan-browser.mjs
+          node platform/frontend/studio-pdf-transcript-browser.mjs
+          node platform/frontend/studio-composition-visual-browser.mjs
+          node platform/frontend/studio-native-game-composer-browser.mjs
+          node platform/frontend/studio-reviewed-knowledge-browser.mjs
       - name: Studio learner assignment, saved attempt and version pin
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
-        run: node platform/frontend/studio-delivery-browser.mjs
+          TAS_STUDIO_QA_ARTIFACTS: ${{ runner.temp }}/tas-studio-qa
+        run: |
+          node platform/frontend/studio-delivery-browser.mjs
+          node platform/frontend/studio-proof-bridge-browser.mjs
+          node platform/frontend/studio-bank-assessment-browser.mjs
+          node platform/frontend/studio-bank-cancellation-browser.mjs
+          node platform/frontend/studio-math-sort-browser.mjs
+          node platform/frontend/studio-native-games-responsive-browser.mjs
+      - name: Native formative sound feedback, private lesson recap and protected materials
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          node platform/frontend/studio-feedback-browser.mjs
+          node platform/frontend/studio-lesson-notes-browser.mjs
       - name: Approved legacy sandbox contract
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: node platform/frontend/studio-legacy-sandbox-browser.mjs
       - name: Studio session SDK contract
-        run: node --test platform/frontend/studio-realtime-sdk.test.mjs platform/frontend/studio-lesson-composition.test.mjs platform/frontend/react-cabinets-literals.test.mjs
+        run: node --test platform/frontend/studio-realtime-sdk.test.mjs platform/frontend/studio-lesson-composition.test.mjs platform/frontend/studio-lesson-activation.test.mjs platform/frontend/react-cabinets-literals.test.mjs
       - name: Studio native renderer and shared session browser flows
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
@@ -102,9 +166,12 @@ jobs:
           node platform/frontend/studio-realtime-renderer-browser.mjs
           node platform/frontend/studio-live-browser.mjs
           TAS_COMPOSITION_ROOM=1 node platform/frontend/studio-live-browser.mjs
-      - name: Teacher Studio assignment history and pinned results
+          TAS_COMPOSITION_ROOM=1 TAS_COMPOSITION_ACTIVATION=1 node platform/frontend/studio-live-browser.mjs
+          TAS_COMPOSITION_ROOM=1 TAS_COMPOSITION_ACTIVATION=1 TAS_COMPOSITION_ANNOTATION=1 node platform/frontend/studio-live-browser.mjs
+      - name: Teacher Studio assignment history, pinned results and lazy formative summary
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          TAS_STUDIO_QA_ARTIFACTS: ${{ runner.temp }}/tas-studio-qa
         run: node platform/frontend/studio-history-browser.mjs
       - name: Structured geometry editor, drawing scale and validation
         env:
@@ -124,8 +191,9 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
-          node --test platform/frontend/studio-drawing-sdk.test.mjs platform/frontend/studio-session-lifecycle.test.mjs
+          node --test platform/frontend/studio-drawing-sdk.test.mjs platform/frontend/studio-annotation-sdk.test.mjs platform/frontend/studio-session-lifecycle.test.mjs
           node platform/frontend/studio-drawing-browser.mjs
+          node platform/frontend/studio-annotation-browser.mjs
       - name: Studio role chunk exact admission and lazy route
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
@@ -133,9 +201,50 @@ jobs:
           cd platform
           dotnet run --project frontend/studio-assets-admission/StudioAssetsAdmission.csproj -- frontend/react-cabinets-dist .
           node frontend/studio-lazy-browser.mjs
+          node frontend/studio-author-lazy-browser.mjs
       - name: Studio media reference and protected binary preview
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
           node --test platform/frontend/studio-media-contract.test.mjs platform/frontend/studio-media-binary.test.mjs
           node platform/frontend/studio-media-browser.mjs
+      - name: Upload selected synthetic Studio visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tas-studio-synthetic-visual-qa
+          path: |
+            ${{ runner.temp }}/tas-studio-qa/teacher-scene-editor.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-graphite.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-pearl.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-composition.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-quick-approved-draft.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-mechanics-library.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-source-composer.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-provenance.png
+            ${{ runner.temp }}/tas-studio-qa/student-maze.png
+            ${{ runner.temp }}/tas-studio-qa/student-detective.png
+            ${{ runner.temp }}/tas-studio-qa/student-detective-mobile.png
+            ${{ runner.temp }}/tas-studio-qa/student-safe-quest.png
+            ${{ runner.temp }}/tas-studio-qa/student-proof-bridge.png
+            ${{ runner.temp }}/tas-studio-qa/student-proof-bridge-mobile.png
+            ${{ runner.temp }}/tas-studio-qa/student-proof-bridge-result.png
+            ${{ runner.temp }}/tas-studio-qa/student-factory.png
+            ${{ runner.temp }}/tas-studio-qa/student-factory-mobile.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-pdf-transcript.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-mechanic-library-graphite.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-mechanic-library-pearl.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-scene-rail-graphite.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-scene-rail-pearl.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-native-game-stage.png
+            ${{ runner.temp }}/tas-studio-qa/student-math-sort.png
+            ${{ runner.temp }}/tas-studio-qa/student-math-sort-mobile.png
+            ${{ runner.temp }}/tas-studio-qa/student-math-sort-result.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-game-summary.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-reviewed-knowledge.png
+            ${{ runner.temp }}/tas-studio-qa/student-factory-compact-mobile.png
+            ${{ runner.temp }}/tas-studio-qa/student-proof-selection-mobile.png
+            ${{ runner.temp }}/tas-studio-qa/student-bank-assessment.png
+            ${{ runner.temp }}/tas-studio-qa/teacher-bank-cancelled.png
+          if-no-files-found: warn
+          retention-days: 7

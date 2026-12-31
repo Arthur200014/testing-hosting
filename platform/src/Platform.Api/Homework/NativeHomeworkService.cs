@@ -4,6 +4,7 @@ using TestingHosting.Platform.IdentityAccess;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using TestingHosting.Platform.Persistence;
+using TestingHosting.Platform.Practice;
 
 namespace TestingHosting.Platform.Homework;
 
@@ -294,6 +295,8 @@ public sealed partial class NativeHomeworkService
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
+        await using var study=await db.Database.BeginTransactionAsync(ct);
+        var schema=await PracticeRevealGuard.LockStudy(db,workspace,membership,ct);
         StudentCabinetReadIdentity? bound=StudentCabinetReadIdentity.TryCreate(principal,out var pupil)?pupil:null;
         var items=await StructuredHomeworkVisibility.StudentAssignments(db,StudentOwnedAssignments(workspace, membership, student),bound)
             .OrderByDescending(x => x.AssignedAt).Take(100)
@@ -303,7 +306,7 @@ public sealed partial class NativeHomeworkService
                 x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt, x.GroupClassId, x.IndividualClassId, x.LessonId, null, db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==x.WorkspaceId&&t.Id==x.TaskId&&t.StructuredSpec!=null))).ToListAsync(ct);
         var ids=items.Where(x=>x.Structured).Select(x=>x.Id).ToArray();
         if(ids.Length==0)return items;
-        var hidden=await StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,membership,clock.GetUtcNow())
+        var hidden=await StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,membership,clock.GetUtcNow(),schema)
             .Where(id=>ids.Contains(id)).ToListAsync(ct);
         return items.Select(x=>!hidden.Contains(x.Id)?x:x with {ScorePercent=null,TeacherFeedback=null,GradedAt=null}).ToList();
 
@@ -318,7 +321,9 @@ public sealed partial class NativeHomeworkService
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
-        var hidden=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,membership,clock.GetUtcNow());
+        await using var study=await db.Database.BeginTransactionAsync(ct);
+        var schema=await PracticeRevealGuard.LockStudy(db,workspace,membership,ct);
+        var hidden=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,membership,clock.GetUtcNow(),schema);
         StudentCabinetReadIdentity? bound=StudentCabinetReadIdentity.TryCreate(principal,out var pupil)?pupil:null;
         return await StructuredHomeworkVisibility.StudentAssignments(db,StudentOwnedAssignments(workspace, membership, student),bound)
             .Where(x => x.LessonId == lessonId)

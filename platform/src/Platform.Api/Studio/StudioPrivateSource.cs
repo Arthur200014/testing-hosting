@@ -53,7 +53,7 @@ internal static class StudioPrivateSource
         catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; }
     }
 
-    private static HashSet<string> Tokens(string text)
+    internal static HashSet<string> Tokens(string text)
     {
         var result = new HashSet<string>(StringComparer.Ordinal);
         var word = new StringBuilder();

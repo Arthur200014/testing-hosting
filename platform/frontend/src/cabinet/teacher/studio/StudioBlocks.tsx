@@ -1,3 +1,8 @@
+import {StudioPaperFactoryFields} from './StudioPaperFactoryFields';
+import {StudioMathSortFields} from './StudioMathSortFields';
+import {StudioProofBridgeFields} from './StudioProofBridgeFields';
+import {StudioSafeQuestFields} from './StudioSafeQuestFields';
+import {StudioDetectiveFields} from './StudioDetectiveFields';
 import {StudioMediaFields} from './StudioMediaFields';
 import type {TeacherCabinetController} from '../mount-controller';
 import {useEffect,useState} from 'react';
@@ -7,9 +12,8 @@ import {StudioProofPracticeFields,StudioMatchingFields} from './StudioPracticeFi
 import {StudioGeometryFields} from './StudioGeometryFields';
 import {StudioMazeFields} from './StudioMazeFields';
 import type {MazeAuthorBlock} from './studio-maze-author';
-import {studioGeometryLimits,studioRegistry,type StudioBlock,type StudioBlockType,type StudioGeometry} from '../../shared/studio/document';
-
-export const blockLabels=Object.fromEntries(Object.entries(studioRegistry).map(([type,definition])=>[type,definition.label])) as Record<StudioBlockType,string>;
+import type {StudioBlock,StudioGeometry} from '../../shared/studio/document';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 
 function readNumber(value:string){
  const v=value.trim().replace(',','.');
@@ -47,8 +51,8 @@ function GraphForm({block,onChange}:{block:Extract<StudioBlock,{type:'graph'}>;o
  </>;
 }
 
-function GeometryForm({block,onChange}:{block:StudioGeometry;onChange:(block:StudioBlock)=>void}){
- const {config}=block,{points,lines,circles}=config,limit=studioGeometryLimits;
+function GeometryForm({block,onChange,limit}:{block:StudioGeometry;onChange:(block:StudioBlock)=>void;limit:StudioAuthorBridge['geometry2dLimits']}){
+ const {config}=block,{points,lines,circles}=config;
  const change=(patch:Partial<typeof config>)=>onChange({...block,config:{...config,...patch}});
  function addPoint(){
   const taken=new Set(points.map(p=>p.x+'|'+p.y)),labels=new Set(points.map(p=>p.label));
@@ -110,22 +114,27 @@ function GeometryForm({block,onChange}:{block:StudioGeometry;onChange:(block:Stu
  </>;
 }
 
-export function StudioBlockFields({block,onChange,host,onBusy}:{block:StudioBlock;onChange:(value:StudioBlock)=>void;host?:TeacherCabinetController;onBusy?:(busy:boolean)=>void}){
+export function StudioBlockFields({block,onChange,host,onBusy,shared}:{shared:StudioAuthorBridge;block:StudioBlock;onChange:(value:StudioBlock)=>void;host?:TeacherCabinetController;onBusy?:(busy:boolean)=>void}){
  // Keep this author-only branch independent until the native maze contract is merged.
- if((block as {type:string}).type==='maze')return <StudioMazeFields block={block as unknown as MazeAuthorBlock} NumberField={NumberField} onChange={value=>onChange(value as unknown as StudioBlock)}/>;
+ if(block.type==='paper-factory')return <StudioPaperFactoryFields block={block} NumberField={NumberField} onChange={onChange} shared={shared}/>;
+ if(block.type==='safe-quest')return <StudioSafeQuestFields block={block} NumberField={NumberField} onChange={onChange}/>;
+ if((block as {type:string}).type==='maze')return <StudioMazeFields shared={shared} block={block as unknown as MazeAuthorBlock} NumberField={NumberField} onChange={value=>onChange(value as unknown as StudioBlock)}/>;
  switch(block.type){
-  case 'media':return <StudioMediaFields block={block} onChange={onChange} host={host} onBusy={onBusy}/>;
+  case 'math-sort':return <StudioMathSortFields shared={shared} block={block} onChange={onChange}/>;
+  case 'proof-bridge':return <StudioProofBridgeFields shared={shared} block={block} onChange={onChange}/>;
+  case 'error-detective':return <StudioDetectiveFields shared={shared} block={block} onChange={onChange}/>;
+  case 'media':return <StudioMediaFields shared={shared} block={block} onChange={onChange} host={host} onBusy={onBusy}/>;
   case 'theory':return <label>Текст объяснения<textarea required maxLength={8000} rows={4} value={block.config.text} onChange={e=>onChange({...block,config:{text:e.target.value}})}/></label>;
   case 'graph':return <GraphForm block={block} onChange={onChange}/>;
-  case 'geometry':return <GeometryForm block={block} onChange={onChange}/>;
+  case 'geometry':return <GeometryForm limit={shared.geometry2dLimits} block={block} onChange={onChange}/>;
   case 'drawing':return <>
    <label>Подпись поля<input required maxLength={140} value={block.config.label} onChange={e=>onChange({...block,config:{...block.config,label:e.target.value}})}/></label>
    <label>Инструкция<textarea required maxLength={1000} rows={3} value={block.config.prompt} onChange={e=>onChange({...block,config:{...block.config,prompt:e.target.value}})}/></label>
    <label className="tas-studio-check"><input type="checkbox" checked={block.config.grid} onChange={e=>onChange({...block,config:{...block.config,grid:e.target.checked}})}/> Сетка</label>
   </>;
-  case 'geometry-3d':return <StudioGeometryFields config={block.config} NumberField={NumberField} onChange={config=>onChange({...block,config})}/>;
-  case 'proof-practice':return <StudioProofPracticeFields block={block} onChange={onChange}/>;
-  case 'matching':return <StudioMatchingFields block={block} onChange={onChange}/>;
+  case 'geometry-3d':return <StudioGeometryFields shared={shared} config={block.config} NumberField={NumberField} onChange={config=>onChange({...block,config})}/>;
+  case 'proof-practice':return <StudioProofPracticeFields limits={shared.studioPracticeLimits} block={block} onChange={onChange}/>;
+  case 'matching':return <StudioMatchingFields limits={shared.studioPracticeLimits} block={block} onChange={onChange}/>;
   case 'numeric-question':return <>
    <label>Вопрос<textarea required maxLength={2000} rows={3} value={block.config.prompt} onChange={e=>onChange({...block,config:{prompt:e.target.value}})}/></label>
    <div className="tas-studio-parameter">

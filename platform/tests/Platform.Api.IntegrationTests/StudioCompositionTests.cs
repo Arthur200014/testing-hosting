@@ -6,7 +6,7 @@ using Xunit;
 
 namespace TestingHosting.Platform.IntegrationTests;
 
-public sealed class StudioCompositionTests
+public sealed class Sa10StudioCompositionTests
 {
     private static StudioCompositionPlan Read(string json)
     {

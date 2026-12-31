@@ -3,13 +3,13 @@ import {useEffect,useMemo,useRef,useState,type FormEvent} from 'react';
 import {Button} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
-import {StudioRenderer} from '../../shared/studio/renderer';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
-import {createStudioGenerationApi,generationError,validGenerationSpec,type GenerationCapabilities,type GenerationSpec,type GenerationStatus,type GenerationTemplate} from './studio-generation-api';
+import type {GenerationCapabilities,GenerationSpec,GenerationStatus,GenerationTemplate} from './studio-generation-api';
 
-type Fields={levels:string[];width:string;height:string;depth:string;side:string;radius:string;intro:string;pairs:{term:string;definition:string}[]};
-const initial=(template:GenerationTemplate):Fields=>({levels:['-2','0','2'],width:'3',height:template==='square-pyramid'?'6':'4',depth:'5',side:'4',radius:'3',intro:'',pairs:[{term:'',definition:''},{term:'',definition:''}]});
+export type Fields={levels:string[];width:string;height:string;depth:string;side:string;radius:string;intro:string;pairs:{term:string;definition:string}[]};
+export const initial=(template:GenerationTemplate):Fields=>({levels:['-2','0','2'],width:'3',height:template==='square-pyramid'?'6':'4',depth:'5',side:'4',radius:'3',intro:'',pairs:[{term:'',definition:''},{term:'',definition:''}]});
 const number=(raw:string)=>raw.trim()!==''&&/^-?\d+$/.test(raw)?Number(raw):NaN;
 export function generationSpec(template:GenerationTemplate,title:string,fields:Fields):GenerationSpec{
  const shared={schemaVersion:1 as const,title:title.trim()};
@@ -28,7 +28,7 @@ type Page={items:GenerationStatus[];nextOffset:number|null};
 const labels={queued:'В очереди',running:'Создаём урок',ready:'Готов к просмотру',failed:'Создание не удалось',cancelled:'Отменён'} as const;
 const format=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const active=(value:GenerationStatus|null)=>value?.state==='queued'||value?.state==='running';
-function TemplateFields({template,value,onChange}:{template:GenerationTemplate;value:Fields;onChange:(value:Fields)=>void}){
+export function TemplateFields({template,value,onChange}:{template:GenerationTemplate;value:Fields;onChange:(value:Fields)=>void}){
  const num=(key:'width'|'height'|'depth'|'side'|'radius',label:string,min=1,max=20,step=1)=><label>{label}<input required type="number" step={step} min={min} max={max} value={value[key]} onChange={e=>onChange({...value,[key]:e.target.value})}/></label>;
  if(template==='parameter-level')return <div>
   <p>Выберите от одного до пяти разных целых уровней a от −10 до 10. Урок объяснит, сколько решений имеет x² = a.</p>
@@ -50,8 +50,8 @@ function TemplateFields({template,value,onChange}:{template:GenerationTemplate;v
   <Button disabled={value.pairs.length>=6} onClick={()=>onChange({...value,pairs:[...value.pairs,{term:'',definition:''}]})}>Добавить пару</Button>
  </div>;
 }
-export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinetController;onOpen:(id:string)=>void;onBusy:(busy:boolean)=>void}){
- const api=useMemo(()=>createStudioGenerationApi(host.authorizedRequest),[host]);
+export function StudioGenerationDialog({host,onOpen,onBusy,shared}:{shared:StudioAuthorBridge;host:TeacherCabinetController;onOpen:(id:string)=>void;onBusy:(busy:boolean)=>void}){
+ const api=useMemo(()=>shared.createStudioGenerationApi(host.authorizedRequest),[host]);
  const [cap,setCap]=useState<GenerationCapabilities|null>(null),[capError,setCapError]=useState(''),[capLoad,setCapLoad]=useState(0);
  const [template,setTemplate]=useState<GenerationTemplate>('fact-matching'),[title,setTitle]=useState(''),[fields,setFields]=useState(()=>initial('fact-matching'));
  const [pending,setPending]=useState<Pending|null>(null),[busy,setBusy]=useState<'create'|'cancel'|'draft'|null>(null),[notice,setNotice]=useState('');
@@ -62,12 +62,12 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
  useLeaveGuard(host.registerLeaveGuard,()=>!write.current);
  useEffect(()=>{
   const controller=new AbortController();setCapError('');
-  void api.capabilities(controller.signal).then(value=>{if(controller.signal.aborted)return;setCap(value);if(!value.templates.some(x=>x.id===template)){setTemplate(value.templates[0]!.id);setFields(initial(value.templates[0]!.id));}},error=>{if(!controller.signal.aborted)setCapError(generationError(error,'Не удалось получить шаблоны.'));});
+  void api.capabilities(controller.signal).then(value=>{if(controller.signal.aborted)return;setCap(value);if(!value.templates.some(x=>x.id===template)){setTemplate(value.templates[0]!.id);setFields(initial(value.templates[0]!.id));}},error=>{if(!controller.signal.aborted)setCapError(shared.generationError(error,'Не удалось получить шаблоны.'));});
   return()=>controller.abort();
  },[api,capLoad]);
  useEffect(()=>{
   const controller=new AbortController();setListError('');setPage(null);
-  void api.list(offset,controller.signal).then(value=>{if(!controller.signal.aborted)setPage(value);},error=>{if(!controller.signal.aborted)setListError(generationError(error,'Не удалось загрузить историю запросов.'));});
+  void api.list(offset,controller.signal).then(value=>{if(!controller.signal.aborted)setPage(value);},error=>{if(!controller.signal.aborted)setListError(shared.generationError(error,'Не удалось загрузить историю запросов.'));});
   return()=>controller.abort();
  },[api,offset,listLoad]);
  useEffect(()=>{
@@ -78,7 +78,7 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
     const value=await api.read(selected,controller.signal);if(controller.signal.aborted)return;setDetail(value);setDetailError('');
     if(active(value))timer=setTimeout(()=>void refresh(),1300);
     else setPage(current=>current?{...current,items:current.items.map(item=>item.id===selected?{...value,document:null}:item)}:current);
-   }catch(error){if(!controller.signal.aborted)setDetailError(generationError(error,'Не удалось подтвердить состояние запроса.'));}
+   }catch(error){if(!controller.signal.aborted)setDetailError(shared.generationError(error,'Не удалось подтвердить состояние запроса.'));}
   };
   void refresh();return()=>{controller.abort();if(timer)clearTimeout(timer);};
  },[api,selected,detailLoad]);
@@ -90,7 +90,7 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
  async function enqueue(event:FormEvent){
   event.preventDefault();if(!cap?.available||write.current)return;
   const spec=pending?.spec??generationSpec(template,title,fields);
-  if(!validGenerationSpec(spec)){setNotice('Проверьте название, параметры и неповторяющиеся учебные факты.');return;}
+  if(!shared.validGenerationSpec(spec)){setNotice('Проверьте название, параметры и неповторяющиеся учебные факты.');return;}
   if(new TextEncoder().encode(JSON.stringify({operationId:'0'.repeat(36),spec})).length>4096){setNotice('Сократите введённый текст до общего лимита 4 КБ.');return;}
   const item=pending??{operationId:crypto.randomUUID(),spec};
   const controller=begin('create');if(!controller)return;setPending(item);
@@ -101,14 +101,14 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
    if(!alive.current||controller.signal.aborted)return;
    const code=(error as {status?:number})?.status;
    if(code&&code<500)setPending(null);
-   setNotice(generationError(error,code&&code<500?'Не удалось создать запрос.':'Не удалось подтвердить запрос. Повторите с прежними параметрами.'));
+   setNotice(shared.generationError(error,code&&code<500?'Не удалось создать запрос.':'Не удалось подтвердить запрос. Повторите с прежними параметрами.'));
   }finally{end(controller);}
  }
  async function cancel(){
   if(!detail||!active(detail))return;
   const controller=begin('cancel');if(!controller)return;
   try{await api.cancel(detail.id,controller.signal);if(alive.current&&!controller.signal.aborted)setDetailLoad(n=>n+1);}
-  catch(error){if(alive.current&&!controller.signal.aborted){setNotice(generationError(error,'Не удалось подтвердить отмену. Обновите состояние.'));setDetailLoad(n=>n+1);}}
+  catch(error){if(alive.current&&!controller.signal.aborted){setNotice(shared.generationError(error,'Не удалось подтвердить отмену. Обновите состояние.'));setDetailLoad(n=>n+1);}}
   finally{end(controller);}
  }
  async function open(){
@@ -117,7 +117,7 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
   const controller=begin('draft');if(!controller)return;
   const lessonId=materialized.current.get(detail.id)??crypto.randomUUID();materialized.current.set(detail.id,lessonId);
   try{const draft=await api.materialize(detail.id,lessonId,controller.signal);if(alive.current&&!controller.signal.aborted)onOpen(draft.id);}
-  catch(error){if(alive.current&&!controller.signal.aborted){setNotice(generationError(error,'Не удалось подтвердить создание черновика. Повторите с тем же запросом.'));setDetailLoad(n=>n+1);}}
+  catch(error){if(alive.current&&!controller.signal.aborted){setNotice(shared.generationError(error,'Не удалось подтвердить создание черновика. Повторите с тем же запросом.'));setDetailLoad(n=>n+1);}}
   finally{end(controller);}
  }
  const templates=cap?[...cap.templates].sort((a,b)=>Number(b.id==='fact-matching')-Number(a.id==='fact-matching')):[];
@@ -144,7 +144,7 @@ export function StudioGenerationDialog({host,onOpen,onBusy}:{host:TeacherCabinet
     {detail.state==='ready'&&detail.document&&!detailError&&<>
      <h4>Предпросмотр созданного урока</h4>
      <p>Интерактивы в предпросмотре не сохраняют результаты. Проверьте содержание перед созданием черновика.</p>
-     <StudioRenderer key={detail.id} document={detail.document} mode="teacher-preview"/>
+     <shared.StudioRenderer key={detail.id} document={detail.document} mode="teacher-preview"/>
      <details><summary>Происхождение и версии</summary><dl style={{overflowWrap:'anywhere'}}><dt>Провайдер</dt><dd>{detail.provider}</dd><dt>Модель</dt><dd>{detail.model}</dd><dt>Версия шаблона</dt><dd>{detail.templateVersion}</dd><dt>Версия запроса</dt><dd>{detail.promptVersion}</dd><dt>Схема</dt><dd>{detail.schemaVersion} · {detail.schemaSha256}</dd><dt>Хеш запроса</dt><dd>{detail.inputSha256}</dd><dt>Хеш результата</dt><dd>{detail.documentSha256}</dd><dt>Хеш версии запроса</dt><dd>{detail.promptSha256}</dd></dl></details>
      <Button variant="primary" disabled={!!busy} onClick={()=>void open()}>{busy==='draft'?'Открываем черновик…':detail.originLessonId?'Открыть существующий черновик':'Открыть в редакторе'}</Button>
     </>}

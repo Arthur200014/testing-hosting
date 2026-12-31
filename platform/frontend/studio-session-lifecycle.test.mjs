@@ -37,3 +37,13 @@ test('teacher summary supports ended rows, end receipt bound to exact room and d
  assert.throws(()=>parseStudioEndReceipt({id:common.id,status:'active',endedAt:timestamp},common.id));
  assert.throws(()=>parseStudioEndReceipt({id:common.id,status:'ended',endedAt:null},common.id));
 });
+
+// The scheduled composition deep link uses the existing authenticated student owner.
+// Only the exact lesson UUID read is admitted, not action suffixes or arbitrary query strings.
+test('student session allows the scoped active-material lesson read only',async()=>{
+ const result=await build({entryPoints:[fileURLToPath(new URL('./src/cabinet/student/session-controller.ts',import.meta.url))],bundle:true,format:'esm',write:false,logLevel:'silent'});
+ const {safeRead}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+ const path=`student/lessons/${id(1)}/studio-active-material`;
+ assert.equal(safeRead(path),true);
+ for(const invalid of [path+'/',path+'?offset=1',path+'/activate',path+'#other',path.replace(id(1),'invalid'),path.replace(id(1),'00000000-0000-0000-0000-000000000000'),path.replace(id(1),'------------------------------------'),path.replace('student/','teacher/')])assert.equal(safeRead(invalid),false,invalid);
+});

@@ -23,6 +23,7 @@ internal sealed record StudioAssignmentInput(
     Guid? LessonId);
 internal sealed record StudioAttemptAnswerInput([property: JsonRequired] string? BlockId, [property: JsonRequired] JsonElement Value);
 internal sealed record StudioMazeReplayInput([property: JsonRequired] StudioMazeCommand?[]? Commands);
+internal sealed record StudioGameReplayInput<TCommand>([property: JsonRequired] TCommand?[]? Commands) where TCommand : class;
 internal sealed record StudioSaveAttemptInput(
     [property: JsonRequired] Guid OperationId,
     [property: JsonRequired] int ExpectedRevision,
@@ -59,6 +60,14 @@ internal static class StudioPersonalEndpoints
             .RequireRateLimiting("sa10-studio-writes");
         students.MapPost("/{id:guid}/maze/{blockId}", ReplayMaze)
             .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
+        students.MapGet("/{id:guid}/maze/{blockId}/progress", ReadMazeProgress);
+        students.MapPost("/{id:guid}/maze/{blockId}/progress", SaveMazeProgress)
+            .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
+        students.MapGet("/{id:guid}/games/{gameType}/{blockId}/progress", ReadGame);
+        students.MapPost("/{id:guid}/games/{gameType}/{blockId}/progress", SaveGame)
+            .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
+        StudioBankAssessmentEndpoints.Map(teachers,students);
+        Knowledge.StudioReviewedKnowledgeEndpoints.Map(teachers);
     }
 
     private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -153,14 +162,17 @@ internal static class StudioPersonalEndpoints
         return Page(await StudioPersonalStore.ListTeacher(db, actor, classKind, classId, offset ?? 0, ct, studioLessonId), offset ?? 0);
     }
 
-    private static async Task<IResult> TeacherDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
+    private static async Task<IResult> TeacherDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db, IAuthorizationService authorization,
+        IHostEnvironment environment,IConfiguration configuration,TimeProvider clock,CancellationToken ct)
     {
         if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
         var row = await StudioPersonalStore.ReadTeacher(db, actor, id, ct);
         if (row is null || !await ClassBoardAccess.CanAccessAsync(p, "teacher", row.ClassKind, row.ClassId, db, ct))
             return Results.NotFound();
         var attempt = await StudioPersonalStore.ReadAttempt(db, actor.Workspace, row, ct);
-        return Results.Ok(new { assignment = row.View(), title = row.Title, attempt = attempt?.View() });
+        var nativeGames=StudioFormativeGameSummary.GateEnabled(environment.EnvironmentName,configuration.GetValue<bool>("Studio:GameSummaryEnabled"))
+            ?await StudioFormativeGameSummary.Read(db,p,actor,row,authorization,clock,ct):null;
+        return Results.Ok(new { assignment = row.View(), title = row.Title, attempt = attempt?.View(), nativeGames });
     }
 
     private static async Task<IResult> StudentList(int? offset, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
@@ -206,6 +218,114 @@ internal static class StudioPersonalEndpoints
         if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
         var state = StudioGameRegistry.Replay(block, commands);
         return state is null ? Results.BadRequest(new { code = "invalid_maze_history" }) : Results.Ok(state);
+    }
+
+    private static bool ValidGameId(Guid id, string blockId) => id != Guid.Empty && blockId.Length is >= 1 and <= 64 &&
+        char.IsAsciiLetterOrDigit(blockId[0]) && blockId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-');
+
+    private static JsonElement GameBlock<TCommand, TState>(JsonElement validated, string blockId,
+        StudioGameAdapter<TCommand, TState> adapter) where TCommand : class where TState : class
+        => validated.GetProperty("pages").EnumerateArray()
+            .SelectMany(page => page.GetProperty("blocks").EnumerateArray())
+            .SingleOrDefault(item => item.GetProperty("id").ValueEquals(blockId) &&
+                item.GetProperty("type").ValueEquals(adapter.Type) &&
+                item.GetProperty("version").TryGetInt32(out var version) && version == adapter.Version);
+
+    private static Task<IResult> ReadMazeProgress(Guid id, string blockId, ClaimsPrincipal p,
+        PlatformDbContext db, CancellationToken ct)
+        => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.Maze, ct);
+
+    private static Task<IResult> SaveMazeProgress(Guid id, string blockId, HttpRequest http,
+        ClaimsPrincipal p, PlatformDbContext db, TimeProvider clock, CancellationToken ct)
+        => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.Maze, ct);
+
+    private static Task<IResult> ReadGame(Guid id, string gameType, string blockId, ClaimsPrincipal p,
+        PlatformDbContext db, CancellationToken ct) => gameType switch
+    {
+        "maze" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.Maze, ct),
+        "error-detective" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.Detective, ct),
+        "safe-quest" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.SafeQuest, ct),
+        "paper-factory" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.PaperFactory, ct),
+        "proof-bridge" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.ProofBridge, ct),
+        "math-sort" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.MathSort, ct),
+        _ => Task.FromResult(Results.NotFound())
+    };
+
+    private static Task<IResult> SaveGame(Guid id, string gameType, string blockId, HttpRequest http,
+        ClaimsPrincipal p, PlatformDbContext db, TimeProvider clock, CancellationToken ct) => gameType switch
+    {
+        "maze" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.Maze, ct),
+        "error-detective" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.Detective, ct),
+        "safe-quest" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.SafeQuest, ct),
+        "paper-factory" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.PaperFactory, ct),
+        "proof-bridge" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.ProofBridge, ct),
+        "math-sort" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.MathSort, ct),
+        _ => Task.FromResult(Results.NotFound())
+    };
+
+    private static async Task<IResult> ReadGameProgress<TCommand, TState>(Guid id, string blockId, ClaimsPrincipal p,
+        PlatformDbContext db, StudioGameAdapter<TCommand, TState> adapter, CancellationToken ct)
+        where TCommand : class where TState : class
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        if (!ValidGameId(id, blockId)) return BadRequest();
+        var row = await StudioPersonalStore.ReadStudent(db, w, member, student, id, ct);
+        if (row is null || !await ClassBoardAccess.CanAccessAsync(p, "student", row.ClassKind, row.ClassId, db, ct))
+            return Results.NotFound();
+        if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
+        var block = GameBlock(validated, blockId, adapter);
+        if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
+        if(await StudioSchemaReadiness.Games(db,ct)!=StudioSchemaReadiness.State.Ready)
+            return Results.Json(new {code="formative_game_schema_unavailable"},statusCode:503);
+        var stored = await StudioFormativeGameStore.Read(db, w, row, blockId, ct);
+        var history = stored is null ? [] : stored.Read<TCommand>();
+        if (history is null || adapter.Replay(block, history) is not { } state || adapter.Moves(state) != history.Length)
+            return Unavailable();
+        return Results.Ok(new { commands = history, state });
+    }
+
+    private static async Task<IResult> SaveGameProgress<TCommand, TState>(Guid id, string blockId, HttpRequest http,
+        ClaimsPrincipal p, PlatformDbContext db, TimeProvider clock, StudioGameAdapter<TCommand, TState> adapter, CancellationToken ct)
+        where TCommand : class where TState : class
+    {
+        if (!StudentScope(p, out var w, out var member, out var student)) return Results.Unauthorized();
+        if (!ValidGameId(id, blockId)) return BadRequest();
+        var body = await ReadBody<StudioGameReplayInput<TCommand>>(http, ct);
+        if (body.Error is { } error) return error;
+        if (body.Value?.Commands is not { Length: > 0 and <= StudioGameRegistry.MaximumMoves } commands) return BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await HttpWriteAuthorization.LockStudentAsync(p, db, w, clock, ct)) return Results.Unauthorized();
+        var row = await StudioPersonalStore.ReadStudent(db, w, member, student, id, ct);
+        if (row is null) return Results.NotFound();
+        try
+        {
+            var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+            var pg = (NpgsqlTransaction)tx.GetDbTransaction();
+            await RestrictedTeacherClassWrite.LockClassAsync(connection, pg, w, row.ClassId, row.ClassKind, ct);
+            await RestrictedTeacherClassWrite.RequireParticipantsAsync(connection, pg, w, row.ClassId, row.ClassKind, [member], ct);
+        }
+        catch (HubException e) when (e.Message == "ACCESS_DENIED") { return Results.NotFound(); }
+        if (!await StudioPersonalStore.LockAssignment(db, w, row, ct)) return Results.NotFound();
+        if (await StudioPersonalStore.ReadAttempt(db, w, row, ct) is { SubmittedAt: not null })
+            return Results.Conflict(new { code = "already_submitted" });
+        if (StudioDeliveryDocument.Read(row.Document) is not { } validated) return Unavailable();
+        var block = GameBlock(validated, blockId, adapter);
+        if (block.ValueKind == JsonValueKind.Undefined) return Results.NotFound();
+        if(await StudioSchemaReadiness.Games(db,ct)!=StudioSchemaReadiness.State.Ready)
+            return Results.Json(new {code="formative_game_schema_unavailable"},statusCode:503);
+        var stored = await StudioFormativeGameStore.Read(db, w, row, blockId, ct);
+        var history = stored is null ? [] : stored.Read<TCommand>();
+        if (history is null || adapter.Replay(block, history) is not { } current || adapter.Moves(current) != history.Length)
+            return Unavailable();
+        var kind = StudioFormativeGameStore.Classify(history, commands, adapter.OperationId, adapter.SameCommand);
+        if (kind == StudioGameAppend.Invalid) return BadRequest();
+        if (kind == StudioGameAppend.Conflict) return Results.Conflict(new { code = adapter.RevisionConflictCode });
+        if (kind == StudioGameAppend.Retry) return Results.Ok(current);
+        if (adapter.Replay(block, commands) is not { } state || adapter.Moves(state) != commands.Length)
+            return Results.BadRequest(new { code = adapter.InvalidHistoryCode });
+        await StudioFormativeGameStore.Save(db, w, row, blockId, commands.Select(c => c!).ToArray(), stored, Timestamp(clock), ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(state);
     }
 
     private static async Task<IResult> Save(Guid id, HttpRequest http, ClaimsPrincipal p, PlatformDbContext db,

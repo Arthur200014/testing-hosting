@@ -59,6 +59,63 @@ public sealed class StudioDrawingTests
         Assert.True(Validate(s)>0);
     }
 
+    [Fact]
+    public void OverlayUsesOnlyPinnedBlockOrGameSceneAndOwnActor()
+    {
+        var ink=Ink("""{"strokes":[[[0,0],[1000,600]]]}""","studio:annotation:p0.b1:"+Actor.ToString("N"));
+        Accept("teacher","shared","teacher-led",ink); // numeric prompt, not authored drawing block
+        Accept("student","shared","shared",ink);
+        Accept("student","student/"+Actor.ToString("N"),"teacher-led",ink);
+        Reject("student","shared","teacher-led",ink);
+        foreach(var target in new[]{"p00.b1","p1.b0","p0.b2","p0.b1.s0","p0.b0.s0"})
+            Reject("teacher","shared","shared",ink with{Target="studio:annotation:"+target+":"+Actor.ToString("N")});
+        Reject("teacher","shared","shared",ink with{Target="studio:annotation:p0.b1:"+Other.ToString("N")});
+        Assert.True(Validate(ink)>0);
+
+        var game=JsonSerializer.Deserialize<JsonElement>("""
+            {"schemaVersion":1,"title":"Scene","pages":[{"id":"scene","blocks":[
+              {"id":"maze","type":"maze","version":1,"config":{"label":"Maze","start":"q","nodes":[
+                {"id":"q","kind":"question","prompt":"2+2","answerKind":"numeric","next":"finish","wrong":"fix"},
+                {"id":"fix","kind":"correction","text":"Try again","returnTo":"q"},
+                {"id":"finish","kind":"finish","text":"Done"}]},
+                "rubric":{"answers":[{"nodeId":"q","kind":"numeric","correctAnswer":4,"tolerance":0}]}}]}]}
+            """);
+        var scene=ink with{Target="studio:annotation:p0.b0.s1:"+Actor.ToString("N")};
+        StudioInteractiveEventPolicy.ValidateDocument(game,"teacher-led","teacher",Actor,"shared",scene);
+        StudioInteractiveEventPolicy.ValidateDocument(game,"shared","student",Actor,"student/"+Actor.ToString("N"),scene);
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","student",Actor,"shared",scene));
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","teacher",Actor,"shared",scene with{Target="studio:annotation:p0.b0.s3:"+Actor.ToString("N")}));
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","teacher",Actor,"shared",scene with{Target="studio:annotation:p0.b0:"+Actor.ToString("N")}));
+    }
+
+    [Fact]
+    public void DetectiveAnnotationsRequireBoundedCaseAndPrivateLearnerStream()
+    {
+        var game=JsonSerializer.Deserialize<JsonElement>("""
+            {"pages":[{"blocks":[{"type":"error-detective","config":{"cases":[{},{}]}}]}]}
+            """);
+        var scene=Ink("""{"strokes":[[[0,0],[1000,600]]]}""","studio:annotation:p0.b0.s1:"+Actor.ToString("N"));
+        StudioInteractiveEventPolicy.ValidateDocument(game,"teacher-led","teacher",Actor,"shared",scene);
+        StudioInteractiveEventPolicy.ValidateDocument(game,"shared","student",Actor,"student/"+Actor.ToString("N"),scene);
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","student",Actor,"shared",scene));
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","teacher",Actor,"shared",scene with{Target="studio:annotation:p0.b0.s2:"+Actor.ToString("N")}));
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","teacher",Actor,"shared",scene with{Target="studio:annotation:p0.b0:"+Actor.ToString("N")}));
+    }
+
+    [Fact]
+    public void SafePocketAndPhaseAnnotationsStayInBoundedPrivateScenes()
+    {
+        var game=JsonSerializer.Deserialize<JsonElement>("""
+            {"pages":[{"blocks":[{"type":"safe-quest","config":{"pockets":[{},{}]}}]}]}
+            """);
+        var scene=Ink("""{"strokes":[[[0,0],[1000,600]]]}""","studio:annotation:p0.b0.s6:"+Actor.ToString("N"));
+        StudioInteractiveEventPolicy.ValidateDocument(game,"teacher-led","teacher",Actor,"shared",scene);
+        StudioInteractiveEventPolicy.ValidateDocument(game,"shared","student",Actor,"student/"+Actor.ToString("N"),scene);
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","student",Actor,"shared",scene));
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","teacher",Actor,"shared",scene with{Target="studio:annotation:p0.b0.s7:"+Actor.ToString("N")}));
+        Assert.Throws<HubException>(()=>StudioInteractiveEventPolicy.ValidateDocument(game,"shared","teacher",Actor,"shared",scene with{Target="studio:annotation:p0.b0:"+Actor.ToString("N")}));
+    }
+
     [Theory]
     [InlineData("""{"strokes":[[]]}""")]
     [InlineData("""{"strokes":[[[0,0,1]]]}""")]

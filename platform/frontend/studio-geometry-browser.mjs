@@ -14,11 +14,12 @@ import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createStudioBlock} from './src/cabinet/shared/studio/document';
 import {StudioBlockFields} from './src/cabinet/teacher/studio/StudioBlocks';
+import {studioAuthorBridge} from './src/cabinet/teacher/studio/StudioAuthorBridge';
 import {StudioRenderer} from './src/cabinet/shared/studio/renderer';
 function Fixture(){
  const [block,setBlock]=useState(createStudioBlock('geometry','geometry'));
  const document={schemaVersion:1,title:'Планиметрия',pages:[{id:'p',blocks:[block]}]};
- return <main data-tas-appearance data-ui-motion-effective="off"><div><h1>Редактор</h1><StudioBlockFields block={block} onChange={setBlock}/></div>
+ return <main data-tas-appearance data-ui-motion-effective="off"><div><h1>Редактор</h1><StudioBlockFields shared={studioAuthorBridge} block={block} onChange={setBlock}/></div>
  <div><h2>Предпросмотр</h2><StudioRenderer document={document}/></div></main>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);

@@ -878,3 +878,79 @@ html[data-tas-react-role="student"] .tas-entry-loading-screen{max-width:none;mar
   background-color:var(--tas-field)
 }
 }
+
+/* Studio teaching stage: a quiet paper surface distinct from the cabinet.
+   Source palette is captured before the local game tokens are assigned; the
+   ink layer shares the same contrast as the game below it in all 12 themes. */
+[data-studio-renderer]{
+ --studio-paper:var(--tas-primary,#edf3e9);--studio-paper-ink:var(--tas-primary-ink,#213f34);
+ --studio-maze:var(--tas-lesson-accent,#9bca88);--studio-sort:var(--tas-library-accent,#93cbb1);
+ --studio-detective:var(--tas-wait-accent,#e7b66e);--studio-safe:var(--tas-results-accent,#87b5dc);
+ --studio-proof:var(--tas-review-accent,#a9bade);--studio-factory:var(--tas-wait-accent,#e9c476);
+}
+[data-tas-appearance]:is([data-theme-id=copper],[data-theme-id=pearl],[data-theme-id=rose],[data-theme-id=lavender],[data-theme-id=frost],[data-theme-id=sage],[data-theme-id=sand]) [data-studio-renderer]{--studio-paper:var(--tas-surface);--studio-paper-ink:var(--tas-ink)}
+[data-studio-game-surface=maze]{--studio-hue:var(--studio-maze)}
+[data-studio-game-surface=math-sort]{--studio-hue:var(--studio-sort)}
+[data-studio-game-surface=error-detective]{--studio-hue:var(--studio-detective)}
+[data-studio-game-surface=safe-quest]{--studio-hue:var(--studio-safe)}
+[data-studio-game-surface=proof-bridge]{--studio-hue:var(--studio-proof)}
+[data-studio-game-surface=paper-factory]{--studio-hue:var(--studio-factory)}
+[data-studio-renderer] [data-studio-game-surface]{
+ color-scheme:light;
+ --tas-ink:var(--studio-paper-ink);--tas-soft:var(--tas-ink);
+ --tas-surface:color-mix(in srgb,var(--studio-paper) 94%,var(--studio-hue));
+ --tas-muted:color-mix(in srgb,var(--tas-ink) 77%,var(--tas-surface));
+ --tas-accent:color-mix(in srgb,var(--tas-ink) 82%,var(--studio-hue));
+ --tas-focus:var(--tas-accent);--tas-line:color-mix(in srgb,var(--tas-ink) 24%,var(--tas-surface));
+ --tas-surface-raised:color-mix(in srgb,var(--tas-surface) 40%,white);--tas-dialog:var(--tas-surface-raised);
+ --tas-surface-soft:color-mix(in srgb,var(--tas-surface) 89%,var(--tas-accent));
+ --tas-selected:color-mix(in srgb,var(--tas-surface) 82%,var(--tas-accent));
+ --tas-field:var(--tas-surface-raised);--tas-field-hover:var(--tas-selected);
+ --tas-primary:var(--tas-accent);--tas-primary-ink:#fff;--tas-primary-active:var(--tas-ink);
+ --tas-control-border:var(--tas-line);--tas-control-rest-edge:var(--tas-line);--tas-control-hover:var(--tas-selected);--tas-control-ring:var(--tas-focus);
+ --tas-ok:#18523d;--tas-ok-bg:#d8efe2;--tas-late:#842d26;--tas-late-bg:#f9dcd6;
+}
+[data-studio-game-surface] [data-studio-block]{box-shadow:0 12px 30px -20px #0007;border-radius:clamp(12px,2vw,20px)!important}
+[data-studio-game-surface] [data-studio-block]>header{padding-block-end:10px;border-block-end:1px solid var(--tas-line);color:var(--tas-ink)}
+[data-studio-game-surface] [data-studio-block]>header :is(h2,h3){font-family:var(--tas-font-heading);font-size:clamp(1.35rem,2.4vw,2rem);font-weight:750;line-height:1.16}
+[data-studio-game-surface] [data-studio-block]>header small{font-weight:700;letter-spacing:.04em;color:var(--tas-muted)}
+[data-studio-game-surface] :is(input,textarea){color:var(--tas-ink);background:var(--tas-surface-raised)}
+[data-studio-game-surface] progress,[data-studio-scene-navigation] progress{display:block;width:100%;height:7px;accent-color:var(--tas-accent);appearance:none;border:0;border-radius:99px;background:var(--tas-line);overflow:hidden}
+[data-studio-game-surface] progress::-webkit-progress-bar,[data-studio-scene-navigation] progress::-webkit-progress-bar{background:var(--tas-line);border-radius:99px}
+[data-studio-game-surface] progress::-webkit-progress-value,[data-studio-scene-navigation] progress::-webkit-progress-value{background:var(--tas-accent);border-radius:99px}
+[data-studio-game-surface] progress::-moz-progress-bar,[data-studio-scene-navigation] progress::-moz-progress-bar{background:var(--tas-accent)}
+[data-studio-game-surface] :is([data-sort-card],[data-sort-correction],[data-detective-choice],[data-detective-token],[data-bridge-claim],[data-bridge-premise],[data-bridge-reason],[data-maze-gate],[data-safe-pocket]){box-shadow:0 2px 0 var(--tas-line);line-height:1.4;min-height:44px}
+[data-studio-game-surface] :is([data-sort-card],[data-detective-choice],[data-bridge-claim],[data-bridge-premise],[data-bridge-reason],[data-safe-pocket])[aria-pressed=true]{background:var(--tas-selected);outline:2px solid var(--tas-accent);outline-offset:-2px}
+[data-studio-game-surface] [data-sort-instruction]{font-size:clamp(1rem,2.1vw,1.15rem);line-height:1.5;color:var(--tas-ink)}
+[data-studio-game-surface] [data-sort-deck]>:not(button){background:var(--tas-surface-raised)!important;box-shadow:0 2px var(--tas-line)}
+[data-studio-game-surface] [data-sort-deck]>button{min-block-size:56px;text-align:center!important}
+[data-sort-rules] summary{cursor:pointer;font-weight:650;padding-block:9px;color:var(--tas-accent);min-height:44px;box-sizing:border-box}
+[data-sort-rules]>div{margin:4px 0 8px;line-height:1.55}
+@media (min-width:800px){
+ [data-studio-game-surface] [data-studio-block=math-sort]{gap:12px!important;padding:clamp(16px,2vw,20px)!important}
+ [data-studio-game-surface] [data-studio-block=math-sort]>header{padding-block-end:6px;gap:4px!important}
+ [data-studio-game-surface] [data-sort-deck]{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(150px,23%)),1fr))!important;gap:8px!important}
+ [data-studio-game-surface] [data-sort-deck]>button{padding:8px!important;font-size:clamp(16px,1.35vw,18px)!important}
+ [data-studio-game-surface] [data-sort-bucket]{min-height:125px!important;padding:10px!important;gap:5px!important}
+ [data-studio-game-surface] [data-sort-bucket] header p{line-height:1.4;margin-block:3px!important}
+}
+[data-studio-game-surface] [data-sort-bucket]{background:var(--tas-surface-soft)!important;position:relative;text-align:center}
+[data-studio-game-surface] [data-sort-bucket][data-sort-over=true]{background:var(--tas-selected)!important;outline:2px solid var(--tas-accent);outline-offset:-2px}
+[data-studio-game-surface] [data-sort-placed]{background:var(--tas-ok-bg)!important;color:var(--tas-ok);border-color:color-mix(in srgb,var(--tas-ok) 32%,var(--tas-ok-bg))!important;text-align:start}
+[data-studio-game-surface] [data-sort-placed] :where(math){color:inherit}
+[data-studio-game-surface] [data-safe-pocket-mark]{font-size:1.45em;font-weight:700;line-height:1.1}
+[data-studio-game-surface] [data-safe-fragment]{font-size:1.6em;font-variant-numeric:tabular-nums}
+[data-studio-game-surface] [data-factory-resource]{color:var(--tas-accent);font-variant-numeric:tabular-nums}
+[data-studio-game-surface] [data-bridge-goal][data-proven=true]{color:var(--tas-ok);font-weight:650}
+[data-studio-game-surface] :is([data-sort-outcome=correct],[data-detective-outcome=correct],[data-bridge-outcome=correct],[data-studio-game-outcome=correct],[data-studio-game-outcome=clue_earned],[data-studio-game-outcome=order_completed],[data-studio-game-outcome=remedial_solved]){background:var(--tas-ok-bg)!important;color:var(--tas-ok)!important;border-color:var(--tas-ok)!important;border-radius:10px;padding:10px}
+[data-studio-game-surface] :is([data-sort-outcome=wrong],[data-detective-outcome=wrong],[data-bridge-outcome=wrong],[data-studio-game-outcome=wrong],[data-studio-game-outcome=wrong_code],[data-studio-game-outcome=remedial_required],[data-studio-game-outcome=remedial_retry]){background:var(--tas-late-bg)!important;color:var(--tas-late)!important;border-color:var(--tas-late)!important;border-radius:10px;padding:10px}
+[data-studio-scene-heading] h3{font-size:clamp(1.13rem,2vw,1.55rem)}
+[data-studio-scene-navigation]{display:grid;min-width:0;gap:8px}
+.tas-scene-position{display:flex;align-items:center;gap:12px;color:var(--tas-muted);min-width:0}
+.tas-scene-position small{font-weight:650;white-space:nowrap}.tas-scene-position progress{max-width:180px}
+[data-studio-scene-navigation] nav{gap:6px!important}
+[data-studio-scene-navigation] nav button[aria-current=page]{border-color:var(--tas-accent);background:var(--tas-selected);font-weight:700}
+[data-studio-live-heading]{border-bottom:1px solid var(--tas-line)}
+[data-studio-live-status=ready]{border:1px solid var(--tas-ok);border-radius:99px;padding:5px 12px;background:var(--tas-ok-bg);color:var(--tas-ok)!important;font-size:.875em}
+@media (max-width:480px){[data-studio-game-surface] [data-sort-deck]>button{min-block-size:54px}[data-studio-scene-navigation] nav button{padding-inline:10px!important;font-size:.875em}}
+@media (prefers-reduced-motion:no-preference){[data-tas-appearance]:is([data-ui-motion-effective=on],[data-motion-effective=on]:not([data-ui-motion-effective])) [data-sort-new=true]{animation:tas-sort-place 220ms var(--tas-motion-ease,ease-out) both}@keyframes tas-sort-place{from{opacity:.5;transform:translateY(-7px)}to{opacity:1;transform:none}}}

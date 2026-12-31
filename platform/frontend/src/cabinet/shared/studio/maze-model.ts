@@ -10,6 +10,8 @@ export type StudioVisibleMaze={id:string;type:'maze';version:1;config:MazeConfig
 export type StudioMaze=StudioVisibleMaze&{rubric:MazeRubric};
 export type MazeCommand={operationId:string;nodeId:string;kind:'answer'|'continue';answer?:string};
 export type MazeState={nodeId:string;completed:boolean;solved:string[];steps:number;lastResult:'correct'|'wrong'|'continued'|null};
+export type MazeProgress={history:MazeCommand[];state:MazeState};
+export type MazeProgressReader=(blockId:string,signal:AbortSignal)=>Promise<MazeProgress>;
 export type MazeChecker=(blockId:string,history:MazeCommand[],signal:AbortSignal)=>Promise<MazeState>;
 export const mazeMaximumMoves=80;
 type Issue={code:string;path:string};
@@ -118,4 +120,19 @@ export function readMazeState(value:unknown,config?:MazeConfig):MazeState{
    throw Error('Несовместимый результат лабиринта.');
  }
  return value as MazeState;
+}
+
+/** Load the student's own raw moves only. Never accept or render persisted keys. */
+export function readMazeProgress(value:unknown,config:MazeConfig):MazeProgress{
+ if(!shape(value,['commands','state'])||!Array.isArray(value.commands)||value.commands.length>mazeMaximumMoves)throw Error('Несовместимый маршрут.');
+ const seen=new Set<string>();const history:MazeCommand[]=[];
+ for(const c of value.commands){
+  if(!record(c)||!Object.keys(c).every(k=>['operationId','nodeId','kind','answer'].includes(k))||
+    typeof c.operationId!=='string'||!/^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i.test(c.operationId)||seen.has(c.operationId)||!id(c.nodeId)||
+    !config.nodes.some(n=>n.id===c.nodeId)||!(c.kind==='answer'&&typeof c.answer==='string'&&c.answer.trim().length>0&&c.answer.length<=64||
+      c.kind==='continue'&&(c.answer===null||c.answer===undefined)))throw Error('Несовместимый маршрут.');
+  seen.add(c.operationId);history.push({operationId:c.operationId,nodeId:c.nodeId,kind:c.kind,...(c.kind==='answer'?{answer:c.answer as string}:{})});
+ }
+ const state=readMazeState(value.state,config);if(state.steps!==history.length)throw Error('Несовместимый маршрут.');
+ return {history,state};
 }

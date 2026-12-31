@@ -1,0 +1,56 @@
+/* Shared local vector artwork; no URL assets or extra Studio chunks. */
+.tas-mechanic-thumb{display:grid;place-items:center;inline-size:100%;aspect-ratio:120/68;border:0;border-radius:var(--tas-radius-control,10px);background:#e9e2f0;min-inline-size:0;overflow:hidden;--art-ink:#63577d;--art-fill:#faf8ff;--art-accent:#ac9bcf;--solid:path("M45 17H195V113H45Z");--line:path("M63 37H119M63 49H105M63 89H174M140 29V76M120 54H173M130 68L145 42 162 62");--accent:path("M63 68H105")}
+.tas-mechanic-thumb svg{display:block;inline-size:100%;block-size:100%;max-block-size:100%;padding:4px;stroke-linecap:round;stroke-linejoin:round;stroke-width:3}
+.tas-mechanic-solid{d:var(--solid);fill:var(--art-fill);stroke:var(--art-ink)}
+.tas-mechanic-line{d:var(--line);fill:none;stroke:var(--art-ink)}
+.tas-mechanic-accent{d:var(--accent);fill:none;stroke:var(--art-accent);stroke-width:6}
+[data-mechanic-kind=guided-check]{background:#e6e9f1;--art-ink:#475d7a;--art-accent:#7c9bbf;--solid:path("M36 17H204V112H36Z M137 65H183V93H137Z");--line:path("M55 39H126M55 54H108M55 88H125M136 39H182M136 54H171");--accent:path("M147 80L154 86 170 72")}
+[data-mechanic-kind=numeric]{background:#e0e9f2;--art-ink:#3f6079;--art-accent:#789bb9;--solid:path("M54 16H186V114H54Z M136 75H170V99H136Z");--line:path("M70 38H170M70 55H125M70 93H122M146 85Q146 79 153 79Q160 79 160 85Q160 89 153 90M153 95V96");--accent:path("M73 76H112")}
+[data-mechanic-kind=pairs]{background:#e5e9f4;--art-ink:#4e6185;--art-fill:#f8fbff;--art-accent:#859cc2;--solid:path("M31 18H91V52H31ZM31 78H91V112H31ZM149 18H209V52H149ZM149 78H209V112H149Z");--line:path("M50 43L60 27 70 43M55 37H65M53 88V103M53 89H64L68 95 64 101H53M169 31H181M172 94H185");--accent:path("M91 35C124 35 116 95 149 95M91 95C124 95 116 35 149 35")}
+[data-mechanic-kind=proof]{background:#e2e8f3;--art-ink:#405c8a;--art-fill:#fbfcff;--art-accent:#8da1ce;--solid:path("M43 13H197V38H43ZM43 51H197V76H43ZM43 89H197V114H43Z");--line:path("M61 25H136M61 63H136M61 101H136M120 42V48M120 80V86");--accent:path("M159 25L165 30 178 17M159 63L165 68 178 55")}
+[data-mechanic-kind=parameter]{background:#e2e9f4;--art-ink:#3e6182;--art-accent:#7198cc;--solid:none;--line:path("M35 105H205M120 12V111M34 66H172");--accent:path("M46 15Q120 165 194 15")}
+[data-mechanic-kind=planar],[data-mechanic-kind=proof-bridge]{background:#dcebe5;--art-ink:#34695c;--art-fill:#b2d8c8;--art-accent:#6ab39a;--solid:path("M44 106L120 18 201 106Z");--line:path("M120 18V106M120 92H134V106");--accent:path("M135 37H169M163 32L169 37 163 42")}
+[data-mechanic-kind=proof-bridge]{background:#e2e8f3;--art-ink:#405c8a;--art-fill:#c9d5ea;--art-accent:#8da1ce}
+[data-mechanic-kind=spatial]{background:#e3e7f2;--art-ink:#485d8a;--art-fill:#c8d3e9;--art-accent:#91a9d8;--solid:path("M66 107V39L95 18H175V85L146 107Z");--line:path("M66 39H146L175 18M146 39V107M66 107L95 85H175M95 18V85");--accent:path("M66 39L95 18")}
+[data-mechanic-kind=material]{background:#e7ecef;--art-ink:#566a77;--art-fill:#f9fcff;--art-accent:#87bcae;--solid:path("M58 14H137L162 38V114H58Z M147 80H196V110H147Z");--line:path("M137 14V38H162M75 52H145M75 66H145M75 81H125M163 94L169 100 180 89");--accent:path("M75 52H106")}
+[data-mechanic-kind=maze]{background:#e3ead5;--art-ink:#31563e;--art-accent:#79bd74;--solid:none;--line:path("M30 30H210V100H30Z M53 30V58H90V100M90 55H133V30M133 100V72H173V30M171 100V85H210M196 78L203 85 196 92");--accent:path("M42 43H56V72H114V45H156V85H196")}
+[data-mechanic-kind=detective]{background:#f2e5d7;--art-ink:#7e5333;--art-fill:#fff9ee;--art-accent:#d9a25b;--solid:path("M45 17H137V112H45Z M164 65A24 24 0 1 1 116 65A24 24 0 1 1 164 65Z");--line:path("M60 35H117M60 49H92M60 78H108M60 92H85M157 84L183 109");--accent:path("M63 63L76 56 88 63 99 56")}
+[data-mechanic-kind=math-sort]{background:#dcece3;--art-ink:#2e6856;--art-fill:#b3d8c3;--art-accent:#6bac94;--solid:path("M35 16H83V53H35ZM96 14H144V51H96ZM157 16H205V53H157ZM32 77H88L84 114H36ZM92 77H148L144 114H96ZM152 77H208L204 114H156Z");--line:path("M45 40L55 26 65 40M50 34H60M106 35H132M167 29L190 43M167 43L190 29");--accent:path("M59 57V69M120 57V69M181 57V69")}
+[data-mechanic-kind=safe]{background:#dce6f0;--art-ink:#375874;--art-fill:#87b5dc;--art-accent:#6e9fc9;--solid:path("M62 18H178V113H62Z M72 27H168V104H72Z");--line:path("M144 63A24 24 0 1 1 96 63A24 24 0 1 1 144 63Z M120 39V87M96 63H144M156 48V78");--accent:path("M120 57V69M114 63H126")}
+[data-mechanic-kind=factory]{background:#efe7d5;--art-ink:#715d35;--art-fill:#e9c476;--art-accent:#d9b866;--solid:path("M43 101V51L73 32V51L108 32V51H131V18H149V51H169V101Z M58 67H76V82H58ZM91 67H109V82H91ZM128 68H152V101H128Z M179 67L204 76V101L179 93 167 101V76Z");--line:path("M26 101H214M179 67V93M167 76L192 84 204 76");--accent:path("M48 93H61M95 93H108")}
+.tas-studio-dialog:has([data-studio-preset-library]){width:min(1050px,calc(100% - 24px));--tas-form-drawer-travel:min(1050px,100vw)}
+.tas-studio-dialog:has(.tas-mechanic-detail){width:min(580px,calc(100% - 24px))}
+.tas-mechanic-library{display:grid;container:mechanic-library / inline-size;gap:12px;min-inline-size:0;min-block-size:0;overflow:auto}
+.tas-mechanic-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+[data-tas-appearance][data-theme-id] .tas-studio .tas-mechanic-filters button[aria-pressed=true]{color:var(--tas-selected-ink,var(--tas-ink));background:var(--tas-selected);border-color:var(--tas-focus)}
+.tas-mechanic-preview{min-inline-size:0}
+.tas-mechanic-preview header{display:grid;gap:5px}
+.tas-mechanic-preview header small{color:var(--tas-muted)}
+.tas-mechanic-preview header h3,.tas-mechanic-preview header p{margin:0}
+.tas-mechanic-demo-frame{min-inline-size:0}
+.tas-mechanic-unavailable{display:grid;gap:10px}
+.tas-mechanic-filters input{flex:1 1 145px;inline-size:auto;min-inline-size:0}
+.tas-mechanic-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:12px;padding:3px}
+.tas-mechanic-row{display:flex;flex-direction:column;min-inline-size:0;overflow:hidden;border:1px solid var(--tas-line);border-radius:14px;background:var(--tas-surface-soft)}
+.tas-mechanic-row:focus-within{border-color:var(--tas-focus)}
+.tas-mechanic-row .tas-mechanic-inspect[data-tas-button]{display:grid;grid-template-columns:minmax(0,1fr);gap:0;inline-size:100%;padding:0;border:0;border-radius:0;background:transparent;text-align:start}
+.tas-mechanic-row .tas-mechanic-inspect[data-tas-button]:focus-visible{outline-offset:-3px}
+.tas-mechanic-inspect .tas-mechanic-thumb{border-radius:0;aspect-ratio:1.75}
+.tas-mechanic-inspect>span:last-child{padding:10px;display:grid;gap:5px}
+.tas-mechanic-inspect strong{font-family:var(--tas-font-heading);font-weight:700;line-height:1.25}
+.tas-mechanic-inspect strong::after{content:" →";color:var(--tas-muted)}
+.tas-mechanic-inspect small{font-weight:400;line-height:1.35}
+.tas-mechanic-card-footer{display:flex;flex-direction:column;gap:6px;padding:4px 10px 10px;margin-block-start:auto}
+.tas-mechanic-card-footer small,.tas-mechanic-inspect small{color:var(--tas-muted);font-size:.82rem}
+.tas-mechanic-card-footer>[data-tas-button],.tas-mechanic-detail>[data-studio-scene-preset]{inline-size:100%;min-block-size:var(--tas-target)}
+.tas-mechanic-detail{display:grid;gap:12px;min-inline-size:0}
+.tas-mechanic-detail>[data-tas-button=ghost]{justify-self:start}
+.tas-mechanic-preview{display:grid;gap:12px}
+.tas-mechanic-preview>.tas-mechanic-thumb{aspect-ratio:auto;block-size:clamp(112px,22vh,184px)}
+.tas-mechanic-preview header h3{font-size:clamp(1.2rem,2vw,1.5rem);font-family:var(--tas-font-heading)}
+.tas-studio .tas-studio-compose-scene[data-tas-button]{grid-template-columns:20px minmax(40px,56px) minmax(0,1fr);gap:8px;align-items:center;padding:8px;min-block-size:70px}
+.tas-studio-compose-scene .tas-studio-scene-art{aspect-ratio:1.25;border-radius:8px}
+@container mechanic-library (width < 550px){.tas-mechanic-list{grid-template-columns:repeat(auto-fill,minmax(min(100%,148px),1fr))}.tas-mechanic-preview>.tas-mechanic-thumb{block-size:120px}}
+@container studio-compose (width < 700px){.tas-studio-compose-scene-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));max-block-size:300px;overflow:auto;padding:3px}}
+@media (prefers-reduced-motion:no-preference){[data-tas-appearance][data-ui-motion-effective=on] .tas-mechanic-row{transition:border-color 160ms ease-out}.tas-mechanic-row:has(.tas-mechanic-inspect:hover){border-color:var(--tas-accent)}}
+@media (forced-colors:active){.tas-mechanic-thumb{border:1px solid CanvasText;forced-color-adjust:none}.tas-mechanic-row{border:1px solid ButtonText}}

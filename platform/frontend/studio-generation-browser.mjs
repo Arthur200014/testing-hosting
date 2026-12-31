@@ -56,6 +56,7 @@ async function dispatch(route){
  const auth=q.headers().authorization,teacher=auth===teacherToken,pupil=auth===studentToken,role=teacher?'north':pupil?'pupil':'other';
  const out=(status,json)=>{if(pupil)assert.doesNotMatch(JSON.stringify(json),/"(?:rubric|correctAnswer|tolerance|documentSha256|inputSha256|provider|promptVersion|originLessonId)"/);return route.fulfill({status,json,headers:{'cache-control':'no-store'}});};
  try{
+  if(method==='GET'&&(teacher||pupil)&&/^(?:teacher|student)\/studio\/assignments\/[a-f0-9-]{36}\/bank-assessment$/.test(path))return out(404,{code:'bank_assessment_unavailable'});
   if(method==='GET')reads.push({path,role});
   if(path===gen+'/capabilities'&&method==='GET')return teacher?out(200,capabilities):out(200,capabilities);
   if(path===gen&&method==='GET'){assert.equal(u.searchParams.get('offset'),'0');return out(200,{items:teacher?[...genRows.values()].reverse().map(x=>receipt(x,false)):[],nextOffset:null});}
@@ -113,13 +114,14 @@ async function context(teacher=true,viewport={width:1440,height:900}){const ctx=
 async function cabinet(ctx,kind='teacher'){const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));await p.goto(f.url+kind+'.html');const ready=p.locator('[data-tas-react-shell][data-cabinet-role="'+kind+'"]'),retry=button(p,'Повторить');await ready.or(retry).first().waitFor();if(await retry.isVisible())await retry.click();await ready.waitFor();return p;}
 async function waitFor(fn,label){for(let i=0;i<100;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100));}assert.fail(label);}
 async function response(p,method,path,act){const [r]=await Promise.all([p.waitForResponse(r=>r.request().method()===method&&pathOf(new URL(r.url()))===path),act()]);return r;}
-async function openGeneration(p){await button(studio(p),'Сгенерировать урок').click();const g=generation(p);await g.waitFor();await titleField(g).waitFor();return g;}
+async function otherWays(root){const trigger=root.getByText('Другие способы',{exact:true});await trigger.waitFor();if(!(await trigger.evaluate(el=>el.closest('details').open)))await trigger.click();}
+async function openGeneration(p){await otherWays(studio(p));await button(studio(p),'Сгенерировать урок').click();const g=generation(p);await g.waitFor();await titleField(g).waitFor();return g;}
 async function submitGeneration(p,g,title){await titleField(g).fill(title);await start(g).click();await waitFor(()=>generatedRow(title),'durable fixture generation missing');return generatedRow(title);}
 try{
  browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  const learner=await context(false),s=await cabinet(learner,'student');await s.locator('[data-cabinet-nav=studio]').click();await button(s,'Открыть: '+oldTitle).click();await s.locator('[data-tas-studio-assignment-id="'+oldAssignment+'"]').waitFor();await s.getByText('Версия 1 · Сдано',{exact:true}).first().waitFor();
  const teacher=await context(),p=await cabinet(teacher);await p.locator('[data-cabinet-nav=studio]').click();await studio(p).waitFor();
- const startGoals=studio(p).getByRole('region',{name:'Цель урока',exact:true});await startGoals.getByRole('button',{name:'Новый урок',exact:true}).waitFor(); assert.equal(await startGoals.getByRole('button',{name:'Новый урок',exact:true}).innerText(),'Новый урок');
+ await otherWays(studio(p));const startGoals=studio(p).getByRole('region',{name:'Цель урока',exact:true});await startGoals.getByRole('button',{name:'Новый урок',exact:true}).waitFor(); assert.equal(await startGoals.getByRole('button',{name:'Новый урок',exact:true}).innerText(),'Новый урок');
  await startGoals.getByRole('button',{name:'Сгенерировать урок',exact:true}).waitFor(); assert.equal(await startGoals.getByRole('button',{name:'Сгенерировать урок',exact:true}).innerText(),'Сгенерировать урок');
  await startGoals.getByRole('button',{name:'Настроить сопоставление',exact:true}).waitFor(); assert.match(await startGoals.innerText(),/Проверить понимание/);
  assert.equal(await startGoals.getByRole('button',{name:'Урок с параметром',exact:true}).count(),0);

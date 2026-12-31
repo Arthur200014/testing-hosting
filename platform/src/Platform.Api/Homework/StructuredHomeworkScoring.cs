@@ -16,8 +16,8 @@ internal static class StructuredHomeworkScoring
     private static bool Missing(JsonElement value) =>
         value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null;
 
-    private static string Canonical(string text) =>
-        text.Trim().Replace('−', '-').Normalize(NormalizationForm.FormC);
+    private static string Canonical(string text,bool foldDecimalSeparator) =>
+        PracticeEndpoints.NormalizeScalarAnswer(text,foldDecimalSeparator);
 
     // The existing Practice check compares exact accepted spellings after NFC,
     // boundary whitespace and Unicode-minus normalization. Do not equate
@@ -103,7 +103,7 @@ internal static class StructuredHomeworkScoring
         return stored;
     }
 
-    internal static StructuredHomeworkScore Score(PracticePrivateAnswer rubric, JsonElement answer, JsonElement rows)
+    internal static StructuredHomeworkScore Score(PracticePrivateAnswer rubric, JsonElement answer, JsonElement rows,bool foldExactDecimalSeparator=false)
     {
         // Validate the private snapshot even for blanks so missing/corrupt
         // source material cannot be disguised as an incorrect pupil answer.
@@ -157,6 +157,10 @@ internal static class StructuredHomeworkScoring
 
         var comparison = kind == "exact" && rubric.Exam == "ЕГЭ" && rubric.Subject == "Русский язык"
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return new(stored.Accepted!.Any(value => string.Equals(Canonical(value), Canonical(submitted), comparison)), kind);
+        // The new Studio formative lane explicitly uses Practice's current
+        // exact scalar policy. Preserve existing native homework decisions by
+        // default until compatibility of prior accepted spellings is reviewed.
+        var fold=foldExactDecimalSeparator&&kind=="exact";
+        return new(stored.Accepted!.Any(value => string.Equals(Canonical(value,fold), Canonical(submitted,fold), comparison)), kind);
     }
 }

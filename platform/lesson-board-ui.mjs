@@ -179,7 +179,7 @@ export function createLessonBoard(apiBase, accessToken, role = 'teacher', getDis
           ...(mountCompanion && typeof mountWorkspaceContent === 'function'
             ? {mountWorkspace: host => mountWorkspaceContent(lessonId,host,requestClose)} : {}),
           ...(!independent && !classTarget && typeof mountInteractiveWorkspace === 'function'
-            ? {mountInteractiveWorkspace: host => mountInteractiveWorkspace(lessonId,host,registerInteractiveExitGuard)} : {})});
+            ? {mountInteractiveWorkspace: (host,showView) => mountInteractiveWorkspace(lessonId,host,registerInteractiveExitGuard,showView)} : {})});
         if (!presentation || typeof presentation.activate !== 'function' || typeof presentation.dispose !== 'function')
           throw new Error('Invalid board presentation');
         releasePresentation = () => presentation.dispose();

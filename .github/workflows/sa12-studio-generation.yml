@@ -11,6 +11,17 @@ on:
       - 'platform/frontend/*studio-generation*'
       - 'platform/tests/Platform.Api.IntegrationTests/*Sa12*'
       - '.github/workflows/sa12-studio-generation.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'platform/src/Platform.Api/AI/**'
+      - 'platform/src/Platform.Api/Studio/**'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*StudioGeneration*'
+      - 'platform/src/Platform.BackgroundWorker/**'
+      - 'platform/frontend/src/cabinet/teacher/studio/**'
+      - 'platform/frontend/*studio-generation*'
+      - 'platform/tests/Platform.Api.IntegrationTests/*Sa12*'
+      - '.github/workflows/sa12-studio-generation.yml'
 permissions:
   contents: read
 concurrency:

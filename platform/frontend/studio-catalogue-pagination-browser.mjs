@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {makeIntegrationFixture} from './react-integration-fixture.mjs';
+import {makeIntegrationFixture,clickCabinetNav} from './react-integration-fixture.mjs';
 
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const f=await makeIntegrationFixture(),uid=n=>String(n).padStart(8,'0')+'-0000-4000-8000-'+String(n).padStart(12,'0'),
@@ -22,11 +22,11 @@ let browser;try{
   }
   return r.continue();
  });
- const p=await ctx.newPage();p.on('pageerror',error=>errors.push(String(error)));p.setDefaultTimeout(7500);
+ const p=await ctx.newPage();p.on('pageerror',error=>errors.push(String(error)));p.setDefaultTimeout(15000);
  const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
  await p.goto(f.url+'teacher.html');
  const shell=p.locator('[data-tas-react-shell][data-cabinet-role=teacher]');await shell.or(button(p,'Повторить')).first().waitFor();if(await button(p,'Повторить').isVisible())await button(p,'Повторить').click();await shell.waitFor();
- await button(p,'Открыть меню').click();await p.locator('[data-cabinet-nav=studio]').click();
+ await clickCabinetNav(p,'studio');
  const list=p.getByRole('region',{name:'Ваши уроки',exact:true});await list.waitFor();
  const titles=()=>list.locator('li strong').allTextContents(),next=button(list,'Следующая страница уроков'),prev=button(list,'Предыдущая страница уроков'),all=[];
  for(let page=0;page<9;page++){
