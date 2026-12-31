@@ -14,6 +14,7 @@ import React,{useMemo,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {createStudioBlock} from './src/cabinet/shared/studio/document';
 import {StudioBlockFields} from './src/cabinet/teacher/studio/StudioBlocks';
+import {studioAuthorBridge} from './src/cabinet/teacher/studio/StudioAuthorBridge';
 import {StudioRenderer} from './src/cabinet/shared/studio/renderer';
 const initialProof={...createStudioBlock('proof-practice','proof'),config:{given:'AB = AC',goal:'Угол B равен углу C',steps:[{id:'one',label:'Проведите высоту',hint:'Рассмотрите два прямоугольных треугольника'}]}};
 const initialGame={...createStudioBlock('matching','match'),config:{prompt:'Соотнесите понятия и определения',pairs:[{id:'a',left:'Равенство',right:'Одинаковые величины'},{id:'b',left:'Неравенство',right:'Сравнение величин'},{id:'c',left:'Функция',right:'Зависимость величин'}]}};
@@ -23,7 +24,7 @@ function App(){
  const touched=()=>setEvents(e=>e+1);
  return <main className="tas-studio" data-tas-appearance data-ui-motion-effective="off">
  <header><button onClick={()=>setMode('teacher-preview')}>Учитель</button><button onClick={()=>setMode('student')}>Ученик</button><button onClick={()=>setRevision(n=>n+1)}>Переоткрыть урок</button><output aria-label="Вызовы внешней отправки">{events}</output></header>
- {mode==='teacher-preview'&&<section aria-label="Редактор"><section aria-label="Редактор доказательства"><StudioBlockFields block={proof} onChange={setProof}/></section><section aria-label="Редактор сопоставления"><StudioBlockFields block={game} onChange={setGame}/></section></section>}
+ {mode==='teacher-preview'&&<section aria-label="Редактор"><section aria-label="Редактор доказательства"><StudioBlockFields shared={studioAuthorBridge} block={proof} onChange={setProof}/></section><section aria-label="Редактор сопоставления"><StudioBlockFields shared={studioAuthorBridge} block={game} onChange={setGame}/></section></section>}
  <section aria-label="Просмотр урока"><StudioRenderer key={mode+revision} document={doc} mode={mode} onAnswer={touched} onAnswerChange={touched} onParameter={touched}/></section>
  </main>;
 }

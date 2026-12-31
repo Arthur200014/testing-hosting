@@ -10,12 +10,12 @@ import {createInteractiveSessionClient} from '../../../../../interactive-session
 export type StudioSessionTransport=Readonly<{
  origin:string;fresh:()=>Promise<unknown>;getToken:()=>string|null;
 }>;
-export type StudioLivePresentation=Pick<StudioRendererProps,'pageId'|'onPage'|'readOnlyNavigation'|'readOnlyParameters'|'parameterValues'|'onParameter'|'drawingScope'|'drawingValues'|'readOnlyDrawing'|'onDrawing'>;
+export type StudioLivePresentation=Pick<StudioRendererProps,'pageId'|'onPage'|'readOnlyNavigation'|'readOnlyParameters'|'parameterValues'|'onParameter'|'drawingScope'|'drawingValues'|'readOnlyDrawing'|'onDrawing'|'annotationScope'|'annotationValues'|'readOnlyAnnotation'|'onAnnotation'|'annotationRole'|'annotationMode'>;
 const labels={connecting:'Подключаемся…',syncing:'Восстанавливаем общий экран…',ready:'На связи',pending:'Отправляем изменение…',
  offline:'Связь прервалась. Ждём восстановления.',blocked:'Подключение закрыто',closed:'Урок закрыт',ended:'Урок завершён'} as const;
 
-export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,readMedia,registerExitGuard}:{
- room:StudioSession;role:StudioLiveRole;transport:StudioSessionTransport;onExit?:()=>void;onEnded?:()=>void;readMedia?:StudioRendererProps['readMedia'];render?:(live:StudioLivePresentation)=>ReactNode;registerExitGuard?:(guard:()=>boolean)=>()=>void;
+export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,readMedia,registerExitGuard,annotationEnabled=false}:{
+ room:StudioSession;role:StudioLiveRole;transport:StudioSessionTransport;onExit?:()=>void;onEnded?:()=>void;readMedia?:StudioRendererProps['readMedia'];render?:(live:StudioLivePresentation)=>ReactNode;registerExitGuard?:(guard:()=>boolean)=>()=>void;annotationEnabled?:boolean;
 }){
  const {origin,fresh,getToken}=transport;
  const runtime=useRef<ReturnType<typeof createStudioRealtime>|null>(null),ended=useRef('');
@@ -48,6 +48,7 @@ export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,r
  </ErrorState>;
  const ready=snapshot.status==='ready'||snapshot.status==='pending'||snapshot.status==='offline';
  const stream=role==='student'&&privateView?'personal':'shared';
+ const annotations=annotationEnabled&&snapshot.annotationAvailable;
  const live:StudioLivePresentation={
   pageId:snapshot.page,readOnlyNavigation:role==='student'||!ready,onPage:id=>runtime.current?.setPage(id),
   readOnlyParameters:!ready||role==='student'&&room.mode==='teacher-led'&&stream==='shared',
@@ -56,6 +57,10 @@ export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,r
   drawingScope:stream,drawingValues:stream==='personal'?snapshot.personalInk:snapshot.sharedInk,
   readOnlyDrawing:!ready||role==='student'&&room.mode==='teacher-led'&&stream==='shared',
   onDrawing:(id,strokes)=>{runtime.current?.setDrawing(id,strokes,stream);},
+  ...(annotations?{annotationScope:stream,annotationValues:stream==='personal'?snapshot.personalAnnotations:snapshot.sharedAnnotations,
+   readOnlyAnnotation:!ready||role==='student'&&room.mode==='teacher-led'&&stream==='shared',
+   onAnnotation:(surface,strokes)=>runtime.current?.setAnnotation(surface,strokes,stream)??false,
+   annotationRole:role,annotationMode:room.mode}:{}),
  };
  return <div className="tas-studio-editor" data-tas-studio-live={role} data-tas-studio-mode={room.mode}>
   <header className="tas-studio-actions">
@@ -63,10 +68,10 @@ export function StudioLiveWorkspace({room,role,transport,render,onExit,onEnded,r
    <p role="status" data-tas-read-state={snapshot.status==='syncing'?'loading':undefined}>{labels[snapshot.status]}</p>
   </header>
   {snapshot.notice&&<ErrorState>{snapshot.notice}</ErrorState>}
-  {role==='student'&&(hasParameter||hasDrawing)&&<nav aria-label={hasDrawing?'Режим работы с экраном':'Режим работы с графиком'} className="tas-studio-actions">
-   <Button aria-pressed={!privateView} onClick={()=>setPrivateView(false)}>{hasDrawing?'Общий экран':'Общий график'}</Button>
-   <Button aria-pressed={privateView} onClick={()=>setPrivateView(true)}>{hasDrawing?'Свой экран':'Свой график'}</Button>
-   {privateView&&<p>{hasDrawing?'Изменения своего экрана не видны другим участникам.':'Изменения своего графика не видны другим участникам.'}</p>}
+  {role==='student'&&(hasParameter||hasDrawing||annotations)&&<nav aria-label={hasDrawing||annotations?'Режим работы с экраном':'Режим работы с графиком'} className="tas-studio-actions">
+   <Button aria-pressed={!privateView} onClick={()=>setPrivateView(false)}>{hasDrawing||annotations?'Общий экран':'Общий график'}</Button>
+   <Button aria-pressed={privateView} onClick={()=>setPrivateView(true)}>{hasDrawing||annotations?'Свой экран':'Свой график'}</Button>
+   {privateView&&<p>{hasDrawing||annotations?'Изменения своего экрана не видны другим участникам.':'Изменения своего графика не видны другим участникам.'}</p>}
   </nav>}
   {render?render(live):<StudioRenderer document={room.document} mode="student" readMedia={readMedia} readOnlyAnswers {...live}/>}
  </div>;

@@ -1,4 +1,5 @@
 import {validateStudioDocument,type StudioDocument} from '../../shared/studio/document';
+import {parseStudioDraft} from './studio-api';
 import {generationPlain,validGenerationSpec,type GenerationSpec} from './studio-generation-api';
 
 type Request=<T>(path:string,options?:{method?:'GET'|'POST'|'PUT';body?:object;signal?:AbortSignal})=>Promise<T>;
@@ -10,7 +11,13 @@ export type SourcePreview={materialId:string;revision:number;fileSha256:string;c
 export type SkillPreview={skillId:string;title:string;exam:string;subject:string;category:string;provider:string;sourceId:string;sourceUrl:string|null;contentDigest:string;reviewStatus:'bank-imported';requiresTeacherReview:true;unsupportedBlocks:number;chunks:{blockIndex:number;text:string;blockSha256:string;score:number}[];offset:number;hasMore:boolean};
 export type SourcePin={stepId:string;kind:string;sourceId:string;revision:number|null;sha256:string;chunkIndex?:number|null;grading?:string|null;blockIndex?:number|null;blockSha256?:string|null};
 export type PlanPreview={document:StudioDocument;definitionSha256:string;documentSha256:string;minutes:number;sourcePins:SourcePin[]};
+export type CompositionReceipt={lessonId:string;draftRevision:number;version:number|null;definition:LessonPlan;definitionSha256:string;documentSha256:string;sourcePins:SourcePin[];reviewedAt:string;reviewedByMembershipId:string};
+export type PendingComposition={definition:LessonPlan;definitionSha256:string;documentSha256:string};
 const endpoint='studio/compositions';
+export function sameStudioDocument(a:StudioDocument,b:StudioDocument):boolean {
+ const canonical=(x:unknown):unknown=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical((x as Record<string,unknown>)[k])])):x;
+ return JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+}
 const hash=(x:unknown):x is string=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const guid=(x:unknown):x is string=>typeof x==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(x);
 const integer=(x:unknown,min:number,max:number):x is number=>typeof x==='number'&&Number.isInteger(x)&&x>=min&&x<=max;
@@ -30,14 +37,10 @@ export function validPlan(plan:LessonPlan){
   }
  })&&new TextEncoder().encode(JSON.stringify(plan)).length<=32768;
 }
-export function createStudioPlanApi(request:Request){
- return {
-  async preview(plan:LessonPlan,signal?:AbortSignal):Promise<PlanPreview>{
-   if(!validPlan(plan))throw Error('Проверьте название, время и содержимое каждого этапа.');
-   const v=record(await request<unknown>(endpoint+'/preview',{method:'POST',body:plan,signal}));
-   if(!v.document||validateStudioDocument(v.document).length||!hash(v.definitionSha256)||!hash(v.documentSha256)||v.minutes!==plan.minutes||!Array.isArray(v.sourcePins)||v.sourcePins.length!==plan.steps.filter(s=>['private-source','studio-version','practice-task','skill-theory'].includes(s.kind)).length)throw malformed();
+function validatePins(plan:LessonPlan,pins:unknown){
+ if(!Array.isArray(pins)||pins.length!==plan.steps.filter(s=>['private-source','studio-version','practice-task','skill-theory'].includes(s.kind)).length)throw malformed();
    const seen=new Set<string>();
-   for(const p of v.sourcePins){
+   for(const p of pins){
     const pin=record(p),step=plan.steps.find(s=>s.id===pin.stepId);
     if(!step||seen.has(step.id)||pin.kind!==step.kind||!guid(pin.sourceId)||!hash(pin.sha256)||(step?.kind==='skill-theory'?pin.revision!==null:!integer(pin.revision,1,2147483647)))throw malformed();
     seen.add(step.id);
@@ -47,6 +50,30 @@ export function createStudioPlanApi(request:Request){
     if(step.kind==='skill-theory'&&(pin.sourceId!==step.skillId||pin.sha256!==step.contentDigest||pin.blockIndex!==step.blockIndex||pin.blockSha256!==step.blockSha256))throw malformed();
     if(step.kind==='template'||step.kind==='theory')throw malformed();
    }
+}
+export function createStudioPlanApi(request:Request){
+ return {
+  async saveReviewed(lessonId:string,expectedRevision:number,composition:PendingComposition,reviewed:boolean,document:StudioDocument){
+   if(!reviewed||!guid(lessonId)||!integer(expectedRevision,0,2147483646)||!validPlan(composition.definition)||!hash(composition.definitionSha256)||!hash(composition.documentSha256)||validateStudioDocument(document).length)throw malformed();
+   const draft=parseStudioDraft(await request<unknown>(endpoint+'/'+lessonId+'/draft',{method:'PUT',body:{expectedRevision,definition:composition.definition,expectedDocumentSha256:composition.documentSha256,reviewed:true}}),lessonId);
+   if(draft.draftRevision!==expectedRevision+1||!sameStudioDocument(draft.document,document))throw malformed();
+   return draft;
+  },
+  async receipt(lessonId:string,kind:'draft'|'versions',revision:number,signal?:AbortSignal):Promise<CompositionReceipt|null>{
+   if(!guid(lessonId)||!integer(revision,1,kind==='versions'?40:2147483647))throw malformed();
+   let value:unknown;
+   try{value=await request<unknown>(endpoint+'/'+lessonId+'/'+kind+'/'+revision,{signal});}
+   catch(e){if((e as {status?:number;code?:string})?.status===404&&(e as {code?:string})?.code==='composition_provenance_unavailable')return null;throw e;}
+   const v=record(value);
+   if(v.lessonId!==lessonId||!integer(v.draftRevision,1,2147483647)||(kind==='draft'?v.draftRevision!==revision||v.version!==null:v.version!==revision)||!hash(v.definitionSha256)||!hash(v.documentSha256)||typeof v.reviewedAt!=='string'||!Number.isFinite(Date.parse(v.reviewedAt))||!guid(v.reviewedByMembershipId)||!v.definition||!validPlan(v.definition as LessonPlan))throw malformed();
+   validatePins(v.definition as LessonPlan,v.sourcePins);
+   return v as unknown as CompositionReceipt;
+  },
+  async preview(plan:LessonPlan,signal?:AbortSignal):Promise<PlanPreview>{
+   if(!validPlan(plan))throw Error('Проверьте название, время и содержимое каждого этапа.');
+   const v=record(await request<unknown>(endpoint+'/preview',{method:'POST',body:plan,signal}));
+   if(!v.document||validateStudioDocument(v.document).length||!hash(v.definitionSha256)||!hash(v.documentSha256)||v.minutes!==plan.minutes||!Array.isArray(v.sourcePins)||v.sourcePins.length!==plan.steps.filter(s=>['private-source','studio-version','practice-task','skill-theory'].includes(s.kind)).length)throw malformed();
+   validatePins(plan,v.sourcePins);
    return v as unknown as PlanPreview;
   },
   async source(materialId:string,revision:number,query:string,offset=0,signal?:AbortSignal):Promise<SourcePreview>{
@@ -73,6 +100,8 @@ export function createStudioPlanApi(request:Request){
 export type StudioPlanApi=ReturnType<typeof createStudioPlanApi>;
 export function planError(error:unknown){
  const e=error as {status?:number;code?:string};
+ if(e.code==='composition_receipt_conflict')return 'Квитанцию нельзя добавить к ранее сохранённой вручную редакции. Создайте новый черновик или сохраните без привязки.';
+ if(e.code==='composition_changed'||e.code==='document_digest_mismatch')return 'Подтверждённая структура изменилась. Соберите и проверьте её заново.';
  if(e.status===404&&e.code==='source_unavailable')return 'Выбранный источник изменён, недоступен или имеет неподдерживаемый формат. Выберите его заново.';
  if(e.status===404||e.status===503)return 'Структурная сборка сейчас недоступна на сервере.';
  if(e.status===401||e.status===403)return 'Действие недоступно в текущем кабинете.';

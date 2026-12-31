@@ -1,9 +1,24 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting.Internal;
 using TestingHosting.Platform.Studio;
 
 namespace TestingHosting.Platform.IntegrationTests;
 
 public sealed class StudioLessonActivationTests
 {
+    [Fact]
+    public void Sa10StudioActivationGateNeverEnablesProduction()
+    {
+        var enabled=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{["Studio:LessonActivationEnabled"]="true"}).Build();
+        var disabled=new ConfigurationBuilder().Build();
+        var env=new HostingEnvironment{EnvironmentName=Environments.Production};
+        Assert.False(StudioLessonActivationEndpoints.Enabled(env,enabled));
+        env.EnvironmentName="IntegrationTests";
+        Assert.False(StudioLessonActivationEndpoints.Enabled(env,disabled));
+        Assert.True(StudioLessonActivationEndpoints.Enabled(env,enabled));
+    }
+
     [Fact]
     public void Sa10StudioActivationReceiptsAreBoundedAndExact()
     {

@@ -4,8 +4,8 @@ import {BackButton} from '../../shared/BackButton';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
 import {RouteSearch} from '../route-search';
-import {StudioGenerationDialog} from './StudioGenerationDialog';
-import {StudioPlanDialog} from './StudioPlanDialog';
+import {StudioPlanDialog,StudioProvenance,StudioBlockFields,StudioGenerationDialog} from './StudioAuthorLoader';
+import {createStudioPlanApi,planError,sameStudioDocument,type PendingComposition} from './studio-plan-api';
 import type {StudioMediaReader} from '../../shared/studio/StudioMediaBlock';
 import {useEffect,useId,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Button,IconButton} from '../../shared/Button';
@@ -18,7 +18,7 @@ import {StudioRenderer} from '../../shared/studio/renderer';
 import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
 import {createStudioApi,studioError,type StudioApi,type StudioDraft,type StudioLessonRow,type StudioVersion} from './studio-api';
-import {blockLabels,StudioBlockFields} from './StudioBlocks';
+import {blockLabels} from './studio-block-labels';
 import {StudioAssign} from './StudioAssign';
 import type {StudioContext} from './studio-context';
 import {StudioHistory} from './StudioHistory';
@@ -29,7 +29,7 @@ import {StudioPresetLibrary,StudioSceneList,StudioSlotSummary} from './StudioCom
 import {copyLesson,copyScene,createComposition,createScene,insertScene,mayAppendBlocks,moveScene,sceneName,scenePresetById,slotName,slotSummary,type ScenePresetId} from './studio-composition';
 
 type ReadState<T>={status:'loading'}|{status:'ready';value:T}|{status:'error';message:string};
-type Draft={id:string;document:StudioDocument;draftRevision:number;latestVersion:number|null};
+type Draft={id:string;document:StudioDocument;draftRevision:number;latestVersion:number|null;composition?:PendingComposition};
 type Selected={kind:'new';draft:Draft}|{kind:'saved'|'copy';id:string};
 const moscowDate=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:localZone});
 const id=()=>crypto.randomUUID();
@@ -138,6 +138,7 @@ function PublishedPreview({api,host,lessonId,number}:{api:StudioApi;host:Teacher
  if(state.status==='loading')return <LoadingState variant="list" rows={3}>Загружаем опубликованную версию…</LoadingState>;
  if(state.status==='error')return <ErrorState>{state.message} <Button onClick={()=>setAttempt(a=>a+1)}>Повторить</Button></ErrorState>;
  return <><p>Опубликовано {moscowDate.format(new Date(state.value.publishedAt))}. Эта версия не меняется вместе с черновиком.</p>
+  <StudioProvenance host={host} lessonId={lessonId} kind="versions" revision={number}/>
   <StudioRenderer document={state.value.document} mode="teacher-preview" readMedia={previewReader(host,state.value.document)}/>
  </>;
 }
@@ -160,6 +161,8 @@ function issueText(code:string){
  return map[code]??'Проверьте текст, числа и обязательные поля.';
 }
 function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:StudioApi;host:TeacherCabinetController;onBack:()=>void;context?:StudioContext|null}){
+ const planApi=useMemo(()=>createStudioPlanApi(host.authorizedRequest),[host]);
+ const [composition,setComposition]=useState(initial.composition??null),[reviewed,setReviewed]=useState(false),[sourceBound,setSourceBound]=useState(false),[manualSource,setManualSource]=useState(false);
  const [doc,setDoc]=useState(initial.document),[saved,setSaved]=useState(initial),[pageId,setPageId]=useState(initial.document.pages[0]!.id);
  const [blockId,setBlockId]=useState(initial.document.pages[0]!.blocks[0]!.id),[previewPageId,setPreviewPageId]=useState(initial.document.pages[0]!.id);
  const [busy,setBusy]=useState<'save'|'publish'|'reload'|null>(null),[conflict,setConflict]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[issues,setIssues]=useState<readonly {code:string;path:string}[]>([]);
@@ -169,6 +172,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
  const inFlight=useRef(false),alive=useRef(false),heading=useRef<HTMLHeadingElement>(null);
  useEffect(()=>{alive.current=true;heading.current?.focus({preventScroll:true});return ()=>{alive.current=false;};},[]);
  const dirty=saved.draftRevision===0||JSON.stringify(doc)!==JSON.stringify(saved.document);
+ const pinned=composition!==null&&sameStudioDocument(doc,initial.document);
  const mayLeave=()=>!inFlight.current&&!mediaPending.current.size&&!assignBusy&&!sharedBusy;
  useLeaveGuard(host.registerLeaveGuard,mayLeave);
  const pageIndex=Math.max(0,doc.pages.findIndex(p=>p.id===pageId)),page=doc.pages[pageIndex]!;
@@ -177,7 +181,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
  const mayAddType=mayAppendBlocks(doc,[newType],page.id);
  const selectPage=(nextId:string,nextDoc=doc)=>{if(nextId===page.id&&nextDoc===doc)return;const next=nextDoc.pages.find(p=>p.id===nextId);if(!next)return;setPageId(next.id);setBlockId(next.blocks[0]!.id);};
  const latest=saved.latestVersion??0,versionStart=Math.max(0,latest-versionGroup*6);
- const update=(next:StudioDocument)=>{setDoc(next);setIssues([]);setNotice('');if(!conflict)setError('');};
+ const update=(next:StudioDocument)=>{setReviewed(false);setDoc(next);setIssues([]);setNotice('');if(!conflict)setError('');};
  const setBlocks=(blocks:StudioBlock[])=>update({...doc,pages:doc.pages.map(p=>p.id===page.id?{...p,blocks}:p)});
  const addScene=(newPage:StudioDocument['pages'][number])=>{const next=insertScene(doc,page.id,newPage);if(next===doc)return;update(next);selectPage(newPage.id,next);};
  const addPreset=(presetId:ScenePresetId)=>{const preset=scenePresetById(presetId);if(!preset||!mayAppendBlocks(doc,preset.slots))return;addScene(createScene(preset,id));setModal(null);};
@@ -193,7 +197,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
  }
  async function write(kind:'save'|'publish'|'reload'){
   if(inFlight.current||mediaPending.current.size)return;
-  if(kind==='save'&&(!valid()||conflict))return;
+  if(kind==='save'&&(!valid()||conflict||pinned&&!reviewed))return;
   if(kind==='publish'&&(dirty||conflict||saved.draftRevision===0))return;
   inFlight.current=true;setBusy(kind);setError('');setNotice('');
   try{
@@ -203,16 +207,19 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
     setSaved({...saved,latestVersion:version.version});setVersionGroup(0);
     setModal(null);setNotice('Опубликована версия '+version.version+'.');
    }else{
-    const next=await (kind==='save'?api.save(saved.id,saved.draftRevision,doc):api.read(saved.id));
+    const bound=kind==='save'&&pinned&&composition!==null;
+    const next=await (kind==='save'?(bound?planApi.saveReviewed(saved.id,saved.draftRevision,composition,reviewed,doc):api.save(saved.id,saved.draftRevision,doc)):api.read(saved.id));
     if(!alive.current)return;
     setDoc(next.document);setSaved(next);setPageId(p=>next.document.pages.some(page=>page.id===p)?p:next.document.pages[0]!.id);
     setConflict(false);setIssues([]);setNotice(kind==='save'?'Черновик сохранён.':'Загружен сохранённый черновик.');
+    if(kind==='save'){setSourceBound(bound);setManualSource(!bound&&(composition!==null||sourceBound||manualSource));}else{setSourceBound(false);setManualSource(false);}
+    setComposition(null);setReviewed(false);
    }
   }catch(caught){
    if(!alive.current)return;
    if((caught as {code?:string})?.code==='revision_conflict')setConflict(true);
    setModal(null);
-   setError(studioError(caught,kind==='publish'?'Не удалось подтвердить публикацию. Повторите попытку.':kind==='reload'?'Не удалось загрузить сохранённый черновик.':'Не удалось подтвердить сохранение. Урок остаётся в редакторе.'));
+   setError(kind==='save'&&pinned&&(caught as {code?:string})?.code!=='revision_conflict'?planError(caught):studioError(caught,kind==='publish'?'Не удалось подтвердить публикацию. Повторите попытку.':kind==='reload'?'Не удалось загрузить сохранённый черновик.':'Не удалось подтвердить сохранение. Урок остаётся в редакторе.'));
   }finally{inFlight.current=false;if(alive.current)setBusy(null);}
  }
 
@@ -223,12 +230,18 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
    </div>
    <div className="tas-studio-actions">
     <Button disabled={!!busy||mediaBusy} onClick={()=>{if(valid()){setPreviewPageId(page.id);setModal('preview');}}}>Предпросмотр</Button>
-    <Button variant="primary" disabled={!!busy||mediaBusy||!dirty||conflict} onClick={()=>void write('save')}>{busy==='save'?'Сохраняем…':'Сохранить черновик'}</Button>
+    <Button variant="primary" disabled={!!busy||mediaBusy||!dirty||conflict||pinned&&!reviewed} onClick={()=>void write('save')}>{busy==='save'?'Сохраняем…':pinned?'Проверено, сохранить':'Сохранить черновик'}</Button>
     <Button disabled={!!busy||mediaBusy||dirty||conflict||saved.draftRevision===0} onClick={()=>{setError('');setModal('publish');}}>Опубликовать</Button>
    </div>
   </header>
   {error&&<ErrorState>{error} {conflict&&<>{dirty&&<p>Загрузка с сервера заменит изменения в редакторе.</p>}<Button disabled={!!busy||mediaBusy} onClick={()=>void write('reload')}>Загрузить с сервера</Button></>}</ErrorState>}
   {notice&&<p role="status" data-tas-read-state="success">{notice}</p>}
+  {composition&&<section aria-label="Связь с планом" className="tas-studio-compose-provenance">
+   {pinned?<><p>Урок совпадает с проверенной структурой. Сервер повторно проверит исходники и сохранит квитанцию этой редакции.</p><label className="tas-studio-check"><input type="checkbox" checked={reviewed} disabled={!!busy} onChange={e=>setReviewed(e.target.checked)}/>Я проверил содержание и выбранные материалы</label></>:<p>Урок изменён вручную. Сохранение будет обычным, без квитанции исходного плана.</p>}
+   <Button disabled={!!busy} onClick={()=>{setComposition(null);setReviewed(false);setManualSource(true);}}>Перейти к ручному сохранению</Button>
+  </section>}
+  {manualSource&&!composition&&saved.draftRevision===0&&<p data-tas-composition-manual>Ручная редакция: квитанция исходного плана не переносится.</p>}
+  {saved.draftRevision>0&&<StudioProvenance key={saved.id+':'+saved.draftRevision} host={host} lessonId={saved.id} revision={saved.draftRevision} auto={sourceBound} dirty={dirty} manual={manualSource}/>}
   {issues.length>0&&<ErrorState><strong>Урок пока не готов.</strong><ul>{[...new Set(issues.map(x=>issueLabel(x.path)+': '+issueText(x.code)))].slice(0,8).map(x=><li key={x}>{x}</li>)}</ul></ErrorState>}
   <section data-tas-surface aria-label="Содержание урока" className="tas-studio-panel tas-studio-compose-workspace">
    <fieldset disabled={!!busy||mediaBusy}>
@@ -252,7 +265,7 @@ function StudioEditor({initial,api,host,onBack,context}:{initial:Draft;api:Studi
         <div id={'studio-block-fields-'+block.id} hidden={!expanded} className="tas-studio-compose-fields">
          <StudioBlockFields block={block} host={host} onBusy={value=>mediaState(block.id,value)} onChange={value=>{
           setDoc(current=>({...current,pages:current.pages.map(p=>({...p,blocks:p.blocks.map(b=>b.id===value.id?value:b)}))}));
-          setIssues([]);setNotice('');if(!conflict)setError('');
+          setReviewed(false);setIssues([]);setNotice('');if(!conflict)setError('');
          }}/>
         </div>
        </section>;
@@ -336,7 +349,7 @@ export function TeacherStudioRoute({host,context}:{host:TeacherCabinetController
    <StudioEditor key={selected.draft.id} api={api} initial={selected.draft} host={host} onBack={back} context={context}/>:
    <OpenStudioDraft key={selected.kind+':'+selected.id} api={api} lessonId={selected.id} copy={selected.kind==='copy'} host={host} onBack={back} context={context}/>}
   {presetsOpen&&!room&&!selected&&<StudioDialog drawer title="Библиотека сцен" onClose={()=>setPresetsOpen(false)}><StudioPresetLibrary onChoose={start}/></StudioDialog>}
-  {planOpen&&!room&&!selected&&<StudioDialog drawer title="Сборка по плану" busy={planBusy} onClose={()=>setPlanOpen(false)}><StudioPlanDialog host={host} onBusy={setPlanBusy} onOpen={document=>{setPlanOpen(false);setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null}});}}/></StudioDialog>}
+  {planOpen&&!room&&!selected&&<StudioDialog drawer title="Сборка по плану" busy={planBusy} onClose={()=>setPlanOpen(false)}><StudioPlanDialog host={host} onBusy={setPlanBusy} onOpen={(document,composition)=>{setPlanOpen(false);setSelected({kind:'new',draft:{id:id(),document,draftRevision:0,latestVersion:null,composition}});}}/></StudioDialog>}
   {generation&&!room&&!selected&&<StudioDialog drawer title="Создание по шаблону" busy={generationBusy} onClose={()=>setGeneration(false)}><StudioGenerationDialog host={host} onBusy={setGenerationBusy} onOpen={id=>{setGeneration(false);setSelected({kind:'saved',id});}}/></StudioDialog>}
  </div>;
 }

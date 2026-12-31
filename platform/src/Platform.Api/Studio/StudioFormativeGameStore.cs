@@ -18,11 +18,13 @@ internal static class StudioFormativeGameStore
     };
     internal sealed record Stored(int Revision, string Commands)
     {
-        internal StudioMazeCommand[]? Read()
+        internal StudioMazeCommand[]? Read() => Read<StudioMazeCommand>();
+
+        internal TCommand[]? Read<TCommand>() where TCommand : class
         {
             try
             {
-                var items = JsonSerializer.Deserialize<StudioMazeCommand[]>(Commands, Json);
+                var items = JsonSerializer.Deserialize<TCommand[]>(Commands, Json);
                 return items is { Length: > 0 and <= StudioGameRegistry.MaximumMoves } &&
                     items.Length == Revision && items.All(x => x is not null) ? items : null;
             }
@@ -34,12 +36,17 @@ internal static class StudioFormativeGameStore
     // A caller cannot erase an incorrect move, fork, append two, or replay a
     // changed UUID. Only the server's canonical reducer computes the result.
     internal static StudioGameAppend Classify(StudioMazeCommand[] persisted, StudioMazeCommand?[] submitted)
+        => Classify(persisted, submitted, command => command.OperationId, (left, right) => left == right);
+
+    internal static StudioGameAppend Classify<TCommand>(TCommand[] persisted, TCommand?[] submitted,
+        Func<TCommand, Guid> operation, Func<TCommand, TCommand, bool> equal) where TCommand : class
     {
-        if (submitted.Length > StudioGameRegistry.MaximumMoves || submitted.Any(c => c is null || c.OperationId == Guid.Empty) ||
-            submitted.Select(c => c!.OperationId).Distinct().Count() != submitted.Length) return StudioGameAppend.Invalid;
+        if (submitted.Length > StudioGameRegistry.MaximumMoves || submitted.Any(c => c is null || operation(c) == Guid.Empty) ||
+            submitted.Select(c => operation(c!)).Distinct().Count() != submitted.Length) return StudioGameAppend.Invalid;
         if (submitted.Length == 0) return StudioGameAppend.Invalid;
-        if (submitted.Length < persisted.Length || !persisted.SequenceEqual(submitted.Take(persisted.Length)))
-            return StudioGameAppend.Conflict;
+        if (submitted.Length < persisted.Length) return StudioGameAppend.Conflict;
+        for (var i = 0; i < persisted.Length; i++)
+            if (!equal(persisted[i], submitted[i]!)) return StudioGameAppend.Conflict;
         if (submitted.Length == persisted.Length) return StudioGameAppend.Retry;
         return submitted.Length == persisted.Length + 1 ? StudioGameAppend.Append : StudioGameAppend.Conflict;
     }
@@ -52,8 +59,8 @@ internal static class StudioFormativeGameStore
               AND studio_lesson_id={a.StudioLessonId} AND published_version={a.Version} AND block_id={blockId}
             """).SingleOrDefaultAsync(ct);
 
-    internal static async Task Save(PlatformDbContext db, Guid w, StudioPersonalStore.AssignmentRow a,
-        string blockId, StudioMazeCommand[] commands, Stored? previous, DateTimeOffset now, CancellationToken ct)
+    internal static async Task Save<TCommand>(PlatformDbContext db, Guid w, StudioPersonalStore.AssignmentRow a,
+        string blockId, TCommand[] commands, Stored? previous, DateTimeOffset now, CancellationToken ct) where TCommand : class
     {
         var payload = JsonSerializer.Serialize(commands, Json);
         var written = previous is null

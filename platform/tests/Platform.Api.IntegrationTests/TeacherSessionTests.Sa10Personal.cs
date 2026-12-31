@@ -10,6 +10,7 @@ using TestingHosting.Platform.IdentityAccess;
 using TestingHosting.Platform.Lessons;
 using TestingHosting.Platform.Persistence;
 using TestingHosting.Platform.StudentSessions;
+using TestingHosting.Platform.Studio.Mechanics;
 using TestingHosting.Platform.Students;
 
 namespace TestingHosting.Platform.IntegrationTests;
@@ -111,7 +112,7 @@ public sealed partial class TeacherSessionTests
                     rubric = new { correctAnswer = answer, tolerance = 0.1 } },
                 new { id = "g", type = "graph", version = 1, config = new { label = "График", points = new[] { new { x = -1, y = 1 }, new { x = 1, y = 1 } },
                     parameter = new { label = "a", min = -1, max = 1, step = 0.5, initial = 0 } } },
-                StudioMazeTests.MazeBlock(answer)
+                StudioMazeTests.MazeBlock(answer), StudioDetectiveNativeTests.Block(1), StudioSafeQuestNativeTests.Block()
             } } }
         };
         async Task Publish(int version, string title, double answer)
@@ -214,6 +215,80 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(progressPath,command)).StatusCode);
         Assert.Equal(JsonValueKind.Null,(await student.GetFromJsonAsync<JsonElement>(StudentPath(a1))).GetProperty("attempt").ValueKind);
 
+        var detectivePath = StudentPath(a1) + "/games/error-detective/detective-a/progress";
+        var genericMaze = StudentPath(a1) + "/games/maze/maze-a/progress";
+        Assert.Equal(restored.GetRawText(), (await student.GetFromJsonAsync<JsonElement>(genericMaze)).GetRawText());
+        Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync(StudentPath(a1) + "/games/maze/detective-a/progress")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync(StudentPath(a1) + "/games/unknown/detective-a/progress")).StatusCode);
+        var detectivePublic = firstRead.GetProperty("document").GetProperty("pages")[0].GetProperty("blocks")[4];
+        Assert.Equal(new[] { "title", "caseCount" }, detectivePublic.GetProperty("config").EnumerateObject().Select(p => p.Name));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(detectivePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await teacher.GetAsync(detectivePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await classmate.GetAsync(detectivePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await foreignStudent.GetAsync(detectivePath)).StatusCode);
+        var dBlank = await student.GetFromJsonAsync<JsonElement>(detectivePath);
+        Assert.Empty(dBlank.GetProperty("commands").EnumerateArray());
+        Assert.Equal("find", dBlank.GetProperty("state").GetProperty("phase").GetString());
+        Assert.Empty(dBlank.GetProperty("state").GetProperty("tokens").EnumerateArray());
+        var dFind = new StudioDetectiveCommand(Guid.NewGuid(), "case-a", "find", "l3");
+        var dClassify = new StudioDetectiveCommand(Guid.NewGuid(), "case-a", "classify", "c3");
+        var dRepair = new StudioDetectiveCommand(Guid.NewGuid(), "case-a", "repair", TokenIds: ["t3", "t6", "t1"]);
+        var dContinue = new StudioDetectiveCommand(Guid.NewGuid(), "case-a", "continue");
+        Assert.Equal(HttpStatusCode.NotFound, (await classmate.PostAsJsonAsync(detectivePath, new { commands = new[] { dFind } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await student.PostAsJsonAsync(detectivePath, new { commands = new[] { dRepair } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await student.PostAsJsonAsync(detectivePath, new { commands = new[] { dFind, dClassify } })).StatusCode);
+        async Task<JsonElement> DetectiveMove(params StudioDetectiveCommand[] commands)
+        {
+            using var response = await student.PostAsJsonAsync(detectivePath, new { commands });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var found = await DetectiveMove(dFind);
+        Assert.Equal("classify", found.GetProperty("phase").GetString());
+        Assert.Equal(found.GetRawText(), (await DetectiveMove(dFind)).GetRawText());
+        Assert.Equal("repair", (await DetectiveMove(dFind, dClassify)).GetProperty("phase").GetString());
+        var review = await DetectiveMove(dFind, dClassify, dRepair);
+        Assert.Equal("review", review.GetProperty("phase").GetString());
+        Assert.DoesNotContain("acceptedRepairs", review.GetRawText());
+        Assert.Equal(HttpStatusCode.Conflict, (await student.PostAsJsonAsync(detectivePath,
+            new { commands = new[] { dFind, dClassify, dRepair with { TokenIds = ["t1", "t6", "t3"] } } })).StatusCode);
+        Assert.True((await DetectiveMove(dFind, dClassify, dRepair, dContinue)).GetProperty("completed").GetBoolean());
+        var detectiveRestored = await student.GetFromJsonAsync<JsonElement>(detectivePath);
+        Assert.Equal(4, detectiveRestored.GetProperty("commands").GetArrayLength());
+        Assert.True(detectiveRestored.GetProperty("state").GetProperty("completed").GetBoolean());
+        Assert.DoesNotContain("rubric", detectiveRestored.GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(JsonValueKind.Null,(await student.GetFromJsonAsync<JsonElement>(StudentPath(a1))).GetProperty("attempt").ValueKind);
+        var safePath = StudentPath(a1) + "/games/safe-quest/safe-a/progress";
+        var safePublic=firstRead.GetProperty("document").GetProperty("pages")[0].GetProperty("blocks")[5];
+        Assert.DoesNotContain("prompt",safePublic.GetRawText());Assert.DoesNotContain("fragment",safePublic.GetRawText());
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(safePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await classmate.GetAsync(safePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await teacher.GetAsync(safePath)).StatusCode);
+        var safeBlank=await student.GetFromJsonAsync<JsonElement>(safePath);
+        Assert.Empty(safeBlank.GetProperty("commands").EnumerateArray());
+        var sEq=StudioSafeQuestNativeTests.Answer("eq","primary","4");var sWrong=StudioSafeQuestNativeTests.Answer("sign","primary","6");
+        var sFrac=StudioSafeQuestNativeTests.Answer("frac","primary","1");var sRemedy=StudioSafeQuestNativeTests.Answer("sign","remedial","-2");
+        var sSign=StudioSafeQuestNativeTests.Answer("sign","primary","-6");var sOpen=new SafeQuestCommand(Guid.NewGuid(),"open",Answer:"827");
+        Assert.Equal(HttpStatusCode.NotFound,(await foreignStudent.PostAsJsonAsync(safePath,new {commands=new[]{sEq}})).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await student.PostAsJsonAsync(safePath,new {commands=new[]{sOpen}})).StatusCode);
+        async Task<JsonElement> SafeMove(params SafeQuestCommand[] commands)
+        {
+            using var response=await student.PostAsJsonAsync(safePath,new {commands});Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore==true);return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var firstSafe=await SafeMove(sEq);Assert.Equal("7",firstSafe.GetProperty("pockets")[2].GetProperty("fragment").GetString());
+        Assert.Equal(firstSafe.GetRawText(),(await SafeMove(sEq)).GetRawText());
+        Assert.Equal("remedial",(await SafeMove(sEq,sWrong)).GetProperty("pockets")[1].GetProperty("phase").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest,(await student.PostAsJsonAsync(safePath,new {commands=new[]{sEq,sWrong,sSign}})).StatusCode);
+        Assert.Equal("8",(await SafeMove(sEq,sWrong,sFrac)).GetProperty("pockets")[0].GetProperty("fragment").GetString());
+        Assert.Equal("primary",(await SafeMove(sEq,sWrong,sFrac,sRemedy)).GetProperty("pockets")[1].GetProperty("phase").GetString());
+        Assert.True((await SafeMove(sEq,sWrong,sFrac,sRemedy,sSign)).GetProperty("ready").GetBoolean());
+        var safeHistory=new[]{sEq,sWrong,sFrac,sRemedy,sSign,sOpen};
+        Assert.True((await SafeMove(safeHistory)).GetProperty("opened").GetBoolean());
+        var safeRestored=await student.GetFromJsonAsync<JsonElement>(safePath);Assert.Equal(6,safeRestored.GetProperty("commands").GetArrayLength());
+        Assert.DoesNotContain("correctNumber",safeRestored.GetRawText());Assert.DoesNotContain("rubric",safeRestored.GetRawText());
+        Assert.Equal(JsonValueKind.Null,(await student.GetFromJsonAsync<JsonElement>(StudentPath(a1))).GetProperty("attempt").ValueKind);
+
         var attemptPath = StudentPath(a1) + "/attempt";
         var draft = new { operationId = Guid.NewGuid(), expectedRevision = 0, answers = new[] { new { blockId = "q", value = -1.9 } }, submit = false };
         Assert.Equal(HttpStatusCode.NotFound, (await classmate.PostAsJsonAsync(attemptPath, draft)).StatusCode);
@@ -255,6 +330,10 @@ public sealed partial class TeacherSessionTests
         Assert.Equal("submitted", graded.GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(mazePath,command)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(progressPath,finishedHistory)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(detectivePath,new { commands = new[] { dFind, dClassify, dRepair, dContinue } })).StatusCode);
+        Assert.Equal(detectiveRestored.GetRawText(), (await student.GetFromJsonAsync<JsonElement>(detectivePath)).GetRawText());
+        Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(safePath,new {commands=safeHistory})).StatusCode);
+        Assert.Equal(safeRestored.GetRawText(),(await student.GetFromJsonAsync<JsonElement>(safePath)).GetRawText());
         var afterSubmission = await student.GetFromJsonAsync<JsonElement>(progressPath);
         Assert.Equal(restored.GetRawText(),afterSubmission.GetRawText());
         Assert.Equal(2, graded.GetProperty("revision").GetInt32());
@@ -272,6 +351,11 @@ public sealed partial class TeacherSessionTests
         var v2Progress = await student.GetFromJsonAsync<JsonElement>(StudentPath(a2)+"/maze/maze-a/progress");
         Assert.Empty(v2Progress.GetProperty("commands").EnumerateArray());
         Assert.Equal("q1",v2Progress.GetProperty("state").GetProperty("nodeId").GetString());
+        var newDetective = await student.GetFromJsonAsync<JsonElement>(StudentPath(a2)+"/games/error-detective/detective-a/progress");
+        Assert.Empty(newDetective.GetProperty("commands").EnumerateArray());
+        Assert.Equal("find",newDetective.GetProperty("state").GetProperty("phase").GetString());
+        var safeV2=await student.GetFromJsonAsync<JsonElement>(StudentPath(a2)+"/games/safe-quest/safe-a/progress");
+        Assert.Empty(safeV2.GetProperty("commands").EnumerateArray());
         var secondScore = await (await student.PostAsJsonAsync(StudentPath(a2) + "/attempt",
             final with { operationId = Guid.NewGuid(), expectedRevision = 0 })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, secondScore.GetProperty("points").GetInt32());
@@ -297,6 +381,10 @@ public sealed partial class TeacherSessionTests
         var revokedMazePath = StudentPath(unsubmitted) + "/maze/maze-a";
         Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedMazePath,command)).StatusCode);
         Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedMazePath+"/progress",command)).StatusCode);
+        var revokedDetectivePath = StudentPath(unsubmitted) + "/games/error-detective/detective-a/progress";
+        Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedDetectivePath,new { commands = new[] { dFind } })).StatusCode);
+        var revokedSafePath=StudentPath(unsubmitted)+"/games/safe-quest/safe-a/progress";
+        Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedSafePath,new {commands=new[]{sEq}})).StatusCode);
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
@@ -308,6 +396,10 @@ public sealed partial class TeacherSessionTests
         }
         Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedMazePath,command)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedMazePath+"/progress")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedSafePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedSafePath,new {commands=new[]{sEq}})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedDetectivePath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedDetectivePath,new { commands = new[] { dFind } })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedMazePath+"/progress",command)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await student.GetAsync(StudentPath(a1))).StatusCode);
         Assert.Empty((await student.GetFromJsonAsync<JsonElement>(own)).GetProperty("items").EnumerateArray());

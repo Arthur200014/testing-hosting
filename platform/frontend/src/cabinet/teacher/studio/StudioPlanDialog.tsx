@@ -2,15 +2,15 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {TasSelect} from '../../shared/TasSelect';
 import {LoadingState,ErrorState} from '../../shared/ReadState';
-import {StudioRenderer} from '../../shared/studio/renderer';
+import type {StudioAuthorBridge} from './StudioAuthorBridge';
 import type {StudioDocument} from '../../shared/studio/document';
 import {useLeaveGuard} from '../leave-guard';
 import type {TeacherCabinetController} from '../mount-controller';
 import {createPracticeApi,type Task,type Skill} from '../../shared/practice/practice-api';
-import {createStudioApi,type StudioLessonRow} from './studio-api';
-import {generationSpec,initial,TemplateFields,type Fields} from './StudioGenerationDialog';
-import {generationTemplates,type GenerationTemplate} from './studio-generation-api';
-import {createStudioPlanApi,planError,validPlan,type StudioPlanApi,type PlanStep,type SourcePreview,type SkillPreview,type PlanPreview,type LessonPlan} from './studio-plan-api';
+import type {StudioLessonRow} from './studio-api';
+import {generationSpec,initial as generationInitial,TemplateFields,type Fields} from './StudioGenerationDialog';
+import type {GenerationTemplate} from './studio-generation-api';
+import type {StudioPlanApi,PlanStep,SourcePreview,SkillPreview,PlanPreview,LessonPlan,PendingComposition} from './studio-plan-api';
 
 type PrivateStep=Extract<PlanStep,{kind:'private-source'}>;
 type SourceChoice=Omit<PrivateStep,'id'|'minutes'|'kind'>&{title:string;text:string};
@@ -20,7 +20,7 @@ type StageKind='theory'|'template'|'private-source'|'studio-version'|'practice-t
 type Stage={id:string;minutes:number;kind:StageKind;text:string;template:GenerationTemplate;fields:Fields;source:SourceChoice|null;lessonId:string;version:number;task:Task|null;skill:SkillChoice|null};
 const stageKind:Record<StageKind,string>={theory:'Теория',template:'Интерактивный шаблон','private-source':'Мой текстовый источник','studio-version':'Опубликованный урок','practice-task':'Задание из банка','skill-theory':'Теория из навыков'};
 const templateLabel:Record<GenerationTemplate,string>={'parameter-level':'Параметр: x² = a','right-triangle':'Прямоугольный треугольник','circle-radius':'Окружность','cube':'Куб','cuboid':'Параллелепипед','square-pyramid':'Пирамида','fact-matching':'Сопоставление фактов'};
-const makeStage=(kind:StageKind):Stage=>({id:crypto.randomUUID(),minutes:5,kind,text:'',template:'right-triangle',fields:initial('right-triangle'),source:null,lessonId:'',version:1,task:null,skill:null});
+const makeStage=(kind:StageKind):Stage=>({id:crypto.randomUUID(),minutes:5,kind,text:'',template:'right-triangle',fields:generationInitial('right-triangle'),source:null,lessonId:'',version:1,task:null,skill:null});
 
 function TaskChooser({host,onSelect,disabled}:{host:TeacherCabinetController;onSelect:(task:Task)=>void;disabled:boolean}){
  const api=useMemo(()=>createPracticeApi({request:host.authorizedRequest,readAsset:host.readPracticeAsset}),[host]);
@@ -49,7 +49,7 @@ function TaskChooser({host,onSelect,disabled}:{host:TeacherCabinetController;onS
   <div className="tas-studio-actions"><Button disabled={disabled||loading||page.offset===0} onClick={()=>void load(Math.max(0,page.offset-page.limit))}>Предыдущие задания</Button><Button disabled={disabled||loading||page.offset+page.limit>=page.total} onClick={()=>void load(page.offset+page.limit)}>Следующие задания</Button></div></>}
  </section>;
 }
-function SkillChooser({host,api,onSelect,disabled}:{host:TeacherCabinetController;api:StudioPlanApi;onSelect:(source:SkillChoice)=>void;disabled:boolean}){
+function SkillChooser({host,api,onSelect,disabled,shared}:{shared:StudioAuthorBridge;host:TeacherCabinetController;api:StudioPlanApi;onSelect:(source:SkillChoice)=>void;disabled:boolean}){
  const practice=useMemo(()=>createPracticeApi({request:host.authorizedRequest,readAsset:host.readPracticeAsset}),[host]);
  const [exam,setExam]=useState('ЕГЭ (профильный уровень)'),[search,setSearch]=useState(''),[page,setPage]=useState<{items:Skill[];total:number;offset:number;limit:number}|null>(null),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[result,setResult]=useState<SkillPreview|null>(null),[searched,setSearched]=useState(''),[error,setError]=useState(''),[loading,setLoading]=useState(false);
  const work=useRef<AbortController|null>(null);
@@ -64,7 +64,7 @@ function SkillChooser({host,api,onSelect,disabled}:{host:TeacherCabinetControlle
  async function load(offset=0){
   if(!selected||loading||disabled)return;const ctrl=new AbortController();work.current=ctrl;setLoading(true);setError('');setResult(null);
   try{const value=await api.skill(selected,offset?searched:query,offset,ctrl.signal);if(!ctrl.signal.aborted){setResult(value);if(!offset)setSearched(query);}}
-  catch(e){if(!ctrl.signal.aborted)setError(planError(e));}
+  catch(e){if(!ctrl.signal.aborted)setError(shared.planError(e));}
   finally{if(work.current===ctrl){work.current=null;setLoading(false);}}
  }
  return <section className="tas-studio-compose-source" aria-label="Выбрать теорию навыка">
@@ -80,7 +80,7 @@ function SkillChooser({host,api,onSelect,disabled}:{host:TeacherCabinetControlle
   <div className="tas-studio-actions"><Button disabled={disabled||loading||result.offset===0} onClick={()=>void load(Math.max(0,result.offset-20))}>Предыдущие блоки</Button><Button disabled={disabled||loading||!result.hasMore} onClick={()=>void load(result.offset+20)}>Следующие блоки</Button></div></div>}
  </section>;
 }
-function SourceChooser({host,api,onSelect,disabled,onBusy}:{host:TeacherCabinetController;api:StudioPlanApi;onSelect:(source:SourceChoice)=>void;disabled:boolean;onBusy:(busy:boolean)=>void}){
+function SourceChooser({host,api,onSelect,disabled,onBusy,shared}:{shared:StudioAuthorBridge;host:TeacherCabinetController;api:StudioPlanApi;onSelect:(source:SourceChoice)=>void;disabled:boolean;onBusy:(busy:boolean)=>void}){
  const [rows,setRows]=useState<Material[]|null>(null),[cursor,setCursor]=useState<(string|undefined)[]>([undefined]),[next,setNext]=useState<string|null>(null),[reload,setReload]=useState(0);
  const [selected,setSelected]=useState(''),[query,setQuery]=useState(''),[result,setResult]=useState<SourcePreview|null>(null),[searched,setSearched]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [uploadOpen,setUploadOpen]=useState(false),[file,setFile]=useState<File|null>(null),[title,setTitle]=useState('');
@@ -103,7 +103,7 @@ function SourceChooser({host,api,onSelect,disabled,onBusy}:{host:TeacherCabinetC
   const ctrl=begin();if(!ctrl)return;const q=offset?searched:query;
   setResult(null);
   try{const r=await api.source(row.id,row.revision,q,offset,ctrl.signal);if(!ctrl.signal.aborted){setResult(r);setSearched(q);}}
-  catch(e){if(!ctrl.signal.aborted)setError(planError(e));}
+  catch(e){if(!ctrl.signal.aborted)setError(shared.planError(e));}
   finally{end(ctrl);}
  }
  async function upload(){
@@ -133,10 +133,10 @@ function SourceChooser({host,api,onSelect,disabled,onBusy}:{host:TeacherCabinetC
   </div>}
  </section>;
 }
-export function StudioPlanDialog({host,onOpen,onBusy}:{host:TeacherCabinetController;onOpen:(doc:StudioDocument)=>void;onBusy:(busy:boolean)=>void}){
- const api=useMemo(()=>createStudioPlanApi(host.authorizedRequest),[host]),studioApi=useMemo(()=>createStudioApi(host.authorizedRequest),[host]);
+export function StudioPlanDialog({host,onOpen,onBusy,shared}:{shared:StudioAuthorBridge;host:TeacherCabinetController;onOpen:(doc:StudioDocument,composition:PendingComposition)=>void;onBusy:(busy:boolean)=>void}){
+ const api=useMemo(()=>shared.createStudioPlanApi(host.authorizedRequest),[host]),studioApi=useMemo(()=>shared.createStudioApi(host.authorizedRequest),[host]);
  const [title,setTitle]=useState(''),[stages,setStages]=useState<Stage[]>(()=>[makeStage('theory')]),[active,setActive]=useState(0),[kind,setKind]=useState<StageKind>('template');
- const [candidate,setCandidate]=useState<PlanPreview|null>(null),[previewPage,setPreviewPage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[sourceBusy,setSourceBusy]=useState(false),[lessons,setLessons]=useState<StudioLessonRow[]|null>(null);
+ const [candidate,setCandidate]=useState<(PlanPreview&{definition:LessonPlan})|null>(null),[previewPage,setPreviewPage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[sourceBusy,setSourceBusy]=useState(false),[lessons,setLessons]=useState<StudioLessonRow[]|null>(null);
  const work=useRef<AbortController|null>(null),uploaded=useRef(false);const current=stages[active],minutes=stages.reduce((total,s)=>total+s.minutes,0);
  useEffect(()=>()=>{work.current?.abort();onBusy(false);},[]);
  useLeaveGuard(host.registerLeaveGuard,()=>!work.current&&!uploaded.current);
@@ -163,10 +163,10 @@ export function StudioPlanDialog({host,onOpen,onBusy}:{host:TeacherCabinetContro
  }
  async function preview(){
   const plan=definition();if(disabled||work.current)return;
-  if(!plan||!validPlan(plan)){setError('Заполните название, содержание и время каждого этапа. Общая длительность до 240 минут.');return;}
+  if(!plan||!shared.validPlan(plan)){setError('Заполните название, содержание и время каждого этапа. Общая длительность до 240 минут.');return;}
   const ctrl=new AbortController();work.current=ctrl;setBusy(true);onBusy(true);setError('');setCandidate(null);
-  try{const r=await api.preview(plan,ctrl.signal);if(!ctrl.signal.aborted){setCandidate(r);setPreviewPage(r.document.pages[0]!.id);}}
-  catch(e){if(!ctrl.signal.aborted)setError(planError(e));}
+  try{const r=await api.preview(plan,ctrl.signal);if(!ctrl.signal.aborted){setCandidate({...r,definition:plan});setPreviewPage(r.document.pages[0]!.id);}}
+  catch(e){if(!ctrl.signal.aborted)setError(shared.planError(e));}
   finally{if(work.current===ctrl){work.current=null;onBusy(false);if(!ctrl.signal.aborted)setBusy(false);}}
  }
  return <div className="tas-studio-compose-plan">
@@ -178,20 +178,20 @@ export function StudioPlanDialog({host,onOpen,onBusy}:{host:TeacherCabinetContro
    <div className="tas-studio-actions"><h3>{stageKind[current.kind]}</h3><div className="tas-studio-actions"><IconButton icon="left" label="Переместить этап раньше" disabled={disabled||active===0} onClick={()=>move(-1)}/><IconButton icon="right" label="Переместить этап позже" disabled={disabled||active===stages.length-1} onClick={()=>move(1)}/><Button disabled={disabled||stages.length===1} onClick={remove}>Убрать этап</Button></div></div>
    <label>Длительность, мин<input disabled={disabled} type="number" min={1} max={240} step={1} value={current.minutes||''} onChange={e=>update({minutes:Number(e.target.value)})}/></label>
    {current.kind==='theory'&&<label>Текст объяснения<textarea disabled={disabled} rows={5} maxLength={8000} value={current.text} onChange={e=>update({text:e.target.value})}/></label>}
-   {current.kind==='template'&&<><label>Механика<TasSelect value={current.template} disabled={disabled} onChange={e=>{const template=e.target.value as GenerationTemplate;update({template,fields:initial(template)});}}>{generationTemplates.map(t=><option key={t} value={t}>{templateLabel[t]}</option>)}</TasSelect></label><fieldset disabled={disabled} className="tas-studio-plan-fields"><TemplateFields template={current.template} value={current.fields} onChange={fields=>update({fields})}/></fieldset></>}
-   {current.kind==='private-source'&&(current.source?<div className="tas-studio-compose-source-part"><strong>{current.source.title} · версия {current.source.revision} · фрагмент {current.source.chunkIndex+1}</strong><p>{current.source.text}</p><Button disabled={disabled} onClick={()=>update({source:null})}>Выбрать другой фрагмент</Button></div>:<SourceChooser host={host} api={api} disabled={busy} onBusy={sourceWork} onSelect={source=>update({source})}/>)}
+   {current.kind==='template'&&<><label>Механика<TasSelect value={current.template} disabled={disabled} onChange={e=>{const template=e.target.value as GenerationTemplate;update({template,fields:generationInitial(template)});}}>{shared.generationTemplates.map(t=><option key={t} value={t}>{templateLabel[t]}</option>)}</TasSelect></label><fieldset disabled={disabled} className="tas-studio-plan-fields"><TemplateFields template={current.template} value={current.fields} onChange={fields=>update({fields})}/></fieldset></>}
+   {current.kind==='private-source'&&(current.source?<div className="tas-studio-compose-source-part"><strong>{current.source.title} · версия {current.source.revision} · фрагмент {current.source.chunkIndex+1}</strong><p>{current.source.text}</p><Button disabled={disabled} onClick={()=>update({source:null})}>Выбрать другой фрагмент</Button></div>:<SourceChooser shared={shared} host={host} api={api} disabled={busy} onBusy={sourceWork} onSelect={source=>update({source})}/>)}
    {current.kind==='practice-task'&&(current.task?<div className="tas-studio-compose-source-part"><strong>№ {current.task.number} · {current.task.topic} · версия {current.task.revision}</strong><p>{current.task.statement.map(b=>b.type==='text'?b.text:'').join('\n')}</p><Button disabled={disabled} onClick={()=>update({task:null})}>Выбрать другое задание</Button></div>:<TaskChooser host={host} disabled={disabled} onSelect={task=>update({task})}/>)}
-   {current.kind==='skill-theory'&&(current.skill?<div className="tas-studio-compose-source-part"><strong>{current.skill.title} · блок {current.skill.blockIndex+1}</strong><small>Источник: {current.skill.provider} · нужна методическая проверка</small><p>{current.skill.text}</p><Button disabled={disabled} onClick={()=>update({skill:null})}>Выбрать другой блок</Button></div>:<SkillChooser host={host} api={api} disabled={disabled} onSelect={skill=>update({skill})}/>)}
+   {current.kind==='skill-theory'&&(current.skill?<div className="tas-studio-compose-source-part"><strong>{current.skill.title} · блок {current.skill.blockIndex+1}</strong><small>Источник: {current.skill.provider} · нужна методическая проверка</small><p>{current.skill.text}</p><Button disabled={disabled} onClick={()=>update({skill:null})}>Выбрать другой блок</Button></div>:<SkillChooser shared={shared} host={host} api={api} disabled={disabled} onSelect={skill=>update({skill})}/>)}
    {current.kind==='studio-version'&&(lessons===null?<LoadingState>Загружаем опубликованные уроки…</LoadingState>:<><label>Урок<TasSelect value={current.lessonId} disabled={disabled} onChange={e=>{const lesson=lessons.find(l=>l.id===e.target.value);update({lessonId:e.target.value,version:lesson?.latestVersion??1});}}><option value="">Выберите опубликованный урок</option>{lessons.map(l=><option key={l.id} value={l.id}>{l.title}</option>)}</TasSelect></label>{current.lessonId&&<label>Версия<input type="number" min={1} max={lessons.find(l=>l.id===current.lessonId)?.latestVersion??1} disabled={disabled} value={current.version||''} onChange={e=>update({version:Number(e.target.value)})}/></label>}<p>Используется выбранная неизменяемая версия; медиа пока не копируются.</p></>)}
   </section>}
   <div className="tas-studio-compose-add-block"><label>Новый этап<TasSelect disabled={disabled||stages.length>=16} value={kind} onChange={e=>setKind(e.target.value as StageKind)}>{Object.entries(stageKind).map(([id,label])=><option key={id} value={id}>{label}</option>)}</TasSelect></label><Button disabled={disabled||stages.length>=16} onClick={add}>Добавить этап</Button></div>
   {error&&<ErrorState>{error}</ErrorState>}
   <Button variant="primary" disabled={disabled} onClick={()=>void preview()}>{busy?'Собираем…':'Предпросмотр структуры'}</Button>
   {candidate&&<section className="tas-studio-panel" aria-label="Проверка структуры">
-   <h3>Урок готов к проверке</h3><p>{candidate.document.pages.length} сцен · {candidate.minutes} мин. Материалы и математику нужно проверить перед публикацией. Ссылки на источники относятся только к этому предпросмотру.</p>
+   <h3>Урок готов к проверке</h3><p>{candidate.document.pages.length} сцен · {candidate.minutes} мин. Материалы и математику нужно проверить перед публикацией. Связь с источниками фиксируется только после явного сохранения неизменённого урока с подтверждением проверки.</p>
    {candidate.sourcePins.length>0&&<details><summary>Подтверждённые версии источников</summary><ul>{candidate.sourcePins.map(p=><li key={p.stepId}>{stageKind[p.kind as StageKind]??p.kind} {p.revision!==null?' · версия '+p.revision:''}{p.chunkIndex!=null?' · фрагмент '+(p.chunkIndex+1):''}{p.blockIndex!=null?' · блок '+(p.blockIndex+1)+' · импорт, требует проверки':''}</li>)}</ul></details>}
-   <StudioRenderer document={candidate.document} mode="teacher-preview" pageId={previewPage} onPage={setPreviewPage}/>
-   <Button variant="primary" onClick={()=>onOpen(candidate.document)}>Открыть черновик</Button>
+   <shared.StudioRenderer document={candidate.document} mode="teacher-preview" pageId={previewPage} onPage={setPreviewPage}/>
+   <Button variant="primary" onClick={()=>onOpen(candidate.document,{definition:candidate.definition,definitionSha256:candidate.definitionSha256,documentSha256:candidate.documentSha256})}>Открыть черновик</Button>
   </section>}
  </div>;
 }

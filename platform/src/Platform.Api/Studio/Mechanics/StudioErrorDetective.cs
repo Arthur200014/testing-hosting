@@ -136,7 +136,7 @@ internal static partial class StudioErrorDetective
             if (command is null || command.OperationId == Guid.Empty) return null;
             if (seen.TryGetValue(command.OperationId, out var previous))
             {
-                if (!Same(previous, command)) return null;
+                if (!SameCommand(previous, command)) return null;
                 continue;
             }
 
@@ -260,7 +260,7 @@ internal static partial class StudioErrorDetective
         _ => "Расследование завершено."
     };
 
-    private static bool Same(StudioDetectiveCommand left, StudioDetectiveCommand right) =>
+    internal static bool SameCommand(StudioDetectiveCommand left, StudioDetectiveCommand right) =>
         left.OperationId == right.OperationId && left.CaseId == right.CaseId && left.Kind == right.Kind &&
         left.Choice == right.Choice && (left.TokenIds is null && right.TokenIds is null ||
         left.TokenIds is not null && right.TokenIds is not null &&
@@ -284,8 +284,19 @@ internal static partial class StudioErrorDetective
 
     private static bool Id(string? id) => id is not null && Identifier().IsMatch(id);
 
-    private static bool Text(string? text, int limit) =>
-        !string.IsNullOrWhiteSpace(text) && text.Length <= limit && !UnsafeText().IsMatch(text);
+    private static bool Text(string? text, int limit)
+    {
+        if (string.IsNullOrWhiteSpace(text) || !text.Any(c => !char.IsWhiteSpace(c) && c != '\uFEFF') ||
+            text.Length > limit || UnsafeText().IsMatch(text)) return false;
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (!char.IsSurrogate(text[index])) continue;
+            if (!char.IsHighSurrogate(text[index]) || index + 1 == text.Length || !char.IsLowSurrogate(text[index + 1]))
+                return false;
+            index++;
+        }
+        return true;
+    }
 
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Identifier();

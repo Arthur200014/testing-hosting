@@ -6,18 +6,19 @@ import {fileURLToPath} from 'node:url';
 const root=dirname(fileURLToPath(import.meta.url));
 const built=await build({stdin:{resolveDir:root,loader:'ts',contents:`
 export * from './src/cabinet/teacher/studio/studio-composition';
+export * from './src/cabinet/teacher/studio/studio-library-preview';
 export * from './src/cabinet/teacher/studio/studio-maze-author';
 export {createStudioBlock,createStudioDocument,createParameterLesson,studioRegistry,validateStudioDocument} from './src/cabinet/shared/studio/document';
 `},write:false,bundle:true,format:'esm',platform:'node'});
 const r=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
-const {activeScenePresets,scenePresetById,createScene,createComposition,insertScene,moveScene,copyScene,copyLesson,mayAppendBlocks,sceneName,slotSummary,createStudioBlock,createStudioDocument,createParameterLesson,validateStudioDocument,studioRegistry,createMazeRow,writeMazeComposition,readMazeComposition,changeMazeAnswerKind}=r;
+const {libraryPresets,createMechanicDemo,activeScenePresets,scenePresetById,createScene,createComposition,insertScene,moveScene,copyScene,copyLesson,mayAppendBlocks,sceneName,slotSummary,createStudioBlock,createStudioDocument,createParameterLesson,validateStudioDocument,studioRegistry,createMazeRow,writeMazeComposition,readMazeComposition,changeMazeAnswerKind}=r;
 const idFactory=(prefix='test')=>{let i=0;return()=>prefix+'-'+(++i);};
 const example=()=>createParameterLesson('p',['b1','b2','b3']);
 const first=p=>p.blocks[0];
 const docIds=doc=>doc.pages.flatMap(p=>[p.id,...p.blocks.map(b=>b.id)]);
 
 test('preset registry only offers supported mechanics and emits only exact v1 page/block shapes',()=>{
- const presets=activeScenePresets();assert.equal(presets.length,Object.hasOwn(studioRegistry,'maze')?10:9);
+ const presets=activeScenePresets();assert.equal(presets.length,9+['maze','error-detective','safe-quest'].filter(type=>Object.hasOwn(studioRegistry,type)).length);
  assert.equal(new Set(presets.map(x=>x.id)).size,presets.length);
  for(const preset of presets){
   const doc=createComposition(preset,idFactory(preset.id));assert.deepEqual(Object.keys(doc).sort(),['pages','schemaVersion','title']);assert.equal(doc.schemaVersion,1);
@@ -72,4 +73,22 @@ test('maze author canonical chain, fresh answer kinds, removal and reorder prese
 });
 test('maze author does not rewrite a malformed or cyclic route',()=>{
  const {block}=maze();block.config.nodes[0].next=block.config.nodes[0].id;assert.equal(readMazeComposition(block),null);
+});
+
+test('mechanic catalogue separates instruments and games, keeps planned registry-gated rows honest',()=>{
+ const all=libraryPresets('all');const tools=libraryPresets('tools'),games=libraryPresets('games');
+ assert.equal(all.length,tools.length+games.length);
+ assert(tools.every(row=>row.preset.category!=='Игра'));assert(games.every(row=>row.preset.category==='Игра'));
+ assert.equal(libraryPresets('all','лабиринт').length,1);assert.equal(libraryPresets('tools','лабиринт').length,0);
+ for(const row of all){assert.equal(row.available,row.preset.slots.every(type=>Object.hasOwn(studioRegistry,type)));if(!row.available)assert.equal(createMechanicDemo(row.preset),null);}
+});
+test('native demo examples validate, use isolated IDs and cannot materialize fabricated media',()=>{
+ for(const row of libraryPresets('all')){
+  if(!row.available||row.preset.id==='material'){assert.equal(createMechanicDemo(row.preset),null);continue;}
+  const demo=createMechanicDemo(row.preset);assert(demo,row.preset.id);assert.deepEqual(validateStudioDocument(demo),[],row.preset.id);
+  const a=createMechanicDemo(row.preset);assert.deepEqual(a,demo);assert.notEqual(a,demo);
+  const authored=createComposition(row.preset,idFactory('author'));assert(authored.pages.every(p=>p.id.startsWith('author-')));
+ }
+ const guided=createMechanicDemo(scenePresetById('guided-check'));assert.equal(guided.pages[0].blocks[1].rubric.correctAnswer,7);
+ assert.notEqual(validateStudioDocument(createComposition(scenePresetById('guided-check'),idFactory())).length,0,'demo does not silently prefill teacher exercise');
 });

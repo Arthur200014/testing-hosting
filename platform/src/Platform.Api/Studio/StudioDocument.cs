@@ -34,6 +34,8 @@ internal static partial class StudioDocument
             [("drawing", 1)] = ValidateDrawing,
             [("media", 1)] = ValidateMedia,
             [("maze", 1)] = ValidateMaze,
+            [("error-detective", 1)] = ValidateDetective,
+            [("safe-quest", 1)] = ValidateSafeQuest,
         };
 
     // Stable diagnostics contain only fixed field names and array offsets, never supplied text/keys.
@@ -81,11 +83,13 @@ internal static partial class StudioDocument
                     typeValue.ValueEquals("matching") ? "matching" :
                     typeValue.ValueEquals("drawing") ? "drawing" :
                     typeValue.ValueEquals("media") ? "media" :
-                    typeValue.ValueEquals("maze") ? "maze" : string.Empty;
+                    typeValue.ValueEquals("maze") ? "maze" :
+                    typeValue.ValueEquals("error-detective") ? "error-detective" :
+                    typeValue.ValueEquals("safe-quest") ? "safe-quest" : string.Empty;
                 if (type == "drawing" && ++drawings > 4) return Issue("limit", blockPath);
                 if (type == "media" && ++materials > StudioMediaContract.MaximumBlocks) return Issue("limit", blockPath);
                 if (!Registry.TryGetValue((type, 1), out var validator)) return Issue("unknown_type", blockPath + ".type");
-                var required = type is "numeric-question" or "maze" ? new[] { "id", "type", "version", "config", "rubric" } :
+                var required = type is "numeric-question" or "maze" or "error-detective" or "safe-quest" ? new[] { "id", "type", "version", "config", "rubric" } :
                     ["id", "type", "version", "config"];
                 if (Shape(block, blockPath, required) is { } blockShape) return blockShape;
                 if (!IsV1(block.GetProperty("version"))) return Issue("unsupported_version", blockPath + ".version");

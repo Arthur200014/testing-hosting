@@ -8,7 +8,7 @@ const built=await build({stdin:{resolveDir:root,loader:'ts',contents:`
 export * from './src/cabinet/teacher/studio/studio-plan-api';
 export {createStudioDocument} from './src/cabinet/shared/studio/document';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {createStudioPlanApi,validPlan,planError,createStudioDocument}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
+const {createStudioPlanApi,validPlan,planError,sameStudioDocument,createStudioDocument}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].contents).toString('base64'));
 const materialId='11111111-2222-4333-8444-555555555555',fileSha256='a'.repeat(64),documentSha256='b'.repeat(64),definitionSha256='c'.repeat(64);
 const document=createStudioDocument('page-1','block-1','Площади');document.pages[0].blocks[0].config.text='Площадь квадрата равна квадрату стороны.';
 const step={id:'txt-1',kind:'private-source',minutes:5,materialId,revision:2,fileSha256,chunkIndex:3};
@@ -63,4 +63,29 @@ test('skill theory is explicitly imported, requires review, and compiles only pi
  assert.deepEqual(calls,[{path:'studio/compositions/skill-source-preview',body:{skillId,query:'площадь',offset:0}},{path:'studio/compositions/preview',body:skillPlan}]);
  for(const changed of [{...skillPreview,requiresTeacherReview:false},{...skillPreview,reviewStatus:'reviewed'},{...skillPreview,sourceUrl:null},{...skillPreview,sourceUrl:'http://example.invalid/'},{...skillPreview,chunks:[{...skillPreview.chunks[0],blockSha256:'no'}]}])await assert.rejects(createStudioPlanApi(async()=>changed).skill(skillId,'площадь'));
  for(const changed of [{...skillPin,revision:1},{...skillPin,sha256:'f'.repeat(64)},{...skillPin,blockIndex:10},{...skillPin,blockSha256:'f'.repeat(64)}])await assert.rejects(createStudioPlanApi(async()=>({...skillResult,sourcePins:[changed]})).preview(skillPlan));
+});
+
+test('review-bound save accepts only explicit reviewed exact plan and unchanged canonical document',async()=>{
+ const lessonId='55555555-2222-4333-8444-555555555555',date='2026-12-31T00:00:00Z';
+ const pending={definition:plan,definitionSha256,documentSha256},saved={id:lessonId,title:document.title,draftRevision:1,latestVersion:null,updatedAt:date,document};
+ let calls=[];const api=createStudioPlanApi(async(path,options)=>{calls.push({path,body:options.body});return saved;});
+ await assert.rejects(api.saveReviewed(lessonId,0,pending,false,document));assert.equal(calls.length,0);
+ assert.deepEqual(await api.saveReviewed(lessonId,0,pending,true,document),saved);
+ assert.deepEqual(calls,[{path:'studio/compositions/'+lessonId+'/draft',body:{expectedRevision:0,definition:plan,expectedDocumentSha256:documentSha256,reviewed:true}}]);
+ const reordered={pages:document.pages,title:document.title,schemaVersion:1};assert.equal(sameStudioDocument(document,reordered),true);
+ assert.equal(sameStudioDocument(document,{...document,title:'Ручная правка'}),false);
+ const changed={...saved,document:{...document,title:'Ручная правка'},title:'Ручная правка'};
+ await assert.rejects(createStudioPlanApi(async()=>changed).saveReviewed(lessonId,0,pending,true,document));
+ const failure={status:409,code:'composition_changed'},failedCalls=[];await assert.rejects(createStudioPlanApi(async(path)=>{failedCalls.push(path);throw failure;}).saveReviewed(lessonId,0,pending,true,document),e=>e===failure);
+ assert.equal(failedCalls.length,1,'no native fallback on stale source');
+});
+test('teacher-only exact draft/version receipts are validated and nonexistence differs from server failure',async()=>{
+ const lessonId='55555555-2222-4333-8444-555555555555',reviewedByMembershipId='66666666-2222-4333-8444-555555555555',reviewedAt='2026-12-31T00:00:00Z';
+ const receipt={lessonId,draftRevision:1,version:null,definition:plan,definitionSha256,documentSha256,sourcePins:[pin],reviewedAt,reviewedByMembershipId};
+ const calls=[];const api=createStudioPlanApi(async(path,options)=>{calls.push({path,options});return path.includes('/versions/')?{...receipt,version:2}:receipt;});
+ assert.deepEqual(await api.receipt(lessonId,'draft',1),receipt);assert.deepEqual(await api.receipt(lessonId,'versions',2),{...receipt,version:2});
+ assert.deepEqual(calls.map(c=>c.path),['studio/compositions/'+lessonId+'/draft/1','studio/compositions/'+lessonId+'/versions/2']);
+ const unavailable={status:404,code:'composition_provenance_unavailable'};assert.equal(await createStudioPlanApi(async()=>{throw unavailable;}).receipt(lessonId,'draft',1),null);
+ await assert.rejects(createStudioPlanApi(async()=>{throw {status:404};}).receipt(lessonId,'draft',1));
+ for(const changed of [{...receipt,version:2},{...receipt,draftRevision:2},{...receipt,reviewedAt:null},{...receipt,sourcePins:[{...pin,sha256:'f'.repeat(64)}]}])await assert.rejects(createStudioPlanApi(async()=>changed).receipt(lessonId,'draft',1));
 });

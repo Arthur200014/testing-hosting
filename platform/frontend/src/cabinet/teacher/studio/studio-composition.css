@@ -32,21 +32,6 @@
 .tas-studio-compose-fields{display:grid;gap:12px;min-inline-size:0;padding-block-start:12px;border-block-start:1px solid var(--tas-line)}
 .tas-studio-compose-fields[hidden]{display:none}
 .tas-studio-compose-add-block{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
-.tas-studio-compose-presets{display:grid;gap:12px;min-inline-size:0}
-.tas-studio-compose-preset-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
-.tas-studio .tas-studio-compose-preset[data-tas-button]{display:grid;gap:8px;padding:12px;text-align:start;white-space:normal;align-content:start;min-inline-size:0;block-size:100%;border-color:var(--tas-line)}
-.tas-studio .tas-studio-compose-preset:not(:disabled):hover{border-color:var(--tas-focus)}
-.tas-studio-compose-preset-title{font-size:1.0625rem;font-weight:700;line-height:1.25;color:var(--tas-ink)}
-.tas-studio-compose-preset-description,.tas-studio-compose-preset small{font-size:.875rem;line-height:1.45;color:var(--tas-muted);overflow-wrap:anywhere}
-.tas-studio-compose-thumb{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:5px;align-items:stretch;block-size:70px;padding:7px;border-radius:10px;border:1px solid var(--tas-line);background:var(--tas-surface-raised,var(--tas-dialog));overflow:hidden}
-.tas-studio-compose-thumb-slot{display:grid;place-items:center;min-inline-size:0;border:1px solid var(--tas-line);border-radius:6px;background:var(--tas-surface);overflow:hidden}
-.tas-studio-compose-thumb-slot svg{inline-size:100%;block-size:100%;max-inline-size:84px;fill:none;stroke:var(--tas-muted);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-.tas-studio-compose-thumb-slot svg .tas-studio-compose-curve{stroke:var(--tas-accent);stroke-width:2.5}
-.tas-studio-compose-thumb-lines{display:grid;gap:4px;inline-size:74%}
-.tas-studio-compose-thumb-lines i{block-size:4px;background:var(--tas-muted);border-radius:3px;opacity:.75}
-.tas-studio-compose-thumb-lines i:last-child{inline-size:65%}
-.tas-studio-compose-thumb-answer{white-space:nowrap;font-weight:650;color:var(--tas-ink)}
-.tas-studio-compose-thumb-answer span{display:inline-block;border:1px solid var(--tas-line);padding:3px 6px;border-radius:4px;color:var(--tas-accent)}
 @container studio-compose (width < 700px){
  .tas-studio-compose-layout{grid-template-columns:minmax(0,1fr)}
  .tas-studio-compose-scenes{border-inline-end:0;border-block-end:1px solid var(--tas-line);padding-inline-end:0;padding-block-end:12px}
@@ -54,7 +39,7 @@
  .tas-studio .tas-studio-compose-scene[data-tas-button]{flex:0 0 clamp(126px,44%,190px)}
  .tas-studio-compose-scene-actions>[data-tas-button]:not(.tas-action-icon){flex:none;min-inline-size:0}
 }
-@media (max-width:480px){.tas-studio-compose-add-block{grid-template-columns:1fr}.tas-studio-compose-slot-heading{align-items:flex-start}.tas-studio-compose-slot-actions{inline-size:100%;justify-content:flex-start}.tas-studio-compose-preset-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:480px){.tas-studio-compose-add-block{grid-template-columns:1fr}.tas-studio-compose-slot-heading{align-items:flex-start}.tas-studio-compose-slot-actions{inline-size:100%;justify-content:flex-start}}
 @media (forced-colors:active){.tas-studio-compose-scene-list{scrollbar-width:auto}}
 
 .tas-studio-compose-maze-node{min-inline-size:0;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);padding:10px 12px;display:grid;gap:12px}
@@ -75,3 +60,35 @@
 .tas-studio-compose-source-part p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
 .tas-studio-plan-fields{padding:0;border:0;min-inline-size:0}
 .tas-studio-compose-plan :is(textarea,input){max-inline-size:100%}
+.tas-studio-compose-provenance{display:grid;gap:8px;min-inline-size:0;padding:12px 14px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);background:var(--tas-surface-soft)}
+.tas-studio-compose-provenance :is(p,li,code){overflow-wrap:anywhere;line-height:1.55}
+.tas-studio-compose-provenance [data-tas-button]{justify-self:start}
+.tas-mechanic-library{display:grid;gap:12px;min-inline-size:0;container:mechanic-library / inline-size}
+.tas-mechanic-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tas-mechanic-filters [aria-pressed=true]{color:var(--tas-ink);background:var(--tas-selected);border-color:var(--tas-focus)}
+.tas-mechanic-filters details{flex:1;min-inline-size:min(100%,140px)}
+.tas-mechanic-filters summary{cursor:pointer;min-block-size:var(--tas-target);padding:10px 12px;color:var(--tas-muted)}
+.tas-mechanic-filters details[open]{flex-basis:100%}
+.tas-mechanic-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:14px;min-inline-size:0;align-items:start}
+.tas-mechanic-list{display:grid;gap:6px;overflow:auto;max-block-size:clamp(280px,58vh,600px);padding:3px;scrollbar-width:none}
+.tas-mechanic-row{display:flex;align-items:center;min-inline-size:0;gap:5px;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);padding:6px}
+.tas-mechanic-row[data-active]{border-color:var(--tas-focus);background:var(--tas-selected)}
+.tas-mechanic-row .tas-mechanic-inspect[data-tas-button]{display:grid;grid-template-columns:minmax(64px,88px) minmax(0,1fr);align-items:center;flex:1;gap:8px;min-inline-size:0;text-align:start;white-space:normal;border:0;padding:4px;background:none}
+.tas-mechanic-inspect>span:last-child{display:grid;gap:3px;min-inline-size:0;overflow-wrap:anywhere}
+.tas-mechanic-inspect strong{font-size:.9375rem;line-height:1.28;color:var(--tas-ink)}
+.tas-mechanic-inspect small{font-size:.8125rem;line-height:1.35;color:var(--tas-muted)}
+.tas-mechanic-row>[data-studio-scene-preset]{flex:none}
+.tas-mechanic-thumb{display:grid;place-items:center;inline-size:100%;min-inline-size:0;aspect-ratio:120/68;border:1px solid var(--tas-line);border-radius:9px;overflow:hidden;background:var(--tas-surface-raised,var(--tas-dialog))}
+.tas-mechanic-thumb svg{display:block;inline-size:100%;block-size:auto;padding:3px}
+.tas-mechanic-equation{display:grid;gap:4px;text-align:center;padding:5px;color:var(--tas-ink);font-weight:650;font-size:clamp(.65rem,1.25vw,.9rem)}
+.tas-mechanic-equation span{font-size:.82em;color:var(--tas-muted)}
+.tas-mechanic-equation b{color:var(--tas-accent)}
+.tas-mechanic-preview{display:grid;gap:12px;min-inline-size:0;border:1px solid var(--tas-line);border-radius:var(--tas-radius-control);padding:14px;background:var(--tas-surface-soft)}
+.tas-mechanic-preview header{display:grid;gap:5px}
+.tas-mechanic-preview header small{color:var(--tas-muted)}
+.tas-mechanic-preview header h3,.tas-mechanic-preview header p{margin:0}
+.tas-mechanic-demo-frame{min-inline-size:0;max-block-size:58vh;overflow:auto;scrollbar-width:none}
+.tas-mechanic-unavailable{display:grid;gap:10px;justify-items:start}
+.tas-mechanic-unavailable .tas-mechanic-thumb{max-inline-size:240px}
+@container mechanic-library (width < 700px){.tas-mechanic-layout{grid-template-columns:minmax(0,1fr)}.tas-mechanic-list{max-block-size:clamp(240px,36vh,340px)}.tas-mechanic-demo-frame{max-block-size:none}.tas-mechanic-row .tas-mechanic-inspect[data-tas-button]{grid-template-columns:72px minmax(0,1fr)}}
+@media (forced-colors:active){.tas-mechanic-list,.tas-mechanic-demo-frame{scrollbar-width:auto}}

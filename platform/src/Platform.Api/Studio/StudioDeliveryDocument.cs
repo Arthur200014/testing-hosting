@@ -104,6 +104,11 @@ internal static class StudioDeliveryDocument
         "theory" => JsonSerializer.SerializeToElement(new { text = config.GetProperty("text").GetString() }, Wire),
         // The game config is strictly typed and validated; its sealed rubric is a sibling, never part of config.
         "maze" => config.Clone(),
+        "safe-quest" => StudioDocument.SafeQuestPublicConfig(config),
+        "error-detective" => JsonSerializer.SerializeToElement(new
+        {
+            title = config.GetProperty("title").GetString(), caseCount = config.GetProperty("cases").GetArrayLength()
+        }, Wire),
         "numeric-question" => JsonSerializer.SerializeToElement(new { prompt = config.GetProperty("prompt").GetString() }, Wire),
         "graph" => GraphConfig(config),
         "geometry" => GeometryConfig(config),

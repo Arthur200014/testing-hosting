@@ -19,15 +19,26 @@ public sealed partial class TeacherSessionTests
         var endpoints = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToArray();
         const string prefix = "/api/v1/teacher/studio/compositions/";
         static string Path(RouteEndpoint endpoint) => "/" + endpoint.RoutePattern.RawText!.Trim('/');
-        var expected = new[] { prefix + "preview", prefix + "source-preview", prefix + "skill-source-preview" };
+        var expected = new[] { "POST " + prefix + "preview", "POST " + prefix + "source-preview", "POST " + prefix + "skill-source-preview",
+            "PUT " + prefix + "{lessonId:guid}/draft", "GET " + prefix + "{lessonId:guid}/draft/{revision:int:min(1)}",
+            "GET " + prefix + "{lessonId:guid}/versions/{version:int:min(1)}" };
         var previews = endpoints.Where(e => Path(e).StartsWith(prefix, StringComparison.Ordinal)).ToArray();
-        Assert.Equal(expected.Order(), previews.Select(Path).Order());
+        var actual = previews.SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => m + " " + Path(e)));
+        Assert.Equal(expected.Order(), actual.Order());
         foreach (var endpoint in previews)
         {
-            AssertExactRole(endpoint, "teacher");
+            var method = Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods);
+            AssertExactRole(endpoint, "teacher", method);
             Assert.Contains(endpoint.Metadata, m => m.GetType().FullName ==
                 "TestingHosting.Platform.IdentityAccess.RestrictedAccessPilot+CoverageMarker");
-            using var response = await anonymous.PostAsJsonAsync(Path(endpoint), new { });
+            var url = Path(endpoint).Replace("{lessonId:guid}", Guid.NewGuid().ToString("D"))
+                .Replace("{revision:int:min(1)}", "1").Replace("{version:int:min(1)}", "1");
+            using var response = method switch
+            {
+                "GET" => await anonymous.GetAsync(url),
+                "PUT" => await anonymous.PutAsJsonAsync(url, new { }),
+                _ => await anonymous.PostAsJsonAsync(url, new { })
+            };
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         }
         const string maze = "/api/v1/student/studio/assignments/{id:guid}/maze/{blockId}";
@@ -40,6 +51,17 @@ public sealed partial class TeacherSessionTests
             var method = Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods);
             AssertExactRole(endpoint, "student", method);
             var url = Path(endpoint).Replace("{id:guid}", Guid.NewGuid().ToString("D")).Replace("{blockId}", "qa");
+            using var denied = method == "GET" ? await anonymous.GetAsync(url) : await anonymous.PostAsJsonAsync(url, new { commands = Array.Empty<object>() });
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+        }
+        const string genericGame = "/api/v1/student/studio/assignments/{id:guid}/games/{gameType}/{blockId}/progress";
+        var genericEndpoints = endpoints.Where(e => Path(e) == genericGame).ToArray();
+        Assert.Equal(new[]{"GET", "POST"}, genericEndpoints.SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods).Order());
+        foreach (var endpoint in genericEndpoints)
+        {
+            var method = Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods);
+            AssertExactRole(endpoint, "student", method);
+            var url = genericGame.Replace("{id:guid}", Guid.NewGuid().ToString("D")).Replace("{gameType}", "error-detective").Replace("{blockId}", "qa");
             using var denied = method == "GET" ? await anonymous.GetAsync(url) : await anonymous.PostAsJsonAsync(url, new { commands = Array.Empty<object>() });
             Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
         }

@@ -13,7 +13,7 @@ namespace TestingHosting.Platform.Studio;
 
 // Read-only composition. Teacher receives the same teacher-only candidate as
 // the existing Studio editor; no creation, publication, grade, AI job or spend.
-internal static class StudioCompositionEndpoints
+internal static partial class StudioCompositionEndpoints
 {
     private const int SourceBodyLimit = 2048;
     private static IResult Error(int status, string code) => Results.Json(new { code }, statusCode: status);
@@ -34,6 +34,7 @@ internal static class StudioCompositionEndpoints
             .RequireRateLimiting("sa10-studio-writes");
         routes.MapPost("/skill-source-preview", SkillSourcePreview).WithMetadata(new RequestSizeLimitAttribute(SourceBodyLimit))
             .RequireRateLimiting("sa10-studio-writes");
+        MapProvenance(routes);
     }
 
     private static async Task<IResult> Preview(HttpRequest http, ClaimsPrincipal principal, PlatformDbContext db,
@@ -45,6 +46,17 @@ internal static class StudioCompositionEndpoints
         var body = await ReadBody(http, StudioLessonDefinition.MaximumInputBytes, ct);
         if (body.Error is { } error) return error;
         if (!StudioLessonDefinition.TryRead(body.Bytes!, out var plan, out var issue)) return Error(400, issue!);
+        var compiled = await CompileAuthorized(plan!, principal, actor, practice, db, files, authorization, ct);
+        return compiled.Result is null ? CompileFailure(compiled.Issue!) : Results.Ok(compiled.Result);
+    }
+
+    private static IResult CompileFailure(string issue) => issue == "forbidden" ? Results.Forbid() :
+        Error(issue == "source_unavailable" ? 404 : 400, issue);
+
+    private static async Task<(StudioCompositionResult? Result, string? Issue)> CompileAuthorized(StudioCompositionPlan plan,
+        ClaimsPrincipal principal, StudioTeacher actor, PracticeActor practice, PlatformDbContext db,
+        TeacherFileService files, IAuthorizationService authorization, CancellationToken ct)
+    {
         // Bound repeated source reads by the plan cap; no user-supplied path, URL,
         // workspace, credential or storage owner passes the controller.
         async Task<StudioCompositionFragment?> Resolve(StudioCompositionStep step, CancellationToken token)
@@ -89,24 +101,45 @@ internal static class StudioCompositionEndpoints
             return null;
         }
         var compiled = await StudioLessonDefinition.CompileAsync(plan!, Resolve, ct);
-        if (compiled.Result is null) return Error(compiled.Issue == "source_unavailable" ? 404 : 400, compiled.Issue!);
+        if (compiled.Result is null) return compiled;
         // A provider or source read may have allowed time for session revocation.
-        if (!(await authorization.AuthorizeAsync(principal, null, "teacher")).Succeeded) return Results.Forbid();
+        if (!(await authorization.AuthorizeAsync(principal, null, "teacher")).Succeeded) return (null, "forbidden");
+        return await RecheckPins(compiled.Result.SourcePins, principal, actor, db, ct) ? compiled : (null, "source_unavailable");
+    }
+
+    internal static async Task<bool> RecheckPins(IReadOnlyList<StudioCompositionPin> pins, ClaimsPrincipal principal,
+        StudioTeacher actor, PlatformDbContext db, CancellationToken ct)
+    {
         // An earlier source can be revoked while a later source is resolving.
         // Refuse the whole composition rather than leak a now-inaccessible chunk.
-        foreach (var pin in compiled.Result.SourcePins.Where(x => x.Kind == "private-source"))
+        foreach (var pin in pins.Where(x => x.Kind == "private-source"))
         {
-            if (pin.Revision is not int revision) return Error(404, "source_unavailable");
+            if (pin.Revision is not int revision) return false;
             var current = await SourceMetadata(principal, actor, db, pin.SourceId, revision, ct);
-            if (current is null || current.Sha256 != pin.Sha256) return Error(404, "source_unavailable");
+            if (current is null || current.Sha256 != pin.Sha256) return false;
         }
-        foreach (var pin in compiled.Result.SourcePins.Where(x => x.Kind == "skill-theory"))
+        foreach (var pin in pins.Where(x => x.Kind == "studio-version"))
+        {
+            if (pin.Revision is not int version) return false;
+            var stored=await StudioLessonStore.ReadVersion(db,actor,pin.SourceId,version,ct);
+            if (stored is null) return false;
+            using var json=JsonDocument.Parse(stored.Json);
+            if (pin.Sha256!=StudioLessonDefinition.Hash(StudioDocument.CanonicalJson(json.RootElement))) return false;
+        }
+        foreach (var pin in pins.Where(x => x.Kind == "practice-task"))
+        {
+            if (pin.Revision is not int revision || PracticeActor.From(principal) is not { } practice ||
+                practice.Workspace!=actor.Workspace || practice.Membership!=actor.Membership || practice.Role!="teacher") return false;
+            var task=await PracticeEndpoints.ReadTask(db,practice,pin.SourceId,revision,ct);
+            if (task is null || PracticeFragment(new(pin.StepId,1,pin.Kind,default),task)?.Pin!=pin) return false;
+        }
+        foreach (var pin in pins.Where(x => x.Kind == "skill-theory"))
         {
             var current = await StudioSkillTheory.Read(db, actor, pin.SourceId, pin.Sha256, ct);
             if (current is null || !current.Blocks.Any(x => x.BlockIndex == pin.BlockIndex && x.BlockSha256 == pin.BlockSha256))
-                return Error(404, "source_unavailable");
+                return false;
         }
-        return Results.Ok(compiled.Result);
+        return true;
     }
 
     // Deliberately display-only in Studio v1. Practice exact/choice and Studio
