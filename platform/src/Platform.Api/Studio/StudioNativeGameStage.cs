@@ -11,7 +11,7 @@ internal static class StudioNativeGameStage
     private const int MaximumBlocks=128;
     private static readonly HashSet<string> Types=new(StringComparer.Ordinal)
     {
-        "maze","error-detective","safe-quest","proof-bridge","paper-factory"
+        "maze","error-detective","safe-quest","proof-bridge","paper-factory","math-sort"
     };
     internal static bool IsNativeType(string? type)=>type is not null&&Types.Contains(type);
     internal static bool IsBlockId(JsonElement e)=>e.ValueKind==JsonValueKind.String&&e.GetString() is {Length:>=1 and <=64} id&&

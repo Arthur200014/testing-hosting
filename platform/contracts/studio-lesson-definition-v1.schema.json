@@ -382,6 +382,9 @@
             },
             {
               "$ref": "studio-document-v1.schema.json#/$defs/paperFactory"
+            },
+            {
+              "$ref": "studio-document-v1.schema.json#/$defs/mathSort"
             }
           ]
         }

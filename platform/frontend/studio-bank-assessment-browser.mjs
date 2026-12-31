@@ -31,6 +31,7 @@ async function dispatch(r){const q=r.request(),u=new URL(q.url()),path=u.pathnam
  if(path==='student/studio/sessions')return reply(200,[]);
  if(path==='student/studio/assignments')return reply(200,{items:[{id:assignmentId,title,version:1,createdAt:stamp,status:'assigned'}],nextOffset:null});
  if(path==='student/studio/assignments/'+assignmentId)return reply(200,{id:assignmentId,title,version:1,document:doc,attempt:null});
+ if(path==='teacher/studio/assignments/'+assignmentId+'/knowledge-review'&&method==='GET')return reply(404,{code:'reviewed_knowledge_unavailable'});
  if(path===teacherPath||path===studentPath){if(method==='GET'){if(!enabled)return reply(404,{code:'bank_assessment_unavailable'});if(!activated)return reply(404,{code:'bank_assessment_not_activated'});return reply(200,view(role));}
   assert.equal(method,'PUT');assert.equal(role,'teacher');assert(enabled&&!activated);const body=q.postDataJSON();assert.deepEqual(body,{reviewed:true,pins:[{taskId,revision:1}]});writes.push({path,body});activated=true;return reply(200,view(role));}
  if(path===studentPath+'/submit'&&method==='POST'){assert(activated);const body=q.postDataJSON();assert.match(body.operationId,/^[a-f0-9-]{36}$/);assert.deepEqual(body.answers,[{itemId,answer:'0,5'}]);writes.push({path,body});if(!previous){previous=body;submitted=true;return reply(503,{code:'temporary_after_commit'});}assert.deepEqual(body,previous);return reply(200,view(role));}

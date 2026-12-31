@@ -39,12 +39,12 @@ const limits={script:1_000_000,'studio-script':240_000,'studio-author-script':10
 // Exactly one Studio parent and one native player child per role, plus the
 // teacher-only author child. No arbitrary chunks; the cabinet owns one React runtime.
 const studioAuthorSource='src/cabinet/teacher/studio/StudioAuthorExtras.tsx';
-const studioAuthorExports=['StudioPlanDialog','StudioPresetLibrary','StudioProvenance','StudioGenerationDialog'];
+const studioAuthorExports=['StudioPlanDialog','StudioPresetLibrary','StudioProvenance','StudioGenerationDialog','StudioHistoryDetail'];
 const studioPlayerSharedSource='src/cabinet/shared/studio/StudioNativeGamePlayers.ts';
 const studioPlayerSources={teacher:'src/cabinet/teacher/studio/StudioTeacherNativePlayers.ts',student:studioPlayerSharedSource};
-const studioPlayerExports=['StudioMazeBlock','StudioErrorDetectiveBlock','StudioSafeQuestBlock','StudioProofBridgeBlock','StudioPaperFactoryBlock'];
-const playerSharedModules=new Set([studioPlayerSharedSource,...['StudioMazeBlock.tsx','StudioErrorDetectiveBlock.tsx','StudioSafeQuestBlock.tsx','StudioProofBridgeBlock.tsx','StudioPaperFactoryBlock.tsx'].map(name=>'src/cabinet/shared/studio/'+name)]);
-const playerTeacherModules=new Set([studioPlayerSources.teacher,...['StudioBlocks.tsx','StudioSafeQuestFields.tsx','StudioDetectiveFields.tsx','StudioMediaFields.tsx','StudioPracticeFields.tsx','StudioGeometryFields.tsx','StudioMazeFields.tsx','StudioProofBridgeFields.tsx','StudioPaperFactoryFields.tsx'].map(name=>'src/cabinet/teacher/studio/'+name)]);
+const studioPlayerExports=['StudioMazeBlock','StudioErrorDetectiveBlock','StudioSafeQuestBlock','StudioProofBridgeBlock','StudioPaperFactoryBlock','StudioMathSortBlock'];
+const playerSharedModules=new Set([studioPlayerSharedSource,...['StudioMazeBlock.tsx','StudioErrorDetectiveBlock.tsx','StudioSafeQuestBlock.tsx','StudioProofBridgeBlock.tsx','StudioPaperFactoryBlock.tsx','StudioMathSortBlock.tsx'].map(name=>'src/cabinet/shared/studio/'+name)]);
+const playerTeacherModules=new Set([studioPlayerSources.teacher,...['StudioBlocks.tsx','StudioSafeQuestFields.tsx','StudioDetectiveFields.tsx','StudioMediaFields.tsx','StudioPracticeFields.tsx','StudioGeometryFields.tsx','StudioMazeFields.tsx','StudioProofBridgeFields.tsx','StudioPaperFactoryFields.tsx','StudioMathSortFields.tsx'].map(name=>'src/cabinet/teacher/studio/'+name)]);
 const studioShared=new Set(['src/cabinet/shared/Button.tsx','src/cabinet/shared/BackButton.tsx','src/cabinet/shared/useNativeDialog.ts']);
 // Independently pinned, lazy teacher-only PDF parser, worker and license. Never
 // bundle them into the cabinet or relax the generic script/extra-chunk limits.

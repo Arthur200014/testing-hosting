@@ -3,17 +3,17 @@
 // only after the existing authenticated checker and state validators succeed.
 // No effects in render/read/reconnect paths, no media downloads, music or scores.
 export type FeedbackTone='correct'|'wrong';
-export type FeedbackMechanic='maze'|'detective'|'safe-quest'|'paper-factory'|'proof-bridge';
+export type FeedbackMechanic='maze'|'detective'|'safe-quest'|'paper-factory'|'proof-bridge'|'math-sort';
 export type FeedbackMove={mechanic:FeedbackMechanic;blockId:string;operationId:string;command:string;previousCount:number;server:boolean};
 type FeedbackPort={arm:()=>void;play:(tone:FeedbackTone)=>boolean;stop:()=>void};
 type FeedbackEnvironment={readMuted:()=>boolean;writeMuted:(muted:boolean)=>void;visible:()=>boolean;port:FeedbackPort};
 type FeedbackTicket=Readonly<{key:string;move:Readonly<FeedbackMove>;epoch:number;audible:boolean}>;
 
 const operationId=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-const graded=(mechanic:FeedbackMechanic,command:string)=>mechanic==='maze'?command==='answer':mechanic==='detective'?['find','classify','repair'].includes(command):mechanic==='proof-bridge'?command==='prove':mechanic==='safe-quest'&&(command==='answer'||command==='open')||mechanic==='paper-factory'&&command==='answer';
+const graded=(mechanic:FeedbackMechanic,command:string)=>mechanic==='maze'?command==='answer':mechanic==='detective'?['find','classify','repair'].includes(command):mechanic==='proof-bridge'?command==='prove':mechanic==='math-sort'?(command==='place'||command==='correct'):mechanic==='safe-quest'&&(command==='answer'||command==='open')||mechanic==='paper-factory'&&command==='answer';
 export function feedbackTone(mechanic:FeedbackMechanic,command:string,result:unknown):FeedbackTone|null{
  if(!graded(mechanic,command))return null;
- if(mechanic==='maze'||mechanic==='detective'||mechanic==='proof-bridge')return result==='correct'||result==='wrong'?result:null;
+ if(mechanic==='maze'||mechanic==='detective'||mechanic==='proof-bridge'||mechanic==='math-sort')return result==='correct'||result==='wrong'?result:null;
  if(mechanic==='paper-factory')return result==='order_completed'||result==='factory_completed'||result==='remedial_solved'?'correct':result==='remedial_required'||result==='remedial_retry'?'wrong':null;
  if(command==='open')return result==='opened'?'correct':result==='wrong_code'?'wrong':null;
  return result==='clue_earned'||result==='remedial_solved'?'correct':result==='remedial_required'||result==='remedial_retry'?'wrong':null;

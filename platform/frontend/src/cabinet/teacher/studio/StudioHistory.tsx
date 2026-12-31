@@ -1,13 +1,12 @@
 import {localZone} from '../../shared/local-time';
-import {BackButton} from '../../shared/BackButton';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Button,IconButton} from '../../shared/Button';
 import {ErrorState,LoadingState} from '../../shared/ReadState';
 import {TasSelect} from '../../shared/TasSelect';
 import type {TeacherCabinetController} from '../mount-controller';
 import {studioError} from './studio-api';
-import {StudioBankAssessment} from './StudioBankAssessment';
-import {createStudioHistoryApi,type StudioHistoryApi,type StudioHistoryClassKind,type StudioHistoryDetail,type StudioHistoryRow} from './studio-history-api';
+import {StudioHistoryDetail as HistoryDetail} from './StudioAuthorLoader';
+import {createStudioHistoryApi,type StudioHistoryApi,type StudioHistoryClassKind,type StudioHistoryRow} from './studio-history-api';
 
 type RosterClass={id:string;kind:StudioHistoryClassKind;title:string;names:ReadonlyMap<string,string>};
 type Read<T>={status:'loading'}|{status:'error';message:string}|{status:'ready';value:T};
@@ -23,36 +22,6 @@ const points=(row:StudioHistoryRow)=>row.status==='submitted'?
 const pupil=(row:StudioHistoryRow,target:RosterClass)=>target.names.get(row.recipientMembershipId)??'Ученик вне текущего состава класса';
 const errorMessage=(error:unknown,fallback:string)=>((error as {status?:number})?.status===404?
  'Класс, назначение или версия больше недоступны.':studioError(error,fallback));
-
-function HistoryDetail({host,api,row,target,onBack}:{host:TeacherCabinetController;api:StudioHistoryApi;row:StudioHistoryRow;target:RosterClass;onBack:()=>void}){
- const [state,setState]=useState<Read<StudioHistoryDetail>>({status:'loading'}),[retry,setRetry]=useState(0);
- const heading=useRef<HTMLHeadingElement>(null);
- useEffect(()=>{heading.current?.focus({preventScroll:true});},[]);
- useEffect(()=>{
-  const controller=new AbortController();
-  setState({status:'loading'});
-  void api.detail(row,controller.signal).then(value=>{if(!controller.signal.aborted)setState({status:'ready',value});},
-   error=>{if(!controller.signal.aborted)setState({status:'error',message:errorMessage(error,'Не удалось загрузить подробности назначения.')});});
-  return()=>controller.abort();
- },[api,row,retry]);
- return <section className="tas-studio-panel" aria-label="Подробности назначения">
-  <header className="tas-studio-actions"><h3 tabIndex={-1} ref={heading}>Подробности назначения</h3><BackButton label="К списку назначений" onBack={onBack}/></header>
-  {state.status==='loading'&&<LoadingState variant="list" rows={3}>Загружаем результат и сохранённую версию…</LoadingState>}
-  {state.status==='error'&&<ErrorState>{state.message} <Button onClick={()=>setRetry(n=>n+1)}>Повторить</Button></ErrorState>}
-  {state.status==='ready'&&<>
-   <div><h3>{state.value.row.title}</h3><p>{pupil(state.value.row,target)} · Версия {state.value.row.version}</p></div>
-   <div className="tas-studio-block">
-    <strong>{labels[state.value.row.status]} · {points(state.value.row)}</strong>
-    <p>Назначено {when(state.value.row.createdAt)}{state.value.row.submittedAt&&' · Сдано '+when(state.value.row.submittedAt)}</p>
-    <p>Показана та версия, которую получил ученик. Редактирование черновика не меняет этот результат.</p>
-   </div>
-   {state.value.questions.length>0?<><h3>Ответы ученика</h3><ul className="tas-studio-rows">{state.value.questions.map((q,i)=><li key={q.id}>
-    <strong>{i+1}. {q.prompt}</strong><p>{q.answer===null?'Ответ не введён':'Ответ: '+String(q.answer).replace('.',',')}</p>
-   </li>)}</ul></>:<p>В этом уроке нет числовых вопросов.</p>}
-   <StudioBankAssessment host={host} row={state.value.row}/>
-  </>}
- </section>;
-}
 
 export function StudioHistory(props:Props){
  // The controller can be reused on route changes. Discard cached material and
@@ -109,7 +78,7 @@ function History({host,studioLessonId}:Props){
  if(classes.status==='error')return <ErrorState>{classes.message} <Button onClick={()=>{changeClass('');setClassRetry(n=>n+1);}}>Повторить</Button></ErrorState>;
  if(!classes.value.length)return <p>Нет доступных классов.</p>;
  const openDetail=(row:StudioHistoryRow)=>{returnFocus.current=row.id;setSelected(row);};
- if(selected&&target)return <HistoryDetail key={selected.id} host={host} api={api} row={selected} target={target} onBack={()=>setSelected(null)}/>;
+ if(selected&&target)return <HistoryDetail key={selected.id} host={host} api={api} row={selected} pupilName={pupil(selected,target)} when={when} formatStatus={value=>labels[value.status]+' · '+points(value)} onBack={()=>setSelected(null)}/>;
  const current=read.status==='ready'?Math.min(localPage,Math.max(0,Math.ceil(read.value.items.length/size)-1)):0;
  const visible=read.status==='ready'?read.value.items.slice(current*size,(current+1)*size):[];
  const canNext=read.status==='ready'&&((current+1)*size<read.value.items.length||read.value.nextOffset!==null);

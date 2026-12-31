@@ -1,4 +1,5 @@
 import {StudioPaperFactoryFields} from './StudioPaperFactoryFields';
+import {StudioMathSortFields} from './StudioMathSortFields';
 import {StudioProofBridgeFields} from './StudioProofBridgeFields';
 import {StudioSafeQuestFields} from './StudioSafeQuestFields';
 import {StudioDetectiveFields} from './StudioDetectiveFields';
@@ -119,6 +120,7 @@ export function StudioBlockFields({block,onChange,host,onBusy,shared}:{shared:St
  if(block.type==='safe-quest')return <StudioSafeQuestFields block={block} NumberField={NumberField} onChange={onChange}/>;
  if((block as {type:string}).type==='maze')return <StudioMazeFields shared={shared} block={block as unknown as MazeAuthorBlock} NumberField={NumberField} onChange={value=>onChange(value as unknown as StudioBlock)}/>;
  switch(block.type){
+  case 'math-sort':return <StudioMathSortFields shared={shared} block={block} onChange={onChange}/>;
   case 'proof-bridge':return <StudioProofBridgeFields shared={shared} block={block} onChange={onChange}/>;
   case 'error-detective':return <StudioDetectiveFields shared={shared} block={block} onChange={onChange}/>;
   case 'media':return <StudioMediaFields shared={shared} block={block} onChange={onChange} host={host} onBusy={onBusy}/>;

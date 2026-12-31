@@ -1,5 +1,6 @@
 import {StudioFeedbackToggle} from './StudioFeedbackToggle';
 import type {PaperReader,PaperChecker,StudioPaperFactory} from './paper-factory-model';
+import type {SortReader,SortChecker,StudioMathSort} from './math-sort-model';
 import type {BridgeReader,BridgeChecker,StudioProofBridge} from './proof-bridge-model';
 import type {SafeReader,SafeChecker,StudioSafeQuest} from './safe-quest-model';
 import type {DetectiveChecker,DetectiveProgressReader,StudioDetective} from './detective-model';
@@ -21,6 +22,7 @@ import {matchesStudioPreviewRubric,parseStudioNumericAnswer,validateStudioDocume
 const StudioMazeBlock=deferredNative('StudioMazeBlock');
 const StudioErrorDetectiveBlock=deferredNative('StudioErrorDetectiveBlock');
 const StudioSafeQuestBlock=deferredNative('StudioSafeQuestBlock');
+const StudioMathSortBlock=deferredNative('StudioMathSortBlock');
 const StudioProofBridgeBlock=deferredNative('StudioProofBridgeBlock');
 const StudioPaperFactoryBlock=deferredNative('StudioPaperFactoryBlock');
 
@@ -36,6 +38,8 @@ export type StudioRendererProps={
  checkSafe?:SafeChecker;
  readFactory?:PaperReader;
  checkFactory?:PaperChecker;
+ readSort?:SortReader;
+ checkSort?:SortChecker;
  readBridge?:BridgeReader;
  checkBridge?:BridgeChecker;
  onAnswer?:(blockId:string,answer:number)=>void|Promise<void>;
@@ -146,9 +150,10 @@ function Question({block,rubric,onAnswer,answer,onAnswerChange,readOnly}:{block:
 }
 
 type LocalControl<T>={value:T|undefined;epoch:number;change:(value:T)=>void};
-type RenderableBlock=StudioVisibleBlock|StudioDetective|StudioSafeQuest|StudioProofBridge|StudioPaperFactory;
+type RenderableBlock=StudioVisibleBlock|StudioDetective|StudioSafeQuest|StudioProofBridge|StudioPaperFactory|StudioMathSort;
 type BlockProps=Omit<StudioRendererProps,'document'>&{onAnnotationScene?:(index:number|null)=>void;block:RenderableBlock;mazeProgress?:MazeProgress;changeMaze:(p:MazeProgress)=>void;privateValues:StudioPrivateValues;changePrivate:(values:StudioPrivateValues)=>void;localInk:StudioInkSnapshot;changeLocalInk:(strokes:StudioInkSnapshot)=>void;localParameter?:LocalControl<number>;localAnswer?:LocalControl<string>};
 const components:{[T in RenderableBlock['type']]:(props:Omit<BlockProps,'block'>&{block:Extract<RenderableBlock,{type:T}>})=>ReactNode}={
+ 'math-sort':({block,mode,readOnly,readOnlyAnswers,readSort,checkSort,onAnnotationScene})=><StudioMathSortBlock block={block} reader={mode==='student'?readSort:undefined} checker={mode==='student'?checkSort:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
  'proof-bridge':({block,mode,readOnly,readOnlyAnswers,readBridge,checkBridge,onAnnotationScene})=><StudioProofBridgeBlock block={block} reader={mode==='student'?readBridge:undefined} checker={mode==='student'?checkBridge:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
  'paper-factory':({block,mode,readOnly,readOnlyAnswers,readFactory,checkFactory,onAnnotationScene})=><StudioPaperFactoryBlock block={block} author={mode==='teacher-preview'&&'rubric' in block?block:undefined} reader={mode==='student'?readFactory:undefined} checker={mode==='student'?checkFactory:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
  'safe-quest':({block,mode,readOnly,readOnlyAnswers,readSafe,checkSafe,onAnnotationScene})=><StudioSafeQuestBlock block={block} author={mode==='teacher-preview'&&'rubric' in block?block:undefined} reader={mode==='student'?readSafe:undefined} checker={mode==='student'?checkSafe:undefined} onAnnotationScene={onAnnotationScene} readOnly={readOnly||readOnlyAnswers}/>,
@@ -179,6 +184,7 @@ const components:{[T in RenderableBlock['type']]:(props:Omit<BlockProps,'block'>
 };
 function renderBlock({block,...props}:BlockProps):ReactNode{
  switch(block.type){
+  case 'math-sort':return components['math-sort']({...props,block});
   case 'proof-bridge':return components['proof-bridge']({...props,block});
   case 'paper-factory':return components['paper-factory']({...props,block});
   case 'safe-quest':return components['safe-quest']({...props,block});
@@ -264,7 +270,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
  const invalid=mode==='student'?validateStudioPublishedView(document):validateStudioDocument(document);
  if(invalid.length)return <p role="alert" data-studio-renderer-error>Урок содержит недопустимые или неполные данные.</p>;
  const page=document.pages.find(entry=>entry.id===(pageId??active))??document.pages[0];
- const feedbackAvailable=mode==='student'&&!interaction.readOnly&&!interaction.readOnlyAnswers&&page.blocks.some(block=>block.type==='maze'&&!!interaction.checkMaze||block.type==='error-detective'&&!!interaction.checkDetective||block.type==='safe-quest'&&!!interaction.checkSafe||block.type==='paper-factory'&&!!interaction.checkFactory||block.type==='proof-bridge'&&!!interaction.checkBridge);
+ const feedbackAvailable=mode==='student'&&!interaction.readOnly&&!interaction.readOnlyAnswers&&page.blocks.some(block=>block.type==='maze'&&!!interaction.checkMaze||block.type==='error-detective'&&!!interaction.checkDetective||block.type==='safe-quest'&&!!interaction.checkSafe||block.type==='paper-factory'&&!!interaction.checkFactory||block.type==='proof-bridge'&&!!interaction.checkBridge||block.type==='math-sort'&&!!interaction.checkSort);
  const pageIndex=document.pages.findIndex(p=>p.id===page.id),scope=interaction.annotationScope,annotations=!!scope&&!!interaction.annotationValues&&!!interaction.annotationRole&&!!interaction.annotationMode;
  const annotationValue=(key:string)=>interaction.annotationValues?.[key]??emptyAnnotation;
  const visibleSurfaces=page.blocks.map((block,blockIndex)=>{
@@ -272,7 +278,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
   if(block.type==='maze'){
    const node=mazeProgress(block.id)?.state.nodeId??block.config.start;
    const i=block.config.nodes.findIndex(n=>n.id===node);if(i>=0)scene=i;
-  }else if(block.type==='error-detective'||block.type==='safe-quest'||block.type==='proof-bridge'||block.type==='paper-factory'){
+  }else if(block.type==='error-detective'||block.type==='safe-quest'||block.type==='proof-bridge'||block.type==='paper-factory'||block.type==='math-sort'){
    scene=gameScenes?.document===document?gameScenes.blocks.get(block.id):undefined;
    if(scene===undefined&&interaction.annotationRole==='teacher')scene=0;
   }
@@ -310,7 +316,7 @@ export function StudioRenderer({document,mode='teacher-preview',pageId,onPage,re
    canUndo={!!selected&&canAnnotate(selected.key)&&(annotationValue(selected.key).own.length>0||!!annotationHistory.current.get(historyKey(selected.key))?.length)}
    canClear={!!selected&&canAnnotate(selected.key)&&annotationValue(selected.key).own.length>0}
    undo={undoAnnotation} clear={()=>{if(selected)rememberAnnotation(selected.key,[]);}}/>}
-  {annotations&&interaction.annotationRole==='student'&&scope==='shared'&&page.blocks.some(block=>block.type==='maze'||block.type==='error-detective'||block.type==='safe-quest'||block.type==='proof-bridge'||block.type==='paper-factory')&&<small style={subtle}>В личных игровых этапах рисуйте в режиме «Свой экран».</small>}
+  {annotations&&interaction.annotationRole==='student'&&scope==='shared'&&page.blocks.some(block=>block.type==='maze'||block.type==='error-detective'||block.type==='safe-quest'||block.type==='proof-bridge'||block.type==='paper-factory'||block.type==='math-sort')&&<small style={subtle}>В личных игровых этапах рисуйте в режиме «Свой экран».</small>}
   <div key={page.id} data-studio-page={page.id} style={stack}>{page.blocks.map((block,index)=>{
    const surface=visibleSurfaces[index]!;
    return <AnnotationSurface key={block.id} layer={annotations&&scope&&annotationSurfaceParts(document,surface.key)?{surface:surface.key,scope,label:surface.label,tool:annotationTool,disabled:!canAnnotate(surface.key),selected:selectedAnnotation===surface.key,value:annotationValue(surface.key),onSelect:()=>setSelectedAnnotation(surface.key),onCommit:strokes=>rememberAnnotation(surface.key,strokes)}:undefined}>

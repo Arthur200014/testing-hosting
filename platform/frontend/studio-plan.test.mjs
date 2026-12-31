@@ -91,13 +91,13 @@ test('teacher-only exact draft/version receipts are validated and nonexistence d
 });
 
 
-test('all five explicit authored native game stages validate, unknown blocks or extra code reject before preview',async()=>{
- const types=['maze','error-detective','safe-quest','proof-bridge','paper-factory'];
+test('all six explicit authored native game stages validate, unknown blocks or extra code reject before preview',async()=>{
+ const types=['maze','error-detective','safe-quest','proof-bridge','paper-factory','math-sort'];
  const steps=types.map((type,i)=>({id:'g'+i,kind:'native-game',minutes:5,block:createStudioBlock(type,'authored-'+i)}));
- const nativePlan={schemaVersion:1,title:'Игровые этапы',minutes:25,steps};assert.equal(validPlan(nativePlan),true);
+ const nativePlan={schemaVersion:1,title:'Игровые этапы',minutes:30,steps};assert.equal(validPlan(nativePlan),true);
  assert(steps.every(s=>isNativeGameBlock(s.block)));
  const composed={schemaVersion:1,title:nativePlan.title,pages:steps.map((s,i)=>({id:'page-'+(i+1),blocks:[{...s.block,id:'block-'+(i+1)}]}))};
- const nativeResult={document:composed,documentSha256,definitionSha256,minutes:25,sourcePins:[]};let calls=[];
+ const nativeResult={document:composed,documentSha256,definitionSha256,minutes:30,sourcePins:[]};let calls=[];
  const api=createStudioPlanApi(async(path,options)=>{calls.push({path,body:options.body});return nativeResult;});assert.deepEqual(await api.preview(nativePlan),nativeResult);assert.deepEqual(calls,[{path:'studio/compositions/preview',body:nativePlan}]);
  for(const block of [createStudioBlock('theory','no'),{...steps[0].block,type:'dynamic-js'},{...steps[0].block,version:2},{...steps[0].block,script:'x'},{...steps[0].block,rubric:{}}])assert.equal(validPlan({schemaVersion:1,title:'Игры',minutes:5,steps:[{...steps[0],block}]}),false);
  assert.equal(validPlan({schemaVersion:1,title:'Игры',minutes:5,steps:[{...steps[0],code:'x'}]}),false);

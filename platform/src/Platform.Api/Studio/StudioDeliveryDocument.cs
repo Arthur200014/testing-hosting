@@ -106,6 +106,13 @@ internal static class StudioDeliveryDocument
         "maze" => config.Clone(),
         "safe-quest" => StudioDocument.SafeQuestPublicConfig(config),
         "paper-factory" => StudioDocument.PaperFactoryPublicConfig(config),
+        "math-sort" => JsonSerializer.SerializeToElement(new
+        {
+            title = config.GetProperty("title").GetString(),
+            mode = config.GetProperty("mode").GetString(),
+            cardCount = config.GetProperty("cards").GetArrayLength(),
+            bucketCount = config.GetProperty("buckets").GetArrayLength()
+        }),
         "proof-bridge" => JsonSerializer.SerializeToElement(new
         {
             title = config.GetProperty("title").GetString(),

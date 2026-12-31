@@ -4,3 +4,4 @@ export {StudioPlanDialog} from './StudioPlanDialog';
 export {StudioPresetLibrary} from './StudioMechanicLibrary';
 export {StudioProvenance} from './StudioProvenance';
 export {StudioGenerationDialog} from './StudioGenerationDialog';
+export {StudioHistoryDetail} from './StudioHistoryDetail';

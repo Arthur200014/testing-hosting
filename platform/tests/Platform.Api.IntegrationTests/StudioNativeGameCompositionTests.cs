@@ -8,7 +8,7 @@ namespace TestingHosting.Platform.IntegrationTests;
 public sealed class StudioNativeGameCompositionTests
 {
     private static JsonElement[] Games()=>[StudioMazeTests.MazeBlock(),StudioDetectiveNativeTests.Block(1),StudioSafeQuestNativeTests.Block(),StudioProofBridgeNativeTests.Block(),StudioPaperFactoryNativeTests.Block()];
-    private static byte[] Plan(params object[] steps)=>JsonSerializer.SerializeToUtf8Bytes(new{schemaVersion=1,title="Учебные игры",minutes=steps.Length*5,steps});
+    private static byte[] Plan(params object[] steps)=>JsonSerializer.SerializeToUtf8Bytes(new{schemaVersion=1,title="Учебные игры",minutes=steps.Length*5,steps},new JsonSerializerOptions{Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping});
     private static object Authored(string id,JsonElement block)=>new{id,minutes=5,kind="native-game",block};
     private static object Reuse(Guid lessonId,int version,string blockId)=>new{id="reuse",minutes=5,kind="native-game-version",lessonId,version,blockId};
     private static StudioCompositionPlan Read(byte[] bytes){Assert.True(StudioLessonDefinition.TryRead(bytes,out var plan,out _));return Assert.IsType<StudioCompositionPlan>(plan);}
@@ -88,5 +88,20 @@ public sealed class StudioNativeGameCompositionTests
             var rejected=await StudioLessonDefinition.CompileAsync(plan,(_,_)=>Task.FromResult<StudioCompositionFragment?>(wrong),default);Assert.Null(rejected.Result);Assert.Equal("source_unavailable",rejected.Issue);
         }
         var missing=await StudioLessonDefinition.CompileAsync(plan,(_,_)=>Task.FromResult<StudioCompositionFragment?>(null),default);Assert.Equal("source_unavailable",missing.Issue);
+    }
+    [Fact]
+    public async Task Sorting_joins_the_same_reviewed_native_stage_and_exact_snapshot_without_exposing_private_placement_map()
+    {
+        var mathSort=StudioMathSortNativeTests.Block();var plan=Read(Plan(Authored("sort",mathSort)));
+        var result=await StudioLessonDefinition.CompileAsync(plan,Never,default);
+        var document=Assert.IsType<StudioCompositionResult>(result.Result).Document;
+        Assert.Empty(StudioDocument.Validate(document));var visible=StudioDeliveryDocument.StudentView(document).GetRawText();
+        Assert.DoesNotContain("acceptedPlacements",visible);Assert.DoesNotContain("correctChoiceId",visible);
+        var source=Version(mathSort,StudioMazeTests.MazeBlock());
+        var reuse=Read(Plan(Reuse(Guid.NewGuid(),1,"sort-a")));
+        var fragment=Assert.IsType<StudioCompositionFragment>(StudioNativeGameStage.PublishedFragment(reuse.Steps[0],source));
+        Assert.True(StudioNativeGameStage.Recheck(fragment.Pin,source));
+        var again=await StudioLessonDefinition.CompileAsync(reuse,(_,_)=>Task.FromResult<StudioCompositionFragment?>(fragment),default);
+        Assert.NotNull(again.Result);Assert.Equal("math-sort",again.Result.Document.GetProperty("pages")[0].GetProperty("blocks")[0].GetProperty("type").GetString());
     }
 }

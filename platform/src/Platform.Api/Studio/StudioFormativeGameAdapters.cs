@@ -36,6 +36,11 @@ internal static class StudioFormativeGameAdapters
         state => state.Moves, command => command.OperationId, StudioProofBridge.SameCommand,
         "invalid_proof_bridge_history", "proof_bridge_revision_conflict");
 
+    internal static readonly StudioGameAdapter<StudioMathSortCommand, StudioMathSortState> MathSort = new(
+        "math-sort", 1, (block, history) => StudioMathSort.Replay(StudioDocument.ReadSortDefinition(block), history),
+        state => state.Moves, command => command.OperationId, StudioMathSort.SameCommand,
+        "invalid_math_sort_history", "math_sort_revision_conflict");
+
     internal static readonly StudioGameAdapter<StudioDetectiveCommand, StudioDetectiveState> Detective = new(
         "error-detective", 1, (block, history) => StudioErrorDetective.Replay(StudioDocument.ReadDetectiveDefinition(block), history),
         state => state.Moves, command => command.OperationId, StudioErrorDetective.SameCommand,

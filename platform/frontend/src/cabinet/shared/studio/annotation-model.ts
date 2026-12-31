@@ -10,9 +10,9 @@ export function annotationSurfaceParts(document:SurfaceDocument,key:string){
  const match=pattern.exec(key);if(!match)return null;
  const pageIndex=Number(match[1]),blockIndex=Number(match[2]),sceneIndex=match[3]===undefined?undefined:Number(match[3]);
  const item=document.pages[pageIndex]?.blocks[blockIndex];if(!item)return null;
- if(sceneIndex===undefined)return item.type==='maze'||item.type==='error-detective'||item.type==='safe-quest'||item.type==='proof-bridge'||item.type==='paper-factory'?null:{pageIndex,blockIndex,sceneIndex};
+ if(sceneIndex===undefined)return item.type==='maze'||item.type==='error-detective'||item.type==='safe-quest'||item.type==='proof-bridge'||item.type==='paper-factory'||item.type==='math-sort'?null:{pageIndex,blockIndex,sceneIndex};
  const config=item.config as {nodes?:unknown[];caseCount?:number;cases?:unknown[];pockets?:unknown[];orderCount?:number};
- const size=item.type==='proof-bridge'?1:item.type==='maze'&&Array.isArray(config?.nodes)?config.nodes.length:
+ const size=(item.type==='proof-bridge'||item.type==='math-sort')?1:item.type==='maze'&&Array.isArray(config?.nodes)?config.nodes.length:
   item.type==='error-detective'?(Array.isArray(config?.cases)?config.cases.length:config?.caseCount??0):item.type==='safe-quest'&&Array.isArray(config?.pockets)?3*config.pockets.length+1:item.type==='paper-factory'&&config?.orderCount===5?11:0;
  if(!Number.isSafeInteger(size)||sceneIndex<0||sceneIndex>=size)return null;
  return {pageIndex,blockIndex,sceneIndex};

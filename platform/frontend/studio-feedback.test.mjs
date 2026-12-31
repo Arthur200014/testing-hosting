@@ -18,6 +18,7 @@ test('distinct server-confirmed game outcomes only, not hint, continue, local gu
   ['maze','answer','correct','correct'],['maze','answer','wrong','wrong'],['maze','continue','continued',null],
   ['detective','find','correct','correct'],['detective','classify','wrong','wrong'],['detective','repair','correct','correct'],['detective','hint','correct',null],['detective','continue','wrong',null],
   ['proof-bridge','prove','correct','correct'],['proof-bridge','prove','wrong','wrong'],['proof-bridge','hint','wrong',null],['proof-bridge','finish','finished',null],['proof-bridge','finish','correct',null],['proof-bridge','prove','finished',null],
+  ['math-sort','place','correct','correct'],['math-sort','place','wrong','wrong'],['math-sort','correct','correct','correct'],['math-sort','correct','wrong','wrong'],['math-sort','hint','wrong',null],['math-sort','finish','finished',null],
   ['safe-quest','answer','clue_earned','correct'],['safe-quest','answer','remedial_solved','correct'],['safe-quest','answer','remedial_required','wrong'],['safe-quest','answer','remedial_retry','wrong'],['safe-quest','open','opened','correct'],['safe-quest','open','wrong_code','wrong'],['safe-quest','answer','opened',null],
  ])assert.equal(feedbackTone(mechanic,command,result),tone);
 });

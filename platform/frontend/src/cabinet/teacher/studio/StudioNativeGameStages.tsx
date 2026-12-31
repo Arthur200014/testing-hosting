@@ -9,7 +9,7 @@ import type {StudioApi,StudioLessonRow} from './studio-api';
 
 export type NativeGameFields=ComponentType<{block:StudioBlock;onChange:(value:StudioBlock)=>void}>;
 export type NativeGameVersionChoice={lessonId:string;version:number;blockId:string;title:string;label:string};
-const games:Record<NativeGameBlock['type'],string>={maze:'Лабиринт ответов','error-detective':'Математический детектив','safe-quest':'Математический сейф','proof-bridge':'Мост доказательств','paper-factory':'Математическая фабрика'};
+const games:Record<NativeGameBlock['type'],string>={maze:'Лабиринт ответов','error-detective':'Математический детектив','safe-quest':'Математический сейф','proof-bridge':'Мост доказательств','paper-factory':'Математическая фабрика','math-sort':'Математическая сортировка'};
 const gameLabel=(block:NativeGameBlock)=>{const config=block.config as {label?:string;title?:string};return games[block.type]+' · '+(config.title??config.label??'Игровой блок');};
 export function NativeGameStage({shared,Fields,game,disabled,onChange}:{shared:StudioAuthorBridge;Fields:NativeGameFields;game:NativeGameBlock|null;disabled:boolean;onChange:(game:NativeGameBlock|null)=>void}){
  return <div className="tas-studio-compose-source">

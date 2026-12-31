@@ -18,6 +18,7 @@ export const scenePresets=[
  {id:'material',title:'Материал и решение',description:'Файл из библиотеки с собственной задачей.',slots:['media','numeric-question'],category:'Практика'},
  {id:'maze',title:'Лабиринт ответов',description:'Решение открывает шаг; ошибка ведёт к объяснению.',slots:['maze'],category:'Игра'},
  {id:'detective',title:'Математический детектив',description:'Найдите ошибку в решении и объясните исправление.',slots:['error-detective'],category:'Игра'},
+ {id:'math-sort',title:'Математическая сортировка',description:'Распредели карточки по математическим категориям и исправляй ошибки.',slots:['math-sort'],category:'Игра'},
  {id:'proof-bridge',title:'Мост доказательств',description:'Соедини доказанные утверждения, теоремы и цели.',slots:['proof-bridge'],category:'Игра'},
  {id:'safe',title:'Математический сейф',description:'Решай независимые задания и собирай код.',slots:['safe-quest'],category:'Игра'},
  {id:'factory',title:'Математическая фабрика',description:'Выполни связанные заказы на бумагу, управляй складом и кассой.',slots:['paper-factory'],category:'Игра'},
@@ -58,7 +59,7 @@ export function sceneName(page:StudioPage):string{
  return activeScenePresets().find(p=>p.slots.length===page.blocks.length&&p.slots.every((type,i)=>type===page.blocks[i]?.type))?.title??'Своя сцена';
 }
 export function slotName(type:PresetBlockType):string{
- const roles:Record<string,string>={theory:'Объяснение','numeric-question':'Условие и ответ',graph:'График',geometry:'Чертёж','geometry-3d':'Пространственная фигура','proof-practice':'Доказательство',matching:'Пары',drawing:'Поле решения',media:'Учебный материал',maze:'Маршрут и вопросы','error-detective':'Разбор ошибки','safe-quest':'Код и задания','paper-factory':'Склад и заказы','proof-bridge':'Утверждения и основания'};
+ const roles:Record<string,string>={theory:'Объяснение','numeric-question':'Условие и ответ',graph:'График',geometry:'Чертёж','geometry-3d':'Пространственная фигура','proof-practice':'Доказательство',matching:'Пары',drawing:'Поле решения',media:'Учебный материал',maze:'Маршрут и вопросы','error-detective':'Разбор ошибки','safe-quest':'Код и задания','paper-factory':'Склад и заказы','proof-bridge':'Утверждения и основания','math-sort':'Карточки и корзины'};
  return roles[type]??'Компонент';
 }
 export function slotSummary(block:StudioBlock):string{

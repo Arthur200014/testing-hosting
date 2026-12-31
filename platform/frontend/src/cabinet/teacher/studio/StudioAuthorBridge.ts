@@ -3,7 +3,10 @@ import {validatePaperRubric} from '../../shared/studio/paper-factory-model';
 // validated API. Pass this precise capability object as a prop to the child.
 // It must never be imported at runtime by StudioAuthorExtras or its modules.
 import {StudioRenderer} from '../../shared/studio/renderer';
-import {createStudioApi} from './studio-api';
+import {createStudioApi,studioError} from './studio-api';
+import {BackButton} from '../../shared/BackButton';
+import {createPracticeApi} from '../../shared/practice/practice-api';
+import {bankCode,bankStatus,readBankAssessment,validBankPins} from '../../shared/studio/bank-assessment';
 import {createStudioPlanApi,planError,validPlan,isNativeGameBlock,type NativeGameBlock,transcriptSha256,verifiedPdfBlob,PDF_SOURCE_MAX_BYTES,PDF_TRANSCRIPT_MAX_CHARACTERS} from './studio-plan-api';
 import {extractPdfText} from '../homework/pdf-text';
 import {PdfPreview} from '../library/pdf-preview';
@@ -12,10 +15,11 @@ import {studioRegistry,studioGeometryLimits as geometry2dLimits,studioPracticeLi
 import {createStudioGeometryPreset,studioGeometryLimits as geometry3dLimits,studioGeometryPresets} from '../../shared/studio/geometry-model';
 import {validStudioMediaId} from '../../shared/studio/media-binary';
 import {createStudioDetective} from '../../shared/studio/detective-model';
+import {mathSortLimits} from '../../shared/studio/math-sort-model';
 import {proofBridgeLimits} from '../../shared/studio/proof-bridge-model';
 import {changeMazeAnswerKind,createMazeRow,mazeAuthorLimits,readMazeComposition,writeMazeComposition} from './studio-maze-author';
 import {mayAppendBlocks} from './studio-composition';
 import {createMechanicDemo,libraryPresets,mechanismPurpose} from './studio-library-preview';
 const createNativeGame=(type:NativeGameBlock['type'],id:string):NativeGameBlock=>studioRegistry[type].create(id) as NativeGameBlock;
-export const studioAuthorBridge={createNativeGame,isNativeGameBlock,validatePaperRubric,StudioRenderer,createStudioApi,createStudioPlanApi,planError,validPlan,transcriptSha256,verifiedPdfBlob,PDF_SOURCE_MAX_BYTES,PDF_TRANSCRIPT_MAX_CHARACTERS,extractPdfText,PdfPreview,createStudioGenerationApi,generationError,validGenerationSpec,generationTemplates,geometry2dLimits,studioPracticeLimits,studioMediaLimits,isStudioMediaType,createStudioGeometryPreset,geometry3dLimits,studioGeometryPresets,validStudioMediaId,createStudioDetective,proofBridgeLimits,changeMazeAnswerKind,createMazeRow,mazeAuthorLimits,readMazeComposition,writeMazeComposition,mayAppendBlocks,createMechanicDemo,libraryPresets,mechanismPurpose} as const;
+export const studioAuthorBridge={BackButton,studioError,createPracticeApi,bankCode,bankStatus,readBankAssessment,validBankPins,createNativeGame,isNativeGameBlock,validatePaperRubric,StudioRenderer,createStudioApi,createStudioPlanApi,planError,validPlan,transcriptSha256,verifiedPdfBlob,PDF_SOURCE_MAX_BYTES,PDF_TRANSCRIPT_MAX_CHARACTERS,extractPdfText,PdfPreview,createStudioGenerationApi,generationError,validGenerationSpec,generationTemplates,geometry2dLimits,studioPracticeLimits,studioMediaLimits,isStudioMediaType,createStudioGeometryPreset,geometry3dLimits,studioGeometryPresets,validStudioMediaId,createStudioDetective,proofBridgeLimits,mathSortLimits,changeMazeAnswerKind,createMazeRow,mazeAuthorLimits,readMazeComposition,writeMazeComposition,mayAppendBlocks,createMechanicDemo,libraryPresets,mechanismPurpose} as const;
 export type StudioAuthorBridge=typeof studioAuthorBridge;

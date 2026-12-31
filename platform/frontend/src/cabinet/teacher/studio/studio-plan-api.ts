@@ -4,9 +4,9 @@ import {generationPlain,validGenerationSpec,type GenerationSpec} from './studio-
 
 type Request=<T>(path:string,options?:{method?:'GET'|'POST'|'PUT';body?:object;signal?:AbortSignal})=>Promise<T>;
 type StageBase={id:string;minutes:number};
-export type NativeGameBlock=Extract<StudioBlock,{type:'maze'|'error-detective'|'safe-quest'|'proof-bridge'|'paper-factory'}>;
+export type NativeGameBlock=Extract<StudioBlock,{type:'maze'|'error-detective'|'safe-quest'|'proof-bridge'|'paper-factory'|'math-sort'}>;
 export function isNativeGameBlock(block:unknown):block is NativeGameBlock{
- const b=record(block);if(!['maze','error-detective','safe-quest','proof-bridge','paper-factory'].includes(b.type as string))return false;
+ const b=record(block);if(!['maze','error-detective','safe-quest','proof-bridge','paper-factory','math-sort'].includes(b.type as string))return false;
  try{return validateStudioDocument({schemaVersion:1,title:'Игровой этап',pages:[{id:b.id==='native-stage-page'?'native-stage-page-2':'native-stage-page',blocks:[block]}]}).length===0;}catch{return false;}
 }
 export type PlanStep=StageBase&({kind:'theory';text:string}|{kind:'template';spec:GenerationSpec}|{kind:'private-source';materialId:string;revision:number;fileSha256:string;chunkIndex:number}|{kind:'studio-version';lessonId:string;version:number}|{kind:'practice-task';taskId:string;revision:number}|{kind:'skill-theory';skillId:string;contentDigest:string;blockIndex:number;blockSha256:string}|{kind:'teacher-pdf-transcript';materialId:string;revision:number;fileSha256:string;text:string;transcriptSha256:string;declaredPages:number}|{kind:'native-game';block:NativeGameBlock}|{kind:'native-game-version';lessonId:string;version:number;blockId:string});

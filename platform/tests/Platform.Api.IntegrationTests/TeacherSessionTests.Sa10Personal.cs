@@ -6,6 +6,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using TestingHosting.Platform.Classes;
 using TestingHosting.Platform.IdentityAccess;
@@ -114,7 +115,7 @@ public sealed partial class TeacherSessionTests
                     rubric = new { correctAnswer = answer, tolerance = 0.1 } },
                 new { id = "g", type = "graph", version = 1, config = new { label = "График", points = new[] { new { x = -1, y = 1 }, new { x = 1, y = 1 } },
                     parameter = new { label = "a", min = -1, max = 1, step = 0.5, initial = 0 } } },
-                StudioMazeTests.MazeBlock(answer), StudioDetectiveNativeTests.Block(1), StudioSafeQuestNativeTests.Block(), StudioProofBridgeNativeTests.Block(), StudioPaperFactoryNativeTests.Block()
+                StudioMazeTests.MazeBlock(answer), StudioDetectiveNativeTests.Block(1), StudioSafeQuestNativeTests.Block(), StudioProofBridgeNativeTests.Block(), StudioPaperFactoryNativeTests.Block(), StudioMathSortNativeTests.Block()
             } } }
         };
         async Task Publish(int version, string title, double answer)
@@ -368,6 +369,38 @@ public sealed partial class TeacherSessionTests
         Assert.DoesNotContain("authoredGroupId",factoryRestored.GetRawText());Assert.DoesNotContain("rubric",factoryRestored.GetRawText());
         Assert.Equal(JsonValueKind.Null,(await student.GetFromJsonAsync<JsonElement>(StudentPath(a1))).GetProperty("attempt").ValueKind);
 
+        var sortPath=StudentPath(a1)+"/games/math-sort/sort-a/progress";
+        var sortPublic=firstRead.GetProperty("document").GetProperty("pages")[0].GetProperty("blocks")[8];
+        Assert.False(sortPublic.TryGetProperty("rubric",out _));
+        Assert.Equal(new[]{"title","mode","cardCount","bucketCount"},sortPublic.GetProperty("config").EnumerateObject().Select(p=>p.Name));
+        Assert.Equal(HttpStatusCode.Unauthorized,(await anonymous.GetAsync(sortPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await teacher.GetAsync(sortPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await classmate.GetAsync(sortPath)).StatusCode);
+        var sortBlank=await student.GetFromJsonAsync<JsonElement>(sortPath);Assert.Empty(sortBlank.GetProperty("commands").EnumerateArray());
+        Assert.DoesNotContain("acceptedPlacements",sortBlank.GetRawText());Assert.DoesNotContain("correctChoiceId",sortBlank.GetRawText());
+        var sortRules=StudioMathSortNativeTests.Fixture().Rules;var sortFirst=sortRules[0];var sortSecond=sortRules[1];
+        var sortWrong=StudioMathSortNativeTests.Place(sortFirst.CardId,"nested");var sortCorrect=StudioMathSortNativeTests.Correct(sortFirst.CardId,sortFirst.Correction.CorrectChoiceId);
+        var sortNext=StudioMathSortNativeTests.Place(sortSecond.CardId,sortSecond.AcceptedPlacements[0]);
+        Assert.Equal(HttpStatusCode.NotFound,(await foreignStudent.PostAsJsonAsync(sortPath,new {commands=new[]{sortWrong}})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await classmate.PostAsJsonAsync(sortPath,new {commands=new[]{sortWrong}})).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await student.PostAsJsonAsync(sortPath,new {commands=new[]{sortCorrect}})).StatusCode);
+        async Task<JsonElement> SortMove(params StudioMathSortCommand[] commands)
+        {
+            using var response=await student.PostAsJsonAsync(sortPath,new {commands});Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore==true);return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        var sortWrongState=await SortMove(sortWrong);Assert.Equal("remedial",sortWrongState.GetProperty("cards")[0].GetProperty("phase").GetString());
+        Assert.DoesNotContain("correctChoiceId",sortWrongState.GetRawText());Assert.Equal(sortWrongState.GetRawText(),(await SortMove(sortWrong)).GetRawText());
+        var sortParallel=await SortMove(sortWrong,sortNext);Assert.Equal("remedial",sortParallel.GetProperty("cards")[0].GetProperty("phase").GetString());Assert.Equal("placed",sortParallel.GetProperty("cards")[1].GetProperty("phase").GetString());
+        var sortRepair=await SortMove(sortWrong,sortNext,sortCorrect);Assert.Equal("unplaced",sortRepair.GetProperty("cards")[0].GetProperty("phase").GetString());
+        var sortHistory=new List<StudioMathSortCommand>{sortWrong,sortNext,sortCorrect,StudioMathSortNativeTests.Place(sortFirst.CardId,"product","nested")};
+        Assert.Equal("placed",(await SortMove(sortHistory.ToArray())).GetProperty("cards")[0].GetProperty("phase").GetString());
+        foreach(var rule in sortRules.Skip(2)){sortHistory.Add(StudioMathSortNativeTests.Place(rule.CardId,rule.AcceptedPlacements[0]));Assert.Equal("correct",(await SortMove(sortHistory.ToArray())).GetProperty("lastOutcome").GetString());}
+        Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(sortPath,new {commands=sortHistory.Take(2).ToArray()})).StatusCode);
+        sortHistory.Add(new(Guid.NewGuid(),"finish"));Assert.True((await SortMove(sortHistory.ToArray())).GetProperty("completed").GetBoolean());
+        var sortRestored=await student.GetFromJsonAsync<JsonElement>(sortPath);Assert.Equal(sortHistory.Count,sortRestored.GetProperty("commands").GetArrayLength());Assert.True(sortRestored.GetProperty("state").GetProperty("completed").GetBoolean());
+        Assert.DoesNotContain("acceptedPlacements",sortRestored.GetRawText());Assert.DoesNotContain("rubric",sortRestored.GetRawText());Assert.Equal(JsonValueKind.Null,(await student.GetFromJsonAsync<JsonElement>(StudentPath(a1))).GetProperty("attempt").ValueKind);
+
         // Read actual committed game rows via the same authorized assignment
         // gate. They yield local first-response cues, never BKT observations or
         // recommendations in the absence of an independent reviewed receipt.
@@ -395,6 +428,7 @@ public sealed partial class TeacherSessionTests
             Assert.NotEmpty(bridgeCues);Assert.Equal(earlyUnproven.OperationId,bridgeCues[0].OperationId);Assert.False(bridgeCues[0].Correct);
             Assert.All(bridgeCues,c=>Assert.True(c.RecordedHint));Assert.Equal(bridgeCues.Count,bridgeCues.Select(c=>c.ChallengeId).Distinct().Count());
             Assert.All(mazeCues.Concat(safeCues).Append(detectiveCue).Concat(factoryCues).Concat(bridgeCues),cue=>Assert.Null(StudioFormativeHistoryEvidence.Promote(cue,null,null)));
+            Assert.Empty(await StudioFormativeHistoryEvidence.ReadOwnAsync(db,owned,a1,"sort-a",default));
             Assert.Empty(await StudioFormativeHistoryEvidence.ReadOwnAsync(db,await Principal(north.WorkspaceId,two),a1,"maze-a",default));
             Assert.Empty(await StudioFormativeHistoryEvidence.ReadOwnAsync(db,await Principal(south.WorkspaceId,foreign),a1,"maze-a",default));
             Assert.Empty(await StudioFormativeHistoryEvidence.ReadOwnAsync(db,new ClaimsPrincipal(),a1,"maze-a",default));
@@ -449,6 +483,8 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(bridgeRestored.GetRawText(),(await student.GetFromJsonAsync<JsonElement>(bridgePath)).GetRawText());
         Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(factoryPath,new {commands=factoryHistory})).StatusCode);
         Assert.Equal(factoryRestored.GetRawText(),(await student.GetFromJsonAsync<JsonElement>(factoryPath)).GetRawText());
+        Assert.Equal(HttpStatusCode.Conflict,(await student.PostAsJsonAsync(sortPath,new {commands=sortHistory.ToArray()})).StatusCode);
+        Assert.Equal(sortRestored.GetRawText(),(await student.GetFromJsonAsync<JsonElement>(sortPath)).GetRawText());
         var afterSubmission = await student.GetFromJsonAsync<JsonElement>(progressPath);
         Assert.Equal(restored.GetRawText(),afterSubmission.GetRawText());
         Assert.Equal(2, graded.GetProperty("revision").GetInt32());
@@ -476,12 +512,46 @@ public sealed partial class TeacherSessionTests
         Assert.Empty(bridgeV2.GetProperty("state").GetProperty("steps").EnumerateArray());
         var factoryV2=await student.GetFromJsonAsync<JsonElement>(StudentPath(a2)+"/games/paper-factory/factory-a/progress");
         Assert.Empty(factoryV2.GetProperty("commands").EnumerateArray());
+        var sortV2=await student.GetFromJsonAsync<JsonElement>(StudentPath(a2)+"/games/math-sort/sort-a/progress");
+        Assert.Empty(sortV2.GetProperty("commands").EnumerateArray());
         var secondScore = await (await student.PostAsJsonAsync(StudentPath(a2) + "/attempt",
             final with { operationId = Guid.NewGuid(), expectedRevision = 0 })).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, secondScore.GetProperty("points").GetInt32());
         Assert.NotEqual(graded.GetProperty("id").GetGuid(), secondScore.GetProperty("id").GetGuid());
         Assert.Equal(graded.GetRawText(), (await teacher.GetFromJsonAsync<JsonElement>(TeacherPath(a1)))
             .GetProperty("attempt").GetRawText());
+        // Teacher-only formative projection is opt-in. The ordinary historical
+        // official attempt continues to read identically with the feature off.
+        Assert.Equal(JsonValueKind.Null,(await teacher.GetFromJsonAsync<JsonElement>(TeacherPath(a1))).GetProperty("nativeGames").ValueKind);
+        using var summaryHost=factory.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
+            new Dictionary<string,string?>{["Studio:GameSummaryEnabled"]="true"})));
+        using var summaryTeacher=summaryHost.CreateClient();
+        using var summaryForeign=summaryHost.CreateClient();
+        using var summaryStudent=summaryHost.CreateClient();
+        using var summaryAnonymous=summaryHost.CreateClient();
+        summaryTeacher.DefaultRequestHeaders.Authorization=teacher.DefaultRequestHeaders.Authorization;
+        summaryForeign.DefaultRequestHeaders.Authorization=foreignTeacher.DefaultRequestHeaders.Authorization;
+        summaryStudent.DefaultRequestHeaders.Authorization=student.DefaultRequestHeaders.Authorization;
+        var gameSummaryResponse=await summaryTeacher.GetAsync(TeacherPath(a1));
+        Assert.Equal(HttpStatusCode.OK,gameSummaryResponse.StatusCode);
+        Assert.True(gameSummaryResponse.Headers.CacheControl!.NoStore);
+        var gameSummary=await gameSummaryResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(graded.GetRawText(),gameSummary.GetProperty("attempt").GetRawText());
+        var native=gameSummary.GetProperty("nativeGames").EnumerateArray().ToArray();
+        foreach(var type in new[]{"maze","error-detective","safe-quest","proof-bridge","paper-factory","math-sort"})
+        {
+            var game=Assert.Single(native,g=>g.GetProperty("type").GetString()==type);
+            Assert.Equal("complete",game.GetProperty("status").GetString());
+            Assert.True(game.GetProperty("commands").GetInt32()>0);
+            Assert.NotEqual(JsonValueKind.Null,game.GetProperty("firstActivityAt").ValueKind);
+        }
+        foreach(var secret in new[]{"rubric","operationId","correctAnswer","correctNumber","tokenIds","answer","score"})
+            Assert.DoesNotContain(secret,gameSummary.GetProperty("nativeGames").GetRawText(),StringComparison.OrdinalIgnoreCase);
+        var newSummary=(await summaryTeacher.GetFromJsonAsync<JsonElement>(TeacherPath(a2))).GetProperty("nativeGames");
+        Assert.All(newSummary.EnumerateArray(),g=>{Assert.Equal("not-started",g.GetProperty("status").GetString());Assert.Equal(0,g.GetProperty("commands").GetInt32());});
+        Assert.Equal(HttpStatusCode.NotFound,(await summaryForeign.GetAsync(TeacherPath(a1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,(await summaryAnonymous.GetAsync(TeacherPath(a1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await summaryStudent.GetAsync(TeacherPath(a1))).StatusCode);
         var finalizedHistory = (await teacher.GetFromJsonAsync<JsonElement>(classHistory + "&studioLessonId=" + material))
             .GetProperty("items").EnumerateArray().ToArray();
         Assert.Equal(2, finalizedHistory.Length);
@@ -507,6 +577,8 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedDetectivePath,new { commands = new[] { dFind } })).StatusCode);
         var revokedSafePath=StudentPath(unsubmitted)+"/games/safe-quest/safe-a/progress";
         Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedSafePath,new {commands=new[]{sEq}})).StatusCode);
+        var revokedSortPath=StudentPath(unsubmitted)+"/games/math-sort/sort-a/progress";
+        Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedSortPath,new {commands=new[]{sortWrong}})).StatusCode);
         var revokedFactoryPath=StudentPath(unsubmitted)+"/games/paper-factory/factory-a/progress";
         Assert.Equal(HttpStatusCode.OK,(await student.PostAsJsonAsync(revokedFactoryPath,new {commands=new[]{fWrong}})).StatusCode);
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -518,10 +590,14 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(0, await db.TestAttempts.CountAsync());
             Assert.Equal(0, await db.HomeworkSubmissions.CountAsync());
         }
+        var revokedSummary=await summaryTeacher.GetFromJsonAsync<JsonElement>(TeacherPath(unsubmitted));
+        Assert.Equal(JsonValueKind.Null,revokedSummary.GetProperty("nativeGames").ValueKind);
         Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedMazePath,command)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedMazePath+"/progress")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedBridgePath)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedBridgePath,new {commands=new[]{bridgeEarly}})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedSortPath)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedSortPath,new {commands=new[]{sortWrong}})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedFactoryPath)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.PostAsJsonAsync(revokedFactoryPath,new {commands=new[]{fWrong}})).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await student.GetAsync(revokedSafePath)).StatusCode);

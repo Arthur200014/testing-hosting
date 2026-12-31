@@ -67,6 +67,7 @@ internal static class StudioPersonalEndpoints
         students.MapPost("/{id:guid}/games/{gameType}/{blockId}/progress", SaveGame)
             .WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("sa10-studio-writes");
         StudioBankAssessmentEndpoints.Map(teachers,students);
+        Knowledge.StudioReviewedKnowledgeEndpoints.Map(teachers);
     }
 
     private static async ValueTask<object?> NoStore(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -161,14 +162,17 @@ internal static class StudioPersonalEndpoints
         return Page(await StudioPersonalStore.ListTeacher(db, actor, classKind, classId, offset ?? 0, ct, studioLessonId), offset ?? 0);
     }
 
-    private static async Task<IResult> TeacherDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
+    private static async Task<IResult> TeacherDetail(Guid id, ClaimsPrincipal p, PlatformDbContext db, IAuthorizationService authorization,
+        IHostEnvironment environment,IConfiguration configuration,TimeProvider clock,CancellationToken ct)
     {
         if (StudioTeacher.FromClaims(p) is not { } actor) return Results.Forbid();
         var row = await StudioPersonalStore.ReadTeacher(db, actor, id, ct);
         if (row is null || !await ClassBoardAccess.CanAccessAsync(p, "teacher", row.ClassKind, row.ClassId, db, ct))
             return Results.NotFound();
         var attempt = await StudioPersonalStore.ReadAttempt(db, actor.Workspace, row, ct);
-        return Results.Ok(new { assignment = row.View(), title = row.Title, attempt = attempt?.View() });
+        var nativeGames=StudioFormativeGameSummary.GateEnabled(environment.EnvironmentName,configuration.GetValue<bool>("Studio:GameSummaryEnabled"))
+            ?await StudioFormativeGameSummary.Read(db,p,actor,row,authorization,clock,ct):null;
+        return Results.Ok(new { assignment = row.View(), title = row.Title, attempt = attempt?.View(), nativeGames });
     }
 
     private static async Task<IResult> StudentList(int? offset, ClaimsPrincipal p, PlatformDbContext db, CancellationToken ct)
@@ -243,6 +247,7 @@ internal static class StudioPersonalEndpoints
         "safe-quest" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.SafeQuest, ct),
         "paper-factory" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.PaperFactory, ct),
         "proof-bridge" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.ProofBridge, ct),
+        "math-sort" => ReadGameProgress(id, blockId, p, db, StudioFormativeGameAdapters.MathSort, ct),
         _ => Task.FromResult(Results.NotFound())
     };
 
@@ -254,6 +259,7 @@ internal static class StudioPersonalEndpoints
         "safe-quest" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.SafeQuest, ct),
         "paper-factory" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.PaperFactory, ct),
         "proof-bridge" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.ProofBridge, ct),
+        "math-sort" => SaveGameProgress(id, blockId, http, p, db, clock, StudioFormativeGameAdapters.MathSort, ct),
         _ => Task.FromResult(Results.NotFound())
     };
 

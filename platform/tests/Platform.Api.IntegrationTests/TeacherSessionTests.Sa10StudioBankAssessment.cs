@@ -90,10 +90,14 @@ public sealed partial class TeacherSessionTests
               VALUES({n.WorkspaceId},{skill},'qa',{skill.ToString("N")},'Fixture','ОГЭ','Математика','QA','[]'::jsonb,{new string('b',64)})
               """,ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
+              INSERT INTO platform."PracticeSkillTasks"(workspace_id,skill_id,position,task_id,revision)
+              VALUES({n.WorkspaceId},{skill},1,{task},1),({n.WorkspaceId},{skill},2,{unrelated},1)
+              """,ct);
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
               INSERT INTO platform."PracticeSkillAssets"(workspace_id,skill_id,asset_id) VALUES({n.WorkspaceId},{skill},{asset})
               """,ct);await tx.CommitAsync(ct);
         }
-        using var host=factory.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{{"Studio:BankAssessmentEnabled","true"}}))
+        using var host=factory.WithWebHostBuilder(builder=>builder.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{{"Studio:BankAssessmentEnabled","true"},{"Studio:ReviewedKnowledgeEnabled","true"}}))
             .ConfigureServices(services=>services.AddSingleton<IPracticeAssetStore>(storage)));
         using var teacher=host.CreateClient();using var outside=host.CreateClient();using var learner=host.CreateClient();using var learnerPeer=host.CreateClient();
         async Task Teach(HttpClient client,string slug){using var reply=await LoginAsync(client,slug,slug+"@example.invalid",Password);reply.EnsureSuccessStatusCode();client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",(await reply.Content.ReadFromJsonAsync<TeacherLoginResponse>(ct))!.AccessToken);}
@@ -223,6 +227,7 @@ public sealed partial class TeacherSessionTests
         string SkillAsset()=>$"{practice}/skills/{skill:D}/assets/{asset}";
         Assert.Equal(HttpStatusCode.OK,await Status(learner,Solution(1))); // prior open study is not a proctored exam
         var teacherPath=$"{teacherAssignments}/{assignment:D}/bank-assessment";var learnerPath=$"{studentAssignments}/{assignment:D}/bank-assessment";
+        var knowledge=$"{teacherAssignments}/{assignment:D}/knowledge-review";
         object Activate(int revision,bool reviewed=true)=>new{reviewed,pins=new[]{new{taskId=task,revision}}};
         using var closedTeacher=factory.CreateClient();using var closedStudent=factory.CreateClient();using var anonymous=host.CreateClient();
         closedTeacher.DefaultRequestHeaders.Authorization=teacher.DefaultRequestHeaders.Authorization;
@@ -256,6 +261,7 @@ public sealed partial class TeacherSessionTests
         Assert.Equal(HttpStatusCode.NotFound,(await outside.PutAsJsonAsync(teacherPath,Activate(1),ct)).StatusCode);
         var created=await Require(teacher.PutAsJsonAsync(teacherPath,Activate(1),ct),HttpStatusCode.OK);
         Assert.Equal(task,created.GetProperty("items")[0].GetProperty("taskId").GetGuid());
+        var waitingReview=await Require(teacher.GetAsync(knowledge,ct),HttpStatusCode.OK);Assert.Equal("awaiting_submission",waitingReview.GetProperty("status").GetString());Assert.Empty(waitingReview.GetProperty("items").EnumerateArray());
         await AssertNativeHistory(learner,historyRelated,true);
         await AssertNativeHistory(learner,historyVariant,true);
         await AssertNativeHistory(learner,historyUnrelated,false); // actual variant pin, not template
@@ -293,6 +299,95 @@ public sealed partial class TeacherSessionTests
         await AssertNativeHistory(learner,historyRelated,false);
         await AssertNativeHistory(learner,historyVariant,false);
         Assert.Equal(HttpStatusCode.OK,await Status(learner,Asset(task,1)));Assert.Equal(HttpStatusCode.OK,await Status(learner,SkillAsset()));
+        // Teacher-reviewed knowledge remains a separate, explicit attestation
+        // of a completed native exact response; no student/foreign access and
+        // no inferred independence before a committed receipt.
+        Assert.Equal(HttpStatusCode.NotFound,await Status(closedTeacher,knowledge));
+        Assert.Equal(HttpStatusCode.NotFound,await Status(outside,knowledge));
+        Assert.Equal(HttpStatusCode.Forbidden,await Status(learner,knowledge));
+        Assert.Equal(HttpStatusCode.Unauthorized,await Status(anonymous,knowledge));
+        var emptyKnowledge=await Require(teacher.GetAsync(knowledge+"/next",ct),HttpStatusCode.OK);
+        Assert.Equal("no_reviewed_evidence",emptyKnowledge.GetProperty("status").GetString());Assert.Equal(0,emptyKnowledge.GetProperty("reviewedEvidence").GetInt32());
+        var reviewList=await Require(teacher.GetAsync(knowledge,ct),HttpStatusCode.OK);
+        var reviewItem=reviewList.GetProperty("items")[0];Assert.Equal("awaiting_review",reviewItem.GetProperty("status").GetString());
+        Assert.Equal(skill,reviewItem.GetProperty("skills")[0].GetProperty("id").GetGuid());
+        var reviewId=Guid.NewGuid();var reviewPin=new{operationId=reviewId,skillId=skill,skillDigest=new string('b',64),skillPosition=1,confirmedUnaided=true};
+        var reviewPath=knowledge+"/"+itemId.ToString("D");
+        Assert.Equal(HttpStatusCode.BadRequest,(await teacher.PutAsJsonAsync(reviewPath,reviewPin with{confirmedUnaided=false},ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await teacher.PutAsJsonAsync(reviewPath,new{reviewPin.operationId,reviewPin.skillId,reviewPin.skillDigest,reviewPin.skillPosition,reviewPin.confirmedUnaided,correct=false},ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await teacher.PutAsJsonAsync(reviewPath,reviewPin with{skillDigest=new string('e',64)},ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await teacher.PutAsJsonAsync(reviewPath,reviewPin with{skillPosition=2},ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await outside.PutAsJsonAsync(reviewPath,reviewPin,ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await learner.PutAsJsonAsync(reviewPath,reviewPin,ct)).StatusCode);
+        var reviewResponses=await Task.WhenAll(Require(teacher.PutAsJsonAsync(reviewPath,reviewPin,ct),HttpStatusCode.OK),
+            Require(teacher.PutAsJsonAsync(reviewPath,reviewPin,ct),HttpStatusCode.OK));
+        Assert.All(reviewResponses,r=>{Assert.Equal(1,r.GetProperty("committedSequence").GetInt64());Assert.True(r.GetProperty("confirmedUnaided").GetBoolean());Assert.True(r.GetProperty("correct").GetBoolean());Assert.Equal(reviewId,r.GetProperty("reviewOperationId").GetGuid());});
+        Assert.Equal(HttpStatusCode.Conflict,(await teacher.PutAsJsonAsync(reviewPath,reviewPin with{operationId=Guid.NewGuid()},ct)).StatusCode);
+        var next=await Require(teacher.GetAsync(knowledge+"/next",ct),HttpStatusCode.OK);
+        Assert.Equal("recommended",next.GetProperty("status").GetString());Assert.Equal("fixed_untrained_prototype",next.GetProperty("calibration").GetString());
+        Assert.Equal(1,next.GetProperty("reviewedEvidence").GetInt32());Assert.Equal(1,next.GetProperty("mastery")[0].GetProperty("independentAttempts").GetInt32());
+        Assert.Equal(49m/85m,next.GetProperty("mastery")[0].GetProperty("probability").GetDecimal(),25);
+        Assert.Equal(unrelated,next.GetProperty("recommendation").GetProperty("taskId").GetGuid());Assert.Equal(1,next.GetProperty("recommendation").GetProperty("taskRevision").GetInt32());
+        Assert.DoesNotContain("Private solution",next.GetRawText());Assert.DoesNotContain("rubric",next.GetRawText(),StringComparison.OrdinalIgnoreCase);
+        // A later catalog digest revision cannot silently reinterpret reviewed mastery.
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(1,await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeSkills" SET content_digest={new string('e',64)} WHERE workspace_id={n.WorkspaceId} AND id={skill}""",ct));
+        }
+        var stale=await Require(teacher.GetAsync(knowledge+"/next",ct),HttpStatusCode.OK);
+        Assert.Equal("no_reviewed_evidence",stale.GetProperty("status").GetString());Assert.Equal(1,stale.GetProperty("excludedStaleEvidence").GetInt32());
+        Assert.Equal(HttpStatusCode.OK,(await teacher.PutAsJsonAsync(reviewPath,reviewPin,ct)).StatusCode); // immutable idempotent receipt survives later catalog change
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE platform."PracticeSkills" SET content_digest={new string('b',64)} WHERE workspace_id={n.WorkspaceId} AND id={skill}""",ct);
+            Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioReviewedKnowledgeEvidence" WHERE workspace_id={n.WorkspaceId} AND assignment_id={assignment}""").SingleAsync(ct));
+            Assert.Equal(1,await db.Database.SqlQuery<long>($"""SELECT last_sequence AS "Value" FROM platform."StudioKnowledgeLearnerHeads" WHERE workspace_id={n.WorkspaceId} AND recipient_membership_id={pupil}""").SingleAsync(ct));
+        }
+        // A second completed distinct revision gets the next committed
+        // sequence and uses the actual incorrect native result; a repeated
+        // exact task cannot manufacture another evidence event.
+        var lesson2=Guid.NewGuid();var plan2=new{schemaVersion=1,title="Учебный банк 2",minutes=1,steps=new[]{new{id="bank2",minutes=1,kind="practice-task",taskId=unrelated,revision=1}}};
+        var preview2=await Require(teacher.PostAsJsonAsync(comp+"/preview",plan2,ct),HttpStatusCode.OK);
+        await Require(teacher.PutAsJsonAsync($"{comp}/{lesson2:D}/draft",new{expectedRevision=0,definition=plan2,expectedDocumentSha256=preview2.GetProperty("documentSha256").GetString(),reviewed=true},ct),HttpStatusCode.Created);
+        await Require(teacher.PostAsJsonAsync($"{lessons}/{lesson2:D}/publish",new{expectedRevision=1},ct),HttpStatusCode.OK);
+        async Task<(Guid Assignment,Guid Item)> CompleteOther(Guid lessonPin,Guid taskPin,string answer,Guid? classPin=null)
+        {
+            var other=Guid.NewGuid();await Require(teacher.PutAsJsonAsync($"{teacherAssignments}/{other:D}",new{studioLessonId=lessonPin,version=1,classKind="group",classId=classPin??group,recipientMembershipId=pupil},ct),HttpStatusCode.Created);
+            var activated=await Require(teacher.PutAsJsonAsync($"{teacherAssignments}/{other:D}/bank-assessment",new{reviewed=true,pins=new[]{new{taskId=taskPin,revision=1}}},ct),HttpStatusCode.OK);
+            var otherItem=activated.GetProperty("items")[0].GetProperty("itemId").GetGuid();
+            await Require(learner.PostAsJsonAsync($"{studentAssignments}/{other:D}/bank-assessment/submit",Submit(Guid.NewGuid(),otherItem,answer),ct),HttpStatusCode.OK);
+            return (other,otherItem);
+        }
+        var second=await CompleteOther(lesson2,unrelated,"8");var secondPath=$"{teacherAssignments}/{second.Assignment:D}/knowledge-review/{second.Item:D}";
+        var secondReceipt=await Require(teacher.PutAsJsonAsync(secondPath,reviewPin with{operationId=Guid.NewGuid(),skillPosition=2},ct),HttpStatusCode.OK);
+        Assert.Equal(2,secondReceipt.GetProperty("committedSequence").GetInt64());Assert.False(secondReceipt.GetProperty("correct").GetBoolean());
+        var twice=await Require(teacher.GetAsync(knowledge+"/next",ct),HttpStatusCode.OK);
+        Assert.Equal(2,twice.GetProperty("reviewedEvidence").GetInt32());Assert.Equal(2,twice.GetProperty("mastery")[0].GetProperty("independentAttempts").GetInt32());
+        Assert.Equal("no_eligible_existing_task",twice.GetProperty("status").GetString());
+        // A separate authorized class for the same learner cannot read or
+        // infer this class's receipt/mastery history via another assignment.
+        var unrelatedClass=Guid.NewGuid();
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var member=await db.WorkspaceStudentMemberships.SingleAsync(m=>m.Id==pupil,ct);
+            db.TeacherGroupClasses.Add(new TeacherGroupClass{Id=unrelatedClass,WorkspaceId=n.WorkspaceId,RequestId=Guid.NewGuid(),Title="Separate reviewed class"});
+            db.TeacherGroupEnrollments.Add(new TeacherGroupEnrollment{Id=Guid.NewGuid(),WorkspaceId=n.WorkspaceId,GroupClassId=unrelatedClass,MembershipId=pupil,StudentId=member.StudentId});
+            await db.SaveChangesAsync(ct);
+        }
+        var repeatedTask=await CompleteOther(lesson,task,"0,5",unrelatedClass);
+        var isolated=await Require(teacher.GetAsync($"{teacherAssignments}/{repeatedTask.Assignment:D}/knowledge-review/next",ct),HttpStatusCode.OK);
+        Assert.Equal("no_reviewed_evidence",isolated.GetProperty("status").GetString());Assert.Equal(0,isolated.GetProperty("reviewedEvidence").GetInt32());
+        Assert.Empty(isolated.GetProperty("mastery").EnumerateArray());Assert.Equal(JsonValueKind.Null,isolated.GetProperty("recommendation").ValueKind);
+        Assert.Equal(HttpStatusCode.Conflict,(await teacher.PutAsJsonAsync($"{teacherAssignments}/{repeatedTask.Assignment:D}/knowledge-review/{repeatedTask.Item:D}",reviewPin with{operationId=Guid.NewGuid()},ct)).StatusCode);
+        await using(var scope=factory.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            Assert.Equal(2,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioReviewedKnowledgeEvidence" WHERE workspace_id={n.WorkspaceId} AND recipient_membership_id={pupil}""").SingleAsync(ct));
+            Assert.Equal(2,await db.Database.SqlQuery<long>($"""SELECT last_sequence AS "Value" FROM platform."StudioKnowledgeLearnerHeads" WHERE workspace_id={n.WorkspaceId} AND recipient_membership_id={pupil}""").SingleAsync(ct));
+        }
         var openCheck=await Require(learner.PostAsJsonAsync($"{practice}/tasks/{task:D}/check",new{revision=1,answer="0,5"},ct),HttpStatusCode.OK);Assert.True(openCheck.GetProperty("correct").GetBoolean());
         Assert.Equal(HttpStatusCode.OK,(await learner.PostAsJsonAsync(learnerPath+"/submit",Submit(op,itemId,"0,5"),ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await learner.PostAsJsonAsync(learnerPath+"/submit",Submit(op,itemId,"wrong"),ct)).StatusCode);
@@ -388,6 +483,9 @@ public sealed partial class TeacherSessionTests
             var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
             Assert.Equal(0,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioAttempts" WHERE workspace_id={n.WorkspaceId} AND assignment_id={assignment}""").SingleAsync(ct));
             Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioBankAssessmentAnswers" WHERE workspace_id={n.WorkspaceId} AND assignment_id={assignment}""").SingleAsync(ct));
+            await AssertStudioDownRefusesNonempty(db,new TestingHosting.Platform.Persistence.Migrations.StudioReviewedKnowledge(),
+                "Cannot remove reviewed knowledge evidence",ct);
+            Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioReviewedKnowledgeEvidence" WHERE workspace_id={n.WorkspaceId} AND assignment_id={assignment}""").SingleAsync(ct));
             await AssertStudioDownRefusesNonempty(db,new TestingHosting.Platform.Persistence.Migrations.StudioBankAssessment(),
                 "Cannot remove saved Studio bank assessments",ct);
             Assert.Equal(1,await db.Database.SqlQuery<int>($"""SELECT count(*)::int AS "Value" FROM platform."StudioBankAssessmentAnswers" WHERE workspace_id={n.WorkspaceId} AND assignment_id={assignment}""").SingleAsync(ct));
