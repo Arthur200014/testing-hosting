@@ -176,7 +176,7 @@ try{
  await box(mediaEditor,'Подпись материала').waitFor();assert.equal(await box(mediaEditor,'Подпись материала').inputValue(),mediaTitle);
  assert.deepEqual(mediaReads.map(r=>r.side),['teacher'],'only explicit metadata pin, no binary load');
  await button(studio,'Предпросмотр').click();const preview=role(t,'dialog','Предпросмотр урока');
- await button(preview,'Страница 2').click();
+ await preview.getByLabel('Этапы урока').selectOption({index:1});
  async function verifyFigures(root){
   const planar=block(root,'geometry');await planar.getByText(geometryTitle,{exact:true}).waitFor();
   assert.equal(await planar.locator('[data-studio-geometry-point]').count(),4);assert.equal(await planar.locator('[data-studio-geometry-line]').count(),3);assert.equal(await planar.locator('[data-studio-geometry-circle]').count(),1);
@@ -203,7 +203,7 @@ try{
  const v2=await publish(2);assert.deepEqual(v2.document,saved.document);
  await button(studio,'Версия 1').click();const old=role(t,'dialog','Опубликованная версия 1');
  await old.getByRole('heading',{name:oldTitle,exact:true}).waitFor();assert.equal(await old.locator('[data-studio-block=geometry],[data-studio-block=geometry-3d],[data-studio-block=proof-practice],[data-studio-block=matching],[data-studio-block=media]').count(),0);
- assert.equal(await button(old,'Страница 2').count(),0);assert.deepEqual(versions.get(1),v1);await button(old,'Закрыть').click();
+ assert.equal(await old.getByLabel('Этапы урока').locator('option').count(),1);assert.deepEqual(versions.get(1),v1);await button(old,'Закрыть').click();
  const a2=await assign(2);assert.equal(rejectedAssignments.length,1);equalNoWrites(6,'two versions: two saves, two publications, two explicit assignments');await teacher.close();
 
  const pupil=await context(false,{width:390,height:844}),p=await cabinet(pupil,'student');

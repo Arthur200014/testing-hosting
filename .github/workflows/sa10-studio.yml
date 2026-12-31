@@ -220,7 +220,7 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: |
-          node --test platform/frontend/studio-practice-contract.test.mjs platform/frontend/studio-geometry-3d-model.test.mjs platform/frontend/studio-math-display.test.mjs
+          node --test platform/frontend/studio-practice-contract.test.mjs platform/frontend/studio-geometry-3d-model.test.mjs platform/frontend/studio-math-display.test.mjs platform/frontend/studio-preview-navigation.test.mjs
           node platform/frontend/studio-geometry-3d-browser.mjs
           node platform/frontend/studio-practice-browser.mjs
           node platform/frontend/studio-expanded-browser.mjs

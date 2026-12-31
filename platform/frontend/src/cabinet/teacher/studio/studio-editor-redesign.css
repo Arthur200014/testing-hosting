@@ -33,3 +33,9 @@
 .tas-studio-editor-v2>.tas-studio-editor-review>label{grid-column:1;grid-row:2}
 .tas-studio-editor-v2>.tas-studio-editor-review>button{grid-column:2;grid-row:1/span 2;align-self:center}
 @media (max-width:620px){.tas-studio-editor-v2>.tas-studio-editor-review{grid-template-columns:1fr}.tas-studio-editor-v2>.tas-studio-editor-review>label,.tas-studio-editor-v2>.tas-studio-editor-review>button{grid-column:auto;grid-row:auto}}
+
+.tas-studio-dialog:has(>[data-studio-preview-nav])[open]{width:min(1200px,100%);height:94dvh;max-height:94dvh;gap:12px;overflow:hidden!important;padding:clamp(12px,2vw,24px)}
+.tas-studio-dialog:has(>[data-studio-preview-nav])>section{display:grid;gap:12px;flex:1!important;min-height:0;overflow:auto;align-content:start}
+.tas-studio-dialog:has(>[data-studio-preview-nav]) [data-studio-scene-navigation]{display:none}
+[data-studio-preview-nav]{flex:none;display:grid!important;grid-template-columns:auto minmax(0,200px) auto;justify-content:space-between!important;border-top:1px solid var(--tas-line);padding-top:10px}
+[data-studio-preview-nav] progress{width:100%;height:5px;accent-color:var(--tas-accent)}
