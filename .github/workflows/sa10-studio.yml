@@ -201,6 +201,7 @@ jobs:
           cd platform
           dotnet run --project frontend/studio-assets-admission/StudioAssetsAdmission.csproj -- frontend/react-cabinets-dist .
           node frontend/studio-lazy-browser.mjs
+          node frontend/studio-lazy-recovery-browser.mjs
           node frontend/studio-author-lazy-browser.mjs
       - name: Studio media reference and protected binary preview
         env:
