@@ -23,6 +23,17 @@ internal static class PracticeLinkedFamily
     internal static async Task<IResult> ReadAsync(PlatformDbContext db,PracticeActor actor,string provider,string stimulusId,string[] banks,CancellationToken ct)
     {
         if(actor.Role!="teacher")return Results.Forbid();
+        if(provider==PracticeUserPdfProof.Provider&&stimulusId==PracticeOgeProjectProof.Group){
+            // Physical #4 and four source placements have one original source
+            // group. Do not mix same-number members of any old canonical group.
+            var pins=await db.Database.SqlQuery<PracticeStimulusPin>($"""
+              SELECT DISTINCT provider AS "Provider",stimulus_id AS "StimulusId",number AS "Number",stimulus_position AS "Position",task_id AS "Id",revision AS "Revision",placement_id AS "PlacementId"
+              FROM platform."Practice2027CatalogOccurrences" WHERE workspace_id={actor.Workspace} AND exam='ОГЭ' AND subject='Математика' AND provider={provider} AND stimulus_id={stimulusId} AND ({banks.Length}=0 OR bank_id=ANY({banks})) ORDER BY "Position" LIMIT 6
+              """).ToArrayAsync(ct);
+            if(pins.Length!=5||pins.Select(x=>x.Number).SequenceEqual(Enumerable.Range(1,5))==false||pins.Select(x=>x.Position).SequenceEqual(Enumerable.Range(1,5))==false||pins.Select(x=>x.Id).Distinct().Count()!=5||pins.Count(x=>x.PlacementId is null)!=1||pins.Single(x=>x.PlacementId is null).Number!=4)return Unavailable();
+            var sourceItems=new List<object>(5);foreach(var pin in pins){if(pin.PlacementId is Guid pid){var row=await PracticePlacementCatalog.Detail(db,actor.Workspace,pin.Id,pin.Revision,pid,ct);if(row is null)return Unavailable();sourceItems.Add(row.View());}else{var row=await PracticeEndpoints.ReadTask(db,actor,pin.Id,pin.Revision,ct);if(row is null||row.StimulusId!=stimulusId||row.StimulusPosition!=4)return Unavailable();sourceItems.Add(row.View());}}
+            return Results.Ok(new{items=sourceItems,total=5,offset=0,limit=5});
+        }
         var rows=await db.Database.SqlQuery<PracticeLinkedCandidate>($"""
             SELECT t.provider AS "Provider",r.stimulus_id AS "StimulusId",r.number AS "Number",
               r.stimulus_position AS "Position",t.id AS "Id",r.revision AS "Revision",

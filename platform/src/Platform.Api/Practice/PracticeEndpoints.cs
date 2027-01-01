@@ -35,7 +35,7 @@ internal sealed record PracticeTaskRow(Guid Id, int Revision, string SourceId, s
 {
     internal object View() => new { Id, Revision, SourceId, SourceUrl, Exam, Subject, Number, Topic, Subtopic,
         FamilyId, Difficulty, Provider, banks = PracticeEndpoints.Json(BanksJson), statement = PracticeEndpoints.Json(StatementJson),
-        AnswerKind, StimulusId, StimulusPosition, classifications=PracticeEndpoints.Json(ClassificationsJson),
+        AnswerKind, StimulusId, StimulusPosition, maximumPoints=Provider==PracticeUserPdfProof.Provider&&SourceId==PracticeOgeProjectProof.NewSourceId&&Exam=="ОГЭ"?(int?)1:null, classifications=PracticeEndpoints.Json(ClassificationsJson),
         choices = ChoicesJson == null ? (JsonElement?)null : PracticeEndpoints.Json(ChoicesJson),
         answerSpec = AnswerSpecJson == null ? (JsonElement?)null : PracticeEndpoints.Json(AnswerSpecJson) };
 }
@@ -43,9 +43,9 @@ internal sealed record PracticePrivateAnswer(string AnswerJson, string Solutions
 internal sealed record PracticeVariantRow(Guid Id,string Title,string Exam,string Subject,string? BankId,int? Year,
     string? Difficulty,int? Minutes,int TaskCount,bool Personal,string RequestDigest,int Total,string? CollectionId=null,string? CollectionTitle=null,string? SourceUrl=null)
 {
-    internal object View() => new { Id, Title, Exam, Subject, BankId, Year, Difficulty, Minutes, TaskCount, Personal, CollectionId, CollectionTitle, SourceUrl };
+    internal object View() => new { Id, Title, Exam, Subject, BankId, Year, Difficulty, Minutes, TaskCount, Personal, CollectionId, CollectionTitle, SourceUrl, maximumPoints=CollectionId=="user-pdf-variants:"+PracticeOgeProjectProof.Pdf?(int?)31:null };
     internal object Detail(IReadOnlyList<PracticeTaskPin> tasks) => new { Id, Title, Exam, Subject, BankId,Year,
-        Difficulty,Minutes,TaskCount,Personal,tasks,CollectionId,CollectionTitle,SourceUrl };
+        Difficulty,Minutes,TaskCount,Personal,tasks,CollectionId,CollectionTitle,SourceUrl, maximumPoints=CollectionId=="user-pdf-variants:"+PracticeOgeProjectProof.Pdf?(int?)31:null };
 }
 internal sealed record PracticeTaskPin(Guid Id,int Revision)
 {
@@ -54,7 +54,7 @@ internal sealed record PracticeTaskPin(Guid Id,int Revision)
 }
 internal sealed record PracticeStimulusMember(int Number,int Position);
 internal sealed record PracticeStimulusDefinition(string Exam,string Subject,string Key,PracticeStimulusMember[] Members);
-internal sealed record PracticeStimulusPin(string Provider,string StimulusId,int Number,int Position,Guid Id,int Revision);
+internal sealed record PracticeStimulusPin(string Provider,string StimulusId,int Number,int Position,Guid Id,int Revision,Guid? PlacementId);
 internal sealed record PracticeSkillRow(Guid Id,string Title,string Exam,string Subject,string Category,int TaskCount,string TheoryJson,int Total,string? SourceUrl=null,string? TrainerRef=null)
 {
     internal object View() => new {Id,Title,Exam,Subject,Category,TaskCount};
@@ -234,7 +234,7 @@ internal static class PracticeEndpoints
             !TryBanks(bankId,bankIds,out var selectedBanks)||!PracticeMathBlueprint.ValidRelatedProfile(related,exam,subject,number,topic,subtopic))return Invalid();
         var e=Filter(exam);var s=Filter(subject);var n=number??0;var t=Filter(topic);var st=Filter(subtopic);
         var d=Filter(difficulty);var q=Filter(search);
-        if(PracticePlacementCatalog.IsTrack(e,s))return await PracticePlacementCatalog.BankAvailability(db,a.Workspace,n,t,st,d,q,selectedBanks,ct);
+        if(await PracticePlacementCatalog.Enabled(db,a.Workspace,e,s,ct))return await PracticePlacementCatalog.BankAvailability(db,a.Workspace,e,n,t,st,d,q,selectedBanks,ct);
         var rows=await db.Database.SqlQuery<PracticeBankAvailabilityRow>($"""
             WITH source_scope AS (
                 SELECT r.workspace_id,r.task_id,r.revision,
@@ -316,7 +316,7 @@ internal static class PracticeEndpoints
             !ValidFilter(topic)||!ValidFilter(subtopic)||!ValidFilter(difficulty,100)||!ValidFilter(search,100))return Invalid();
         var o=offset??0;var l=limit??30;var e=Filter(exam);var s=Filter(subject);var n=number??0;var t=Filter(topic);var st=Filter(subtopic);
         var d=Filter(difficulty);var q=Filter(search);
-        if(PracticePlacementCatalog.IsTrack(e,s)){var placed=await PracticePlacementCatalog.Tasks(db,a.Workspace,n,t,st,d,q,b,o,l,ct);return Page(placed.Rows.Select(x=>x.View()),placed.Total,o,l);}
+        if(await PracticePlacementCatalog.Enabled(db,a.Workspace,e,s,ct)){var placed=await PracticePlacementCatalog.Tasks(db,a.Workspace,e,n,t,st,d,q,b,o,l,ct);return Page(placed.Rows.Select(x=>x.View()),placed.Total,o,l);}
         var rows=await db.Database.SqlQuery<PracticeTaskRow>($"""
             SELECT t.id AS "Id", r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
               r.exam AS "Exam", r.subject AS "Subject", r.number AS "Number",r.topic AS "Topic",r.subtopic AS "Subtopic",
@@ -371,6 +371,7 @@ internal static class PracticeEndpoints
 
     internal static async Task<PracticeTaskRow?> ReadTask(PlatformDbContext db,PracticeActor a,Guid id,int? revision,CancellationToken ct)
     {
+        if(await PracticeOgeProjectProof.Pending(db,a.Workspace,id,ct))return null;
         var v=revision??0;
         return await db.Database.SqlQuery<PracticeTaskRow>($"""
             SELECT t.id AS "Id",r.revision AS "Revision",t.source_id AS "SourceId",r.source_url AS "SourceUrl",
@@ -420,10 +421,13 @@ internal static class PracticeEndpoints
         await using var study=a.Role=="student"?await db.Database.BeginTransactionAsync(ct):null;
         var schema=study is null?(PracticeRevealGuard.BankSchema?)null:await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
         if(placementId is Guid pid&&!await PracticePlacementCatalog.Matches(db,a.Workspace,id,revision,pid,ct))return Results.NotFound();
-        if(await PracticeRevealGuard.TaskProtected(db,a,id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
+        if(await PracticeOgeProjectProof.Pending(db,a.Workspace,id,ct)||await PracticeRevealGuard.TaskProtected(db,a,id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
         var row=await ReadAnswer(db,a,id,revision,ct);
         if(row is null)return Results.NotFound();var overlay=placementId is Guid placed?await PracticePlacementCatalog.Solutions(db,a.Workspace,id,revision,placed,ct):null;
-        return Results.Ok(new{answer=Json(row.AnswerJson),solutions=Json(overlay??row.SolutionsJson)});
+        var effective=placementId is Guid e?await PracticePlacementCatalog.Detail(db,a.Workspace,id,revision,e,ct):null;
+        var effectiveAnswer=effective is {AnswerKind:"manual"}?Json("{\"kind\":\"manual\",\"accepted\":[]}"):Json(row.AnswerJson);var solutions=Json(overlay??row.SolutionsJson);
+        if(effective is {Exam:"ОГЭ",Number:22}&&effective.SourceId=="user-pdf:"+PracticeOgeProjectProof.Pdf+":position:22:example:1"&&overlay is not null){var graph=Json(row.SolutionsJson).EnumerateArray().SelectMany(s=>s.GetProperty("blocks").EnumerateArray()).Where(b=>b.TryGetProperty("assetId",out var asset)&&asset.GetString()==PracticeOgeProjectProof.GraphAsset&&b.GetProperty("type").GetString()=="image").Take(2).ToArray();if(graph.Length!=1)return Results.Json(new{code="answer_unavailable"},statusCode:503);solutions=JsonSerializer.SerializeToElement(solutions.EnumerateArray().Append(JsonSerializer.SerializeToElement(new{title="График TAS по исходной формуле",blocks=graph},JsonOptions)),JsonOptions);}
+        return Results.Ok(new{answer=effectiveAnswer,solutions});
     }
     // Retain the exact scalar contract. Only a complete signed ASCII decimal
     // with one comma has an equivalent decimal-point spelling; no arithmetic,
@@ -449,7 +453,7 @@ internal static class PracticeEndpoints
         await using var study=a.Role=="student"?await db.Database.BeginTransactionAsync(ct):null;
         var schema=study is null?(PracticeRevealGuard.BankSchema?)null:await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
         if(input.PlacementId is Guid pid&&!await PracticePlacementCatalog.Matches(db,a.Workspace,id,input.Revision,pid,ct))return Results.NotFound();
-        if(await PracticeRevealGuard.TaskProtected(db,a,id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
+        if(await PracticeOgeProjectProof.Pending(db,a.Workspace,id,ct)||await PracticeRevealGuard.TaskProtected(db,a,id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
         string? submitted=null;
         string[][] rows=[];
         if(hasScalar)
@@ -484,6 +488,7 @@ internal static class PracticeEndpoints
             return Results.Ok(new {correct=PracticeOrderedTable.Matches(publicSpec!,table.AcceptedTables!,normalized),kind});
         }
         if(hasRows||submitted is null)return Invalid();
+        if(input.PlacementId is Guid effective&&await PracticePlacementCatalog.Detail(db,a.Workspace,id,input.Revision,effective,ct) is {AnswerKind:"manual"})return Results.Ok(new {correct=(bool?)null,kind="manual"});
         if(kind=="manual")return Results.Ok(new {correct=(bool?)null,kind});
         if(!Required(submitted,ShortAnswerLimit))return Invalid();
         if(kind is not ("exact" or "choice")||!answer.TryGetProperty("accepted",out var accepted)||accepted.ValueKind!=JsonValueKind.Array)
@@ -502,6 +507,7 @@ internal static class PracticeEndpoints
     {
         if(PracticeActor.From(p)is not {} a)return Results.Forbid();
         if(id==Guid.Empty||!ValidRevision(revision)||!PracticeAssetRef.ValidDigest(assetId))return Invalid();
+        if(await PracticeOgeProjectProof.Pending(db,a.Workspace,id,ct))return Results.NotFound();
         if(placementId is Guid pid){
             if(!await PracticePlacementCatalog.Matches(db,a.Workspace,id,revision,pid,ct)||await AssetBlockedBeforeRead(db,a,id,revision,assetId,clock,ct,true))return Results.NotFound();
             var placedAsset=await db.Database.SqlQuery<PracticeAssetRef>($"""SELECT a.workspace_id AS "WorkspaceId",a.id AS "Id",a.sha256 AS "Sha256",a.media_type AS "MediaType",a.size_bytes AS "SizeBytes" FROM platform."PracticeAssets" a WHERE a.workspace_id={a.Workspace} AND a.id={assetId} AND (EXISTS(SELECT 1 FROM platform."PracticePlacementAssets" l WHERE (l.workspace_id,l.asset_id)=(a.workspace_id,a.id) AND l.placement_id={pid}) OR EXISTS(SELECT 1 FROM platform."PracticeTaskAnswers" ans JOIN platform."PracticeTaskAssets" l ON (l.workspace_id,l.task_id,l.revision)=(ans.workspace_id,ans.task_id,ans.revision) WHERE ans.workspace_id={a.Workspace} AND ans.task_id={id} AND ans.revision={revision} AND l.asset_id={assetId} AND EXISTS(SELECT 1 FROM jsonb_array_elements(ans.solutions) s CROSS JOIN LATERAL jsonb_array_elements(s->'blocks') b WHERE b->>'assetId'={assetId})))""").SingleOrDefaultAsync(ct);
@@ -648,6 +654,7 @@ internal static class PracticeEndpoints
         // A registered block is coherent if at least two of its numbers are requested.
         // A single number is ordinary independent practice. Never fall back to mixing
         // families for an ambiguous or impossible coherent request.
+        var usePlacement=await PracticePlacementCatalog.Enabled(db,a.Workspace,e,s,ct);
         var groupedRules=new HashSet<int>();
         var groupChoices=new List<Dictionary<int,PracticeTaskPin>[]>();
         foreach(var definition in StimulusGroups.Where(g=>g.Exam==e&&g.Subject==s))
@@ -671,7 +678,7 @@ internal static class PracticeEndpoints
             // Distinct candidate families are disjoint task sets. With at most
             // MaxVariantTasks ordinary slots, retaining MaxVariantTasks+1 families
             // suffices to find one disjoint from any feasible ordinary assignment.
-            var groupPins=await db.Database.SqlQuery<PracticeStimulusPin>($"""
+            var groupPins=usePlacement&&PracticeOgeProjectProof.IsTrack(e,s)?(await PracticePlacementCatalog.OgeGroupCandidates(db,a.Workspace,expectedJson,requestsJson,d,b,groupSeed,MaxVariantTasks+1,ct)).ToList():await db.Database.SqlQuery<PracticeStimulusPin>($"""
                 WITH expected AS (
                     SELECT number,position FROM jsonb_to_recordset(CAST({expectedJson} AS jsonb)) AS x(number int,position int)
                 ), requested AS (
@@ -700,7 +707,7 @@ internal static class PracticeEndpoints
                     LIMIT {MaxVariantTasks+1}
                 )
                 SELECT t.provider AS "Provider",r.stimulus_id AS "StimulusId",r.number AS "Number",
-                       r.stimulus_position AS "Position",t.id AS "Id",r.revision AS "Revision"
+                       r.stimulus_position AS "Position",t.id AS "Id",r.revision AS "Revision",NULL::uuid AS "PlacementId"
                 FROM families f JOIN platform."PracticeCatalogTasks" t ON t.provider=f.provider AND t.workspace_id={a.Workspace}
                 JOIN platform."PracticeTaskRevisions" r
                     ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
@@ -710,7 +717,7 @@ internal static class PracticeEndpoints
                 """).ToListAsync(ct);
             var choices=groupPins.GroupBy(x=>(x.Provider,x.StimulusId)).Select(group=>requests.ToDictionary(
                 request=>selections.Take(request.Index).Sum(x=>x!.Count),
-                request=>{var pin=group.Single(x=>x.Number==request.Rule.Number);return new PracticeTaskPin(pin.Id,pin.Revision);}))
+                request=>{var pin=group.Single(x=>x.Number==request.Rule.Number);return new PracticeTaskPin(pin.Id,pin.Revision,pin.PlacementId);}))
                 .ToArray();
             if(choices.Length==0)return Results.Conflict(new {code="insufficient_stimulus_group",reason="no_compatible_family",numbers});
             groupChoices.Add(choices);
@@ -725,7 +732,7 @@ internal static class PracticeEndpoints
             // Each rule needs at most 50 distinct candidates because the entire
             // variant contains at most 50 slots. Matching over these bounded pools
             // finds a solution even for overlapping broad and specific selectors.
-            var rows=PracticePlacementCatalog.IsTrack(e,s)?await PracticePlacementCatalog.Candidates(db,a.Workspace,rule.Number,t,st,d,b,seed,ct):await db.Database.SqlQuery<PracticeTaskPin>($"""
+            var rows=usePlacement?await PracticePlacementCatalog.Candidates(db,a.Workspace,e,rule.Number,t,st,d,b,seed,ct):await db.Database.SqlQuery<PracticeTaskPin>($"""
                 SELECT t.id AS "Id",r.revision AS "Revision" FROM platform."PracticeCatalogTasks" t JOIN platform."PracticeTaskRevisions" r
                     ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
                 WHERE t.workspace_id={a.Workspace} AND ((r.exam={e} AND r.subject={s} AND r.number={rule.Number}

@@ -26,6 +26,26 @@ public sealed partial class TeacherSessionTests
         var state=System.Text.Json.JsonSerializer.Serialize(new{version=0,id=Guid.NewGuid(),drafts=new Dictionary<string,string>()});
         var migrator=db.Database.GetService<IMigrator>();
         const string previous="20261228000000_StructuredNativeHomework";
+        const string ogePdf="4fb94e18640856608a733d2c8a8f028fc2e4964e9b98606cc5a5c5ca00869a44";
+        // An unverified reservation is also part of immutable source history.
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO platform."PracticeSourceCorpora" (workspace_id,pdf_sha256,size_bytes,descriptor_sha256,descriptor,registered_by,reserved_at)
+            VALUES ({workspace},{ogePdf},1,repeat('a',64),jsonb_build_object(),{Guid.NewGuid()},now())
+            """);
+        try
+        {
+            var ogeRefusal=await Assert.ThrowsAsync<PostgresException>(()=>migrator.MigrateAsync(previous));
+            Assert.Contains("Cannot remove populated immutable OGE source group history",ogeRefusal.MessageText);
+            Assert.True(await db.Database.SqlQuery<bool>($"""
+                SELECT EXISTS(SELECT 1 FROM platform."PracticeSourceCorpora" WHERE workspace_id={workspace} AND pdf_sha256={ogePdf}) AS "Value"
+                """).SingleAsync());
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DELETE FROM platform."PracticeSourceCorpora" WHERE workspace_id={workspace} AND pdf_sha256={ogePdf}
+                """);
+        }
         await migrator.MigrateAsync(previous);
         try
         {
