@@ -42,7 +42,7 @@ const difficulty=(x:unknown):string|null=>typeof x==='number'?String(integer(x,1
 const track=(x:unknown):Track=>{const o=obj(x);return {exam:string(o.exam,120),subject:string(o.subject,160)};};
 const bank=(x:unknown):Bank=>{const o=obj(x);return {id:string(o.id,160),title:string(o.title)};};
 const topic=(x:unknown):Topic=>{const o=obj(x);return {...track(x),number:integer(o.number,1,1000),topic:string(o.topic),subtopic:nullable(o.subtopic),count:integer(o.count,0,10_000_000)};};
-const ref=(x:unknown):TaskRef=>{const o=obj(x);return {id:id(o.id),revision:integer(o.revision,1,Number.MAX_SAFE_INTEGER)};};
+const ref=(x:unknown):TaskRef=>{const o=obj(x);return {id:id(o.id),revision:integer(o.revision,1,Number.MAX_SAFE_INTEGER),...(o.placementId!=null?{placementId:id(o.placementId)}:{})};};
 const answerKind=(x:unknown):Task['answerKind']=>x==='exact'||x==='choice'||x==='manual'||x==='ordered-table'?x:(()=>{throw invalid();})();
 function block(x:unknown):Block{const o=obj(x);switch(o.type){case 'text':return {type:'text',text:typeof o.text==='string'&&o.text.length<=100_000?o.text:(()=>{throw invalid();})()};case 'math':return {type:'math',latex:string(o.latex,8000),...(o.display===true?{display:true}:{})};case 'image':return {type:'image',assetId:assetId(o.assetId),...(typeof o.alt==='string'?{alt:o.alt.slice(0,200)}:{})};case 'attachment':return {type:'attachment',assetId:assetId(o.assetId),alt:safeAttachmentName(o.alt)};default:throw invalid();}}
 // Match the existing server import admission contract (1024 blocks per section).
@@ -71,7 +71,9 @@ const skillDetail=(x:unknown):SkillDetail=>{const o=obj(x),s=skill(x),tasks=arra
 const page=<T>(x:unknown,read:(v:unknown)=>T):Page<T>=>{const o=obj(x),limit=integer(o.limit,1,500),offset=integer(o.offset,0,10_000_000),total=integer(o.total,0,10_000_000),items=array(o.items,limit,read);if(items.length>Math.max(0,total-offset))throw invalid();return {items,total,offset,limit};};
 function appendBanks(p:URLSearchParams,ids:readonly string[]){if(ids.length>bankIdLimit||ids.some(v=>!validPracticeBankId(v)))throw invalid();for(const id of new Set(ids.map(v=>v.trim()).sort()))p.append('bankIds',id);}
 const query=(q:PracticeQuery)=>{const p=new URLSearchParams();for(const [k,v] of Object.entries(q)){if(k==='bankIds'){if(Array.isArray(v))appendBanks(p,v);else if(v!==undefined)throw invalid();}else if(v!==undefined&&v!=='')p.set(k,String(v));}return p.size?'?'+p.toString():'';};
-export const taskPath=(t:TaskRef)=>'practice/tasks/'+id(t.id)+'?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER);
+const pinQuery=(t:TaskRef)=>'?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER)+(t.placementId!==undefined?'&placementId='+id(t.placementId):'');
+export const taskPath=(t:TaskRef)=>'practice/tasks/'+id(t.id)+pinQuery(t);
+export const taskRefKey=(t:TaskRef)=>t.id+'/'+t.revision+(t.placementId?'/'+t.placementId:'');
 // Keep a single cabinet's image reads below the server's four-request
 // concurrency limit; leave capacity for other sessions and ordinary file reads.
 // Queued and in-flight work retain the same authenticated transport and signal.
@@ -103,17 +105,17 @@ export function createPracticeApi(transport:PracticeTransport){
    const bankId=typeof bankFilter==='string'?bankFilter:undefined,bankIds=Array.isArray(bankFilter)?bankFilter:[],selected=bankId?[bankId]:bankIds;
    const provider=anchor.provider,stimulusId=anchor.stimulusId;
    const safe=(v:string|undefined,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\u0000-\u001f\u007f-\u009f]/.test(v);
-   if(anchor.exam!=='ОГЭ'||anchor.subject!=='Математика'||anchor.number<1||anchor.number>5||anchor.stimulusPosition!==anchor.number||!safe(provider,100)||!safe(stimulusId,300)||bankId!==undefined&&!safe(bankId,120))throw invalid();
+   if(anchor.placementId||anchor.exam!=='ОГЭ'||anchor.subject!=='Математика'||anchor.number<1||anchor.number>5||anchor.stimulusPosition!==anchor.number||!safe(provider,100)||!safe(stimulusId,300)||bankId!==undefined&&!safe(bankId,120))throw invalid();
    const params=new URLSearchParams({exam:'ОГЭ',subject:'Математика',provider:provider!,stimulusId:stimulusId!,offset:'0',limit:'5'});
    if(bankId)params.set('bankId',bankId);else appendBanks(params,bankIds);
    const result=page(await get('practice/tasks?'+params.toString(),signal),parseTask);
    if(result.total!==5||result.items.length!==5||result.offset!==0||result.limit!==5||new Set(result.items.map(t=>t.id)).size!==5||
-      result.items.some((t,i)=>t.exam!=='ОГЭ'||t.subject!=='Математика'||t.provider!==provider||t.stimulusId!==stimulusId||t.number!==i+1||t.stimulusPosition!==i+1||Boolean(selected.length&&!t.banks.some(b=>selected.includes(b.bankId))))||
+      result.items.some((t,i)=>!!t.placementId||t.exam!=='ОГЭ'||t.subject!=='Математика'||t.provider!==provider||t.stimulusId!==stimulusId||t.number!==i+1||t.stimulusPosition!==i+1||Boolean(selected.length&&!t.banks.some(b=>selected.includes(b.bankId))))||
       !result.items.some(t=>t.id===anchor.id&&t.revision===anchor.revision))throw invalid();
    return result.items;
   },
-  task:async(t:TaskRef,signal:AbortSignal)=>{const result=parseTask(await get(taskPath(t),signal));if(result.id!==t.id||result.revision!==t.revision)throw invalid();return result;},
-  solution:async(t:TaskRef,signal:AbortSignal)=>parseSolution(await get('practice/tasks/'+id(t.id)+'/solution?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER),signal)),
+  task:async(t:TaskRef,signal:AbortSignal)=>{const result=parseTask(await get(taskPath(t),signal));if(taskRefKey(result)!==taskRefKey(t))throw invalid();return result;},
+  solution:async(t:TaskRef,signal:AbortSignal)=>parseSolution(await get('practice/tasks/'+id(t.id)+'/solution'+pinQuery(t),signal)),
   check:async(t:TaskRef&Partial<Pick<Task,'answerKind'|'answerSpec'>>,answer:string|OrderedTableRows,signal:AbortSignal)=>{
    const revision=integer(t.revision,1,Number.MAX_SAFE_INTEGER);
    let body:{revision:number;answer:string}|{revision:number;rows:OrderedTableRows};
@@ -121,12 +123,12 @@ export function createPracticeApi(transport:PracticeTransport){
     const spec=parseOrderedTableSpec(t.answerSpec);if(!spec)throw invalid();
     const result=validateOrderedTable(spec,answer);if(!result.rows)throw invalid();body={revision,rows:result.rows};
    }else{if(typeof answer!=='string')throw invalid();body={revision,answer};}
-   const o=obj(await post('practice/tasks/'+id(t.id)+'/check',body,signal)),kind=answerKind(o.kind);
+   const o=obj(await post('practice/tasks/'+id(t.id)+'/check',t.placementId!==undefined?{...body,placementId:id(t.placementId)}:body,signal)),kind=answerKind(o.kind);
    if(t.answerKind&&t.answerKind!==kind||(kind==='manual'?o.correct!==null:typeof o.correct!=='boolean')||'acceptedTables' in o)throw invalid();
    return {kind,correct:o.correct as boolean|null};},
   variants:async(q:PracticeQuery,signal:AbortSignal)=>page(await get('practice/variants'+query(q),signal),variant),
   variant:async(key:string,signal:AbortSignal)=>{const v=variantDetail(await get('practice/variants/'+id(key),signal));if(v.id!==key)throw invalid();return v;},
-  createVariant:async(input:VariantInput,signal:AbortSignal)=>{const result=variantDetail(await post('practice/variants',input,signal));if(result.id!==input.id||!result.personal)throw invalid();return result;},
+  createVariant:async(input:VariantInput,signal:AbortSignal)=>{const result=variantDetail(await post('practice/variants',input,signal));if(result.id!==input.id||!result.personal||result.tasks.some(t=>t.placementId)&&new Set(result.tasks.map(t=>t.id)).size!==result.tasks.length)throw invalid();return result;},
   skills:async(q:PracticeQuery,signal:AbortSignal)=>page(await get('practice/skills'+query(q),signal),skill),
   skill:async(key:string,signal:AbortSignal)=>{const result=skillDetail(await get('practice/skills/'+id(key),signal));if(result.id!==key)throw invalid();return result;},
   asset:readAsset,

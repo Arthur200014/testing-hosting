@@ -73,6 +73,7 @@ internal static class PracticeCatalogSuppression
    if(r.Action=="archive")Need(old.Exam=="ЕГЭ (профильный уровень)"&&old.Subject=="Математика"&&old.Exam==dup.Exam&&old.Subject==dup.Subject&&old.Number==dup.Number&&old.FamilyId is null&&dup.FamilyId is null&&old.StimulusId is null&&dup.StimulusId is null,"SCOPE");
    var state=await State(db,w,dup.Id,ct);var ob=await Banks(db,w,old,ct);var nb=await Banks(db,w,dup,ct);Bank[] added=[];
    if(r.Action=="archive"){
+    Need(!await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCurriculumPlacements" WHERE workspace_id={w} AND task_id={dup.Id}) AS "Value" """).SingleAsync(ct),"PLACEMENT_PIN_PROTECTED");
     Need(state is null&&old.Revision==2&&old.Digest==p.OldDigest&&dup.Revision==1&&dup.Digest==p.NewDigest,"PROOF_OR_STATE");
     Need(nb.Length>0&&nb.All(b=>b.BankId=="bank-zadach-fipi"&&b.SourceRef==FipiSource+" | ID "+p.NewSource[5..]&&b.Year is null)&&ob.Length>0,"BANK_SCOPE");
     // Copy only genuinely absent bank identity; preserve duplicate source row and independent refs in ledger.

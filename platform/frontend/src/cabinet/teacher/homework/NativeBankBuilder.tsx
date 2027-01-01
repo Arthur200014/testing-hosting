@@ -27,12 +27,12 @@ type HomeworkAssetEntry={abort:AbortController;refs:number;url:string;promise:Pr
 const homeworkAssets=new WeakMap<PracticeApi,Map<string,HomeworkAssetEntry>>();
 /** Revision-pinned, authenticated reads shared between a visible thumbnail and full preview.
  * Object URLs exist only while this editor has a consumer; route/account cleanup releases them. */
-function acquireHomeworkAsset(api:PracticeApi,task:Pick<Task,'id'|'revision'>,block:Extract<Block,{type:'image'|'attachment'}>){
+function acquireHomeworkAsset(api:PracticeApi,task:Pick<Task,'id'|'revision'|'placementId'>,block:Extract<Block,{type:'image'|'attachment'}>){
  let cache=homeworkAssets.get(api);if(!cache){cache=new Map();homeworkAssets.set(api,cache);}
- const key=JSON.stringify([task.id,task.revision,block.type,block.assetId]);let entry=cache.get(key);
+ const key=JSON.stringify([task.id,task.revision,task.placementId,block.type,block.assetId]);let entry=cache.get(key);
  if(!entry){
   const abort=new AbortController(),created:HomeworkAssetEntry={abort,refs:0,url:'',promise:Promise.resolve('')};
-  created.promise=api.asset({kind:'task',id:task.id,revision:task.revision,assetId:block.assetId,...(block.type==='attachment'?{attachment:true as const}:{})},abort.signal).then(blob=>{abort.signal.throwIfAborted();created.url=URL.createObjectURL(blob);return created.url;}).catch(error=>{if(cache.get(key)===created)cache.delete(key);throw error;});
+  created.promise=api.asset({kind:'task',id:task.id,revision:task.revision,placementId:task.placementId,assetId:block.assetId,...(block.type==='attachment'?{attachment:true as const}:{})},abort.signal).then(blob=>{abort.signal.throwIfAborted();created.url=URL.createObjectURL(blob);return created.url;}).catch(error=>{if(cache.get(key)===created)cache.delete(key);throw error;});
   cache.set(key,created);entry=created;
  }
  const current=entry;current.refs++;
@@ -42,23 +42,23 @@ function HomeworkImageViewer({url,alt,onClose}:{url:string;alt:string;onClose:()
  const ref=useRef<HTMLDialogElement>(null);useNativeDialog(ref);
  return <dialog ref={ref} className="tse-image-viewer" aria-label="Увеличенный рисунок" onCancel={e=>{e.preventDefault();onClose();}}><header><strong>Рисунок к задаче</strong><button type="button" aria-label="Закрыть рисунок" onClick={onClose}>×</button></header><div className="tse-image-viewer-scroll" tabIndex={0}><img src={url} alt={alt}/></div></dialog>;
 }
-function Asset({api,task,block,thumbnail=false,zoomable=false}:{api:PracticeApi;task:Pick<Task,'id'|'revision'>;block:Extract<Block,{type:'image'|'attachment'}>;thumbnail?:boolean;zoomable?:boolean}){
+function Asset({api,task,block,thumbnail=false,zoomable=false}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'placementId'>;block:Extract<Block,{type:'image'|'attachment'}>;thumbnail?:boolean;zoomable?:boolean}){
  const [url,setUrl]=useState(''),[failed,setFailed]=useState(false),[retry,setRetry]=useState(0),[zoom,setZoom]=useState(false);
- useEffect(()=>{let active=true;setUrl('');setFailed(false);const handle=acquireHomeworkAsset(api,task,block);void handle.promise.then(value=>{if(active)setUrl(value);}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;handle.release();};},[api,task.id,task.revision,block.assetId,block.type,retry]);
+ useEffect(()=>{let active=true;setUrl('');setFailed(false);const handle=acquireHomeworkAsset(api,task,block);void handle.promise.then(value=>{if(active)setUrl(value);}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;handle.release();};},[api,task.id,task.revision,task.placementId,block.assetId,block.type,retry]);
  if(failed)return <span className="tdz-native-asset-error" role="alert">Материал недоступен <button type="button" onClick={()=>setRetry(n=>n+1)}>Повторить</button></span>;
  if(!url)return <span role="status">Загружаем материал…</span>;
  if(block.type==='attachment')return <a href={url} download={block.alt}>Скачать материал</a>;
  const alt=block.alt||'Рисунок к задаче',image=<img src={url} alt={alt} decoding="async" className={thumbnail?'tdz-native-thumbnail-image':undefined}/>;
  return zoomable?<><button type="button" className="tse-image-zoom" aria-label="Увеличить рисунок" onClick={()=>setZoom(true)}>{image}<small>Нажмите для увеличения</small></button>{zoom&&<HomeworkImageViewer url={url} alt={alt} onClose={()=>setZoom(false)}/>}</>:image;
 }
-export function HomeworkIllustration({api,task}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'statement'>}){
+export function HomeworkIllustration({api,task}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'placementId'|'statement'>}){
  const node=useRef<HTMLDivElement>(null),[visible,setVisible]=useState(false);
  const image=task.statement.find((b):b is Extract<Block,{type:'image'}>=>b.type==='image');
- useEffect(()=>{if(!image||!node.current)return;if(typeof IntersectionObserver==='undefined'){setVisible(true);return;}const target=node.current;const observer=new IntersectionObserver(rows=>{if(rows.some(r=>r.isIntersecting)){setVisible(true);observer.disconnect();}},{root:target.closest('.tse-bank-list'),rootMargin:'140px 0px'});observer.observe(target);return()=>observer.disconnect();},[task.id,task.revision,image?.assetId]);
+ useEffect(()=>{if(!image||!node.current)return;if(typeof IntersectionObserver==='undefined'){setVisible(true);return;}const target=node.current;const observer=new IntersectionObserver(rows=>{if(rows.some(r=>r.isIntersecting)){setVisible(true);observer.disconnect();}},{root:target.closest('.tse-bank-list'),rootMargin:'140px 0px'});observer.observe(target);return()=>observer.disconnect();},[task.id,task.revision,task.placementId,image?.assetId]);
  if(!image)return null;
  return <div ref={node} className="tse-task-illustration" aria-label="Рисунок к задаче">{visible?<Asset api={api} task={task} block={image} thumbnail/>:<span>Рисунок</span>}</div>;
 }
-export function HomeworkStatement({api,task,zoomable=false}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'statement'|'choices'>;zoomable?:boolean}){
+export function HomeworkStatement({api,task,zoomable=false}:{api:PracticeApi;task:Pick<Task,'id'|'revision'|'placementId'|'statement'|'choices'>;zoomable?:boolean}){
  return <div className="tdz-native-statement">{task.statement.map((b,i)=>b.type==='math'?<PracticeMath key={i} latex={b.latex} display={b.display}/>:b.type==='text'?<span key={i}>{practiceTextBoundary(task.statement[i-1],b)}{b.text}</span>:<Asset key={i} api={api} task={task} block={b} zoomable={zoomable}/>)}{task.choices.length>0&&<ol>{task.choices.map((c,i)=><li key={i}>{c}</li>)}</ol>}</div>;
 }
 type Props={transport:PracticeTransport;items:Task[];onChange:(items:Task[],points?:Record<string,number>)=>void;programName?:string;points:Record<string,number>;onPoints:(points:Record<string,number>)=>void;onPendingChange?:(pending:boolean)=>void;mobilePane:'bank'|'selection';onMobilePane:(pane:'bank'|'selection')=>void};
@@ -99,7 +99,7 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
   const selections=queued&&quick.length?quick:currentSelections(n,whole);
   const input={title:'Подбор домашнего задания',exam,subject:'Математика',selections,...(difficulty?{difficulty}:{}),...(bankIds.length?{bankIds}:{})};
   const fingerprint=JSON.stringify(input);const id=variantPin.current?.fingerprint===fingerprint?variantPin.current.id:crypto.randomUUID();variantPin.current={fingerprint,id};
-  try{const variant=await api.createVariant({id,...input},ac.signal);const next:Task[]=[];for(const ref of variant.tasks)next.push(await api.task(ref,ac.signal));if(!ac.signal.aborted){if(add(next)&&queued)setQuick([]);variantPin.current=null;}}
+  try{const variant=await api.createVariant({id,...input},ac.signal);if(variant.tasks.some(t=>t.placementId)){setError('Задания с новой нумерацией доступны в Практике, но пока не поддерживаются в домашних работах.');return;}const next:Task[]=[];for(const ref of variant.tasks)next.push(await api.task(ref,ac.signal));if(!ac.signal.aborted){if(add(next)&&queued)setQuick([]);variantPin.current=null;}}
   catch(e){if(!ac.signal.aborted)setError(practiceVariantErrorMessage(e));}finally{if(!ac.signal.aborted)setLoading(false);}
  }
  function remove(id:string){try{const edit=editBankUnit(items,points,id);onChange(edit.items,edit.points);setReplace(null);setError('');}catch(e){setError((e as Error).message);}}
@@ -140,13 +140,13 @@ export function NativeBankBuilder({transport,items,onChange,programName,points,o
  {kit||preview?<section ref={kitPanel} {...(kit?{'data-tas-linked-kit-preview':true}:{'data-tas-bank-task-preview':preview!.id})} className="tdz-native-preview" aria-label={kit?'Точный комплект 1–5':'Полное условие задачи'} tabIndex={-1}>
   <header className="tdz-native-preview-head"><h3>{kit?'Комплект 1–5 · '+kit[0].topic:'№ '+preview!.number+' · '+preview!.topic}</h3><button type="button" className="tdz-native-link" onClick={closeKit}>К списку</button></header>
   <div className="tdz-native-preview-scroll" tabIndex={0} role="region" aria-label="Полное условие">{kit?kit.map(t=><article key={t.id}><strong>№ {t.number} · {t.topic}</strong><HomeworkStatement api={api} task={t}/></article>):<HomeworkStatement api={api} task={preview!}/>}</div>
-  <div className="tdz-native-preview-actions"><button type="button" className="tdz-primary" disabled={loading||kitLoading||(!kit&&items.some(x=>x.id===preview!.id))} onClick={()=>{if(add(kit??[preview!]))closeKit();}}>{kit?(replace?'Заменить этим комплектом':'Добавить этот комплект'):(items.some(x=>x.id===preview!.id)?'✓ Добавлено':replace?'Заменить':'Добавить')}</button><button type="button" onClick={closeKit}>Закрыть просмотр</button></div>
+  <div className="tdz-native-preview-actions">{preview?.placementId&&<span className="tdz-dim">Доступно в Практике</span>}<button type="button" className="tdz-primary" disabled={loading||kitLoading||!!preview?.placementId||(!kit&&items.some(x=>x.id===preview!.id))} onClick={()=>{if(add(kit??[preview!]))closeKit();}}>{kit?(replace?'Заменить этим комплектом':'Добавить этот комплект'):(items.some(x=>x.id===preview!.id)?'✓ Добавлено':replace?'Заменить':'Добавить')}</button><button type="button" onClick={closeKit}>Закрыть просмотр</button></div>
  </section>:null}
  <div className="tdz-native-result-list" hidden={Boolean(kit||preview)} tabIndex={0} role="region" aria-label="Список задач банка">
  {kitLoading&&<LoadingState>Загружаем выбранный комплект 1–5…</LoadingState>}
- {!page?(error||mode!=='advanced'?null:<LoadingState variant="list" rows={4}>Ищем задачи…</LoadingState>):page.items.length?page.items.map(t=>{const selected=items.some(x=>x.id===t.id),canLink=!linked(t)||Boolean(t.provider&&t.stimulusId&&t.stimulusPosition===t.number);return <article key={t.id} data-tas-bank-task={t.id} data-added={selected}>
+ {!page?(error||mode!=='advanced'?null:<LoadingState variant="list" rows={4}>Ищем задачи…</LoadingState>):page.items.length?page.items.map(t=>{const selected=items.some(x=>x.id===t.id),canLink=!linked(t)||Boolean(t.provider&&t.stimulusId&&t.stimulusPosition===t.number);return <article key={t.id+'/'+(t.placementId??'')} data-tas-bank-task={t.id} data-added={selected}>
  <div className="tdz-native-task-summary" id={summaryPrefix+'-'+t.id}><header><span className="tdz-native-task-number">№ {t.number}</span><strong>{t.topic}</strong><span className="tdz-native-source-id" title={t.sourceId}>{shortSource(t.sourceId)}</span>{t.difficulty&&<span className="tdz-native-level" title={'Сложность: '+t.difficulty} aria-label={'Сложность: '+t.difficulty}>{levelLabel(t.difficulty)}</span>}</header><p>{taskExcerpt(t)}</p>{linked(t)&&!canLink&&<p className="tdz-dim">Точный комплект не подтверждён. Используйте быстрый подбор по теме.</p>}</div>
- <div className="tdz-native-row-actions">{!linked(t)&&<button type="button" className="tdz-native-preview-button" disabled={kitLoading} onClick={e=>previewTask(t,e.currentTarget)} aria-label={'Условие задачи № '+t.number} aria-describedby={summaryPrefix+'-'+t.id}>Условие</button>}<button type="button" className="tdz-native-add" aria-describedby={summaryPrefix+'-'+t.id} aria-label={selected?'✓ Добавлено':linked(t)?'Просмотреть этот комплект 1–5':replace?'Заменить':'Добавить'} disabled={loading||kitLoading||selected||!canLink} onClick={e=>linked(t)?void previewExact(t,e.currentTarget):add([t])}>{selected?'✓ Добавлено':linked(t)?'Комплект 1–5':replace?'Заменить':'+ Добавить'}</button></div>
+ <div className="tdz-native-row-actions">{!linked(t)&&<button type="button" className="tdz-native-preview-button" disabled={kitLoading} onClick={e=>previewTask(t,e.currentTarget)} aria-label={'Условие задачи № '+t.number} aria-describedby={summaryPrefix+'-'+t.id}>Условие</button>}<button type="button" className="tdz-native-add" aria-describedby={summaryPrefix+'-'+t.id} aria-label={t.placementId?'Доступно только в Практике':selected?'✓ Добавлено':linked(t)?'Просмотреть этот комплект 1–5':replace?'Заменить':'Добавить'} disabled={loading||kitLoading||selected||!canLink||!!t.placementId} onClick={e=>linked(t)?void previewExact(t,e.currentTarget):add([t])}>{t.placementId?'В Практике':selected?'✓ Добавлено':linked(t)?'Комплект 1–5':replace?'Заменить':'+ Добавить'}</button></div>
  </article>}):<p>По этим фильтрам задач нет.</p>}
  </div>
  {page&&!kit&&!preview&&<nav aria-label="Страницы банка"><span aria-live="polite">{page.total?offset+1:0}–{Math.min(offset+8,page.total)} / {page.total}</span><div><button type="button" disabled={kitLoading||!offset} onClick={()=>changePage(Math.max(0,offset-8))}>Назад</button><button type="button" disabled={kitLoading||offset+8>=page.total} onClick={()=>changePage(offset+8)}>Далее</button></div></nav>}</div>}

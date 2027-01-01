@@ -21,7 +21,7 @@ internal static class StudioBankAssessmentEndpoints
     private const int BodyLimit=64*1024, CancelBodyLimit=2048;
     private static readonly JsonSerializerOptions Wire=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow,
         PropertyNameCaseInsensitive=false,AllowDuplicateProperties=false,MaxDepth=8,NumberHandling=JsonNumberHandling.Strict};
-    internal sealed record RequestedPin([property:JsonRequired]Guid TaskId,[property:JsonRequired]int Revision);
+    internal sealed record RequestedPin([property:JsonRequired]Guid TaskId,[property:JsonRequired]int Revision,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]Guid? PlacementId=null);
     internal sealed record CreateInput([property:JsonRequired]bool Reviewed,[property:JsonRequired]RequestedPin?[]? Pins);
     internal sealed record SubmittedAnswer([property:JsonRequired]Guid ItemId,string? Answer);
     internal sealed record SubmitInput([property:JsonRequired]Guid OperationId,[property:JsonRequired]SubmittedAnswer?[]? Answers);
@@ -60,7 +60,7 @@ internal static class StudioBankAssessmentEndpoints
     }
 
     private static bool Valid(CreateInput? input)=>input is {Reviewed:true,Pins:{Length:>0 and <=StudioBankAssessmentStore.MaximumItems}}&&
-        input.Pins.All(p=>p is {TaskId:var id,Revision:>0}&&id!=Guid.Empty)&&input.Pins.Select(p=>p!.TaskId).Distinct().Count()==input.Pins.Length;
+        input.Pins.All(p=>p is {TaskId:var id,Revision:>0,PlacementId:null}&&id!=Guid.Empty)&&input.Pins.Select(p=>p!.TaskId).Distinct().Count()==input.Pins.Length;
     private static bool Valid(SubmitInput? input)=>input is {OperationId:var op,Answers:{Length:<=StudioBankAssessmentStore.MaximumItems}}&&op!=Guid.Empty&&
         input.Answers.All(a=>a is {ItemId:var id}&&id!=Guid.Empty&&(a.Answer is null||a.Answer.Length<=StructuredHomeworkScoring.ManualAnswerLimit))&&
         input.Answers.Select(a=>a!.ItemId).Distinct().Count()==input.Answers.Length;

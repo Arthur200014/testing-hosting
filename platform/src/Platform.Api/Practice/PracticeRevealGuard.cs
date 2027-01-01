@@ -92,7 +92,7 @@ internal static class PracticeRevealGuard
             ON (a.workspace_id,a.assignment_id)=(i.workspace_id,i.assignment_id)
             WHERE a.workspace_id={workspace} AND a.recipient_membership_id={member} AND a.submitted_at IS NULL AND a.cancelled_at IS NULL
               AND (i.task_id={requestedTask} OR EXISTS(SELECT 1 FROM platform."PracticeTaskAssets" pa
-                WHERE pa.workspace_id=i.workspace_id AND pa.task_id=i.task_id AND pa.asset_id={asset}))) AS "Value"
+                WHERE pa.workspace_id=i.workspace_id AND pa.task_id=i.task_id AND pa.asset_id={asset}) OR EXISTS(SELECT 1 FROM platform."PracticeCurriculumPlacements" cp JOIN platform."PracticePlacementAssets" pa ON (pa.workspace_id,pa.placement_id)=(cp.workspace_id,cp.id) WHERE cp.workspace_id=i.workspace_id AND cp.task_id=i.task_id AND pa.asset_id={asset}))) AS "Value"
           """).SingleAsync(ct);
     }
 
@@ -149,6 +149,7 @@ internal static class PracticeRevealGuard
             FROM pins p JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(p.workspace_id,p.task_id,p.revision)
             JOIN platform."PracticeTaskAssets" x ON (x.workspace_id,x.task_id,x.revision)=(p.workspace_id,p.task_id,p.revision)
             WHERE x.asset_id={asset}
+            UNION ALL SELECT p.task_id,p.revision,false AS public_statement FROM pins p JOIN platform."PracticeCurriculumPlacements" cp ON (cp.workspace_id,cp.task_id)=(p.workspace_id,p.task_id) JOIN platform."PracticePlacementAssets" pa ON (pa.workspace_id,pa.placement_id)=(cp.workspace_id,cp.id) WHERE pa.asset_id={asset}
           ) SELECT CASE WHEN {directNative} THEN NOT EXISTS(
             SELECT 1 FROM linked WHERE public_statement AND task_id={requestedTask} AND revision=
               CASE WHEN {requestedRevision}=0 THEN COALESCE((SELECT latest_revision FROM platform."PracticeTasks" WHERE workspace_id={a.Workspace} AND id={requestedTask}),0) ELSE {requestedRevision} END

@@ -22,15 +22,15 @@ internal sealed class PracticeImportPlanSigner
 {
     private readonly byte[] key=RandomNumberGenerator.GetBytes(32);
     internal const int LifetimeSeconds=600;
-    internal string Create(Guid workspace,Guid member,string archive,string manifest,DateTimeOffset now,bool authorReview=false,bool sourceRegistration=false)
+    internal string Create(Guid workspace,Guid member,string archive,string manifest,DateTimeOffset now,bool authorReview=false,bool sourceRegistration=false,bool placementReview=false)
     {
         var expires=now.ToUnixTimeSeconds()+LifetimeSeconds;
         var body=FormattableString.Invariant($"{expires}:{archive}:{manifest}");
-        return body+":"+Mac(workspace,member,body,authorReview,sourceRegistration);
+        return body+":"+Mac(workspace,member,body,authorReview,sourceRegistration,placementReview);
     }
-    private string Mac(Guid workspace,Guid member,string body,bool authorReview,bool sourceRegistration)=> Convert.ToHexStringLower(HMACSHA256.HashData(key,
-        Encoding.UTF8.GetBytes(FormattableString.Invariant($"{(sourceRegistration?"tas-practice-user-source-register-v1":authorReview?"tas-practice-author-register-v2":"tas-practice-import-v1")}:{workspace:D}:{member:D}:{body}"))));
-    internal bool Verify(string? token,Guid workspace,Guid member,string archive,DateTimeOffset now,out string? manifest,bool authorReview=false,bool sourceRegistration=false)
+    private string Mac(Guid workspace,Guid member,string body,bool authorReview,bool sourceRegistration,bool placementReview)=> Convert.ToHexStringLower(HMACSHA256.HashData(key,
+        Encoding.UTF8.GetBytes(FormattableString.Invariant($"{(placementReview?"tas-practice-curriculum-placement-v1":sourceRegistration?"tas-practice-user-source-register-v1":authorReview?"tas-practice-author-register-v2":"tas-practice-import-v1")}:{workspace:D}:{member:D}:{body}"))));
+    internal bool Verify(string? token,Guid workspace,Guid member,string archive,DateTimeOffset now,out string? manifest,bool authorReview=false,bool sourceRegistration=false,bool placementReview=false)
     {
         manifest=null;
         if(token is null||token.Length>220||!PracticeAssetRef.ValidDigest(archive))return false;
@@ -39,7 +39,7 @@ internal sealed class PracticeImportPlanSigner
             expires<now.ToUnixTimeSeconds()||expires>now.ToUnixTimeSeconds()+LifetimeSeconds||
             parts[1]!=archive||!PracticeAssetRef.ValidDigest(parts[2])||!PracticeAssetRef.ValidDigest(parts[3]))return false;
         var body=string.Join(':',parts.Take(3));
-        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(parts[3]),Convert.FromHexString(Mac(workspace,member,body,authorReview,sourceRegistration))))return false;
+        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(parts[3]),Convert.FromHexString(Mac(workspace,member,body,authorReview,sourceRegistration,placementReview))))return false;
         manifest=parts[2];return true;
     }
 }
@@ -90,6 +90,8 @@ internal static partial class PracticeOwnerImportEndpoints
         owner.MapPost("/apply",Apply).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("file-uploads");
         owner.MapPost("/source/plan",SourcePlan).WithMetadata(new RequestSizeLimitAttribute(SourceBodyLimit)).RequireRateLimiting("file-uploads");
         owner.MapPost("/source/apply",SourceApply).WithMetadata(new RequestSizeLimitAttribute(SourceBodyLimit)).RequireRateLimiting("file-uploads");
+        owner.MapPost("/placements/plan",PlacementPlan).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("file-uploads");
+        owner.MapPost("/placements/apply",PlacementApply).WithMetadata(new RequestSizeLimitAttribute(BodyLimit)).RequireRateLimiting("file-uploads");
         owner.MapGet("/audit",Audit).RequireRateLimiting("practice-bank-audit");
         owner.MapGet("/fingerprints",Fingerprints).RequireRateLimiting("practice-bank-audit");
     }
@@ -123,7 +125,7 @@ internal static partial class PracticeOwnerImportEndpoints
     {
         var migrations=await db.Database.GetAppliedMigrationsAsync(ct);
         return migrations.Contains("20261227000000_PracticeCatalog",StringComparer.Ordinal)&&
-            migrations.Contains("20261227030000_PracticeOrderedTableAnswers",StringComparer.Ordinal)&&migrations.Contains(SourceMigration,StringComparer.Ordinal);
+            migrations.Contains("20261227030000_PracticeOrderedTableAnswers",StringComparer.Ordinal)&&migrations.Contains(SourceMigration,StringComparer.Ordinal)&&migrations.Contains(PracticeCurriculumPlacement.Migration,StringComparer.Ordinal);
     }
 
     private static async Task<byte[]> ReadArchive(HttpRequest request,CancellationToken ct)

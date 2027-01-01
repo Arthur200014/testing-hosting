@@ -229,6 +229,8 @@ jobs:
           node --test platform/frontend/practice-native-skill-trainers-browser.mjs
           node --test platform/frontend/practice-text-boundaries-browser.mjs
           node --test platform/frontend/practice-insert-only-browser.mjs
+          node --test platform/frontend/practice-placement-contract.test.mjs
+          node --test platform/frontend/practice-placement-browser.mjs
           node platform/frontend/practice-ordered-table-browser.mjs
       - name: Studio drawing SDK and session termination
         env:
