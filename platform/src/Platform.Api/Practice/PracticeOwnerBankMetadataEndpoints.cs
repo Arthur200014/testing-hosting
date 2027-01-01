@@ -50,7 +50,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
             Guid.TryParse(p.FindFirstValue("membership_id"),out member)&&member!=Guid.Empty&&
             p.FindFirstValue("role")=="teacher"&&p.FindFirstValue("workspace_role")=="owner";
     }
-    internal static bool ExactOrigin(HttpRequest r,bool statementMode=false)=>(r.Query.Count==0||statementMode&&r.Query.Count==1&&r.Query.Keys.Single()=="statements"&&r.Query.TryGetValue("statements",out var value)&&value.Count==1&&value[0]=="true")&&r.Headers.Origin.Count==1&&
+    internal static bool ExactOrigin(HttpRequest r,bool statementMode=false)=>(r.Query.Count==0||statementMode&&r.Query.Count==1&&r.Query.Keys.Single()=="statements"&&r.Query.TryGetValue("statements",out var value)&&value.Count==1&&(value[0]=="true"||value[0]=="with-images"))&&r.Headers.Origin.Count==1&&
         r.Headers.Origin[0]==PracticeOwnerImportEndpoints.PrimarySite&&
         (!r.Headers.TryGetValue("Sec-Fetch-Site",out var site)||site.Count==1&&site[0]=="same-origin");
     private static async Task<bool> CurrentOwner(ClaimsPrincipal p,PlatformDbContext db,IAuthorizationService authorization,

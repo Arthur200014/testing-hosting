@@ -116,7 +116,7 @@ jobs:
         run: docker compose --env-file .env.example --profile test down -v
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 14
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

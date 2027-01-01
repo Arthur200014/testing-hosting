@@ -66,6 +66,24 @@ internal static class PracticeUserPdfProof
         var literal=c.GetProperty("printedAnswerTranscription").GetString();var status=c.GetProperty("status").GetString();
         return p.AnswerMode=="manual-reviewed-source-conflict"?status=="held-source-operator-discrepancy"&&literal?.StartsWith(p.PrintedKeyLiteral+" (",StringComparison.Ordinal)==true:status=="legible-visually-transcribed"&&literal==p.PrintedKeyLiteral;
     }
+    // Recovery-only key leaf: the original registered page tree is unchanged.
+    // New reviewed key tree can prove a *specific* occluded cell without falsely
+    // marking other visible cells in the same variant as absent.
+    private static bool RecoveredScanKey(PracticeSourcePdfDescriptor d,PracticeImportUserPdfEvidence p,PracticeImportTask t,bool noKey)
+    {
+        if(p.ScanKeyVariant is not {} proof||p.Variant is not {} variant||proof.LeafIndex!=variant-1||!KeyInclusion(d,proof))return false;
+        using var doc=JsonDocument.Parse(proof.LeafJson,new JsonDocumentOptions{MaxDepth=20});var l=doc.RootElement;
+        if(l.GetProperty("schema").GetString()!="tas-user-source-key-variant-v1"||l.GetProperty("sourcePdfSha256").GetString()!=d.PdfSha256||l.GetProperty("variant").GetInt32()!=variant)return false;
+        const string absent="absent-or-occluded-in-provided-scan";
+        var status=l.GetProperty("status").GetString();var row=l.GetProperty("row");
+        if(status==absent)return noKey&&row.ValueKind==JsonValueKind.Null&&p.AnswerScan is null&&p.PrintedKeyLiteral==""&&p.PrintedKeyOrdinal=="";
+        if(status is not ("printed" or "partially-occluded-in-provided-scan")||row.GetProperty("variantNumber").GetInt32()!=variant||row.GetProperty("physicalPdfPage").GetInt32() is <1||row.GetProperty("physicalPdfPage").GetInt32()>d.PhysicalPages)return false;
+        var cells=row.GetProperty("answerCells").EnumerateArray().Where(a=>a.GetProperty("printedTaskNumber").GetInt32()==t.Number).ToArray();if(cells.Length!=1)return false;var c=cells[0];
+        if(c.GetProperty("sourcePhysicalPdfPage").GetInt32()!=row.GetProperty("physicalPdfPage").GetInt32())return false;
+        if(noKey)return status=="partially-occluded-in-provided-scan"&&c.GetProperty("status").GetString()==absent&&c.GetProperty("printedAnswerTranscription").ValueKind==JsonValueKind.Null&&c.GetProperty("conservativeCellCropPdfPoints").ValueKind==JsonValueKind.Null&&p.AnswerScan is null&&p.PrintedKeyLiteral==""&&p.PrintedKeyOrdinal=="";
+        if(p.AnswerScan is not {} answer||!Scan(d,answer)||answer.RenderedPngSha256 is not null||row.GetProperty("physicalPdfPage").GetInt32()!=answer.PhysicalPdfPage||c.GetProperty("cellLocator").GetString()!=p.PrintedKeyOrdinal||!answer.BboxPt.SequenceEqual(Rect(c.GetProperty("conservativeCellCropPdfPoints"))))return false;
+        return c.GetProperty("status").GetString()=="legible-visually-transcribed"&&c.GetProperty("printedAnswerTranscription").GetString()==p.PrintedKeyLiteral;
+    }
     private static double[] Rect(JsonElement v)=>v.EnumerateArray().Select(x=>x.GetDouble()).ToArray();
     private static bool RectGood(double[]? a)=>a is {Length:4}&&a.All(x=>double.IsFinite(x)&&Math.Abs(x)<=10000)&&a[2]>a[0]&&a[3]>a[1];
     private static bool Within(double[] a,double[] b)=>RectGood(a)&&RectGood(b)&&a[0]>=b[0]-.001&&a[1]>=b[1]-.001&&a[2]<=b[2]+.001&&a[3]<=b[3]+.001;
@@ -208,16 +226,16 @@ internal static class PracticeUserPdfProof
         if(rev!=1||evidence is null||id!=PracticeImport.StableId(w,Provider,"task",sourceId))return false;
         var key=$"{id:D}:{rev}:{sourceId}";var receipt=await db.Database.SqlQuery<string>($"""SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={ReceiptProvider} AND snapshot_id={key}""").SingleOrDefaultAsync(ct);return receipt==Digest(new{schema=Schema,id,rev,digest,evidence});
     }
-    internal static bool ValidPlacementSource(PracticeSourcePdfDescriptor d,PracticePlacementInput p,bool reviewed)
+    internal static bool ValidPlacementSource(PracticeSourcePdfDescriptor d,PracticePlacementInput p,bool reviewed,bool recovery=false)
     {
         try{
             if(PracticeOgeProjectProof.IsSource(d))return PracticeOgeProjectProof.ValidPlacement(d,p,reviewed);
             var s=p.SourceProof;var refs=p.Statement.Where(b=>b.Type=="image").Select(b=>b.AssetId).Distinct(StringComparer.Ordinal).ToArray();var noKey=s.PrintedKeyLiteral is null;var proof=new PracticeImportUserPdfEvidence(Schema,p.VariantNumber,p.ExampleNumber,p.PrintedPage,s.StatementScan,s.AnswerScan,s.NativeExample,s.PrintedKeyLiteral??"",s.PrintedKeyOrdinal??"",noKey?"exact-independent-authored-no-key":p.AnswerKind=="exact"?"exact-reviewed-printed-key":"manual-reviewed-printed-key",s.ReviewedReferenceAnswer,"TAS-authored",[],ScanKeyVariant:s.ScanKeyVariant);
             if(p.AnswerKind=="manual"&&!reviewed)return false;
-            if(p.AnswerKind=="exact"&&!noKey&&(!PracticeCurriculumPlacement.Numeric(s.PrintedKeyLiteral!,out var literal)||!PracticeCurriculumPlacement.Numeric(s.ReviewedReferenceAnswer,out var computed)||literal!=computed))return false;
+            if(recovery){if(!reviewed||!Sha(s.RecoveryDescriptorSha256)||s.RecoveryManualDiscrepancy is not null&&(p.AnswerKind!="manual"||string.IsNullOrEmpty(s.PrintedKeyLiteral)||!Text(s.RecoveryManualDiscrepancy,1000)))return false;if(p.AnswerKind=="exact"&&!PracticeSourceRecovery.ExpectedNumericKeys(s,out _))return false;}else if(s.RecoveryDescriptorSha256 is not null||s.RecoveryManualDiscrepancy is not null||p.AnswerKind=="exact"&&!noKey&&(!PracticeCurriculumPlacement.Numeric(s.PrintedKeyLiteral!,out var literal)||!PracticeCurriculumPlacement.Numeric(s.ReviewedReferenceAnswer,out var computed)||literal!=computed))return false;
             var t=new PracticeImportTask(p.SourceId,null,p.Exam,p.Subject,p.Number,p.Topic,p.Subtopic,null,p.Difficulty,[new(p.BankId,d.Title,p.SourceId,null)],p.Statement,new(p.AnswerKind,[],null),[],null,null,null);
             if(d.Representation=="image-scan"){
-                if(p.VariantNumber is not >0||p.ExampleNumber is not null||s.NativeExample is not null||s.NativeWrittenRegions is not null||s.StatementScan is not {} a||!Scan(d,a)||a.RenderedPngSha256 is not null||!ScanKey(d,proof,t,noKey)||noKey&&!reviewed||!noKey&&a.PhysicalPdfPage==s.AnswerScan!.PhysicalPdfPage)return false;
+                if(p.VariantNumber is not >0||p.ExampleNumber is not null||s.NativeExample is not null||s.NativeWrittenRegions is not null||s.StatementScan is not {} a||!Scan(d,a)||a.RenderedPngSha256 is not null||!(recovery?RecoveredScanKey(d,proof,t,noKey):ScanKey(d,proof,t,noKey))||noKey&&!reviewed||!noKey&&a.PhysicalPdfPage==s.AnswerScan!.PhysicalPdfPage)return false;
                 if(s.SourceFigure is {} fig&&fig.ValueKind==JsonValueKind.Object){var asset=fig.GetProperty("assetSha256").GetString();var crop=fig.GetProperty("scanCrop").Deserialize<PracticeUserPdfScanCrop>(Json);if(!reviewed||refs.Length!=1||refs[0]!=asset||crop is null||!Scan(d,crop)||crop.CropPngSha256!=asset||crop.PhysicalPdfPage!=a.PhysicalPdfPage||!Within(crop.BboxPt,[a.BboxPt[0]-5,a.BboxPt[1]-5,a.BboxPt[2]+5,a.BboxPt[3]+5]))return false;}
                 else if(refs.Length!=0)return false;
                 return true;
