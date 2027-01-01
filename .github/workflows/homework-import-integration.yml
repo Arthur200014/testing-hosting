@@ -59,7 +59,20 @@ jobs:
         run: docker compose --env-file .env.example --profile test build tests
       - name: Run existing integration suite for unknown or mixed changes
         if: needs.scope.outputs.scope == 'full'
-        run: docker compose --env-file .env.example --profile test run --rm tests
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/homework-test-results"
+          docker compose --env-file .env.example --profile test run --rm \
+            -v "${GITHUB_WORKSPACE}/homework-test-results:/test-results" tests \
+            dotnet vstest /tests/api/Platform.Api.IntegrationTests.dll /tests/import/Platform.StudentImport.IntegrationTests.dll \
+            '--logger:console;verbosity=normal' '--logger:trx;LogFilePrefix=full-integration' '--ResultsDirectory:/test-results'
+      - name: Preserve full integration diagnostics
+        if: always() && needs.scope.outputs.scope == 'full'
+        uses: actions/upload-artifact@v4
+        with:
+          name: homework-full-integration-trx
+          path: homework-test-results/*.trx
+          retention-days: 7
+          if-no-files-found: warn
       - name: Run only release/health/telemetry contracts for reviewed release changes
         if: needs.scope.outputs.scope == 'release'
         run: >-
