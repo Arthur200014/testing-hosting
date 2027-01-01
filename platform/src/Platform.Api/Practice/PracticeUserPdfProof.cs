@@ -121,6 +121,7 @@ internal static class PracticeUserPdfProof
     }
     internal static bool ValidTask(PracticeSourcePdfDescriptor d,PracticeImportTask t,Dictionary<string,PracticeImportAsset> assets)
     {
+        if(PracticeOgeProjectProof.IsSource(d))return PracticeOgeProjectProof.ValidTask(d,t,assets);
         var p=t.UserPdfEvidence;if(p is null||p.Schema!=Schema||t.PdfEvidence is not null||t.AuthorPdfEvidence is not null||t.AuthorCorpusEvidence is not null||t.Number is <1 or >20||t.Exam!=d.Exam||t.Subject!=d.Subject||t.SourceUrl is not null||t.StimulusId is not null||t.Position is not null||t.Classifications is {Length:>0}||t.Solutions.Length==0||!Text(p.ReviewedReferenceAnswer,4000)||p.PrintedBookPage is <1 or >10000)return false;
         try{
             JsonElement native=default;string id;var noKey=p.AnswerMode is "exact-independent-authored-no-key" or "manual-independent-authored-no-key";
@@ -176,12 +177,12 @@ internal static class PracticeUserPdfProof
     private static readonly JsonSerializerOptions FingerprintJson=new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
     internal static async Task RequireFreshAsync(PlatformDbContext db,Guid w,PracticeImportLoaded x,CancellationToken ct,bool reviewPlan=false)
     {
-        if(!IsUser(x.Manifest))return;var d=await RequireSource(db,w,x,ct);Need(PracticeUserPdfWrittenReview.ValidManifest(x.Manifest,x.Digest),"NATIVE_WRITTEN_REVIEW");if(!reviewPlan)Need(await RegisteredAsync(db,w,x,ct),"REVIEW_REGISTRATION_REQUIRED");
+        if(!IsUser(x.Manifest))return;var d=await RequireSource(db,w,x,ct);Need(PracticeOgeProjectProof.ValidManifest(x,d)&&PracticeUserPdfWrittenReview.ValidManifest(x.Manifest,x.Digest),"NATIVE_WRITTEN_REVIEW");if(!reviewPlan)Need(await RegisteredAsync(db,w,x,ct),"REVIEW_REGISTRATION_REQUIRED");
         var sourceIds=x.Manifest.Tasks.Select(t=>t.SourceId).ToArray();Need(!await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCurriculumPlacements" WHERE workspace_id={w} AND source_id=ANY({sourceIds})) AS "Value" """).SingleAsync(ct),"OCCURRENCE_ALREADY_PLACED");
         var fps=x.Manifest.Tasks.Select(t=>PracticeAliasFingerprintV1.Statement(JsonSerializer.SerializeToElement(t.Statement,FingerprintJson))).ToArray();var exact=fps.Select(f=>f.StatementExactDigest).ToHashSet(StringComparer.Ordinal);var reading=fps.Select((f,i)=>(f,i)).ToLookup(v=>v.f.ReadingCandidateDigest,v=>v.i,StringComparer.Ordinal);var expectedCross=PracticeUserPdfVisualReview.ExpectedCross(x.Digest);Need(PracticeUserPdfVisualReview.ValidInternal(x.Manifest,x.Digest,fps),"DUPLICATE_CONDITION");
         // Existing profile conditions in the old/legacy/new tracks are held for
         // separate exact curriculum placement proof; never mutate those tasks.
-        var exams=new[]{PracticeMathBlueprint.ProfileExam,PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam};long bytes=0;int count=0;
+        var exams=PracticeOgeProjectProof.IsSource(d)?new[]{d.Exam}:new[]{PracticeMathBlueprint.ProfileExam,PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam};long bytes=0;int count=0;
         await foreach(var row in db.Database.SqlQuery<PracticeUserPdfVisualReview.ExistingPin>($"""SELECT t.id AS "Id",t.provider AS "Provider",t.source_id AS "SourceId",r.revision AS "Revision",r.content_digest AS "Digest",CASE WHEN octet_length(r.statement::text)<=65536 THEN r.statement::text ELSE 'null' END AS "Statement" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision) WHERE t.workspace_id={w} AND r.exam=ANY({exams}) AND r.subject={d.Subject} LIMIT 50001""").AsAsyncEnumerable().WithCancellation(ct)){
             Need(++count<=50000&&(bytes+=Encoding.UTF8.GetByteCount(row.Statement))<=128L*1024*1024&&row.Statement!="null","DUPLICATE_SCOPE");using var doc=JsonDocument.Parse(row.Statement);var f=PracticeAliasFingerprintV1.Statement(doc.RootElement);Need(!exact.Contains(f.StatementExactDigest),"DUPLICATE_CONDITION");foreach(var i in reading[f.ReadingCandidateDigest])Need(PracticeUserPdfVisualReview.ValidCross(x.Manifest,x.Digest,x.Manifest.Tasks[i],fps[i],row,f,out var pair)&&expectedCross.Remove(pair),"DUPLICATE_CONDITION");}
         Need(expectedCross.Count==0,"STALE_VISUAL_REVIEW");
@@ -210,6 +211,7 @@ internal static class PracticeUserPdfProof
     internal static bool ValidPlacementSource(PracticeSourcePdfDescriptor d,PracticePlacementInput p,bool reviewed)
     {
         try{
+            if(PracticeOgeProjectProof.IsSource(d))return PracticeOgeProjectProof.ValidPlacement(d,p,reviewed);
             var s=p.SourceProof;var refs=p.Statement.Where(b=>b.Type=="image").Select(b=>b.AssetId).Distinct(StringComparer.Ordinal).ToArray();var noKey=s.PrintedKeyLiteral is null;var proof=new PracticeImportUserPdfEvidence(Schema,p.VariantNumber,p.ExampleNumber,p.PrintedPage,s.StatementScan,s.AnswerScan,s.NativeExample,s.PrintedKeyLiteral??"",s.PrintedKeyOrdinal??"",noKey?"exact-independent-authored-no-key":p.AnswerKind=="exact"?"exact-reviewed-printed-key":"manual-reviewed-printed-key",s.ReviewedReferenceAnswer,"TAS-authored",[],ScanKeyVariant:s.ScanKeyVariant);
             if(p.AnswerKind=="manual"&&!reviewed)return false;
             if(p.AnswerKind=="exact"&&!noKey&&(!PracticeCurriculumPlacement.Numeric(s.PrintedKeyLiteral!,out var literal)||!PracticeCurriculumPlacement.Numeric(s.ReviewedReferenceAnswer,out var computed)||literal!=computed))return false;

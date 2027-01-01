@@ -125,7 +125,7 @@ internal static partial class PracticeOwnerImportEndpoints
     {
         var migrations=await db.Database.GetAppliedMigrationsAsync(ct);
         return migrations.Contains("20261227000000_PracticeCatalog",StringComparer.Ordinal)&&
-            migrations.Contains("20261227030000_PracticeOrderedTableAnswers",StringComparer.Ordinal)&&migrations.Contains(SourceMigration,StringComparer.Ordinal)&&migrations.Contains(PracticeCurriculumPlacement.Migration,StringComparer.Ordinal);
+            migrations.Contains("20261227030000_PracticeOrderedTableAnswers",StringComparer.Ordinal)&&migrations.Contains(SourceMigration,StringComparer.Ordinal)&&migrations.Contains(PracticeCurriculumPlacement.Migration,StringComparer.Ordinal)&&migrations.Contains("20270101030000_PracticeOgeProjectPlacement",StringComparer.Ordinal);
     }
 
     private static async Task<byte[]> ReadArchive(HttpRequest request,CancellationToken ct)

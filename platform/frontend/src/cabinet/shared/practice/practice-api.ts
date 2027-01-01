@@ -9,7 +9,7 @@ export type Topic=Track&{number:number;topic:string;subtopic:string|null;count:n
 export type Bank={id:string;title:string};
 export type BankAvailability=Track&{total:number;selectedTotal:number;banks:(Bank&{groupId:string;count:number})[];groups:(Bank&{bankIds:string[];count:number})[];relatedSource:{exam:string;title:string;count:number}|null};
 export type Catalog={tracks:Track[];banks:Bank[];topics:Topic[];difficulties:string[];variantCollections:(Track&{bankId:string|null;collectionId:string|null;title:string;count:number})[];skillCategories:(Track&{category:string;count:number})[]};
-export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;stimulusId?:string;stimulusPosition?:number;provider?:string;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual'|'ordered-table';choices:string[];answerSpec?:OrderedTableSpec};
+export type Task=TaskRef&Track&{sourceId:string;number:number;topic:string;subtopic:string|null;familyId:string|null;stimulusId?:string;stimulusPosition?:number;provider?:string;difficulty:string|null;banks:{bankId:string;title:string;sourceRef:string|null;year:number|null}[];statement:Block[];answerKind:'exact'|'choice'|'manual'|'ordered-table';choices:string[];answerSpec?:OrderedTableSpec;maximumPoints?:number};
 export function practiceVariantErrorMessage(error:unknown):string{
  const conflict=error!==null&&typeof error==='object'&&'status' in error&&typeof error.status==='number'?practiceStimulusConflict(error.status,error):undefined;
  if(!conflict)return 'Вариант не собран. Для каждого выбранного номера нужны задачи с учётом банка и сложности. Проверьте фильтры и количество или повторите запрос.';
@@ -22,7 +22,7 @@ export function practiceVariantErrorMessage(error:unknown):string{
 export const practiceAnswerLimit=(kind:Task['answerKind'])=>kind==='manual'?8000:1000;
 export const practiceAnswerForCheck=(kind:Task['answerKind'],answer:string)=>kind==='manual'?answer:answer.trim();
 export type TaskSolution={answer:{kind:'exact'|'choice'|'manual';accepted:string[];choices:string[]}|{kind:'ordered-table';spec:OrderedTableSpec;acceptedTables:OrderedTableRows[]};solutions:{title:string|null;blocks:Block[]}[]};
-export type Variant=Track&{id:string;title:string;bankId:string|null;year:number|null;difficulty:string|null;taskCount:number;personal:boolean;minutes:number|null;collectionId:string|null;collectionTitle:string|null};
+export type Variant=Track&{id:string;title:string;bankId:string|null;year:number|null;difficulty:string|null;taskCount:number;personal:boolean;minutes:number|null;collectionId:string|null;collectionTitle:string|null;maximumPoints?:number};
 export type VariantDetail=Variant&{tasks:TaskRef[]};
 export type Skill=Track&{id:string;title:string;category:string;taskCount:number};
 export type SkillTrainerId='absolute-logs'|'probability-moments';
@@ -55,7 +55,8 @@ export function parseTask(x:unknown):Task{const o=obj(x),kind=answerKind(o.answe
  const spec=kind==='ordered-table'?parseOrderedTableSpec(o.answerSpec):undefined;
  if(kind==='ordered-table'?!spec:o.answerSpec!=null)throw invalid();
  const choices=texts(o.choices);if(kind==='ordered-table'&&choices.length)throw invalid();
- return {...ref(x),...track(x),sourceId:string(o.sourceId,500),number:integer(o.number,1,1000),topic:string(o.topic),subtopic:nullable(o.subtopic),familyId:nullable(o.familyId,160),...(o.stimulusId!=null?{stimulusId:string(o.stimulusId,300)}:{}),...(o.stimulusPosition!=null?{stimulusPosition:integer(o.stimulusPosition,1,1000)}:{}),...(o.provider!=null?{provider:string(o.provider,160)}:{}),difficulty:difficulty(o.difficulty),banks:array(o.banks,200,x=>{const b=obj(x);return {bankId:string(b.bankId,160),title:string(b.title),sourceRef:nullable(b.sourceRef,1000),year:maybeInt(b.year,1900,2100)};}),statement:blocks(o.statement),answerKind:kind,choices,...(spec?{answerSpec:spec}:{})};}
+ const number=integer(o.number,1,1000),maximumPoints=maybeInt(o.maximumPoints,1,2);if(maximumPoints!==null&&(o.exam!=='ОГЭ'||o.subject!=='Математика'||number>25||maximumPoints!==(number<=19?1:2)))throw invalid();
+ return {...ref(x),...track(x),sourceId:string(o.sourceId,500),number,topic:string(o.topic),subtopic:nullable(o.subtopic),familyId:nullable(o.familyId,160),...(o.stimulusId!=null?{stimulusId:string(o.stimulusId,300)}:{}),...(o.stimulusPosition!=null?{stimulusPosition:integer(o.stimulusPosition,1,1000)}:{}),...(o.provider!=null?{provider:string(o.provider,160)}:{}),difficulty:difficulty(o.difficulty),banks:array(o.banks,200,x=>{const b=obj(x);return {bankId:string(b.bankId,160),title:string(b.title),sourceRef:nullable(b.sourceRef,1000),year:maybeInt(b.year,1900,2100)};}),statement:blocks(o.statement),answerKind:kind,choices,...(spec?{answerSpec:spec}:{}),...(maximumPoints!==null?{maximumPoints}:{})};}
 export function parseSolution(x:unknown):TaskSolution{const o=obj(x),a=obj(o.answer),kind=answerKind(a.kind);
  let answer:TaskSolution['answer'];
  if(kind==='ordered-table'){
@@ -64,7 +65,7 @@ export function parseSolution(x:unknown):TaskSolution{const o=obj(x),a=obj(o.ans
   if(!acceptedTables.length)throw invalid();answer={kind,spec,acceptedTables};
  }else{if(a.spec!=null||a.acceptedTables!=null)throw invalid();answer={kind,accepted:texts(a.accepted),choices:texts(a.choices)};}
  return {answer,solutions:array(o.solutions,100,v=>{const s=obj(v);return {title:nullable(s.title),blocks:blocks(s.blocks)};})};}
-const variant=(x:unknown):Variant=>{const o=obj(x);return {...track(x),id:id(o.id),title:string(o.title),bankId:nullable(o.bankId,160),year:maybeInt(o.year,1900,2100),difficulty:difficulty(o.difficulty),taskCount:integer(o.taskCount,0,500),personal:bool(o.personal),minutes:maybeInt(o.minutes,1,600),collectionId:nullable(o.collectionId),collectionTitle:nullable(o.collectionTitle)};};
+const variant=(x:unknown):Variant=>{const o=obj(x),maximumPoints=maybeInt(o.maximumPoints,1,31);if(maximumPoints!==null&&(o.exam!=='ОГЭ'||o.subject!=='Математика'||o.taskCount!==25||o.minutes!==235||maximumPoints!==31))throw invalid();return {...track(x),id:id(o.id),title:string(o.title),bankId:nullable(o.bankId,160),year:maybeInt(o.year,1900,2100),difficulty:difficulty(o.difficulty),taskCount:integer(o.taskCount,0,500),personal:bool(o.personal),minutes:maybeInt(o.minutes,1,600),collectionId:nullable(o.collectionId),collectionTitle:nullable(o.collectionTitle),...(maximumPoints!==null?{maximumPoints}:{})};};
 const variantDetail=(x:unknown):VariantDetail=>{const o=obj(x),v=variant(x),tasks=array(o.tasks,500,ref);if(v.taskCount!==tasks.length)throw invalid();return {...v,tasks};};
 const skill=(x:unknown):Skill=>{const o=obj(x);return {...track(x),id:id(o.id),title:string(o.title),category:string(o.category),taskCount:integer(o.taskCount,0,10000)};};
 const skillDetail=(x:unknown):SkillDetail=>{const o=obj(x),s=skill(x),tasks=array(o.tasks,10000,ref);if(s.taskCount!==tasks.length)throw invalid();const practiceTasks=o.practiceTasks===undefined?[]:array(o.practiceTasks,10,ref);if(new Set(practiceTasks.map(t=>t.id)).size!==practiceTasks.length)throw invalid();const nativeTrainerId=o.nativeTrainerId==='absolute-logs'||o.nativeTrainerId==='probability-moments'?o.nativeTrainerId:null;return {...s,theory:blocks(o.theory),tasks,practiceTasks,nativeTrainerId};};
@@ -103,15 +104,16 @@ export function createPracticeApi(transport:PracticeTransport){
   // provider/stimulus query keys. Server authorization remains authoritative.
   linkedFamily:async(anchor:Task,bankFilter:string|readonly string[]|undefined,signal:AbortSignal)=>{
    const bankId=typeof bankFilter==='string'?bankFilter:undefined,bankIds=Array.isArray(bankFilter)?bankFilter:[],selected=bankId?[bankId]:bankIds;
-   const provider=anchor.provider,stimulusId=anchor.stimulusId;
+   const provider=anchor.provider,stimulusId=anchor.stimulusId,project=provider==='user-provided-pdf'&&stimulusId==='fipi-oge-project-2027-shared-tyres-175-70-R12';
    const safe=(v:string|undefined,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max&&!/[\u0000-\u001f\u007f-\u009f]/.test(v);
-   if(anchor.placementId||anchor.exam!=='ОГЭ'||anchor.subject!=='Математика'||anchor.number<1||anchor.number>5||anchor.stimulusPosition!==anchor.number||!safe(provider,100)||!safe(stimulusId,300)||bankId!==undefined&&!safe(bankId,120))throw invalid();
+   if(anchor.placementId&&!project||anchor.exam!=='ОГЭ'||anchor.subject!=='Математика'||anchor.number<1||anchor.number>5||anchor.stimulusPosition!==anchor.number||!safe(provider,100)||!safe(stimulusId,300)||bankId!==undefined&&!safe(bankId,120))throw invalid();
    const params=new URLSearchParams({exam:'ОГЭ',subject:'Математика',provider:provider!,stimulusId:stimulusId!,offset:'0',limit:'5'});
    if(bankId)params.set('bankId',bankId);else appendBanks(params,bankIds);
    const result=page(await get('practice/tasks?'+params.toString(),signal),parseTask);
    if(result.total!==5||result.items.length!==5||result.offset!==0||result.limit!==5||new Set(result.items.map(t=>t.id)).size!==5||
-      result.items.some((t,i)=>!!t.placementId||t.exam!=='ОГЭ'||t.subject!=='Математика'||t.provider!==provider||t.stimulusId!==stimulusId||t.number!==i+1||t.stimulusPosition!==i+1||Boolean(selected.length&&!t.banks.some(b=>selected.includes(b.bankId))))||
-      !result.items.some(t=>t.id===anchor.id&&t.revision===anchor.revision))throw invalid();
+      result.items.some((t,i)=>!!t.placementId&&!project||t.exam!=='ОГЭ'||t.subject!=='Математика'||t.provider!==provider||t.stimulusId!==stimulusId||t.number!==i+1||t.stimulusPosition!==i+1||Boolean(selected.length&&!t.banks.some(b=>selected.includes(b.bankId))))||
+      project&&result.items.some(t=>t.number===4?!!t.placementId:!t.placementId)||
+      !result.items.some(t=>taskRefKey(t)===taskRefKey(anchor)))throw invalid();
    return result.items;
   },
   task:async(t:TaskRef,signal:AbortSignal)=>{const result=parseTask(await get(taskPath(t),signal));if(taskRefKey(result)!==taskRefKey(t))throw invalid();return result;},
