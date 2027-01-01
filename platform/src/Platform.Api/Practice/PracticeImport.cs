@@ -34,12 +34,12 @@ internal sealed record PracticeImportVariantPin(Guid Id,int Revision,string Exam
 internal sealed record PracticeImportSkill(string SourceId,string Title,string Exam,string Subject,string Category,string[] TaskSourceIds,
     PracticeImportBlock[] Theory,string? TrainerRef,string? SourceUrl);
 internal sealed record PracticeImportManifest(int SchemaVersion,PracticeImportSource Source,PracticeImportTask[] Tasks,
-    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts,bool? InsertOnly=null,PracticeImportAuthorVectorPage[]? AuthorVectorPages=null,PracticeImportUserPdfSource? UserPdfSource=null);
+    PracticeImportAsset[] Assets,PracticeImportVariant[] Variants,PracticeImportSkill[] Skills,JsonElement? Quarantine,JsonElement? Counts,bool? InsertOnly=null,PracticeImportAuthorVectorPage[]? AuthorVectorPages=null,PracticeImportUserPdfSource? UserPdfSource=null,PracticeOfficialPublicAlias[]? OfficialDocumentAliases=null);
 internal sealed record PracticeImportResult(int Tasks,int Variants,int Skills,int Assets,long AssetBytes,int Quarantined,int Manual,
-    int WithoutSolutions,bool AlreadyCommitted=false);
+    int WithoutSolutions,bool AlreadyCommitted=false,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? OfficialOccurrences=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? OfficialAliases=null,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? OfficialProvenanceOnly=null);
 internal sealed record PracticeImportAssetBudgetCounts(long ExistingBytes,long NewUniqueBytes);
 internal sealed record PracticeImportAssetBudget(long ExistingBytes,long NewUniqueBytes,long ProjectedBytes,long RemainingBytes,bool Fits);
-internal sealed record PracticeImportLoaded(PracticeImportManifest Manifest,string Directory,string Digest,PracticeImportResult Summary);
+internal sealed record PracticeImportLoaded(PracticeImportManifest Manifest,string Directory,string Digest,PracticeImportResult Summary,byte[]? RawManifestBytes=null);
 internal sealed record PracticeImportRevision(Guid Id,int Revision,string Digest);
 internal sealed record PracticeImportedMetadata(Guid Id,string Digest);
 
@@ -252,6 +252,7 @@ internal static class PracticeImport
                 "PRACTICE_IMPORT_DUPLICATE_MEMBERSHIP");
             refs.UnionWith(References(task));
         }
+        if(manifest.OfficialDocumentAliases is { } aliases){Need(manifest.Source.Provider==PracticeOfficialPublicProof.Provider&&aliases.Length<=2000,"PRACTICE_IMPORT_OFFICIAL_ALIAS");foreach(var alias in aliases){Need(alias?.Source is not null&&sourceIds.Add(alias.Source.SourceId)&&Answer(alias.Source.Answer)&&alias.Source.Solutions is {Length:<=100},"PRACTICE_IMPORT_OFFICIAL_ALIAS");refs.UnionWith(References(alias.Source));}}
         sourceIds.Clear();
         foreach(var v in manifest.Variants)
             Need(v is not null&&Text(v.SourceId,300)&&sourceIds.Add(v.SourceId)&&Text(v.Title,256)&&Text(v.Exam,128)&&SourceUrl(v.SourceUrl)&&Optional(v.CollectionId,300)&&Optional(v.CollectionTitle,256)&&
@@ -284,7 +285,7 @@ internal static class PracticeImport
         }
         Need(refs.SetEquals(mediaIds),"PRACTICE_IMPORT_ASSET_REFERENCE_MISMATCH");
         var contentBlocks=manifest.Tasks.SelectMany(t=>t.Statement.Concat(t.Solutions.SelectMany(s=>s.Blocks)))
-            .Concat(manifest.Skills.SelectMany(s=>s.Theory));
+            .Concat(manifest.Skills.SelectMany(s=>s.Theory)).Concat((manifest.OfficialDocumentAliases??[]).SelectMany(a=>a.Source.Statement.Concat(a.Source.Solutions.SelectMany(s=>s.Blocks))));
         foreach(var block in contentBlocks.Where(b=>b.Type is "image" or "attachment"))
             Need((block.Type=="attachment")==PracticeAssetRef.IsAttachment(mediaTypes[block.AssetId!])&&
                 (block.Type!="attachment"||block.Alt!.EndsWith(PracticeAssetRef.Extension(mediaTypes[block.AssetId!])!,StringComparison.Ordinal)),
@@ -295,10 +296,11 @@ internal static class PracticeImport
             "PRACTICE_IMPORT_INSERT_ONLY_QUARANTINE");
         PracticeAuthorPdfProvenance.Validate(manifest,Convert.ToHexStringLower(SHA256.HashData(bytes)));
         PracticeUserPdfProof.Validate(manifest);
+        var digest=Convert.ToHexStringLower(SHA256.HashData(bytes));if(manifest.Source.Provider==PracticeOfficialPublicProof.Provider)PracticeOfficialPublicProof.RequireApproved(new(manifest,directory,digest,new(0,0,0,0,0,0,0,0)),PracticeUserPdfProof.Descriptor(manifest.UserPdfSource)!);
         var summary=new PracticeImportResult(manifest.Tasks.Length,manifest.Variants.Length,manifest.Skills.Length,
             manifest.Assets.Length,mediaBytes,quarantine,manifest.Tasks.Count(x=>x.Answer.Kind=="manual"),
-            manifest.Tasks.Count(x=>x.Solutions.Length==0));
-        return new(manifest,directory,Convert.ToHexStringLower(SHA256.HashData(bytes)),summary);
+            manifest.Tasks.Count(x=>x.Solutions.Length==0),OfficialOccurrences:manifest.OfficialDocumentAliases is {} oa?manifest.Tasks.Length+oa.Length:null,OfficialAliases:manifest.OfficialDocumentAliases?.Length,OfficialProvenanceOnly:manifest.OfficialDocumentAliases?.Count(a=>a.Mode=="permuted-options-provenance-only"));
+        return new(manifest,directory,digest,summary,manifest.Source.Provider==PracticeOfficialPublicProof.Provider?bytes:null);
     }
 
     private static async Task Bank(PlatformDbContext db,Guid workspace,string id,string? title,CancellationToken ct)
@@ -698,6 +700,7 @@ internal static class PracticeImport
             INSERT INTO platform."PracticeImportReceipts"(workspace_id,provider,snapshot_id,manifest_digest,committed_at)
             VALUES({workspace},{provider},{snapshot},{loaded.Digest},{DateTimeOffset.UtcNow})
             """,ct);
+        if(provider==PracticeOfficialPublicProof.Provider)await PracticeOfficialPublicProof.RecordOccurrencesAsync(db,workspace,loaded,ct);
         await tx.CommitAsync(ct);
         return loaded.Summary;
     }
