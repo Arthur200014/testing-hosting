@@ -19,7 +19,9 @@ export function parseTypedProofSelection(input:string):TypedProofTask[]{
  });
  if(!validTypedProofSelection(tasks))throw invalid();return tasks;
 }
-export async function readTypedProofResponse(response:Response,workspaceId:string,signal:AbortSignal,tasks:TypedProofTask[]):Promise<Blob>{
+export async function readTypedProofResponse(response:Response,workspaceId:string,signal:AbortSignal,tasks:TypedProofTask[]):Promise<Blob>{return readProof(response,workspaceId,signal,tasks,false);}
+export async function readStatementProofResponse(response:Response,workspaceId:string,signal:AbortSignal,tasks:TypedProofTask[]):Promise<Blob>{return readProof(response,workspaceId,signal,tasks,true);}
+async function readProof(response:Response,workspaceId:string,signal:AbortSignal,tasks:TypedProofTask[],statements:boolean):Promise<Blob>{
  const type=response.headers.get('content-type')?.split(';')[0].trim();
  const cache=response.headers.get('cache-control')??'';
  if(!response.ok||type!=='application/json'||!/(?:^|,)\s*no-store\s*(?:,|$)/i.test(cache)||Number(response.headers.get('content-length'))>limit||
@@ -31,11 +33,11 @@ export async function readTypedProofResponse(response:Response,workspaceId:strin
  signal.throwIfAborted();
  const payload=bytes.slice(0,size);
  const v=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(payload));
- if(!v||v.version!==version||v.workspaceId!==workspaceId||v.count!==tasks.length||!Array.isArray(v.rows)||v.rows.length!==tasks.length||
+ if(!v||v.version!==(statements?'tas-owner-current-statements-v1':version)||v.workspaceId!==workspaceId||v.count!==tasks.length||!Array.isArray(v.rows)||v.rows.length!==tasks.length||
    v.rows.some((r:any,i:number)=>!r||r.taskId!==tasks[i].taskId||r.revision!==tasks[i].expectedRevision||r.contentDigest!==tasks[i].expectedDigest||
-      r.provider!=='bank-zadach-pdf'||!/^pdf:[a-f0-9]{64}:[1-9]\d{0,8}$/.test(r.sourceId)||typeof r.sourceUrl!=='string'||
+      (statements?typeof r.provider!=='string'||typeof r.sourceId!=='string'||!Array.isArray(r.statement)||Object.keys(r).some(k=>!['taskId','provider','sourceId','revision','contentDigest','statement','exam','subject','number','assetIds'].includes(k)):r.provider!=='bank-zadach-pdf'||!/^pdf:[a-f0-9]{64}:[1-9]\d{0,8}$/.test(r.sourceId)||typeof r.sourceUrl!=='string'||
       !r.currentStoredContent||!Array.isArray(r.currentStoredContent.statement)||!r.currentStoredContent.answer||
-      !Array.isArray(r.currentStoredContent.solutions)||!Array.isArray(r.currentStoredContent.classifications)||!Array.isArray(r.currentStoredContent.assetIds)))throw invalid();
+      !Array.isArray(r.currentStoredContent.solutions)||!Array.isArray(r.currentStoredContent.classifications)||!Array.isArray(r.currentStoredContent.assetIds))))throw invalid();
  // Opaque Blob download. Never return parsed proof material to component state.
  return new Blob([payload],{type:'application/json'});
 }

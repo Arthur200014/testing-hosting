@@ -136,6 +136,11 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(1,doc.RootElement.GetProperty("count").GetInt32());var row=doc.RootElement.GetProperty("rows")[0];Assert.Equal(id,row.GetProperty("taskId").GetGuid());
             Assert.Equal(digest,row.GetProperty("contentDigest").GetString());Assert.Single(row.GetProperty("currentStoredContent").GetProperty("classifications").EnumerateArray());
         }
+        using(var response=await Post(owner,Body(knownId),suffix:"?statements=true"))
+        {Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.True(response.Headers.CacheControl?.NoStore);var text=await response.Content.ReadAsStringAsync(ct);Assert.Contains("KNOWN_FIXTURE_CONDITION",text);Assert.DoesNotContain("KNOWN_FIXTURE_ANSWER",text);Assert.DoesNotContain("KNOWN_FIXTURE_SOLUTION",text);using var doc=JsonDocument.Parse(text);Assert.Equal("tas-owner-current-statements-v1",doc.RootElement.GetProperty("version").GetString());Assert.Equal(knownId,doc.RootElement.GetProperty("rows")[0].GetProperty("taskId").GetGuid());}
+        using(var denied=await Post(owner,Body(id,foreignId),suffix:"?statements=true"))
+        {Assert.Equal(HttpStatusCode.Conflict,denied.StatusCode);Assert.DoesNotContain("FIXTURE",await denied.Content.ReadAsStringAsync(ct));}
+        using(var denied=await Post(teacher,Body(id),suffix:"?statements=true"))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
         await using var verify=new NpgsqlCommand("""SELECT count(*)::int FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON(r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision) WHERE t.workspace_id=@w AND t.id=@id AND t.latest_revision=1 AND r.content_digest=@d""",db);
         verify.Parameters.AddWithValue("w",NpgsqlDbType.Uuid,north.WorkspaceId);verify.Parameters.AddWithValue("id",NpgsqlDbType.Uuid,id);verify.Parameters.AddWithValue("d",NpgsqlDbType.Text,digest);
         Assert.Equal(1,(int)(await verify.ExecuteScalarAsync(ct))!);

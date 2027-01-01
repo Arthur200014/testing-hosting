@@ -46,8 +46,9 @@ internal static class PracticeOwnerTypedProofExport
     internal static async Task<IResult> Export(HttpContext http,ClaimsPrincipal principal,PlatformDbContext db,
         IConfiguration config,IWebHostEnvironment environment,IAuthorizationService authorization,CancellationToken aborted)
     {
+        var statements=http.Request.Query.Count==1&&http.Request.Query.Keys.Single()=="statements"&&http.Request.Query.TryGetValue("statements",out var mode)&&mode.Count==1&&mode[0]=="true";
         if(!PracticeOwnerBankMetadataEndpoints.Actor(principal,out var workspace,out _)||
-           !PracticeOwnerBankMetadataEndpoints.ExactOrigin(http.Request)||
+           !PracticeOwnerBankMetadataEndpoints.ExactOrigin(http.Request,statements)||
            !PracticeOwnerImportEndpoints.PrimaryBinding(config,environment,workspace))return Results.Forbid();
         if(http.Request.ContentLength is >MaxRequestBytes)return Error(413,"PRACTICE_TYPED_PROOF_LIMIT");
         if(!string.Equals(http.Request.ContentType,"application/json",StringComparison.OrdinalIgnoreCase))
@@ -64,13 +65,13 @@ internal static class PracticeOwnerTypedProofExport
             var selected=ParseRequest(document.RootElement);
             byte[] result;
             await db.Database.OpenConnectionAsync(ct);
-            try{result=await ReadSnapshotAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,selected,ct);}
+            try{result=await ReadSnapshotAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,selected,ct,statements);}
             finally{await db.Database.CloseConnectionAsync();}
             if(!(await authorization.AuthorizeAsync(principal,null,"workspace-owner")).Succeeded)return Results.Forbid();
             ct.ThrowIfCancellationRequested();
             // The common group sets no-store, same-origin CORP, and nosniff.
             // Fixed attachment name + explicit owner click; no partial response.
-            return Results.File(result,"application/json","tas-current-typed-proof.json");
+            return Results.File(result,"application/json",statements?"tas-current-statements.json":"tas-current-typed-proof.json");
         }
         catch(PracticeImportRejected e) when(e.Message=="PRACTICE_ARCHIVE_SIZE"){return Error(413,"PRACTICE_TYPED_PROOF_LIMIT");}
         catch(PracticeImportRejected){return Error(409,"PRACTICE_TYPED_PROOF_UNAVAILABLE");}
@@ -89,7 +90,7 @@ internal static class PracticeOwnerTypedProofExport
         catch(Exception) when(!aborted.IsCancellationRequested){return Error(503,"PRACTICE_TYPED_PROOF_UNAVAILABLE");}
     }
 
-    internal static async Task<byte[]> ReadSnapshotAsync(NpgsqlConnection connection,Guid workspace,Requested[] requested,CancellationToken ct)
+    internal static async Task<byte[]> ReadSnapshotAsync(NpgsqlConnection connection,Guid workspace,Requested[] requested,CancellationToken ct,bool statements=false)
     {
         void Need(bool condition,string code){if(!condition)throw new PracticeBankAuditRejected(code);}
         Need(workspace!=Guid.Empty&&connection.State==ConnectionState.Open,"PRACTICE_TYPED_PROOF_WORKSPACE");
@@ -109,11 +110,11 @@ internal static class PracticeOwnerTypedProofExport
             verify.Parameters.AddWithValue("workspace",NpgsqlDbType.Uuid,workspace);
             Need((bool?)await verify.ExecuteScalarAsync(ct)==true,"PRACTICE_TYPED_PROOF_WORKSPACE");
         }
-        var rows=new List<ExportRow>();long size=0;
+        var rows=new List<ExportRow>();var statementRows=new List<JsonElement>();long size=0;
         foreach(var request in requested)
         {
             ct.ThrowIfCancellationRequested();
-            await using var cmd=new NpgsqlCommand(SelectSql,connection,tx){CommandTimeout=30};
+            await using var cmd=new NpgsqlCommand(statements?StatementSql:SelectSql,connection,tx){CommandTimeout=30};
             cmd.Parameters.AddWithValue("workspace",NpgsqlDbType.Uuid,workspace);
             cmd.Parameters.AddWithValue("task",NpgsqlDbType.Uuid,request.TaskId);
             cmd.Parameters.AddWithValue("revision",NpgsqlDbType.Integer,request.ExpectedRevision);
@@ -128,6 +129,7 @@ internal static class PracticeOwnerTypedProofExport
             // Validate native shape, reference safety and exact request binding.
             using var doc=JsonDocument.Parse(payload);
             PracticeBankAudit.CheckReferences(doc.RootElement);
+            if(statements){var s=doc.RootElement;Need(s.GetProperty("taskId").GetGuid()==request.TaskId&&s.GetProperty("revision").GetInt32()==request.ExpectedRevision&&s.GetProperty("contentDigest").GetString()==request.ExpectedDigest&&s.GetProperty("statement").ValueKind==JsonValueKind.Array,"PRACTICE_TYPED_PROOF_UNAVAILABLE");statementRows.Add(s.Clone());continue;}
             var row=JsonSerializer.Deserialize<ExportRow>(payload,Json);
             if(row is null||row.TaskId!=request.TaskId||row.Revision!=request.ExpectedRevision||
                 row.ContentDigest!=request.ExpectedDigest||row.Provider!="bank-zadach-pdf"||
@@ -137,11 +139,28 @@ internal static class PracticeOwnerTypedProofExport
             rows.Add(row);
         }
         await tx.RollbackAsync(ct);
-        var bytes=JsonSerializer.SerializeToUtf8Bytes(new ExportResult(Version,workspace,rows.Count,rows.ToArray()),Json);
+        var bytes=statements?JsonSerializer.SerializeToUtf8Bytes(new{version="tas-owner-current-statements-v1",workspaceId=workspace,count=statementRows.Count,rows=statementRows},Json):JsonSerializer.SerializeToUtf8Bytes(new ExportResult(Version,workspace,rows.Count,rows.ToArray()),Json);
         Need(bytes.Length<=MaxOutputBytes,"PRACTICE_TYPED_PROOF_LIMIT");
         return bytes;
     }
 
+    // Exact pinned active catalog tasks only; the same authored conditions available
+    // through ordinary task details. No answer, solution, source URL or user data.
+    internal const string StatementSql="""
+        SELECT CASE WHEN octet_length(data)>@limit THEN NULL ELSE data END FROM (
+          SELECT jsonb_build_object('taskId',t.id,'provider',t.provider,'sourceId',t.source_id,
+            'revision',r.revision,'contentDigest',r.content_digest,'exam',r.exam,'subject',r.subject,'number',r.number,
+            'statement',r.statement,'assetIds',to_jsonb(ARRAY(SELECT DISTINCT b->>'assetId' FROM jsonb_array_elements(r.statement) b WHERE b->>'type' IN ('image','attachment') AND b->>'assetId' IS NOT NULL ORDER BY 1)))::text AS data
+          FROM platform."PracticeTasks" t
+          JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,t.latest_revision)
+          WHERE t.workspace_id=@workspace AND t.id=@task AND r.revision=@revision AND r.content_digest=@digest
+            AND r.subject='Математика' AND r.exam IN ('ОГЭ','ЕГЭ (профильный уровень)','ЕГЭ (профильный уровень, 2027)','ЕГЭ (базовый уровень)')
+            AND EXISTS(SELECT FROM platform."PracticeCatalogTasks" active WHERE active.workspace_id=t.workspace_id AND active.id=t.id)
+            AND NOT EXISTS(SELECT FROM platform."PracticeTaskAssets" x LEFT JOIN platform."PracticeAssets" p
+                ON (p.workspace_id,p.id)=(x.workspace_id,x.asset_id) WHERE
+                (x.workspace_id,x.task_id,x.revision)=(r.workspace_id,r.task_id,r.revision) AND (p.id IS NULL OR p.sha256 IS DISTINCT FROM p.id))
+        ) bounded;
+        """;
     internal const string SelectSql="""
         SELECT CASE WHEN octet_length(data)>@limit THEN NULL ELSE data END FROM (
           SELECT jsonb_build_object('taskId',t.id,'provider',t.provider,'sourceId',t.source_id,

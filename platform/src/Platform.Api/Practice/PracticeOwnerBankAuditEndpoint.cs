@@ -12,8 +12,9 @@ namespace TestingHosting.Platform.Practice;
 internal static partial class PracticeOwnerImportEndpoints
 {
     private static bool QualityRequest(HttpRequest request)=>request.Query.Count==1&&request.Query.Keys.Single()=="quality"&&request.Query.TryGetValue("quality",out var value)&&value.Count==1&&value[0]=="true";
+    private static bool SourceRecoveryRequest(HttpRequest request)=>request.Query.Count==1&&request.Query.Keys.Single()=="sourceRecovery"&&request.Query.TryGetValue("sourceRecovery",out var value)&&value.Count==1&&value[0]=="true";
     private static bool AuditRequest(HttpRequest request,bool fingerprints)=>
-        (request.Query.Count==0||!fingerprints&&QualityRequest(request))&&
+        (request.Query.Count==0||!fingerprints&&(QualityRequest(request)||SourceRecoveryRequest(request)))&&
         (!request.Headers.TryGetValue("Origin",out var origin)||origin.Count==1&&origin[0]==PrimarySite)&&
         (!request.Headers.TryGetValue("Sec-Fetch-Site",out var site)||site.Count==1&&site[0]=="same-origin");
     private static Task<IResult> Audit(HttpContext http,ClaimsPrincipal principal,PlatformDbContext db,
@@ -26,7 +27,7 @@ internal static partial class PracticeOwnerImportEndpoints
         IConfiguration config,IWebHostEnvironment environment,IAuthorizationService authorization,CancellationToken aborted,bool fingerprints)
     {
         if(!Actor(principal,out var workspace,out _)||!AuditRequest(http.Request,fingerprints)||!PrimaryBinding(config,environment,workspace))return Results.Forbid();
-        var quality=!fingerprints&&QualityRequest(http.Request);
+        var quality=!fingerprints&&QualityRequest(http.Request);var sourceRecovery=!fingerprints&&SourceRecoveryRequest(http.Request);
         using var lifetime=CancellationTokenSource.CreateLinkedTokenSource(aborted);lifetime.CancelAfter(TimeSpan.FromSeconds(90));
         var ct=lifetime.Token;var buffer=new MemoryStream();var handedOff=false;
         try
@@ -40,7 +41,7 @@ internal static partial class PracticeOwnerImportEndpoints
                 await using var writer=new StreamWriter(buffer,new UTF8Encoding(false,true),4096,leaveOpen:true){NewLine="\n"};
                 if(fingerprints)await PracticeBankFingerprintAudit.AuditAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,writer,ct);
                 else if(quality)await PracticeBankQualityAudit.AuditAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,writer,ct);
-                else await PracticeBankAudit.AuditAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,"",writer,ct);
+                else await PracticeBankAudit.AuditAsync((NpgsqlConnection)db.Database.GetDbConnection(),workspace,"",writer,ct,sourceRecovery);
                 await writer.FlushAsync(ct);
             }
             finally { await db.Database.CloseConnectionAsync(); }
@@ -48,7 +49,7 @@ internal static partial class PracticeOwnerImportEndpoints
             if(!(await authorization.AuthorizeAsync(principal,null,"workspace-owner")).Succeeded)return Results.Forbid();
             ct.ThrowIfCancellationRequested();
             buffer.Position=0;handedOff=true;
-            return Results.Stream(buffer,"application/x-ndjson; charset=utf-8",fingerprints?"tas-bank-alias-fingerprints.jsonl":quality?"tas-bank-quality-audit.jsonl":"tas-bank-provenance-audit.jsonl");
+            return Results.Stream(buffer,"application/x-ndjson; charset=utf-8",fingerprints?"tas-bank-alias-fingerprints.jsonl":quality?"tas-bank-quality-audit.jsonl":sourceRecovery?"tas-source-recovery-audit.jsonl":"tas-bank-provenance-audit.jsonl");
         }
         catch(PracticeBankAuditRejected error){return error.Message switch{
             "PRACTICE_AUDIT_WORKSPACE_REJECTED"=>Results.Forbid(),
