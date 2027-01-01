@@ -48,7 +48,7 @@ internal static class PracticeBankAudit
         await AuditAsync(connection,workspace,exam,output,lifetime.Token);await output.FlushAsync(lifetime.Token);
     }
 
-    internal static async Task AuditAsync(NpgsqlConnection connection,Guid workspace,string exam,TextWriter output,CancellationToken ct)
+    internal static async Task AuditAsync(NpgsqlConnection connection,Guid workspace,string exam,TextWriter output,CancellationToken ct,bool sourceRecovery=false)
     {
         Need(workspace!=Guid.Empty&&(exam==""||Exams.Contains(exam,StringComparer.Ordinal))&&connection.State==ConnectionState.Open,"PRACTICE_AUDIT_COMMAND_REJECTED");
         await using var transaction=await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
@@ -88,12 +88,12 @@ internal static class PracticeBankAudit
                 rows.Add(row);
             }
         }
-        await Read(ProvenanceSql,true);
-        await Read(OgeGroupsSql,false);
+        if(sourceRecovery)await Read(SourceRecoverySql,false);
+        else{await Read(ProvenanceSql,true);await Read(OgeGroupsSql,false);}
         await transaction.RollbackAsync(ct);
         // Emit nothing until both selections succeeded in ONE read-only snapshot.
         // The final marker lets the operator reject incomplete/truncated output.
-        var complete=JsonSerializer.Serialize(new{kind="complete",audit="practiceBankAudit",workspaceId=workspace,exam,rows=rows.Count});
+        var complete=JsonSerializer.Serialize(new{kind="complete",audit=sourceRecovery?"practiceSourceRecovery":"practiceBankAudit",workspaceId=workspace,exam,rows=rows.Count});
         Need(bytes+Encoding.UTF8.GetByteCount(complete)+newlineBytes<=MaxOutputBytes,"PRACTICE_AUDIT_OUTPUT_LIMIT");
         foreach(var row in rows)await output.WriteLineAsync(row.AsMemory(),ct);
         await output.WriteLineAsync(complete.AsMemory(),ct);
@@ -222,5 +222,42 @@ internal static class PracticeBankAudit
         SELECT CASE WHEN octet_length(data)>@maxRowBytes THEN NULL ELSE data END FROM (
           SELECT (jsonb_build_object('audit','ogeGroupIntegrity') || record)::text AS data,sort,provider,stimulus_id FROM output
         ) bounded ORDER BY sort,provider,stimulus_id LIMIT @rowLimit;
+        """;
+    // Narrow owner-only recovery snapshot; no original PDF bytes, keys, actor ids,
+    // answers, text or proofs are reconstructed. Digests below are the existing
+    // immutable ledger preimage commitments, not replacement authorizations.
+    private const string SourceRecoverySql="""
+        WITH corpora AS MATERIALIZED (
+          SELECT pdf_sha256,size_bytes,descriptor_sha256,descriptor,verified_at
+          FROM platform."PracticeSourceCorpora" WHERE workspace_id=@workspace AND verified_at IS NOT NULL AND
+            pdf_sha256 IN ('2d630a9bd2ef819d595a988854730541b5fd5875440f1b7c935a728d978980a3',
+                           '2b12d43cd00b03dfc9755140d6c78276fab8a9c0a3dff2f7483d60dc68711c8c')
+        ), output AS (
+          SELECT 0 AS sort,pdf_sha256,''::text AS source_id,
+            jsonb_build_object('kind','registeredCorpus','pdfSha256',pdf_sha256,'pdfBytes',size_bytes,'descriptorSha256',descriptor_sha256,'descriptor',descriptor,'verifiedAt',verified_at) AS record
+          FROM corpora
+          UNION ALL
+          SELECT 1,c.pdf_sha256,t.source_id,
+            jsonb_build_object('kind','originalTaskReceipt','pdfSha256',c.pdf_sha256,'descriptorSha256',c.descriptor_sha256,
+              'taskId',t.id,'provider',t.provider,'sourceId',t.source_id,'revision',r.revision,'contentDigest',r.content_digest,
+              'receiptSha256',proof.manifest_digest,'exam',r.exam,'subject',r.subject,'number',r.number,
+              'currentRevision',t.latest_revision,
+              'active',EXISTS(SELECT FROM platform."PracticeCatalogTasks" active WHERE active.workspace_id=t.workspace_id AND active.id=t.id),
+              'exactOriginalBank',EXISTS(SELECT FROM platform."PracticeTaskBanks" m WHERE (m.workspace_id,m.task_id,m.revision)=(r.workspace_id,r.task_id,r.revision) AND m.bank_id='user-pdf-sha256:'||c.pdf_sha256 AND m.source_ref=t.source_id))
+          FROM corpora c
+          JOIN platform."PracticeTasks" t ON t.workspace_id=@workspace AND t.provider='user-provided-pdf' AND starts_with(t.source_id,'user-pdf:'||c.pdf_sha256||':')
+          JOIN platform."PracticeTaskRevisions" r ON (r.workspace_id,r.task_id,r.revision)=(t.workspace_id,t.id,1)
+          JOIN platform."PracticeImportReceipts" proof ON proof.workspace_id=t.workspace_id AND proof.provider='tas-bank-metadata-user-source-task-v1' AND proof.snapshot_id=t.id::text||':'||r.revision::text||':'||t.source_id
+          UNION ALL
+          SELECT DISTINCT 2,c.pdf_sha256,split_part(b.snapshot_id,':',3),
+            jsonb_build_object('kind','originalBatchReceipt','pdfSha256',c.pdf_sha256,'descriptorSha256',c.descriptor_sha256,
+              'originalManifestSha256',split_part(b.snapshot_id,':',3),
+              'registrationReceiptSha256',b.manifest_digest,
+              'committed',EXISTS(SELECT FROM platform."PracticeImportReceipts" imported WHERE imported.workspace_id=@workspace AND imported.provider='user-provided-pdf' AND imported.manifest_digest=split_part(b.snapshot_id,':',3)))
+          FROM corpora c JOIN platform."PracticeImportReceipts" b ON b.workspace_id=@workspace AND b.provider='tas-bank-metadata-user-source-batch-v1' AND starts_with(b.snapshot_id,c.pdf_sha256||':'||c.descriptor_sha256||':')
+        )
+        SELECT CASE WHEN octet_length(data)>@maxRowBytes THEN NULL ELSE data END FROM (
+          SELECT record::text AS data,sort,pdf_sha256,source_id FROM output
+        ) bounded ORDER BY sort,pdf_sha256,source_id LIMIT @rowLimit;
         """;
 }

@@ -210,6 +210,16 @@ public sealed partial class TeacherSessionTests
             Assert.Equal(HttpStatusCode.OK,unchanged.StatusCode);
             Assert.Equal(baselineAudit,await unchanged.Content.ReadAsStringAsync(ct));
         }
+        foreach(var (token,status) in new (string?,HttpStatusCode)[]{(null,HttpStatusCode.Unauthorized),(student,HttpStatusCode.Forbidden),(teacher,HttpStatusCode.Forbidden),(foreign,HttpStatusCode.Forbidden)})
+        {using var denied=await Get(token,"?sourceRecovery=true");Assert.Equal(status,denied.StatusCode);}
+        foreach(var query in new[]{"?sourceRecovery=false","?sourceRecovery=true&sourceRecovery=true","?sourceRecovery=true&workspace="+south.WorkspaceId,"?sourceRecovery=True","?SOURCERECOVERY=true"})
+        {using var denied=await Get(owner,query);Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);}
+        using(var denied=await Get(owner,"?sourceRecovery=true",fingerprints:true))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        using(var denied=await Get(owner,"?sourceRecovery=true",origin:"https://example.invalid"))Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+        // No published source corpus exists in this fixture: valid complete marker,
+        // zero rows, and no unrelated task or learner data. The query still runs.
+        using(var response=await Get(owner,"?sourceRecovery=true"))
+        {Assert.Equal(HttpStatusCode.OK,response.StatusCode);Assert.Contains("tas-source-recovery-audit.jsonl",response.Content.Headers.ContentDisposition!.ToString());var text=await response.Content.ReadAsStringAsync(ct);Assert.DoesNotContain("PRIVATE_",text);var line=Assert.Single(text.Split('\n',StringSplitOptions.RemoveEmptyEntries));using var marker=JsonDocument.Parse(line);Assert.Equal("practiceSourceRecovery",marker.RootElement.GetProperty("audit").GetString());Assert.Equal(0,marker.RootElement.GetProperty("rows").GetInt32());}
         // Ordinary owner imports also protect already-known banks, including
         // memberships added after an older archive's plan was issued.
         const string guardSource="qa-owner-bank-guard",sourceUrl="https://example.invalid/tasks/guard";

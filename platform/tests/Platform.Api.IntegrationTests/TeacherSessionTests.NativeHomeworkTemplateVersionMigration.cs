@@ -35,7 +35,7 @@ public sealed partial class TeacherSessionTests
         try
         {
             var ogeRefusal=await Assert.ThrowsAsync<PostgresException>(()=>migrator.MigrateAsync(previous));
-            Assert.Contains("Cannot remove populated immutable OGE source group history",ogeRefusal.MessageText);
+            Assert.Contains("Cannot downgrade populated immutable recovered OGE source proof",ogeRefusal.MessageText);
             Assert.True(await db.Database.SqlQuery<bool>($"""
                 SELECT EXISTS(SELECT 1 FROM platform."PracticeSourceCorpora" WHERE workspace_id={workspace} AND pdf_sha256={ogePdf}) AS "Value"
                 """).SingleAsync());
