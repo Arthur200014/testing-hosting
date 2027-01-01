@@ -81,8 +81,10 @@ public sealed partial class TeacherSessionTests
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeSourceCorpora"(workspace_id,pdf_sha256,size_bytes,descriptor_sha256,descriptor,registered_by,reserved_at,verified_at) VALUES({w},{d.PdfSha256},{d.PdfBytes},{m.UserPdfSource!.DescriptorSha256},CAST({m.UserPdfSource.DescriptorJson} AS jsonb),{north.MembershipId},{DateTimeOffset.UtcNow},{DateTimeOffset.UtcNow})""",ct);
         await PracticeUserPdfProof.RequireFreshAsync(db,w,loaded,ct,reviewPlan:true);
         var id=Guid.NewGuid();var statement=JsonSerializer.Serialize(t.Statement,PracticeAuthorialNativeProofTests.Json);var contentDigest=PracticeAuthorialNativeProofTests.H('f');
+        await using(var tx=await db.Database.BeginTransactionAsync(ct)){
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeTasks"(workspace_id,id,provider,source_id,latest_revision) VALUES({w},{id},{"qa-existing"},{"qa-native-source"},1)""",ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"""INSERT INTO platform."PracticeTaskRevisions"(workspace_id,task_id,revision,exam,subject,number,topic,subtopic,statement,answer_kind,content_digest) VALUES({w},{id},1,{d.Exam},{d.Subject},9,{"topic"},{"prototype"},CAST({statement} AS jsonb),'exact',{contentDigest})""",ct);
+        await tx.CommitAsync(ct);}
         var direct=await Assert.ThrowsAsync<PracticeImportRejected>(()=>PracticeUserPdfProof.RequireFreshAsync(db,w,loaded,ct,reviewPlan:true));Assert.Contains("DUPLICATE_CONDITION",direct.Message);
         // Same immutable condition in another exam but classified for this base
         // track is also a duplicate; no arbitrary cross-subject reads.

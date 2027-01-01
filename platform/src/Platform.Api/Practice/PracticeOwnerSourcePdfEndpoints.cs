@@ -15,17 +15,17 @@ namespace TestingHosting.Platform.Practice;
 // official published bank. Page extraction is independently reviewed offline;
 // the service verifies the exact original bytes and immutable descriptor.
 internal sealed record PracticeSourcePdfDescriptor(string Schema,string PdfSha256,long PdfBytes,int PhysicalPages,string SourceKind,string Representation,
-    string Title,string Edition,string Publisher,string? Author,string Exam,string Subject,string SourceIndexKind,int SourceIndexEntryCount,string SourceIndexSha256,string SourceIndexRootSha256,string IndependentSourceReviewSha256,string Reviewer,string IndependentReviewer,bool OfficialFipiPerCardIdentityVerified,int? SourceKeyIndexEntryCount=null,string? SourceKeyIndexSha256=null,string? SourceKeyIndexRootSha256=null)
+    string Title,string Edition,string Publisher,string? Author,string Exam,string Subject,string SourceIndexKind,int SourceIndexEntryCount,string SourceIndexSha256,string SourceIndexRootSha256,string IndependentSourceReviewSha256,string Reviewer,string IndependentReviewer,bool OfficialFipiPerCardIdentityVerified,int? SourceKeyIndexEntryCount=null,string? SourceKeyIndexSha256=null,string? SourceKeyIndexRootSha256=null,PracticeOfficialPublicSourceMetadata? OfficialPublic=null)
 {
     internal const string Version="tas-user-provided-source-pdf-v1";
-    [JsonIgnore] internal string BankId=>"user-pdf-sha256:"+PdfSha256;
+    [JsonIgnore] internal string BankId=>(SourceKind==PracticeOfficialPublicProof.SourceKind?PracticeOfficialPublicProof.BankPrefix:"user-pdf-sha256:")+PdfSha256;
     private static bool Text(string? s,int max)=>s is {Length:>0}&&s.Length<=max&&s==s.Trim()&&!s.Any(char.IsControl);
     [JsonIgnore] internal bool IsValid=>Schema==Version&&PracticeAssetRef.ValidDigest(PdfSha256)&&PdfBytes is >0 and <=PracticeSourcePdfRef.MaxBytes&&PhysicalPages is >0 and <=3000&&
         Representation is "image-scan" or "native-pdf"&&Text(Title,220)&&Text(Edition,80)&&Text(Publisher,150)&&(Author is null||Text(Author,150))&&
-        (SourceKind==PracticeAuthorialNativeProof.SourceKind?PracticeAuthorialNativeProof.ValidDescriptorScope(this):
+        (SourceKind==PracticeOfficialPublicProof.SourceKind?PracticeOfficialPublicProof.ValidDescriptorScope(this):OfficialPublic is null&&(SourceKind==PracticeAuthorialNativeProof.SourceKind?PracticeAuthorialNativeProof.ValidDescriptorScope(this):
          (SourceKind is "author-collection" or "exam-project")&&
          (Exam==PracticeMathBlueprint.Profile2027Exam&&Subject==PracticeMathBlueprint.Subject&&SourceIndexKind!=PracticeOgeProjectProof.IndexKind||PracticeOgeProjectProof.IsTrack(Exam,Subject)&&SourceKind=="exam-project"&&Representation=="native-pdf"&&SourceIndexKind==PracticeOgeProjectProof.IndexKind)&&
-         (Representation=="image-scan"?SourceIndexKind=="scan-page-image-v1"&&SourceIndexEntryCount==PhysicalPages:(SourceIndexKind=="native-example-v1"||SourceIndexKind==PracticeOgeProjectProof.IndexKind&&SourceIndexEntryCount==25)&&SourceIndexEntryCount is >0 and <=20000))&&PracticeAssetRef.ValidDigest(SourceIndexSha256)&&PracticeAssetRef.ValidDigest(SourceIndexRootSha256)&&PracticeAssetRef.ValidDigest(IndependentSourceReviewSha256)&&
+         (Representation=="image-scan"?SourceIndexKind=="scan-page-image-v1"&&SourceIndexEntryCount==PhysicalPages:(SourceIndexKind=="native-example-v1"||SourceIndexKind==PracticeOgeProjectProof.IndexKind&&SourceIndexEntryCount==25)&&SourceIndexEntryCount is >0 and <=20000)))&&PracticeAssetRef.ValidDigest(SourceIndexSha256)&&PracticeAssetRef.ValidDigest(SourceIndexRootSha256)&&PracticeAssetRef.ValidDigest(IndependentSourceReviewSha256)&&
         new[]{PdfSha256,SourceIndexSha256,SourceIndexRootSha256,IndependentSourceReviewSha256}.Distinct(StringComparer.Ordinal).Count()==4&&
         (Representation=="image-scan"?SourceKeyIndexEntryCount is >0 and <=10000&&PracticeAssetRef.ValidDigest(SourceKeyIndexSha256)&&PracticeAssetRef.ValidDigest(SourceKeyIndexRootSha256)&&new[]{PdfSha256,SourceIndexSha256,SourceIndexRootSha256,IndependentSourceReviewSha256,SourceKeyIndexSha256,SourceKeyIndexRootSha256}.Distinct(StringComparer.Ordinal).Count()==6:SourceKeyIndexEntryCount is null&&SourceKeyIndexSha256 is null&&SourceKeyIndexRootSha256 is null)&&Text(Reviewer,120)&&Text(IndependentReviewer,120)&&!string.Equals(Reviewer,IndependentReviewer,StringComparison.OrdinalIgnoreCase)&&!OfficialFipiPerCardIdentityVerified;
 }
@@ -71,7 +71,7 @@ internal static partial class PracticeOwnerImportEndpoints
         await using var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,32768,FileOptions.Asynchronous|FileOptions.SequentialScan);
         if(input.Length!=d.PdfBytes||!await SourcePdfMagic(input,ct))throw new PracticeImportRejected("PRACTICE_SOURCE_PDF");
         input.Position=0;var sha=Convert.ToHexStringLower(await SHA256.HashDataAsync(input,ct));if(sha!=d.PdfSha256)throw new PracticeImportRejected("PRACTICE_SOURCE_PDF");
-        var digest=Convert.ToHexStringLower(SHA256.HashData(descriptor));return new(d,digest,System.Text.Encoding.UTF8.GetString(descriptor),path);
+        var digest=Convert.ToHexStringLower(SHA256.HashData(descriptor));if(PracticeOfficialPublicProof.IsSource(d)&&!PracticeOfficialPublicProof.ApprovedDescriptor(d,digest))throw new PracticeImportRejected("PRACTICE_SOURCE_DESCRIPTOR");return new(d,digest,System.Text.Encoding.UTF8.GetString(descriptor),path);
     }
     internal static async Task<bool> SourcePdfMagic(Stream input,CancellationToken ct)
     {

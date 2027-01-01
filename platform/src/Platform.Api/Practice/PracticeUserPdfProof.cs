@@ -20,7 +20,7 @@ internal sealed record PracticeUserPdfNativeWrittenRegion(int PhysicalPdfPage,in
 internal sealed record PracticeUserPdfNativeWrittenReview(string ProofSha256,string SourceAnchorGlyphSha256,int MaximumPoints,PracticeUserPdfNativeWrittenRegion[] Regions);
 internal sealed record PracticeImportUserPdfEvidence(string Schema,int? Variant,int? Example,int PrintedBookPage,PracticeUserPdfScanCrop? StatementScan,PracticeUserPdfScanCrop? AnswerScan,PracticeUserPdfLeaf? NativeExample,
     string PrintedKeyLiteral,string PrintedKeyOrdinal,string AnswerMode,string ReviewedReferenceAnswer,string SolutionAttribution,PracticeUserPdfFigure[] Figures,
-    PracticeUserPdfLeaf[]? SourceWorkedSolutionPages=null,string? SourceConflictReason=null,PracticeUserPdfLeaf? ScanKeyVariant=null,PracticeUserPdfNativeWrittenReview? NativeWrittenReview=null,PracticeAuthorialNativeEvidence? NativeAuthorial=null);
+    PracticeUserPdfLeaf[]? SourceWorkedSolutionPages=null,string? SourceConflictReason=null,PracticeUserPdfLeaf? ScanKeyVariant=null,PracticeUserPdfNativeWrittenReview? NativeWrittenReview=null,PracticeAuthorialNativeEvidence? NativeAuthorial=null,PracticeOfficialPublicEvidence? NativeOfficial=null);
 internal static class PracticeUserPdfProof
 {
     internal const string Provider="user-provided-pdf", Schema="reviewed-user-source-task-v1", RegistrationProvider="tas-bank-metadata-user-source-batch-v1", ReceiptProvider="tas-bank-metadata-user-source-task-v1";
@@ -30,14 +30,14 @@ internal static class PracticeUserPdfProof
     private static bool Text(string? v,int max)=>v is {Length:>0}&&v.Length<=max&&v==v.Trim()&&!v.Any(char.IsControl);
     private static string Digest(object o)=>PracticeEndpoints.Digest(JsonSerializer.Serialize(o,Json));
     private static void Need(bool b,string code){if(!b)throw new PracticeImportRejected("PRACTICE_USER_SOURCE_"+code);}
-    internal static bool IsUser(PracticeImportManifest m)=>m.Source.Provider==Provider;
-    private static bool Reserved(PracticeImportManifest m)=>string.Equals(m.Source.Provider,PracticeCurriculumPlacement.Provider,StringComparison.OrdinalIgnoreCase)||string.Equals(m.Source.Provider,Provider,StringComparison.OrdinalIgnoreCase)||m.UserPdfSource is not null||m.Tasks.Any(t=>t is not null&&(t.UserPdfEvidence is not null||t.SourceId?.StartsWith("user-pdf:",StringComparison.OrdinalIgnoreCase)==true||t.Memberships?.Any(b=>b?.BankId?.StartsWith("user-pdf-sha256:",StringComparison.OrdinalIgnoreCase)==true)==true))||m.Variants.Any(v=>v?.BankId?.StartsWith("user-pdf-sha256:",StringComparison.OrdinalIgnoreCase)==true||v?.SourceId?.StartsWith("user-pdf:",StringComparison.OrdinalIgnoreCase)==true)||m.Skills.Any(v=>v?.SourceId?.StartsWith("user-pdf:",StringComparison.OrdinalIgnoreCase)==true);
+    internal static bool IsUser(PracticeImportManifest m)=>m.Source.Provider==Provider||m.Source.Provider==PracticeOfficialPublicProof.Provider;
+    private static bool Reserved(PracticeImportManifest m)=>PracticeOfficialPublicProof.Reserved(m)||string.Equals(m.Source.Provider,PracticeCurriculumPlacement.Provider,StringComparison.OrdinalIgnoreCase)||string.Equals(m.Source.Provider,Provider,StringComparison.OrdinalIgnoreCase)||m.UserPdfSource is not null||m.Tasks.Any(t=>t is not null&&(t.UserPdfEvidence is not null||t.SourceId?.StartsWith("user-pdf:",StringComparison.OrdinalIgnoreCase)==true||t.Memberships?.Any(b=>b?.BankId?.StartsWith("user-pdf-sha256:",StringComparison.OrdinalIgnoreCase)==true)==true))||m.Variants.Any(v=>v?.BankId?.StartsWith("user-pdf-sha256:",StringComparison.OrdinalIgnoreCase)==true||v?.SourceId?.StartsWith("user-pdf:",StringComparison.OrdinalIgnoreCase)==true)||m.Skills.Any(v=>v?.SourceId?.StartsWith("user-pdf:",StringComparison.OrdinalIgnoreCase)==true);
     internal static PracticeSourcePdfDescriptor? Descriptor(PracticeImportUserPdfSource? p)
     {
         if(p is null||p.DescriptorJson is not {Length:>0 and <=65536}||!Sha(p.DescriptorSha256)||Hash(p.DescriptorJson)!=p.DescriptorSha256||!Sha(p.SourceDraftSha256)||!Sha(p.SourceEvidenceSha256)||!Sha(p.IndependentReviewSha256)||new[]{p.DescriptorSha256,p.SourceDraftSha256,p.SourceEvidenceSha256,p.IndependentReviewSha256}.Distinct(StringComparer.Ordinal).Count()!=4||!Text(p.Reviewer,120)||!Text(p.IndependentReviewer,120)||string.Equals(p.Reviewer,p.IndependentReviewer,StringComparison.OrdinalIgnoreCase))return null;
         try{using var doc=JsonDocument.Parse(p.DescriptorJson,new JsonDocumentOptions{MaxDepth=8});if(doc.RootElement.ValueKind!=JsonValueKind.Object||doc.RootElement.EnumerateObject().Select(x=>x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=doc.RootElement.EnumerateObject().Count())return null;
             var d=JsonSerializer.Deserialize<PracticeSourcePdfDescriptor>(p.DescriptorJson,Json);if((p.SecondIndependentReviewer is null)!=(p.SecondIndependentReviewSha256 is null)||p.SecondIndependentReviewer is not null&&(!Text(p.SecondIndependentReviewer,120)||!Sha(p.SecondIndependentReviewSha256)||string.Equals(p.SecondIndependentReviewer,p.Reviewer,StringComparison.OrdinalIgnoreCase)||string.Equals(p.SecondIndependentReviewer,p.IndependentReviewer,StringComparison.OrdinalIgnoreCase)||new[]{p.DescriptorSha256,p.SourceDraftSha256,p.SourceEvidenceSha256,p.IndependentReviewSha256,p.SecondIndependentReviewSha256}.Distinct(StringComparer.Ordinal).Count()!=5))return null;
-            return d?.IsValid==true?d:null;
+            return d?.IsValid==true&&(!PracticeOfficialPublicProof.IsSource(d)||PracticeOfficialPublicProof.ApprovedDescriptor(d,p.DescriptorSha256))?d:null;
         }catch(JsonException){return null;}
     }
     private static byte[] Node(byte tag,byte[] a,byte[]? b=null){var bytes=new byte[1+a.Length+(b?.Length??0)];bytes[0]=tag;a.CopyTo(bytes,1);if(b is not null)b.CopyTo(bytes,1+a.Length);return SHA256.HashData(bytes);}
@@ -139,6 +139,8 @@ internal static class PracticeUserPdfProof
     }
     internal static bool ValidTask(PracticeSourcePdfDescriptor d,PracticeImportTask t,Dictionary<string,PracticeImportAsset> assets)
     {
+        if(PracticeOfficialPublicProof.IsSource(d))return PracticeOfficialPublicProof.ValidTask(d,t,assets);
+        if(t.UserPdfEvidence?.NativeOfficial is not null)return false;
         if(PracticeAuthorialNativeProof.IsSource(d))return PracticeAuthorialNativeProof.ValidTask(d,t,assets);
         if(t.UserPdfEvidence?.NativeAuthorial is not null)return false;
         if(PracticeOgeProjectProof.IsSource(d))return PracticeOgeProjectProof.ValidTask(d,t,assets);
@@ -174,8 +176,8 @@ internal static class PracticeUserPdfProof
     internal static void Validate(PracticeImportManifest m)
     {
         if(!Reserved(m))return;
-        var d=Descriptor(m.UserPdfSource);Need(IsUser(m)&&d is not null&&m.InsertOnly==true&&m.Tasks.Length>0&&m.Variants.Length==0&&m.Skills.Length==0&&m.AuthorVectorPages is null,"MANIFEST");
-        var assets=m.Assets.ToDictionary(a=>a.Id,StringComparer.Ordinal);Need(m.Tasks.All(t=>ValidTask(d!,t,assets))&&PracticeUserPdfWrittenReview.ValidReview(m)&&(!PracticeAuthorialNativeProof.IsSource(d!)||PracticeAuthorialNativeProof.ValidManifest(m,d!)),"EVIDENCE");
+        var d=Descriptor(m.UserPdfSource);Need(IsUser(m)&&d is not null&&PracticeOfficialPublicProof.IsSource(d!)==(m.Source.Provider==PracticeOfficialPublicProof.Provider)&&m.InsertOnly==true&&m.Tasks.Length>0&&m.Variants.Length==0&&m.Skills.Length==0&&m.AuthorVectorPages is null,"MANIFEST");
+        var assets=m.Assets.ToDictionary(a=>a.Id,StringComparer.Ordinal);Need(PracticeOfficialPublicProof.ValidManifest(m,d!,assets),"OFFICIAL_DOCUMENT");Need(m.Tasks.All(t=>ValidTask(d!,t,assets))&&PracticeUserPdfWrittenReview.ValidReview(m)&&(!PracticeAuthorialNativeProof.IsSource(d!)||PracticeAuthorialNativeProof.ValidManifest(m,d!)),"EVIDENCE");
         if(m.Tasks.Any(t=>t.UserPdfEvidence!.AnswerMode is "exact-independent-authored-no-key" or "manual-independent-authored-no-key"))Need(m.UserPdfSource!.SecondIndependentReviewer is not null&&m.UserPdfSource.SecondIndependentReviewSha256 is not null,"SECOND_REVIEW_REQUIRED");
     }
     private sealed record SourceRow(long Bytes,string Digest,DateTimeOffset? VerifiedAt);
@@ -184,7 +186,7 @@ internal static class PracticeUserPdfProof
     private static string RegistrationDigest(PracticeImportLoaded x,Guid actor)=>Digest(new{schema=Schema,manifest=x.Digest,review=x.Manifest.UserPdfSource,actor,rows=x.Manifest.Tasks.Select(t=>t.SourceId).ToArray()});
     private static async Task<PracticeSourcePdfDescriptor> RequireSource(PlatformDbContext db,Guid w,PracticeImportLoaded x,CancellationToken ct)
     {
-        Validate(x.Manifest);var d=Descriptor(x.Manifest.UserPdfSource)!;var u=x.Manifest.UserPdfSource!;
+        Validate(x.Manifest);var d=Descriptor(x.Manifest.UserPdfSource)!;if(PracticeOfficialPublicProof.IsSource(d))PracticeOfficialPublicProof.RequireApproved(x,d);var u=x.Manifest.UserPdfSource!;
         var row=await db.Database.SqlQuery<SourceRow>($"""SELECT size_bytes AS "Bytes",descriptor_sha256 AS "Digest",verified_at AS "VerifiedAt" FROM platform."PracticeSourceCorpora" WHERE workspace_id={w} AND pdf_sha256={d.PdfSha256}""").SingleOrDefaultAsync(ct);
         Need(row is not null&&row.Bytes==d.PdfBytes&&row.Digest==u.DescriptorSha256&&row.VerifiedAt is not null,"ORIGINAL_REGISTRATION_REQUIRED");return d;
     }
@@ -202,9 +204,9 @@ internal static class PracticeUserPdfProof
         var fps=x.Manifest.Tasks.Select(t=>PracticeAliasFingerprintV1.Statement(JsonSerializer.SerializeToElement(t.Statement,FingerprintJson))).ToArray();var exact=fps.Select(f=>f.StatementExactDigest).ToHashSet(StringComparer.Ordinal);var reading=fps.Select((f,i)=>(f,i)).ToLookup(v=>v.f.ReadingCandidateDigest,v=>v.i,StringComparer.Ordinal);var expectedCross=PracticeUserPdfVisualReview.ExpectedCross(x.Digest);Need(PracticeUserPdfVisualReview.ValidInternal(x.Manifest,x.Digest,fps),"DUPLICATE_CONDITION");
         // Existing profile conditions in the old/legacy/new tracks are held for
         // separate exact curriculum placement proof; never mutate those tasks.
-        var authorial=PracticeAuthorialNativeProof.IsSource(d);if(authorial)await PracticeAuthorialNativeProof.RequireBankAsync(db,w,d,ct);
-        var exams=authorial?PracticeAuthorialNativeProof.DedupExams(d):PracticeOgeProjectProof.IsSource(d)?new[]{d.Exam}:new[]{PracticeMathBlueprint.ProfileExam,PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam};long bytes=0;int count=0;
-        await foreach(var row in db.Database.SqlQuery<PracticeUserPdfVisualReview.ExistingPin>($"""SELECT t.id AS "Id",t.provider AS "Provider",t.source_id AS "SourceId",r.revision AS "Revision",r.content_digest AS "Digest",CASE WHEN octet_length(r.statement::text)<=65536 THEN r.statement::text ELSE 'null' END AS "Statement" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision) WHERE t.workspace_id={w} AND ((r.exam=ANY({exams}) AND r.subject={d.Subject}) OR ({authorial} AND EXISTS(SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision) AND c.exam=ANY({exams}) AND c.subject={d.Subject}))) LIMIT 50001""").AsAsyncEnumerable().WithCancellation(ct)){
+        var authorial=PracticeAuthorialNativeProof.IsSource(d);var official=PracticeOfficialPublicProof.IsSource(d);if(authorial||official)await PracticeAuthorialNativeProof.RequireBankAsync(db,w,d,ct);if(official)await PracticeOfficialPublicProof.RequireFreshAsync(db,w,x,d,ct);
+        var exams=official||authorial?PracticeAuthorialNativeProof.DedupExams(d):PracticeOgeProjectProof.IsSource(d)?new[]{d.Exam}:new[]{PracticeMathBlueprint.ProfileExam,PracticeMathBlueprint.ProfileCollectionExam,PracticeMathBlueprint.Profile2027Exam};long bytes=0;int count=0;
+        await foreach(var row in db.Database.SqlQuery<PracticeUserPdfVisualReview.ExistingPin>($"""SELECT t.id AS "Id",t.provider AS "Provider",t.source_id AS "SourceId",r.revision AS "Revision",r.content_digest AS "Digest",CASE WHEN octet_length(r.statement::text)<=65536 THEN r.statement::text ELSE 'null' END AS "Statement" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id,t.latest_revision)=(r.workspace_id,r.task_id,r.revision) WHERE t.workspace_id={w} AND ((r.exam=ANY({exams}) AND r.subject={d.Subject}) OR ({authorial||official} AND EXISTS(SELECT 1 FROM platform."PracticeTaskClassifications" c WHERE (c.workspace_id,c.task_id,c.revision)=(r.workspace_id,r.task_id,r.revision) AND c.exam=ANY({exams}) AND c.subject={d.Subject}))) LIMIT 50001""").AsAsyncEnumerable().WithCancellation(ct)){
             Need(++count<=50000&&(bytes+=Encoding.UTF8.GetByteCount(row.Statement))<=128L*1024*1024&&row.Statement!="null","DUPLICATE_SCOPE");using var doc=JsonDocument.Parse(row.Statement);var f=PracticeAliasFingerprintV1.Statement(doc.RootElement);Need(!exact.Contains(f.StatementExactDigest),"DUPLICATE_CONDITION");foreach(var i in reading[f.ReadingCandidateDigest])Need(PracticeUserPdfVisualReview.ValidCross(x.Manifest,x.Digest,x.Manifest.Tasks[i],fps[i],row,f,out var pair)&&expectedCross.Remove(pair),"DUPLICATE_CONDITION");}
         Need(expectedCross.Count==0,"STALE_VISUAL_REVIEW");
     }
@@ -222,7 +224,8 @@ internal static class PracticeUserPdfProof
     internal static async Task VerifyReplayAsync(PlatformDbContext db,Guid w,PracticeImportLoaded x,CancellationToken ct)
     {
         if(!IsUser(x.Manifest))return;Need(await RegisteredAsync(db,w,x,ct),"REVIEW_REGISTRATION_REQUIRED");
-        foreach(var t in x.Manifest.Tasks){var id=PracticeImport.StableId(w,Provider,"task",t.SourceId);const int revision=1;var digest=await db.Database.SqlQuery<string>($"""SELECT r.content_digest AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id)=(r.workspace_id,r.task_id) WHERE t.workspace_id={w} AND t.id={id} AND t.provider={Provider} AND t.source_id={t.SourceId} AND r.revision={revision}""").SingleOrDefaultAsync(ct);var key=RecordKey(id,revision,t);var receipt=await db.Database.SqlQuery<string>($"""SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={ReceiptProvider} AND snapshot_id={key}""").SingleOrDefaultAsync(ct);Need(digest is not null&&receipt==RecordProof(id,revision,digest,t),"REPLAY_MISMATCH");}
+        var provider=x.Manifest.Source.Provider;foreach(var t in x.Manifest.Tasks){var id=PracticeImport.StableId(w,provider,"task",t.SourceId);const int revision=1;var digest=await db.Database.SqlQuery<string>($"""SELECT r.content_digest AS "Value" FROM platform."PracticeTasks" t JOIN platform."PracticeTaskRevisions" r ON (t.workspace_id,t.id)=(r.workspace_id,r.task_id) WHERE t.workspace_id={w} AND t.id={id} AND t.provider={provider} AND t.source_id={t.SourceId} AND r.revision={revision}""").SingleOrDefaultAsync(ct);var key=RecordKey(id,revision,t);var receipt=await db.Database.SqlQuery<string>($"""SELECT manifest_digest AS "Value" FROM platform."PracticeImportReceipts" WHERE workspace_id={w} AND provider={ReceiptProvider} AND snapshot_id={key}""").SingleOrDefaultAsync(ct);Need(digest is not null&&receipt==RecordProof(id,revision,digest,t),"REPLAY_MISMATCH");}
+        if(provider==PracticeOfficialPublicProof.Provider)await PracticeOfficialPublicProof.VerifyReplayAsync(db,w,x,ct);
     }
     internal static async Task<bool> VerifyPlacementCanonicalReceipt(PlatformDbContext db,Guid w,Guid id,int rev,string digest,string sourceId,PracticeImportUserPdfEvidence evidence,CancellationToken ct)
     {

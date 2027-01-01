@@ -24,6 +24,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
           AND NOT EXISTS(SELECT 1 FROM platform."PracticeTaskAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
           AND NOT EXISTS(SELECT 1 FROM platform."PracticeSkillAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
                         AND NOT EXISTS(SELECT 1 FROM platform."PracticePlacementAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
+                        AND NOT EXISTS(SELECT 1 FROM platform."PracticeOfficialDocumentOccurrenceAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
           """).SingleAsync(ct);
     private static async Task<PracticeAssetRef[]> ReadOrphanBatchAsync(PlatformDbContext db,Guid workspace,CancellationToken ct)
         =>await db.Database.SqlQuery<PracticeAssetRef>($"""
@@ -32,6 +33,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
           AND NOT EXISTS(SELECT 1 FROM platform."PracticeTaskAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
           AND NOT EXISTS(SELECT 1 FROM platform."PracticeSkillAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
                         AND NOT EXISTS(SELECT 1 FROM platform."PracticePlacementAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
+                        AND NOT EXISTS(SELECT 1 FROM platform."PracticeOfficialDocumentOccurrenceAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
           ORDER BY a.id LIMIT {OrphanBatchSize}
           """).ToArrayAsync(ct);
     private static OrphanSnapshot MakeOrphanSnapshot(Guid workspace,OrphanTotals totals,PracticeAssetRef[] rows)
@@ -99,6 +101,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
                         AND NOT EXISTS(SELECT 1 FROM platform."PracticeTaskAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
                         AND NOT EXISTS(SELECT 1 FROM platform."PracticeSkillAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
                         AND NOT EXISTS(SELECT 1 FROM platform."PracticePlacementAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
+                        AND NOT EXISTS(SELECT 1 FROM platform."PracticeOfficialDocumentOccurrenceAssets" x WHERE (x.workspace_id,x.asset_id)=(a.workspace_id,a.id))
                         """,ct);
                     if(n!=1)throw new PracticeImportRejected("PRACTICE_ORPHAN_COUNT_MISMATCH");
                     removed+=n;removedBytes+=r.SizeBytes;
