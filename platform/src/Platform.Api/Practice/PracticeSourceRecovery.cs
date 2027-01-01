@@ -24,7 +24,7 @@ internal static class PracticeSourceRecovery
     private sealed record ApprovedReview(string Archive,string Manifest,string SourceReview,string AliasReview,string Disposition,int Placements,int Variants,int PhysicalPins);
     // Closed until independently verified artifacts are available and reviewed.
     // No HTTP registration mechanism; never accept arbitrary owner-supplied hash.
-    private static readonly ApprovedReview[] ApprovedPackages=[];
+    private static readonly ApprovedReview[] ApprovedPackages=[new("7ccfb85eb57162daf8696a60751df1cba6ee880370c1c4ee3ecab6e2c48ca35f", "23d3281cdf448476ee4c3fc8d3b1ac8d8528980be7ea26a8cf8412b140e9c720", "88d86d109cbef76e99739142e028b874cb4359dceb9f37c4aa6c79e69bd3e460", "9df1b77eed83b75f4a26e002d13e7b02a21df1011ad55418f535da002ca4a457", "ca9e26de0980db8b6cb8e3df986ac29d61e1aabc9e103b129862f107c9b0b87d", 60, 13, 249)];
     private static bool Sha(string? v)=>PracticeAssetRef.ValidDigest(v);
     private static string Hash(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));
     private static string OriginalDigest(string sha)=>sha==YashPdf?YashDescriptor:sha==FipiPdf?FipiDescriptor:"";
