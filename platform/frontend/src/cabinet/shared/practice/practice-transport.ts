@@ -2,8 +2,8 @@ import {readVerifiedMediaResponse,validStudioMediaId} from '../studio/media-bina
 import {practiceOdsMime,readPracticeOdsResponse} from './practice-ods';
 
 // Cabinet transport-only helpers. Task parsing and answer editors remain in the lazy Practice module.
-export type TaskRef={id:string;revision:number};
-export type AssetRef=({kind:'task';id:string;revision:number;assetId:string}|{kind:'skill';id:string;assetId:string})&{attachment?:true|'ods'};
+export type TaskRef={id:string;revision:number;placementId?:string};
+export type AssetRef=(({kind:'task';assetId:string}&TaskRef)|{kind:'skill';id:string;assetId:string})&{attachment?:true|'ods'};
 export const invalid=()=>new Error('Сервер вернул несовместимые данные банка задач.');
 export const integer=(x:unknown,min:number,max:number):number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max?x:(()=>{throw invalid();})();
 export const id=(x:unknown):string=>typeof x==='string'&&validStudioMediaId(x)?x:(()=>{throw invalid();})();
@@ -23,7 +23,7 @@ export function practiceStimulusConflict(status:number,data:unknown):StimulusCon
 export const practiceAttachmentKind=(name:string):true|'ods'=>safeAttachmentName(name).endsWith('.ods')?'ods':true;
 export const practiceAssetAccept=(attachment?:true|'ods')=>attachment==='ods'?practiceOdsMime:attachment===true?'text/plain':'image/png,image/jpeg';
 /** Exact revision only; never consume a URL provided by external task content. */
-export function practiceAssetPath(asset:AssetRef){return asset.kind==='task'?'practice/tasks/'+id(asset.id)+'/assets/'+assetId(asset.assetId)+'?revision='+integer(asset.revision,1,Number.MAX_SAFE_INTEGER):'practice/skills/'+id(asset.id)+'/assets/'+assetId(asset.assetId);}
+export function practiceAssetPath(asset:AssetRef){return asset.kind==='task'?'practice/tasks/'+id(asset.id)+'/assets/'+assetId(asset.assetId)+'?revision='+integer(asset.revision,1,Number.MAX_SAFE_INTEGER)+(asset.placementId!==undefined?'&placementId='+id(asset.placementId):''):'practice/skills/'+id(asset.id)+'/assets/'+assetId(asset.assetId);}
 // A narrow allow-list for the existing student session owner. Repeated bankIds
 // are admitted only for these scoped filters; all other duplicate keys remain forbidden.
 export const bankIdLimit=50;
@@ -32,7 +32,7 @@ export function isPracticeRead(path:string){if(path.length>8000||path.includes('
  const params=new URLSearchParams(q),bankRoute=['practice/catalog','practice/tasks','practice/variants','practice/bank-availability'].includes(p),banks=params.getAll('bankIds'),other=[...params.keys()].filter(k=>k!=='bankIds');
  if(new Set(other).size!==other.length||banks.length&&(!bankRoute||banks.length+(params.get('bankId')?1:0)>bankIdLimit||banks.some(v=>!validPracticeBankId(v)))||bankRoute&&!!params.get('bankId')&&!validPracticeBankId(params.get('bankId'))||path.length>2500&&!banks.length)return false;
  const validKeys=(keys:string[])=>[...params].every(([k,v])=>keys.includes(k)&&v.length<=500);
- const revision=()=>params.size<=1&&validKeys(['revision'])&&(params.size===0||/^[1-9]\d{0,14}$/.test(params.get('revision')??''));
+ const revision=()=>validKeys(['revision','placementId'])&&(!params.size||/^[1-9]\d{0,14}$/.test(params.get('revision')??'')&&(!params.has('placementId')||validStudioMediaId(params.get('placementId')??'')));
  if(p==='practice/catalog')return validKeys(['bankId','bankIds']);
  const related=()=>!params.has('includeRelatedProfile')||['true','false'].includes(params.get('includeRelatedProfile')??'');
  if(p==='practice/tasks')return related()&&validKeys(['exam','subject','number','topic','subtopic','bankId','bankIds','difficulty','search','offset','limit','includeRelatedProfile']);

@@ -59,7 +59,7 @@ function TaskChooser({host,onSelect,disabled,initialExam}:{host:TeacherCabinetCo
   }catch{if(!ctrl.signal.aborted)setError('Не удалось загрузить задания банка.');}
   finally{if(work.current===ctrl){work.current=null;setLoading(false);}}
  }
- const eligible=(t:Task)=>t.subject==='Математика'&&!t.stimulusId&&!(t.exam==='ОГЭ'&&t.number>=1&&t.number<=5)&&['exact','manual'].includes(t.answerKind)&&!t.answerSpec&&t.statement.length>0&&t.statement.every(b=>b.type==='text');
+ const eligible=(t:Task)=>!t.placementId&&t.subject==='Математика'&&!t.stimulusId&&!(t.exam==='ОГЭ'&&t.number>=1&&t.number<=5)&&['exact','manual'].includes(t.answerKind)&&!t.answerSpec&&t.statement.length>0&&t.statement.every(b=>b.type==='text');
  return <section className="tas-studio-compose-source" aria-label="Выбрать задание из банка">
   <p>Пока только полные текстовые условия без связанных задач и изображений. Они показываются в уроке без автопроверки; оценивание остаётся в Практике.</p>
   <label>Экзамен<TasSelect value={exam} disabled={disabled} onChange={e=>{setExam(e.target.value);setNumber('');clear();}}><option value="ЕГЭ (профильный уровень)">ЕГЭ профиль</option><option value="ЕГЭ (базовый уровень)">ЕГЭ база</option><option value="ОГЭ">ОГЭ</option></TasSelect></label>

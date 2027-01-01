@@ -157,7 +157,7 @@ internal static class PracticeBankAudit
           FROM unknown u
           JOIN platform."PracticeVariantTasks" p ON (p.workspace_id,p.task_id)=(u.workspace_id,u.task_id)
           JOIN platform."PracticeVariants" v ON (v.workspace_id,v.id)=(p.workspace_id,p.variant_id)
-          WHERE v.owner_role IS NULL AND v.bank_id IS NOT NULL AND v.bank_id<>'bank-not-verified'
+          WHERE p.placement_id IS NULL AND v.owner_role IS NULL AND v.bank_id IS NOT NULL AND v.bank_id<>'bank-not-verified'
           GROUP BY u.task_id
         ), results AS (
           SELECT 0 AS sort, ''::text AS identity, jsonb_build_object('kind','summary','exam',@exam,'subject',@subject,

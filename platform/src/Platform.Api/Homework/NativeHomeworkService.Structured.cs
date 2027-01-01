@@ -15,7 +15,7 @@ public sealed partial class NativeHomeworkService
     private static PracticeActor Actor(Guid workspace) => new(workspace,Guid.Empty,"teacher");
     private async Task<bool> ValidateStructuredSpec(Guid workspace,StructuredHomeworkSpec spec,CancellationToken ct)
     {
-        if(spec.Items.Any(x=>x is null||x.TaskId==Guid.Empty||x.Revision<1||x.MaxPoints is <1 or >10)||
+        if(spec.Items.Any(x=>x is null||x.PlacementId is not null||x.TaskId==Guid.Empty||x.Revision<1||x.MaxPoints is <1 or >10)||
             spec.Items.Select(x=>x.TaskId).Distinct().Count()!=spec.Items.Length)return false;
         if(!await PracticeCatalogSuppression.IsSelectable(db,workspace,spec.Items.Select(x=>x.TaskId),ct,fenceWrite:true))return false;
         List<StructuredHomeworkSelectionPin> rows=[];

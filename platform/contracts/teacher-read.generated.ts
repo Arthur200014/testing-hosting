@@ -1058,6 +1058,7 @@ export interface StructuredHomeworkPin {
   taskId: string;
   revision: number;
   maxPoints?: number;
+  placementId?: string | null;
 }
 
 export interface StructuredHomeworkPolicy {
@@ -4802,6 +4803,13 @@ const schemas: Readonly<Record<string, Schema>> = {
         "minimum": 1,
         "maximum": 10,
         "description": "Optional teacher-selected practice weight; default 1, not official exam points."
+      },
+      "placementId": {
+        "anyOf": [
+          schemaUuid,
+          schemaNull
+        ],
+        "description": "Optional curriculum source occurrence identity. Structured homework currently accepts canonical pins only; absent for ordinary tasks."
       }
     },
     "required": [

@@ -57,6 +57,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
             await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
             await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY",ct);
             var key=$"tas-practice:catalog:{w:D}";await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({key},0))",ct);
+            if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCurriculumPlacements" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_PLACEMENTS_PROTECTED");
             var view=await ReadPurgeSnapshotAsync(db,w,ct,request?.IncludePersonalVariants==true);await tx.RollbackAsync(ct);
             var now=clock.GetUtcNow();var token=view.CanApply?signer.Create(w,member,PurgeBinding(view.SnapshotDigest,view.IncludePersonalVariants),view.SnapshotDigest,now):null;
             return Results.Ok(new{schema=PurgeSchema,snapshot=view,plan=token,expiresAt=now.AddSeconds(PracticeImportPlanSigner.LifetimeSeconds)});
@@ -70,6 +71,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
             await using var tx=await db.Database.BeginTransactionAsync(ct);
             var key=$"tas-practice:catalog:{w:D}";await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
             if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock,"workspace-owner"))return Results.Forbid();
+            if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCurriculumPlacements" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_PLACEMENTS_PROTECTED");
             if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCatalogSuppressions" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_DUPLICATE_LEDGER_PROTECTED");
             // Row locks on this workspace's exact referenced revisions prevent
             // a new FK pin from racing the check/delete. Do not lock other

@@ -158,7 +158,7 @@ public sealed partial class TeacherSessionTests
             if(dto==typeof(TeacherScheduleRuleView))required=required.Where(x=>x is not ("startsOn" or "endsOn"));
             if(dto==typeof(NativeTaskView))required=required.Where(x=>x is not ("structured" or "items" or "policy" or "supersedesTaskId" or "isCurrent" or "canEdit"));
             if(dto==typeof(NativeAssignmentView))required=required.Where(x=>x!="structured");
-            if(dto==typeof(StructuredHomeworkPin))required=required.Where(x=>x!="maxPoints");
+            if(dto==typeof(StructuredHomeworkPin))required=required.Where(x=>x is not ("maxPoints" or "placementId"));
             if(dto==typeof(StructuredHomeworkPolicy))required=required.Where(x=>x!="timerMinutes");
             Assert.Equal(required.Order(),schema.GetProperty("required").EnumerateArray().Select(x=>x.GetString()!).Order());
             foreach(var prop in properties)
@@ -170,6 +170,16 @@ public sealed partial class TeacherSessionTests
                 AssertContractType(Nullable.GetUnderlyingType(prop.PropertyType)??prop.PropertyType,field);
             }
         }
+        // Legacy structure pins still omit the optional placement identity; a non-null
+        // placement pin remains a documented UUID rather than silently losing its context.
+        var fixturePin=new StructuredHomeworkPin(Guid.NewGuid(),1);
+        var pinOptions=new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var legacyPin=JsonSerializer.SerializeToElement(fixturePin,pinOptions);
+        Assert.False(legacyPin.TryGetProperty("placementId",out _));
+        var fixturePlacement=Guid.NewGuid();
+        var placedPin=JsonSerializer.SerializeToElement(fixturePin with { PlacementId=fixturePlacement },pinOptions);
+        Assert.Equal(fixturePlacement,placedPin.GetProperty("placementId").GetGuid());
+        AssertContractValue(placedPin,definitions.GetProperty(nameof(StructuredHomeworkPin)),definitions);
         using var client=factory.CreateClient();
         var endpoints=factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToArray();
         foreach(var path in paths.EnumerateObject().Where(p=>p.Name.StartsWith("/api/v1/teacher/",StringComparison.Ordinal) && p.Value.TryGetProperty("get",out _)))

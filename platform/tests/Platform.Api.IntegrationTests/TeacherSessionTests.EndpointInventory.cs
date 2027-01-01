@@ -134,6 +134,8 @@ public sealed partial class TeacherSessionTests
             "POST /api/v1/teacher/practice/import/apply",
             "POST /api/v1/teacher/practice/import/source/plan",
             "POST /api/v1/teacher/practice/import/source/apply",
+            "POST /api/v1/teacher/practice/import/placements/plan",
+            "POST /api/v1/teacher/practice/import/placements/apply",
             "POST /api/v1/teacher/practice/bank-metadata/plan",
             "POST /api/v1/teacher/practice/bank-metadata/apply",
             "POST /api/v1/teacher/practice/bank-metadata/purge/plan",
@@ -232,7 +234,7 @@ public sealed partial class TeacherSessionTests
             Assert.True(response.StatusCode==HttpStatusCode.Forbidden,
                 $"{route}: owner without primary host/origin got {response.StatusCode}");
         }
-        foreach(var route in new[]{"source/plan","source/apply"})
+        foreach(var route in new[]{"source/plan","source/apply","placements/plan","placements/apply"})
         {
             using var response=await ownerClient.PostAsJsonAsync("/api/v1/teacher/practice/import/"+route,new{});
             Assert.Equal(HttpStatusCode.Forbidden,response.StatusCode);

@@ -67,6 +67,7 @@ internal static partial class StudioCompositionEndpoints
             var content = step.Content;
             if (step.Kind == "practice-task")
             {
+                if(content.TryGetProperty("placementId",out _))return null;
                 var id = content.GetProperty("taskId").GetGuid(); var revision = content.GetProperty("revision").GetInt32();
                 if(!allowHistoricalReplay&&!await PracticeCatalogSuppression.IsSelectable(db,practice.Workspace,[id],token))return null;
                 var task = await PracticeEndpoints.ReadTask(db, practice, id, revision, token);

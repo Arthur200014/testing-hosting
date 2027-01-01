@@ -2,10 +2,11 @@ using TestingHosting.Platform.Practice;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace TestingHosting.Platform.Homework;
 
-public sealed record StructuredHomeworkPin(Guid TaskId, int Revision, int MaxPoints = 1);
+public sealed record StructuredHomeworkPin(Guid TaskId, int Revision, int MaxPoints = 1,[property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]Guid? PlacementId=null);
 public sealed record StructuredHomeworkPolicy(int? TimerMinutes = null, bool AllowLate = true,
     bool AllowResubmission = false, string Reveal = "afterSubmission");
 internal sealed record StructuredHomeworkSpec(StructuredHomeworkPin[] Items, StructuredHomeworkPolicy Policy)

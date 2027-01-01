@@ -158,8 +158,8 @@ async function buildRole(role,config,homeworkEnabled) {
       const result=await minify(code,{module:true,ecma:2022,compress:{passes:3},mangle:true,format:{asciiOnly:false,comments:'some'}});
       // Reuse the same syntax-checked, read-only literal pooling for Studio's
       // admitted lazy roles. Keep all byte limits and module graph checks.
-      const studioChunk=chunk.facadeModuleId?.includes('/studio/');
-      return {code:chunk.isEntry||studioChunk?await poolRepeatedLiterals(result.code,studioChunk?8:16):result.code,map:null};
+      const studioChunk=chunk.facadeModuleId?.includes('/studio/')||chunk.facadeModuleId?.endsWith('PracticeOwnerMaintenance.tsx')||chunk.facadeModuleId?.endsWith('PracticeRoute.tsx');
+      return {code:chunk.isEntry||studioChunk?await poolRepeatedLiterals(result.code,8):result.code,map:null};
     }}},{name:'tas-cabinet-files',enforce:'pre',resolveId(specifier,importer){
       if(!importer||!specifier.startsWith('.'))return null;
       const name=relative(platform,resolve(dirname(importer.split('?')[0]),specifier));
