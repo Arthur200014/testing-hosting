@@ -41,6 +41,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
               UNION ALL SELECT 'homeworkTaskPin',native_task_id::text||':'||position::text,revision,practice_task_id::text,0::bigint FROM platform."NativeHomeworkTaskPracticePins" WHERE workspace_id={w}
               UNION ALL SELECT 'homeworkAssignmentPin',assignment_id::text||':'||position::text,revision,practice_task_id::text,0::bigint FROM platform."NativeHomeworkAssignmentPracticePins" WHERE workspace_id={w}
               UNION ALL SELECT 'asset',id,0,media_type||':'||sha256,size_bytes::bigint FROM platform."PracticeAssets" WHERE workspace_id={w}
+              UNION ALL SELECT 'attemptPin',attempt_id::text||':'||membership_id::text||':'||position::text,revision,task_id::text,0::bigint FROM platform."PracticeStudentAttemptItems" WHERE workspace_id={w}
               UNION ALL SELECT 'duplicateLedger',duplicate_id::text,duplicate_revision,archive_snapshot,0::bigint FROM platform."PracticeCatalogSuppressions" WHERE workspace_id={w}
               UNION ALL SELECT 'receipt',provider||':'||snapshot_id,0,manifest_digest,0::bigint FROM platform."PracticeImportReceipts" WHERE workspace_id={w}
             ) q ORDER BY "Kind","Key","Revision","Digest","Bytes" LIMIT {PurgeInventoryCap+1}
@@ -48,7 +49,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
         if(rows.Length>PurgeInventoryCap)throw new PracticeImportRejected("PRACTICE_PURGE_SCOPE_LIMIT");
         int C(string k)=>rows.Count(x=>x.Kind==k);
         var hash=PracticeEndpoints.Digest(JsonSerializer.Serialize(new{kind=PurgeSchema,workspace=w,includePersonalVariants,rows}));
-        return new(hash,C("task"),C("revision"),C("officialVariant"),C("skill"),C("personalVariantUnlinked")+C("personalTeacherLinked")+C("personalStudentLinked"),C("personalTeacherLinked"),C("personalStudentLinked"),C("personalVariantPin"),C("homeworkTaskPin"),C("homeworkAssignmentPin"),C("asset"),rows.Where(x=>x.Kind=="asset").Sum(x=>x.Bytes),C("receipt"),includePersonalVariants,(includePersonalVariants||C("personalVariantPin")==0)&&C("homeworkTaskPin")==0&&C("homeworkAssignmentPin")==0&&C("duplicateLedger")==0&&rows.Any(x=>x.Kind is "task" or "officialVariant" or "skill" or "receipt"));
+        return new(hash,C("task"),C("revision"),C("officialVariant"),C("skill"),C("personalVariantUnlinked")+C("personalTeacherLinked")+C("personalStudentLinked"),C("personalTeacherLinked"),C("personalStudentLinked"),C("personalVariantPin"),C("homeworkTaskPin"),C("homeworkAssignmentPin"),C("asset"),rows.Where(x=>x.Kind=="asset").Sum(x=>x.Bytes),C("receipt"),includePersonalVariants,(includePersonalVariants||C("personalVariantPin")==0)&&C("homeworkTaskPin")==0&&C("homeworkAssignmentPin")==0&&C("duplicateLedger")==0&&C("attemptPin")==0&&rows.Any(x=>x.Kind is "task" or "officialVariant" or "skill" or "receipt"));
     }
     private static async Task<IResult> PurgePlan(PurgePlanRequest? request,HttpContext http,ClaimsPrincipal p,PlatformDbContext db,IAuthorizationService authorization,IConfiguration cfg,IWebHostEnvironment env,TimeProvider clock,PracticeImportPlanSigner signer,CancellationToken ct)
     {
@@ -57,6 +58,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
             await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
             await db.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY",ct);
             var key=$"tas-practice:catalog:{w:D}";await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({key},0))",ct);
+            if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeStudentAttempts" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_ATTEMPTS_PROTECTED");
             if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCurriculumPlacements" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_PLACEMENTS_PROTECTED");
             if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeOfficialDocumentOccurrences" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_OFFICIAL_DOCUMENTS_PROTECTED");
             var view=await ReadPurgeSnapshotAsync(db,w,ct,request?.IncludePersonalVariants==true);await tx.RollbackAsync(ct);
@@ -72,6 +74,7 @@ internal static partial class PracticeOwnerBankMetadataEndpoints
             await using var tx=await db.Database.BeginTransactionAsync(ct);
             var key=$"tas-practice:catalog:{w:D}";await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key},0))",ct);
             if(!await HttpWriteAuthorization.TeacherAsync(p,db,authorization,ct,clock,"workspace-owner"))return Results.Forbid();
+            if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeStudentAttempts" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_ATTEMPTS_PROTECTED");
             if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCurriculumPlacements" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_PLACEMENTS_PROTECTED");
             if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeOfficialDocumentOccurrences" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_OFFICIAL_DOCUMENTS_PROTECTED");
             if(await db.Database.SqlQuery<bool>($"""SELECT EXISTS(SELECT 1 FROM platform."PracticeCatalogSuppressions" WHERE workspace_id={w}) AS "Value" """).SingleAsync(ct))return Error(409,"PRACTICE_PURGE_DUPLICATE_LEDGER_PROTECTED");

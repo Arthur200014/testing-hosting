@@ -8,13 +8,14 @@ import {odsMime,syntheticPracticeOds} from './practice-ods-fixture.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const {outputFiles}=await build({stdin:{resolveDir:root,loader:'ts',contents:`
  export * from './src/cabinet/shared/practice/practice-api';
+ export * from './src/cabinet/shared/practice/practice-attempt-writer';
  export * from './src/cabinet/teacher/homework/bank-availability';
  export * from './src/cabinet/shared/practice/practice-ordered-table';
  export * from './src/cabinet/shared/practice/practice-presets';
  export * from './src/cabinet/shared/practice/math';
  export * from './src/cabinet/shared/practice/practice-text';
 `},write:false,bundle:true,format:'esm',platform:'node'});
-const {practiceTextBoundary,practiceStimulusConflict,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseBankAvailability,createPracticeBankAvailability,parseTask,parseSolution,parseOrderedTableSpec,validateOrderedTable,blankOrderedTable,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
+const {parseAttempt,createAttemptWriter,attemptAnswerDraft,practiceTextBoundary,practiceStimulusConflict,practiceVariantErrorMessage,practiceAnswerLimit,practiceAnswerForCheck,practicePresetPlan,groupPracticeNumbers,practiceNumberLabel,practiceTaxonomyOptions,parseCatalog,parseBankAvailability,createPracticeBankAvailability,parseTask,parseSolution,parseOrderedTableSpec,validateOrderedTable,blankOrderedTable,parsePracticeMath,createPracticeApi,isPracticeRead,isPracticeWrite,practiceAssetPath,practiceAttachmentKind,practiceAssetAccept,readPracticeMediaResponse}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'));
 const id='aabbccdd-1111-2222-3333-444455556666',revision=1,hash='abcdef0123456789'.repeat(4);
 const task={id,revision,sourceId:'synthetic-1',exam:'ЕГЭ',subject:'Математика',number:1,topic:'Теория',subtopic:'',banks:[],statement:[{type:'text',text:'Исходный текст '},{type:'math',latex:'x^2'},{type:'text',text:'\n'},{type:'image',assetId:hash,alt:'Рисунок'}],answerKind:'exact'};
 test('structured task and optional catalog provenance, no executable content admitted',()=>{
@@ -441,4 +442,29 @@ test('native solution congruences, arrows, numeric tags and grouped colors',()=>
  assert.equal(parsePracticeMath(String.raw`\color{orange}{x}`).attrs.mathcolor,'orange');
  for(const [cmd,sym] of Object.entries({vdots:'⋮',nearrow:'↗',searrow:'↘',Longrightarrow:'⟹',longrightarrow:'⟶',cong:'≅',mapsto:'↦'}))assert.deepEqual(parsePracticeMath('\\'+cmd).children,[sym]);
  for(const expr of [String.raw`\tag{evil}`,String.raw`\tag{1234}`,String.raw`\color{url(javascript:evil)}{x}`,String.raw`\color{orange}{\href{https://evil.test}{x}}`,String.raw`\xrightarrow{\href{https://evil.test}{x}}`,String.raw`\xrightarrow[below]{above}`,String.raw`\xrightarrow x`])assert.equal(parsePracticeMath(expr),null);
+});
+
+const attemptId='aabbccdd-1111-2222-3333-444455556699',stamp='2027-01-02T10:00:00Z';
+const initialAttempt={id:attemptId,title:'Тренировка',minutes:30,index:0,version:1,status:'in_progress',createdAt:stamp,updatedAt:stamp,completedAt:null,tasks:[{id,revision,placementId:attemptId}],answers:[],result:{total:1,answered:0,correct:0,incorrect:0,manual:0,unchecked:0}};
+test('only scoped attempt paths admitted; pinned revisions and partial drafts preserved',async()=>{
+ for(const path of ['practice/attempts','practice/attempts?offset=0&limit=30','practice/attempts/'+attemptId])assert.equal(isPracticeRead(path),true,path);
+ for(const path of ['practice/attempts?studentId=1','practice/attempts?offset=x','practice/attempts?offset=0&offset=1','practice/attempts/'+attemptId+'?role=teacher','practice/attempts/'+attemptId+'/save'])assert.equal(isPracticeRead(path),false,path);
+ for(const path of ['practice/attempts','practice/attempts/'+attemptId+'/save','practice/attempts/'+attemptId+'/finish'])assert.ok(isPracticeWrite(path));
+ assert.equal(isPracticeWrite('practice/attempts/'+attemptId+'/finish?studentId=2'),false);
+ const partial={position:0,kind:'ordered-table',checked:false,correct:null,rows:[['','18']]};
+ const detail={...initialAttempt,answers:[partial],result:{...initialAttempt.result,answered:1,unchecked:1}};
+ const parsed=parseAttempt(detail);assert.deepEqual(parsed.tasks,initialAttempt.tasks);assert.deepEqual(attemptAnswerDraft(parsed,0).rows,partial.rows);
+ assert.throws(()=>parseAttempt({...detail,answers:[partial,partial]}));assert.throws(()=>parseAttempt({...detail,result:{...detail.result,total:2}}));
+ const calls=[],api=createPracticeApi({request:async(path,opts)=>{calls.push({path,body:opts.body});return path.includes('?offset=')?{items:[detail],total:1,offset:0,limit:30}:detail;},readAsset:async()=>new Blob()});
+ const signal=new AbortController().signal;await api.attempts(0,signal);await api.attempt(attemptId,signal);await api.createAttempt({id:attemptId,title:detail.title,tasks:detail.tasks});await api.saveAttempt(attemptId,{version:1,index:0,position:0,rows:partial.rows});
+ assert.deepEqual(calls.at(-1),{path:'practice/attempts/'+attemptId+'/save',body:{version:1,index:0,position:0,rows:partial.rows}});
+});
+test('coalesces rapid edits, uses authoritative versions and retries exact lost acknowledgement',async()=>{
+ const calls=[],replies=[],api={saveAttempt:(key,input)=>{assert.equal(key,attemptId);calls.push(input);return new Promise((resolve,reject)=>replies.push({resolve,reject}));},finishAttempt:async()=>{throw Error('not expected');},attempt:async()=>parseAttempt(initialAttempt)};
+ const w=createAttemptWriter(api,parseAttempt(initialAttempt)),tick=()=>new Promise(resolve=>setImmediate(resolve)),draft=answer=>({answer,feedback:null});
+ w.edit(draft('1'));w.edit(draft('12'));w.edit(draft('123'));assert.equal(calls.length,1);assert.equal(w.getSnapshot().draft.answer,'123');assert.equal(w.canLeave(),false);
+ replies[0].reject(Error('lost receipt'));await tick();assert.equal(w.getSnapshot().error,'retry');w.retry();assert.deepEqual(calls[1],calls[0]);
+ replies[1].resolve({...initialAttempt,version:2,answers:[{position:0,answer:'1',checked:false,correct:null,kind:'exact'}]});await tick();assert.equal(calls.length,3);assert.equal(calls[2].version,2);assert.equal(calls[2].answer,'123');
+ replies[2].resolve({...initialAttempt,version:3,answers:[{position:0,answer:'123',checked:false,correct:null,kind:'exact'}]});await tick();assert.equal(w.canLeave(),true);assert.equal(attemptAnswerDraft(w.getSnapshot().detail,0).answer,'123');
+ w.check(draft('123'));replies[3].reject(Object.assign(Error('conflict'),{status:409}));await tick();assert.equal(w.getSnapshot().error,'conflict');w.retry();assert.equal(calls.length,4);await w.reload();assert.equal(w.getSnapshot().error,null);assert.equal(w.canLeave(),true);
 });

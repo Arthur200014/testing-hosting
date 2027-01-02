@@ -30,6 +30,12 @@ export type SkillDetail=Skill&{theory:Block[];tasks:TaskRef[];practiceTasks:Task
 export type Selection={number:number;topic?:string;subtopic?:string;count:number};
 export type VariantInput=Track&{id:string;title:string;selections:Selection[];bankId?:string;bankIds?:readonly string[];difficulty?:string;minutes?:number};
 export type Page<T>={items:T[];total:number;offset:number;limit:number};
+export type AttemptResult={total:number;answered:number;correct:number;incorrect:number;manual:number;unchecked:number};
+export type AttemptSummary={id:string;title:string;variantId:string|null;minutes:number|null;index:number;version:number;status:'in_progress'|'completed';createdAt:string;updatedAt:string;completedAt:string|null;result:AttemptResult};
+export type AttemptAnswer={position:number;answer?:string;rows?:OrderedTableRows;correct:boolean|null;kind:Task['answerKind']|null;checked:boolean};
+export type AttemptDetail=AttemptSummary&{tasks:TaskRef[];answers:AttemptAnswer[]};
+export type AttemptInput={id:string;title:string;tasks:TaskRef[];minutes?:number;variantId?:string};
+export type AttemptSave={version:number;index:number;position?:number;answer?:string;rows?:OrderedTableRows;check?:boolean};
 export type PracticeQuery=Partial<Track>&{number?:number;topic?:string;subtopic?:string;bankId?:string;bankIds?:readonly string[];difficulty?:string;search?:string;category?:string;collectionId?:string;offset?:number;limit?:number;includeRelatedProfile?:boolean};
 export type PracticeTransport={request:(path:string,opts:{body?:object;signal?:AbortSignal})=>Promise<unknown>;readAsset:(asset:AssetRef,signal:AbortSignal)=>Promise<Blob>};
 const obj=(x:unknown):Record<string,unknown>=>x!==null&&typeof x==='object'&&!Array.isArray(x)?x as Record<string,unknown>:(()=>{throw invalid();})();
@@ -70,6 +76,25 @@ const variantDetail=(x:unknown):VariantDetail=>{const o=obj(x),v=variant(x),task
 const skill=(x:unknown):Skill=>{const o=obj(x);return {...track(x),id:id(o.id),title:string(o.title),category:string(o.category),taskCount:integer(o.taskCount,0,10000)};};
 const skillDetail=(x:unknown):SkillDetail=>{const o=obj(x),s=skill(x),tasks=array(o.tasks,10000,ref);if(s.taskCount!==tasks.length)throw invalid();const practiceTasks=o.practiceTasks===undefined?[]:array(o.practiceTasks,10,ref);if(new Set(practiceTasks.map(t=>t.id)).size!==practiceTasks.length)throw invalid();const nativeTrainerId=o.nativeTrainerId==='absolute-logs'||o.nativeTrainerId==='probability-moments'?o.nativeTrainerId:null;return {...s,theory:blocks(o.theory),tasks,practiceTasks,nativeTrainerId};};
 const page=<T>(x:unknown,read:(v:unknown)=>T):Page<T>=>{const o=obj(x),limit=integer(o.limit,1,500),offset=integer(o.offset,0,10_000_000),total=integer(o.total,0,10_000_000),items=array(o.items,limit,read);if(items.length>Math.max(0,total-offset))throw invalid();return {items,total,offset,limit};};
+const attemptDate=(value:unknown)=>{const v=string(value,50);if(!Number.isFinite(Date.parse(v)))throw invalid();return v;};
+export function parseAttemptSummary(x:unknown):AttemptSummary{
+ const o=obj(x),r=obj(o.result),total=integer(r.total,1,500),result={total,answered:integer(r.answered,0,total),correct:integer(r.correct,0,total),incorrect:integer(r.incorrect,0,total),manual:integer(r.manual,0,total),unchecked:integer(r.unchecked,0,total)};
+ if(result.correct+result.incorrect+result.manual+result.unchecked!==result.answered||o.status!=='in_progress'&&o.status!=='completed')throw invalid();
+ const createdAt=attemptDate(o.createdAt),updatedAt=attemptDate(o.updatedAt),completedAt=o.completedAt==null?null:attemptDate(o.completedAt);
+ if((o.status==='completed')!==!!completedAt)throw invalid();
+ return {id:id(o.id),title:string(o.title,300),variantId:o.variantId==null?null:id(o.variantId),minutes:maybeInt(o.minutes,1,1440),index:integer(o.index,0,total-1),version:integer(o.version,0,Number.MAX_SAFE_INTEGER),status:o.status,createdAt,updatedAt,completedAt,result};
+}
+export function parseAttempt(x:unknown):AttemptDetail{
+ const o=obj(x),summary=parseAttemptSummary(x),tasks=array(o.tasks,500,ref);
+ if(tasks.length!==summary.result.total)throw invalid();
+ const answers=array(o.answers,500,v=>{const a=obj(v),position=integer(a.position,0,tasks.length-1),kind=a.kind==null?null:answerKind(a.kind),checked=bool(a.checked),correct=a.correct==null?null:bool(a.correct);
+ const answer=a.answer==null?undefined:typeof a.answer==='string'&&a.answer.length<=8000?a.answer:(()=>{throw invalid();})();
+ const rows=a.rows==null?undefined:array(a.rows,50,row=>array(row,8,c=>typeof c==='string'&&c.length<=128?c:(()=>{throw invalid();})()));
+ if(answer!==undefined&&rows!==undefined||!checked&&correct!==null||correct!==null&&kind==='manual')throw invalid();
+ return {position,kind,checked,correct,...(answer!==undefined?{answer}:{}),...(rows!==undefined?{rows}:{})};});
+ if(new Set(answers.map(a=>a.position)).size!==answers.length)throw invalid();
+ return {...summary,tasks,answers};
+}
 function appendBanks(p:URLSearchParams,ids:readonly string[]){if(ids.length>bankIdLimit||ids.some(v=>!validPracticeBankId(v)))throw invalid();for(const id of new Set(ids.map(v=>v.trim()).sort()))p.append('bankIds',id);}
 const query=(q:PracticeQuery)=>{const p=new URLSearchParams();for(const [k,v] of Object.entries(q)){if(k==='bankIds'){if(Array.isArray(v))appendBanks(p,v);else if(v!==undefined)throw invalid();}else if(v!==undefined&&v!=='')p.set(k,String(v));}return p.size?'?'+p.toString():'';};
 const pinQuery=(t:TaskRef)=>'?revision='+integer(t.revision,1,Number.MAX_SAFE_INTEGER)+(t.placementId!==undefined?'&placementId='+id(t.placementId):'');
@@ -133,6 +158,11 @@ export function createPracticeApi(transport:PracticeTransport){
   createVariant:async(input:VariantInput,signal:AbortSignal)=>{const result=variantDetail(await post('practice/variants',input,signal));if(result.id!==input.id||!result.personal||result.tasks.some(t=>t.placementId)&&new Set(result.tasks.map(t=>t.id)).size!==result.tasks.length)throw invalid();return result;},
   skills:async(q:PracticeQuery,signal:AbortSignal)=>page(await get('practice/skills'+query(q),signal),skill),
   skill:async(key:string,signal:AbortSignal)=>{const result=skillDetail(await get('practice/skills/'+id(key),signal));if(result.id!==key)throw invalid();return result;},
+  attempts:async(offset:number,signal:AbortSignal)=>page(await get('practice/attempts?offset='+integer(offset,0,10_000_000)+'&limit=30',signal),parseAttemptSummary),
+  attempt:async(key:string,signal:AbortSignal)=>{const result=parseAttempt(await get('practice/attempts/'+id(key),signal));if(result.id!==key)throw invalid();return result;},
+  createAttempt:async(input:AttemptInput,signal?:AbortSignal)=>{const result=parseAttempt(await post('practice/attempts',input,signal));if(result.id!==input.id||result.tasks.length!==input.tasks.length||result.tasks.some((t,i)=>taskRefKey(t)!==taskRefKey(input.tasks[i])))throw invalid();return result;},
+  saveAttempt:async(key:string,input:AttemptSave,signal?:AbortSignal)=>{const result=parseAttempt(await post('practice/attempts/'+id(key)+'/save',input,signal));if(result.id!==key||result.version<input.version)throw invalid();return result;},
+  finishAttempt:async(key:string,version:number,signal?:AbortSignal)=>{const result=parseAttempt(await post('practice/attempts/'+id(key)+'/finish',{version},signal));if(result.id!==key||result.status!=='completed')throw invalid();return result;},
   asset:readAsset,
  };
 }

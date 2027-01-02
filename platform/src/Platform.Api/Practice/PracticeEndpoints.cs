@@ -65,6 +65,7 @@ internal sealed record PracticeVariantInput(Guid Id,string? Title,string? Exam,s
     string? BankId,string? Difficulty,int? Minutes,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string?[]? BankIds=null);
 internal sealed record PracticeCheckInput(int Revision,JsonElement Answer=default,JsonElement Rows=default,Guid? PlacementId=null);
+internal sealed record PracticeCheckFeedback(bool? Correct,string Kind);
 
 internal static class PracticeEndpoints
 {
@@ -128,6 +129,7 @@ internal static class PracticeEndpoints
             group.MapGet("/skills",Skills).RequireRateLimiting(Reads);
             group.MapGet("/skills/{id:guid}",SkillDetail).RequireRateLimiting(Reads);
             group.MapGet("/skills/{id:guid}/assets/{assetId}",SkillAsset).RequireRateLimiting(Assets);
+            if(role=="student")PracticeAttemptEndpoints.Map(group,Reads,Writes);
         }
         PracticeOwnerImportEndpoints.Map(app);
         PracticeOwnerBankMetadataEndpoints.Map(app);
@@ -447,11 +449,19 @@ internal static class PracticeEndpoints
     private static async Task<IResult> Check(Guid id,PracticeCheckInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
+        await using var study=a.Role=="student"?await db.Database.BeginTransactionAsync(ct):null;
+        var schema=study is null?(PracticeRevealGuard.BankSchema?)null:await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
+        return await CheckCore(id,input,a,db,clock,ct,schema);
+    }
+
+    // The persistent practice writer holds the same study fence in its write
+    // transaction; share the exact checker, never a weaker second rubric.
+    internal static async Task<IResult> CheckCore(Guid id,PracticeCheckInput input,PracticeActor a,
+        PlatformDbContext db,TimeProvider clock,CancellationToken ct,PracticeRevealGuard.BankSchema? schema)
+    {
         var hasScalar=input.Answer.ValueKind!=JsonValueKind.Undefined;
         var hasRows=input.Rows.ValueKind!=JsonValueKind.Undefined;
         if(id==Guid.Empty||input.Revision<=0||hasScalar==hasRows)return Invalid();
-        await using var study=a.Role=="student"?await db.Database.BeginTransactionAsync(ct):null;
-        var schema=study is null?(PracticeRevealGuard.BankSchema?)null:await PracticeRevealGuard.LockStudy(db,a.Workspace,a.Membership,ct);
         if(input.PlacementId is Guid pid&&!await PracticePlacementCatalog.Matches(db,a.Workspace,id,input.Revision,pid,ct))return Results.NotFound();
         if(await PracticeOgeProjectProof.Pending(db,a.Workspace,id,ct)||await PracticeRevealGuard.TaskProtected(db,a,id,clock.GetUtcNow(),ct,schema))return Results.NotFound();
         string? submitted=null;
@@ -485,21 +495,21 @@ internal static class PracticeEndpoints
                 table.Accepted is not null||table.Choices is not null||!PracticeOrderedTable.ValidAccepted(publicSpec,table.AcceptedTables))
                 return Results.Json(new{code="answer_unavailable"},statusCode:503);
             if(!PracticeOrderedTable.TryNormalize(publicSpec,rows,true,out var normalized))return Invalid();
-            return Results.Ok(new {correct=PracticeOrderedTable.Matches(publicSpec!,table.AcceptedTables!,normalized),kind});
+            return Results.Ok(new PracticeCheckFeedback(PracticeOrderedTable.Matches(publicSpec!,table.AcceptedTables!,normalized),kind!));
         }
         if(hasRows||submitted is null)return Invalid();
-        if(input.PlacementId is Guid effective&&await PracticePlacementCatalog.Detail(db,a.Workspace,id,input.Revision,effective,ct) is {AnswerKind:"manual"})return Results.Ok(new {correct=(bool?)null,kind="manual"});
-        if(kind=="manual")return Results.Ok(new {correct=(bool?)null,kind});
+        if(input.PlacementId is Guid effective&&await PracticePlacementCatalog.Detail(db,a.Workspace,id,input.Revision,effective,ct) is {AnswerKind:"manual"})return Results.Ok(new PracticeCheckFeedback(null,"manual"));
+        if(kind=="manual")return Results.Ok(new PracticeCheckFeedback(null,kind));
         if(!Required(submitted,ShortAnswerLimit))return Invalid();
         if(kind is not ("exact" or "choice")||!answer.TryGetProperty("accepted",out var accepted)||accepted.ValueKind!=JsonValueKind.Array)
             return Results.Json(new{code="answer_unavailable"},statusCode:503);
         // Deliberately conservative; do not score arbitrary algebra by guessing equivalence.
         // Russian EGE forms do not score letter case. Retain the existing exact
         // spelling, internal spacing, punctuation and Unicode canonical form.
-        if(input.PlacementId is not null&&kind=="exact")return Results.Ok(new{correct=PracticeCurriculumPlacement.Numeric(submitted,out var given)&&accepted.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&PracticeCurriculumPlacement.Numeric(v.GetString()!,out var expected)&&given==expected),kind});
+        if(input.PlacementId is not null&&kind=="exact")return Results.Ok(new PracticeCheckFeedback(PracticeCurriculumPlacement.Numeric(submitted,out var given)&&accepted.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&PracticeCurriculumPlacement.Numeric(v.GetString()!,out var expected)&&given==expected),kind));
         var comparison=kind=="exact"&&row.Exam=="ЕГЭ"&&row.Subject=="Русский язык"?StringComparison.OrdinalIgnoreCase:StringComparison.Ordinal;
-        return Results.Ok(new {correct=accepted.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&
-            string.Equals(NormalizeScalarAnswer(v.GetString()!,kind=="exact"),NormalizeScalarAnswer(submitted,kind=="exact"),comparison)),kind});
+        return Results.Ok(new PracticeCheckFeedback(accepted.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&
+            string.Equals(NormalizeScalarAnswer(v.GetString()!,kind=="exact"),NormalizeScalarAnswer(submitted,kind=="exact"),comparison)),kind));
     }
 
     private static async Task<IResult> TaskAsset(Guid id,string assetId,int? revision,Guid? placementId,ClaimsPrincipal p,PlatformDbContext db,
@@ -596,7 +606,7 @@ internal static class PracticeEndpoints
             """).SingleAsync(ct));
         return Page(rows.Select(x=>x.View()),total,o,l);
     }
-    private static Task<PracticeVariantRow?> ReadVariant(PlatformDbContext db,PracticeActor a,Guid id,CancellationToken ct) =>
+    internal static Task<PracticeVariantRow?> ReadVariant(PlatformDbContext db,PracticeActor a,Guid id,CancellationToken ct) =>
         db.Database.SqlQuery<PracticeVariantRow>($"""
             SELECT v.id AS "Id",v.title AS "Title",v.exam AS "Exam",v.subject AS "Subject",v.bank_id AS "BankId",v.year AS "Year",
                 v.difficulty AS "Difficulty",v.minutes AS "Minutes",
@@ -605,7 +615,7 @@ internal static class PracticeEndpoints
             FROM platform."PracticeVariants" v WHERE v.workspace_id={a.Workspace} AND v.id={id} AND
                 (v.owner_role IS NULL OR (v.owner_role={a.Role} AND v.owner_membership_id={a.Membership}))
             """).SingleOrDefaultAsync(ct);
-    private static async Task<List<PracticeTaskPin>> VariantPins(PlatformDbContext db,PracticeActor a,Guid id,CancellationToken ct)=>
+    internal static async Task<List<PracticeTaskPin>> VariantPins(PlatformDbContext db,PracticeActor a,Guid id,CancellationToken ct)=>
         (await db.Database.SqlQuery<PracticePlacedPinRow>($"""
             SELECT task_id AS "Id",revision AS "Revision",placement_id AS "PlacementId" FROM platform."PracticeVariantTasks"
             WHERE workspace_id={a.Workspace} AND variant_id={id} ORDER BY position

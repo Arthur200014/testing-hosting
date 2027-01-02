@@ -1,3 +1,4 @@
+import {makePracticeAttemptFixture} from './practice-attempt-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
@@ -21,8 +22,8 @@ test('nested solver: delayed/error/retry for teacher and student under normal/re
  try{
  await context.addCookies([{name:role==='teacher'?'qa_teacher':'qa_student',value:role==='teacher'?'north':'1',url:fixture.origin,httpOnly:true}]);
  let attempt=0, release;
- const errors=[];
- await context.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!==fixture.origin)return r.abort();
+ const errors=[];const savedAttempt=makePracticeAttemptFixture(()=>synthetic,()=>true);
+ await context.route('**/*',async r=>{const u=new URL(r.request().url());if(u.origin!==fixture.origin)return r.abort();if(await savedAttempt(r))return;
   if(u.pathname.endsWith('/practice/catalog'))return json(r,catalog);
   if(u.pathname.endsWith('/practice/tasks'))return json(r,{items:[synthetic],total:1,offset:0,limit:10});
   if(u.pathname.endsWith('/practice/tasks/'+synthetic.id)){const n=++attempt;await new Promise(resolve=>release=resolve);return n===1?r.fulfill({status:503,body:'unavailable'}):json(r,synthetic);}
