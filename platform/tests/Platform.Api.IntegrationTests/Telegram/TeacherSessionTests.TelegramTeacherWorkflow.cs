@@ -30,7 +30,7 @@ public sealed partial class TeacherSessionTests
         {
             b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>
             {
-                ["Telegram:Enabled"]="true",["Telegram:BotToken"]=prefix+":TEST_ONLY_NOT_A_REAL_TELEGRAM_BOT_TOKEN",
+                ["Telegram:BotUsername"]="tas_platform_bot",["Telegram:BotToken"]=prefix+":TEST_ONLY_NOT_A_REAL_TELEGRAM_BOT_TOKEN",
                 ["Telegram:WebhookSecret"]="test-only-not-telegram-webhook-secret-1234",
                 ["Telegram:PublicBaseUrl"]="https://tests.invalid",["Telegram:Oidc:ClientId"]=prefix,
                 ["Telegram:Oidc:ClientSecret"]="synthetic-not-an-oidc-secret"

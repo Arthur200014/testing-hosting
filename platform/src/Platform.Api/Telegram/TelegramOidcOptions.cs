@@ -19,8 +19,5 @@ internal sealed class TelegramOidcOptions(IConfiguration configuration)
     }
     internal const string CallbackPath="/api/v1/telegram/auth/callback";
     internal string CallbackUrl=>PublicOrigin+CallbackPath;
-    internal bool Enabled=>TelegramOptions.Read(configuration).IsOperational &&
-        ClientId is {Length:>0 and <=32} id && id.All(char.IsAsciiDigit) && configuration["Telegram:BotToken"]?.Split(':',2)[0]==id &&
-        ClientSecret is {Length:>=16 and <=1024} secret && !secret.Any(char.IsControl) &&
-        PublicOrigin is not null;
+    internal bool Enabled=>TelegramOptions.Read(configuration).IsOperational;
 }

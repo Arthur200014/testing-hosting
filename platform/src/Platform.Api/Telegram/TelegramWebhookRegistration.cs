@@ -3,8 +3,8 @@ using System.Text.Json;
 
 namespace TestingHosting.Platform.Telegram;
 
-// Explicit production opt-in only. Idempotent setup preserves all queued updates;
-// it never registers another bot or a webhook on an arbitrary third-party host.
+// Full explicitly supplied bot credentials opt in automatically. Idempotent setup
+// preserves all queued updates; it never registers another bot or a webhook on an arbitrary third-party host.
 internal sealed class TelegramWebhookRegistration(TelegramOptions options,ILogger<TelegramWebhookRegistration> logger):BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

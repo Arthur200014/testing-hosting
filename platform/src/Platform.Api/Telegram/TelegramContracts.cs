@@ -21,26 +21,39 @@ internal sealed class TelegramOptions
         long.TryParse(BotToken!.Split(':',2)[0],out var actual) && actual==expected;
     internal static TelegramOptions Read(IConfiguration cfg)
     {
-        var enabled = bool.TryParse(cfg["Telegram:Enabled"],out var flag) && flag;
-        if (!enabled) return new();
-        var token = cfg["Telegram:BotToken"];
-        var secret = cfg["Telegram:WebhookSecret"];
-        var url = cfg["Telegram:PublicBaseUrl"] ?? cfg["Telegram:PublicOrigin"];
-        var username=cfg["Telegram:BotUsername"]?.TrimStart('@');
-        // Bad or absent configuration disables this integration, never the main TAS.
+        // Missing switches are not configuration errors. An explicitly false or malformed
+        // enable switch remains a fail-closed emergency stop for existing installations.
+        static bool DefaultsOn(string? value)=>value is null || bool.TryParse(value,out var flag)&&flag;
+        if(!DefaultsOn(cfg["Telegram:Enabled"]))return new();
+        var token=cfg["Telegram:BotToken"];
+        var secret=cfg["Telegram:WebhookSecret"];
+        var url=cfg["Telegram:PublicBaseUrl"]??cfg["Telegram:PublicOrigin"];
+        var username=cfg["Telegram:BotUsername"];
+        if(username?.StartsWith('@')==true)username=username[1..];
+        var clientId=cfg["Telegram:Oidc:ClientId"];
+        var clientSecret=cfg["Telegram:Oidc:ClientSecret"];
+        // All six fields must be locally valid before activating Telegram login, transport or workers.
+        // The provider independently proves the bot ID and username before registration;
+        // OAuth token verification proves the configured client credentials at sign-in.
+        if(token is null||!Regex.IsMatch(token,@"\A[0-9]{5,20}:[A-Za-z0-9_-]{20,128}\z")||
+            secret is null||!Regex.IsMatch(secret,@"\A[A-Za-z0-9_-]{32,256}\z")||
+            username is null||!Regex.IsMatch(username,@"\A[A-Za-z0-9_]{5,32}\z")||
+            clientId!=token.Split(':',2)[0]||!long.TryParse(clientId,out var botId)||botId<=0||
+            clientSecret is not {Length:>=16 and <=1024}||clientSecret.Any(char.IsWhiteSpace)||clientSecret.Any(char.IsControl)||
+            !Uri.TryCreate(url,UriKind.Absolute,out var origin)||origin.Scheme!="https"||origin.UserInfo.Length!=0||
+            origin.Query.Length!=0||origin.Fragment.Length!=0||origin.AbsolutePath!="/"||
+            !(cfg.GetSection("Cors:AllowedOrigins").Get<string[]>()??[]).Contains(origin.GetLeftPart(UriPartial.Authority),StringComparer.OrdinalIgnoreCase))
+            return new();
         return new()
         {
-            Enabled = true,
-            RegisterWebhook = bool.TryParse(cfg["Telegram:RegisterWebhook"],out var registration) && registration,
-            ExpectedBotId = long.TryParse(cfg["Telegram:Oidc:ClientId"],out var botId) && botId>0 ? botId : null,
-            ExpectedBotUsername = username,
-            BotUsernameValid = username is null || Regex.IsMatch(username,@"\A[A-Za-z0-9_]{5,32}\z"),
-            BotToken = token is not null && Regex.IsMatch(token, @"\A[0-9]{5,20}:[A-Za-z0-9_-]{20,128}\z") ? token : null,
-            WebhookSecret = secret is not null && Regex.IsMatch(secret, @"\A[A-Za-z0-9_-]{32,256}\z") ? secret : null,
-            PublicBaseUrl = Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" &&
-                u.UserInfo.Length == 0 && u.Query.Length == 0 && u.Fragment.Length == 0 && u.AbsolutePath == "/" &&
-                (cfg.GetSection("Cors:AllowedOrigins").Get<string[]>()??[]).Contains(u.GetLeftPart(UriPartial.Authority),StringComparer.OrdinalIgnoreCase)
-                ? u.GetLeftPart(UriPartial.Authority) : null
+            Enabled=true,
+            RegisterWebhook=DefaultsOn(cfg["Telegram:RegisterWebhook"]),
+            ExpectedBotId=botId,
+            ExpectedBotUsername=username,
+            BotUsernameValid=true,
+            BotToken=token,
+            WebhookSecret=secret,
+            PublicBaseUrl=origin.GetLeftPart(UriPartial.Authority)
         };
     }
     internal bool VerifySecret(string supplied) => IsOperational && supplied.Length <= 256 &&
