@@ -116,7 +116,7 @@ public sealed partial class TeacherSessionTests
         {
             var basePath=$"/api/v1/{role}/telegram";
             foreach(var route in new[]{"GET "+basePath+"/account","POST "+basePath+"/account/link","POST "+basePath+"/account/unlink",
-                "GET "+basePath+"/notifications","POST "+basePath+"/notifications"})telegramProtectedExpected.Add(route,role);
+                "GET "+basePath+"/notifications","POST "+basePath+"/notifications","GET "+basePath+"/sync/revision","GET "+basePath+"/sync/events"})telegramProtectedExpected.Add(route,role);
         }
         var telegramProtectedSeen=new HashSet<string>(StringComparer.Ordinal);
         var ownerWorkspaceSeen=new HashSet<string>(StringComparer.Ordinal);

@@ -22,7 +22,7 @@ internal sealed class TelegramTeacherHandler(
     ITelegramOutbox outbox, TelegramTeacherFlow flows, TelegramNotificationPreferences preferences,
     TeacherClassService classes, TeacherGroupService groups, TeacherHistoryReader history,
     TeacherStudentDirectory directory, TeacherLessonCorrectionService lessons, NativeHomeworkService homework, StudentInvitations invitations,
-    TelegramOptions options, TimeProvider clock) : ITelegramUpdateHandler
+    TelegramOptions options, TimeProvider clock,TelegramCabinetRevisionWriter sync) : ITelegramUpdateHandler
 {
     private static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
     private const int PageSize = 8;
@@ -624,11 +624,12 @@ internal sealed class TelegramTeacherHandler(
         if(d.Flow=="create-confirm")
         {
             if(restricted||string.IsNullOrWhiteSpace(d.ValueText)){await Missing(u,ct);return;}
-            Guid? created=null;
+            Guid? created=null; bool fresh=false;
             if(d.Kind=="individual")
-            {var r=await classes.CreateAsync(ws,new(d.Nonce,null,d.ValueText),ct);if(r.Status is TeacherCreateClassStatus.Created or TeacherCreateClassStatus.Duplicate)created=r.Response?.Id;}
+            {var r=await classes.CreateAsync(ws,new(d.Nonce,null,d.ValueText),ct);if(r.Status is TeacherCreateClassStatus.Created or TeacherCreateClassStatus.Duplicate)created=r.Response?.Id;fresh=r.Status==TeacherCreateClassStatus.Created;}
             else if(d.Kind=="group")
-            {var r=await groups.CreateAsync(ws,new(d.Nonce,d.ValueText),ct);if(r.Status is TeacherGroupStatus.Created or TeacherGroupStatus.Unchanged)created=r.Response?.Id;}
+            {var r=await groups.CreateAsync(ws,new(d.Nonce,d.ValueText),ct);if(r.Status is TeacherGroupStatus.Created or TeacherGroupStatus.Unchanged)created=r.Response?.Id;fresh=r.Status==TeacherGroupStatus.Created;}
+            if(fresh&&created.HasValue)await sync.ChangedAsync(ws,[],ct,actor:Guid.Parse(p.FindFirstValue("membership_id")!));
             await flows.ClearAsync(u.UserId,ct);
             await Reply(u,created.HasValue?"Класс создан.":"Не удалось создать класс.",
                 ResourceLink("Открыть класс",created.HasValue?Site("overview",created,d.Kind,tab:"summary"):null,
@@ -649,6 +650,7 @@ internal sealed class TelegramTeacherHandler(
                 // Return the teacher the same explicit shareable invitation as
                 // the website. Never send it externally or use it to create a
                 // learner on their behalf. The outbox erases terminal bodies.
+                await sync.ChangedAsync(ws,[],ct,actor:Guid.Parse(p.FindFirstValue("membership_id")!));
                 var address=new Uri(new Uri(options.PublicBaseUrl!),"/board-pilot/cabinet/student.html#invite="+invite.Code).AbsoluteUri;
                 await Reply(u,"Ссылка-приглашение в класс «"+Clean(item.Title)+"» создана. Действует до "+Time(invite.ExpiresAt,zone)+
                     ".\nОтправьте её нужному ученику самостоятельно:\n"+address,Keyboard([Button("Мои классы","t:classes"),Home()]),ct);
@@ -667,6 +669,7 @@ internal sealed class TelegramTeacherHandler(
             var req=new TeacherLessonCorrectionRequest(row.Revision,at,row.Participants.Select(x=>new TeacherLessonParticipantRequest(
                 x.MembershipId,x.DurationMinutes,x.TaskNumbers,x.TopicComment,cancel?"Canceled":x.AttendanceStatus)).ToList());
             var result=await lessons.CorrectAsync(ws,id,req,ct);
+            if(result.Status==TeacherLessonCorrectionStatus.Updated)await sync.ChangedAsync(ws,row.Participants.Select(x=>x.MembershipId).ToArray(),ct,lesson:id,actor:Guid.Parse(p.FindFirstValue("membership_id")!));
             await flows.ClearAsync(u.UserId,ct);
             await Reply(u,result.Status is TeacherLessonCorrectionStatus.Updated or TeacherLessonCorrectionStatus.Unchanged?
                 cancel?"Занятие отменено.":"Новое время занятия: "+Time(at,zone)+".":"Не удалось изменить занятие. Обновите расписание.",
@@ -685,6 +688,7 @@ internal sealed class TelegramTeacherHandler(
                 item.Kind=="group"?item.Id:null,item.Kind=="individual"?item.Id:null);
             if(restricted&&!await TeacherOperationalMutations.Assignment(p,db,req,ct)){await Missing(u,ct);return;}
             var result=await homework.AssignAsync(ws,req,ct);
+            if(result.Status==201)await sync.ChangedAsync(ws,members,ct,assignmentRequest:d.Nonce,actor:Guid.Parse(p.FindFirstValue("membership_id")!));
             await flows.ClearAsync(u.UserId,ct);
             await Reply(u,result.Status is 200 or 201?"Домашняя работа назначена. Получателей: "+members.Length+".":"Не удалось назначить работу. Откройте кабинет.",
                 WithLink("homework","Открыть домашние задания",[Button("Работы","t:hw"),Home()]),ct);
@@ -697,6 +701,7 @@ internal sealed class TelegramTeacherHandler(
                 a.SubmittedAt.Value.UtcTicks.ToString(CultureInfo.InvariantCulture)!=d.Revision){await Missing(u,ct);return;}
             var req=new GradeNativeAnswerRequest(d.Nonce,id,d.ValueInt.Value,d.ValueText);
             var result=restricted?await homework.GradeAssignedAsync(p,req,authorization,ct):await homework.GradeAsync(ws,req,ct);
+            if(result.Status==201)await sync.ChangedAsync(ws,[a.MembershipId],ct,assignment:id,actor:Guid.Parse(p.FindFirstValue("membership_id")!));
             await flows.ClearAsync(u.UserId,ct);
             await Reply(u,result.Status is 200 or 201?"Оценка и комментарий сохранены.":"Работа изменилась или оценка недоступна.",
                 Keyboard([Button("Работы","t:hw"),Home()]),ct);
@@ -710,6 +715,7 @@ internal sealed class TelegramTeacherHandler(
                !TryAmount(bits[0],out var amount)||!DateOnly.TryParseExact(bits[1],"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date))
             {await Missing(u,ct);return;}
             var result=await TuitionLedgerEndpoints.RecordAsync(id,new(d.Nonce,amount,date,null),p,db,clock,ct);
+            if(result is IStatusCodeHttpResult {StatusCode:201})await sync.ChangedAsync(ws,[invoice.MembershipId],ct,finance:true,actor:Guid.Parse(p.FindFirstValue("membership_id")!));
             await flows.ClearAsync(u.UserId,ct);
             await Reply(u,result is IStatusCodeHttpResult status&&status.StatusCode is >=200 and <300?
                 "Полученная оплата записана.":"Не удалось записать оплату. Проверьте дату и остаток.",Keyboard([Button("Оплата","t:finance"),Home()]),ct);

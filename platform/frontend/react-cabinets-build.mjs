@@ -30,10 +30,10 @@ const inherited = new Set([
   'teacher-library.mjs','teacher-mutation.mjs','teacher-report.mjs','teacher-students.mjs',
   'teacher-class-stats.mjs',
 ]);
-const externalModules=new Set(['lesson-board-ui.mjs','lesson-video-call.mjs']);
+const externalModules=new Set(['lesson-board-ui.mjs','lesson-video-call.mjs','browser-session.mjs']);
 const legacySiblings=[
   'lesson-board-ui.mjs','lesson-video-call.css','lesson-video-call.mjs',
-  'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',
+  'lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs','browser-session.mjs',
 ];
 const limits={script:1_000_000,'studio-script':240_000,'studio-author-script':100_000,'studio-player-script':120_000,'studio-css':25_000,'practice-script':170_000,'practice-trainer-script':120_000,'practice-owner-script':30_000,'homework-script':240_000,'homework-css':55_000,css:180_000,font:200_000,notice:100_000};
 // Exactly one Studio parent and one native player child per role, plus the
@@ -207,7 +207,7 @@ async function buildRole(role,config,homeworkEnabled) {
     'Unexpected Studio module graph: '+role+'; emitted: '+emitted.map(f=>f.fileName).join(',')+'; exports: '+studio?.exports?.join(',')+'; imports: '+studio?.imports?.join(',')+'; dynamic: '+studio?.dynamicImports?.join(',')+'; facade: '+studio?.facadeModuleId+'; graph: '+emitted.filter(f=>f.type==='chunk').map(f=>[f.fileName,f.facadeModuleId,f.exports.join(' '),f.dynamicImports.join(' ')].join(':')).join('|'));
   if(role==='teacher')ensure(author?.type==='chunk'&&author.isDynamicEntry&&/^teacher-studio-author-[A-Za-z0-9_-]{8}\.mjs$/.test(author.fileName)&&author.dynamicImports.length===0&&author.imports.every(name=>name===config.script||externals.has(name))&&author.imports.includes(config.script)&&exactly(new Set(studioAuthorExports),new Set(author.exports))&&Object.keys(author.modules).every(moduleId=>relative(root,moduleId.split('?')[0]).startsWith('src/cabinet/teacher/studio/')),'Unexpected Studio author graph: '+author?.imports?.join(',')+'; exports: '+author?.exports?.join(',')+'; modules: '+Object.keys(author?.modules??{}).map(m=>relative(root,m)).join(','));
   ensure(player?.type==='chunk'&&player.isDynamicEntry&&new RegExp('^'+role+'-studio-player-[A-Za-z0-9_-]{8}\\.mjs$').test(player.fileName)&&player.dynamicImports.length===0&&
-    player.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs'].includes(name)&&(player.importedBindings[name]??[]).length===0)&&player.imports.includes(config.script)&&
+    player.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs','../browser-session.mjs'].includes(name)&&(player.importedBindings[name]??[]).length===0)&&player.imports.includes(config.script)&&
     exactly(new Set([...studioPlayerExports,...(role==='teacher'?['StudioBlockFields']:[])]),new Set(player.exports))&&
     Object.keys(player.modules).every(moduleId=>{
       const source=relative(root,moduleId.split('?')[0]);return playerSharedModules.has(source)||role==='teacher'&&playerTeacherModules.has(source);
@@ -224,8 +224,8 @@ async function buildRole(role,config,homeworkEnabled) {
     practice.facadeModuleId===join(root,'src/cabinet/shared/practice/PracticeRoute.tsx')&&
     Object.keys(practice.modules).every(moduleId=>{const source=relative(root,moduleId.split('?')[0]);return source.startsWith('src/cabinet/shared/practice/')||source==='src/cabinet/shared/RouteTabs.tsx';}),
     'Unexpected Practice module graph: '+role+'; emitted: '+emitted.map(f=>f.fileName).join(','));
-  ensure(practiceTrainer?.type==='chunk'&&practiceTrainer.isDynamicEntry&&new RegExp('^'+role+'-practice-trainer-[A-Za-z0-9_-]{8}\\.mjs$').test(practiceTrainer.fileName)&&practiceTrainer.dynamicImports.length===0&&exactly(new Set(practiceTrainer.exports),new Set(['PracticeTrainers']))&&practiceTrainer.imports.includes(config.script)&&practiceTrainer.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs'].includes(name)&&(practiceTrainer.importedBindings[name]??[]).length===0)&&Object.keys(practiceTrainer.modules).every(moduleId=>practiceTrainerModules.has(relative(root,moduleId.split('?')[0])))&&!practiceTrainer.viteMetadata?.importedCss?.size,'Unexpected Practice trainer graph: '+role+'; imports: '+practiceTrainer?.imports?.join(',')+'; modules: '+Object.keys(practiceTrainer?.modules??{}).map(m=>relative(root,m)).join(','));
-  if(role==='teacher')ensure(practiceOwner?.type==='chunk'&&practiceOwner.isDynamicEntry&&/^teacher-practice-owner-[A-Za-z0-9_-]{8}\.mjs$/.test(practiceOwner.fileName)&&practiceOwner.dynamicImports.length===0&&exactly(new Set(practiceOwner.exports),new Set(['default']))&&practiceOwner.imports.includes(config.script)&&practiceOwner.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs'].includes(name)&&(practiceOwner.importedBindings[name]??[]).length===0)&&Object.keys(practiceOwner.modules).every(moduleId=>practiceOwnerModules.has(relative(root,moduleId.split('?')[0])))&&!practiceOwner.viteMetadata?.importedCss?.size,'Unexpected teacher Practice owner graph: '+practiceOwner?.imports?.join(',')+'; modules: '+Object.keys(practiceOwner?.modules??{}).map(m=>relative(root,m)).join(','));
+  ensure(practiceTrainer?.type==='chunk'&&practiceTrainer.isDynamicEntry&&new RegExp('^'+role+'-practice-trainer-[A-Za-z0-9_-]{8}\\.mjs$').test(practiceTrainer.fileName)&&practiceTrainer.dynamicImports.length===0&&exactly(new Set(practiceTrainer.exports),new Set(['PracticeTrainers']))&&practiceTrainer.imports.includes(config.script)&&practiceTrainer.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs','../browser-session.mjs'].includes(name)&&(practiceTrainer.importedBindings[name]??[]).length===0)&&Object.keys(practiceTrainer.modules).every(moduleId=>practiceTrainerModules.has(relative(root,moduleId.split('?')[0])))&&!practiceTrainer.viteMetadata?.importedCss?.size,'Unexpected Practice trainer graph: '+role+'; imports: '+practiceTrainer?.imports?.join(',')+'; modules: '+Object.keys(practiceTrainer?.modules??{}).map(m=>relative(root,m)).join(','));
+  if(role==='teacher')ensure(practiceOwner?.type==='chunk'&&practiceOwner.isDynamicEntry&&/^teacher-practice-owner-[A-Za-z0-9_-]{8}\.mjs$/.test(practiceOwner.fileName)&&practiceOwner.dynamicImports.length===0&&exactly(new Set(practiceOwner.exports),new Set(['default']))&&practiceOwner.imports.includes(config.script)&&practiceOwner.imports.every(name=>name===config.script||['../lesson-board-ui.mjs','../lesson-video-call.mjs','../browser-session.mjs'].includes(name)&&(practiceOwner.importedBindings[name]??[]).length===0)&&Object.keys(practiceOwner.modules).every(moduleId=>practiceOwnerModules.has(relative(root,moduleId.split('?')[0])))&&!practiceOwner.viteMetadata?.importedCss?.size,'Unexpected teacher Practice owner graph: '+practiceOwner?.imports?.join(',')+'; modules: '+Object.keys(practiceOwner?.modules??{}).map(m=>relative(root,m)).join(','));
   else ensure(!practiceOwner,'Student Practice owner module admitted');
   const studioCss=homeworkEnabled&&role==='teacher'?emitted.find(file=>file.type==='asset'&&/^teacher-studio-[A-Za-z0-9_-]{8}\.css$/.test(file.fileName)):null;
   if(homeworkEnabled&&role==='teacher'){
@@ -333,7 +333,7 @@ export async function buildReactCabinets(){
     ensure(original.length>0&&original.length<2_000_000,'Invalid unchanged native sibling: '+name);
     dependencies.push(row(name,original));
   }
-  const manifest={schema:10,roles:{teacher:teacher.descriptor,student:student.descriptor},
+  const manifest={schema:11,roles:{teacher:teacher.descriptor,student:student.descriptor},
     files:files.map(({fileName,kind,content})=>({...row(fileName,content),kind})),dependencies};
   return {files,manifest,sources:{teacher:teacher.sources,student:student.sources}};
 }
@@ -354,5 +354,5 @@ export async function writeReactCabinets(out=output) {
 }
 if(process.argv[1]&&resolve(process.argv[1])===self){
   const built=await writeReactCabinets();
-  console.log(`TAS_REACT_ASSETS_BUILT: ${built.manifest.files.length} exact assets, ${built.manifest.dependencies.length} unchanged native dependencies; no activation.`);
+  console.log(`TAS_REACT_ASSETS_BUILT: ${built.manifest.files.length} exact assets, ${built.manifest.dependencies.length} verified native dependencies; no activation.`);
 }

@@ -18,7 +18,7 @@ namespace TestingHosting.Platform.Telegram;
 internal sealed class TelegramStudentHandler(PlatformDbContext db, TelegramAccountLinks links,
     TelegramNotificationPreferences preferences, ITelegramOutbox outbox, TelegramOptions options,
     IAuthorizationService authorization, NativeHomeworkService homework, StudentProgressReader progress,
-    TimeProvider clock) : ITelegramUpdateHandler
+    TimeProvider clock,TelegramCabinetRevisionWriter sync) : ITelegramUpdateHandler
 {
     private static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
     private static readonly CultureInfo Russian = CultureInfo.GetCultureInfo("ru-RU");
@@ -225,6 +225,7 @@ internal sealed class TelegramStudentHandler(PlatformDbContext db, TelegramAccou
             if(!Good(started)||version<1||!await Set(u,a,"practice",attempt,version,ct))
             {await tx.RollbackToSavepointAsync("telegram_select_practice",ct);await tx.ReleaseSavepointAsync("telegram_select_practice",ct);continue;}
             await tx.ReleaseSavepointAsync("telegram_select_practice",ct);
+            await sync.PrivatePracticeAsync(a.Identity.WorkspaceId,a.Identity.MembershipId,ct);
             await Reply(u,a,title+"\n\n"+candidate.Text+$"\n\nНапишите /answer {AnswerCode(a.Identity.MembershipId,u.UpdateId)} и ответ через пробел. Результат сохранится в истории TAS.",ct,new([Btn("Отмена","s:cancel")],[Open("Открыть практику в TAS","#practice")]));return;
         }
         await Reply(u,a,"Для этого номера сейчас нет подходящего текстового задания. В кабинете доступны остальные условия, формулы и рисунки.",ct,new([Open("Открыть практику","#practice")],[Btn("‹ Выбрать другой номер","s:t:"+key)]));
@@ -262,7 +263,7 @@ internal sealed class TelegramStudentHandler(PlatformDbContext db, TelegramAccou
             if((await NativeHomeworkAttachmentStore.LockStudent(db,a.Principal,dialog.Target,clock,ct)).Assignment is null)
             {await Clear(u,a,ct);await Reply(u,a,"Задание недоступно.",ct,new(Back()));return;}
             var saved=await homework.SubmitCore(a.Principal,new(OperationId(a.Identity.MembershipId,u.UpdateId,"homework"),dialog.Target,answer),ct,true);
-            if(saved.Status is 200 or 201){await Clear(u,a,ct);await Reply(u,a,"Домашнее задание сдано. Преподаватель увидит его в TAS.",ct,new([Btn("К домашним заданиям","s:homework")],Back()));}
+            if(saved.Status is 200 or 201){if(saved.Status==201)await sync.ChangedAsync(a.Identity.WorkspaceId,[a.Identity.MembershipId],ct,assignment:dialog.Target);await Clear(u,a,ct);await Reply(u,a,"Домашнее задание сдано. Преподаватель увидит его в TAS.",ct,new([Btn("К домашним заданиям","s:homework")],Back()));}
             else await Reply(u,a,"Не удалось сдать ответ. Проверьте задание в кабинете; если есть вложение, отправьте его вместе с ответом.",ct,new([Open("Открыть задание","#assignments")],Back()));
             return;
         }
@@ -280,7 +281,7 @@ internal sealed class TelegramStudentHandler(PlatformDbContext db, TelegramAccou
             await Clear(u,a,ct);
             await Reply(u,a,"Эта попытка изменилась или проверка недоступна. Продолжите в кабинете TAS.",ct,new([Open("Моя практика","#practice")],Back()));return;
         }
-        await tx.ReleaseSavepointAsync("telegram_finish_practice",ct);await Clear(u,a,ct);
+        await tx.ReleaseSavepointAsync("telegram_finish_practice",ct);await sync.PrivatePracticeAsync(a.Identity.WorkspaceId,a.Identity.MembershipId,ct);await Clear(u,a,ct);
         await Reply(u,a,(Int(result,"correct")==1?"Верно!":"Ответ неверный.")+" Попытка сохранена в TAS.",ct,new([Btn("Решить ещё задачу","s:practice")],[Open("История и решение в TAS","#practice")],Back()));
     }
 

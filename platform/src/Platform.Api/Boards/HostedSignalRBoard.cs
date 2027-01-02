@@ -176,6 +176,8 @@ internal static class HostedSignalRBoard
                 html = html.Replace(charset, charset + PrintedOcrAssets.Marker, StringComparison.OrdinalIgnoreCase);
             if (cabinet && name == "student.html" && reactStudent)
                 html = html.Replace(charset, charset + "<meta name=\"tas-react-student\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
+            if (cabinet && app.Services.GetService<TestingHosting.Platform.Telegram.TelegramOptions>()?.IsOperational==true)
+                html = html.Replace(charset, charset + "<meta name=\"tas-telegram-sync\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             if (cabinet && app.Configuration.GetValue<bool>("InteractiveLessons:Enabled"))
                 html = html.Replace(charset, charset + "<meta name=\"tas-interactives\" content=\"1\">", StringComparison.OrdinalIgnoreCase);
             return Results.Content(html, contentType);
