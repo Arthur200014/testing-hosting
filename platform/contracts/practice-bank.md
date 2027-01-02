@@ -115,8 +115,8 @@ All routes are role/policy-bound under `/api/v1/{teacher|student}/practice/`:
   case-insensitively; interior spaces and spelling (including ё/е) stay distinct.
   Other exact/choice checks retain case-sensitive comparison. Manual answers
   allow 8000 code units and line breaks but receive no automatic score. The
-  bounded JSON body limit for this check alone is 64 KiB. No answer attempt or
-  grade is persisted. This is self-practice, not high-stakes exam security.
+  bounded JSON body limit for this check alone is 64 KiB. The legacy check itself still persists no attempt or grade. The student attempt
+  endpoints below use the same checker. This is self-practice, not high-stakes exam security.
 - `GET tasks/{id}/assets/{sha256}?revision=`, and
   `GET skills/{id}/assets/{sha256}`: private same-workspace image access by
   relational reference; authorization rechecked after storage read.
@@ -173,3 +173,46 @@ Owner import may add a variant using provider tas-original, exact sourceId and c
 ### Download-only practice data attachments
 
 The existing practice asset identity, revision and workspace scope also support a single explicit `attachment` block with a content-addressed asset ID and safe display name ending in `.txt`. The current supported evidence-backed file format is UTF-8 `text/plain` with a 1 MiB per-file limit and no binary control characters. The existing owner ZIP uses `assets/<sha256>.txt`; image blocks and attachments must reference matching MIME classes. Attachment downloads are lazy, authenticated, no-store, exact revision/hash verified, and always download rather than render as HTML or execute. The existing private S3 namespace and cumulative budget remain unchanged. Other file formats require an explicit validated extension, not URL or executable content embedding. Multi-number exact answers preserve order and use the explicitly stated answer separator; manual responses remain manual.
+
+
+### Student-only independent practice history
+
+Student cabinet routes under `/api/v1/student/practice/attempts` store private
+practice attempts in PostgreSQL, separately from official homework/grades.
+The workspace, student and membership come only from the authenticated learner;
+teachers and other learners cannot read or change these records.
+
+* `POST /attempts` accepts a stable client UUID `id`, a title, optional
+  `minutes`, optional `variantId` and an ordered `tasks` list of exact
+  `{id,revision,placementId?}` pins. The server verifies all pins in this
+  workspace. Supplied variant IDs must be public imports or the learner's own
+  variants; their exact pin order, title and minutes are authoritative.
+  Equal start retries return the existing attempt; conflicting ID reuse is 409.
+* `GET /attempts?offset=0&limit=30` returns summaries, total, offset and limit;
+  `GET /attempts/{id}` returns ordered pins and private draft/check state.
+  Detail includes title, minutes, current zero-based index, version, status
+  (in_progress/completed), creation/update/completion timestamps, answers keyed
+  by zero-based position, and result counts total/answered/correct/incorrect/
+  manual/unchecked. Unchecked counts nonblank but ungraded answers; blanks
+  are total minus answered. No accepted-answer keys or solutions are included.
+* `POST /attempts/{id}/save` accepts {version,index,position?,answer?,rows?,check?}.
+  Omit position and answer/rows for navigation; otherwise supply the draft
+  matching the pinned task's answer kind. Blank or incomplete drafts are
+  stored without checking. An actual edit clears stale feedback; an unchanged
+  draft preserves feedback. The existing server checker, including placement,
+  decimal, ordered-table and active homework/Studio reveal safeguards, is
+  reused under the same learner study fence. All mutations return full detail.
+  Version changes are atomic; the identical immediately preceding save can be
+  retried, and other stale writes fail 409 attempt_version_conflict.
+* `POST /attempts/{id}/finish` accepts {version}. It checks valid nonblank
+  unchecked answers with the same server checker, keeps manual work unscored,
+  leaves blanks, incomplete tables and protected work without newly revealed
+  feedback, and stores the final state exactly once. Completed attempts
+  reject edits; repeated finish requests return the same completed state.
+  Timers are advisory; the original server createdAt and minutes let the client
+  resume the timer rather than resetting it.
+* Bounds: 500 pinned tasks per attempt, 2,000 attempts and 20,000 pinned items per
+  learner, 100 history summaries per page, 128 KiB create and 64 KiB save body.
+  A catalog purge is blocked when it would remove referenced attempt pins; no
+  silent cascade or official-grade side effects. Existing task/asset binding and
+  normal read authorization remain unchanged.

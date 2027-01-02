@@ -1,3 +1,4 @@
+import {makePracticeAttemptFixture} from './practice-attempt-browser-fixture.mjs';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdir} from 'node:fs/promises';
@@ -15,11 +16,11 @@ const screenshots=process.env.TAS_TABLE_SCREENSHOTS;if(screenshots)await mkdir(s
 try{for(const role of ['teacher','student'])for(const width of [320,390,768,1440]){
  const context=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
  await context.addCookies([{name:role==='teacher'?'qa_teacher':'qa_student',value:role==='teacher'?'north':'1',url:fixture.origin,httpOnly:true}]);
- const errors=[],checks=[],reveals=[],external=[];
+ const errors=[],checks=[],reveals=[],external=[];const savedAttempt=makePracticeAttemptFixture(pin=>tasks.find(t=>t.id===pin.id),(task,body,r)=>{checks.push({id:task.id,body,role:'student',authorized:!!r.request().headers().authorization});return task===fixed?JSON.stringify(body.rows)===JSON.stringify(expected):task===scalar?body.answer==='42':false;});
  const reply=(r,data)=>r.fulfill({contentType:'application/json',body:JSON.stringify(data)});
  await context.route('**/*',async r=>{
   const u=new URL(r.request().url());if(u.origin!==fixture.origin){external.push(u.origin);return r.abort();}
-  const path=u.pathname,task=tasks.find(t=>path.includes('/practice/tasks/'+t.id));
+  const path=u.pathname,task=tasks.find(t=>path.includes('/practice/tasks/'+t.id));if(await savedAttempt(r))return;
   if(path.endsWith('/practice/catalog'))return reply(r,{difficulties:[],variantCollections:[],skillCategories:[],tracks:[track],banks:[],topics:tasks.map(t=>({...track,number:t.number,topic:'Таблицы',subtopic:null,count:1}))});
   if(path.endsWith('/practice/tasks'))return reply(r,{items:tasks,total:tasks.length,offset:0,limit:10});
   if(path.endsWith('/practice/variants'))return reply(r,{items:[variant],total:1,offset:0,limit:20});
@@ -44,29 +45,29 @@ try{for(const role of ['teacher','student'])for(const width of [320,390,768,1440
  const root=page.locator('[data-practice-role='+role+']');await root.waitFor();await root.getByRole('tab',{name:'Варианты',exact:true}).click();
  await root.getByRole('button',{name:'Открыть',exact:true}).click();await root.getByRole('button',{name:'Начать вариант',exact:true}).click();
  const input=(r,c)=>root.getByRole('textbox',{name:`Строка ${r}, столбец ${c}`,exact:true}),check=root.getByRole('button',{name:'Проверить',exact:true}),next=root.getByRole('button',{name:'Следующая →',exact:true}),prev=root.getByRole('button',{name:'← Предыдущая',exact:true});
- const number=root.locator('[data-practice-solve-number]');
+ const number=root.locator('[data-practice-solve-number]');const waitSaved=()=>role==='student'?root.getByText('Сохранено',{exact:true}).waitFor():Promise.resolve();
  const add=root.getByRole('button',{name:'＋ Строка',exact:true});
  await input(1,1).waitFor();assert.equal(await number.textContent(),'№ 1');assert.equal(await root.locator('[data-practice-ordered-table] input').count(),6);
  assert.equal(await add.count(),0);assert.equal(await check.isDisabled(),true);assert.deepEqual(reveals,[]);
  await input(1,1).focus();await page.keyboard.press('Tab');assert.equal(await input(1,2).evaluate(el=>document.activeElement===el),true);
  assert.ok((await input(1,1).boundingBox()).height>=44);
  for(let i=0;i<3;i++)for(let j=0;j<2;j++){await input(i+1,j+1).fill(expected[i][j]);if(i===2&&j===0)assert.equal(await check.isDisabled(),true);}
- assert.equal(await check.isEnabled(),true);
+ await waitSaved();assert.equal(await check.isEnabled(),true);
  if(screenshots&&(width===320||width===1440))await page.screenshot({path:screenshots+'/'+role+'-'+width+'-fixed.png'});
  await root.getByRole('button',{name:'Ответ',exact:true}).click();await root.getByRole('region',{name:'Таблица ответа',exact:true}).last().getByText('Третий', {exact:true}).waitFor();assert.equal(checks.length,0);
  assert.equal(reveals.length,1);assert.deepEqual(reveals[0],{id:fixed.id,revision:'4',role,authorized:true});
  await check.click();await root.getByText('Верно!',{exact:true}).waitFor();assert.deepEqual(checks[0],{id:fixed.id,body:{revision:4,rows:expected},role,authorized:true});
  await input(3,2).fill('4');assert.equal(await root.getByText('Верно!',{exact:true}).count(),0);
- await next.click();await input(1,1).waitFor();assert.equal(await number.textContent(),'№ 2');assert.equal(await root.locator('[data-practice-ordered-table] input').count(),2);assert.equal(await add.isEnabled(),true);
+ await next.click();await number.filter({hasText:/^№ 2$/}).waitFor();await input(1,1).waitFor();assert.equal(await number.textContent(),'№ 2');assert.equal(await root.locator('[data-practice-ordered-table] input').count(),2);assert.equal(await add.isEnabled(),true);
  await input(1,1).fill('row1');await input(1,2).fill('10');await add.click();await input(2,1).waitFor();await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Строка 2, столбец 1');
- assert.equal(await check.isEnabled(),true,'blank trailing row allowed');await input(2,1).fill('row2');assert.equal(await check.isDisabled(),true,'partial row prohibited');await input(2,2).fill('20');
+ await waitSaved();assert.equal(await check.isEnabled(),true,'blank trailing row allowed');await input(2,1).fill('row2');assert.equal(await check.isDisabled(),true,'partial row prohibited');await input(2,2).fill('20');
  await add.click();await input(3,1).fill('row3');await input(3,2).fill('30');await input(2,1).fill('');await input(2,2).fill('');assert.equal(await check.isDisabled(),true,'interior blank row prohibited');
- await input(2,1).fill('row2');await input(2,2).fill('20');await root.getByRole('button',{name:'Удалить строку 3'}).click();await add.click();assert.equal(await check.isEnabled(),true);
+ await input(2,1).fill('row2');await input(2,2).fill('20');await root.getByRole('button',{name:'Удалить строку 3'}).click();await add.click();await waitSaved();assert.equal(await check.isEnabled(),true);
  await check.click();await root.getByText('Пока неверно. Можно попробовать ещё раз.',{exact:true}).waitFor();
  assert.deepEqual(checks[1],{id:variable.id,body:{revision:2,rows:[['row1','10'],['row2','20']]},role,authorized:true});
- await prev.click();await input(3,2).waitFor();assert.equal(await number.textContent(),'№ 1');assert.equal(await input(3,2).inputValue(),'4');assert.equal(await root.getByText('Верно!',{exact:true}).count(),0);
- await next.click();await input(3,1).waitFor();assert.equal(await number.textContent(),'№ 2');assert.equal(await input(2,2).inputValue(),'20');await root.getByText('Пока неверно. Можно попробовать ещё раз.',{exact:true}).waitFor();
- await next.click();await input(1,8).waitFor();assert.equal(await number.textContent(),'№ 3');const region=root.getByRole('region',{name:'Таблица ответа',exact:true});
+ await prev.click();await number.filter({hasText:/^№ 1$/}).waitFor();await input(3,2).waitFor();assert.equal(await number.textContent(),'№ 1');assert.equal(await input(3,2).inputValue(),'4');assert.equal(await root.getByText('Верно!',{exact:true}).count(),0);
+ await next.click();await number.filter({hasText:/^№ 2$/}).waitFor();await input(3,1).waitFor();assert.equal(await number.textContent(),'№ 2');assert.equal(await input(2,2).inputValue(),'20');await root.getByText('Пока неверно. Можно попробовать ещё раз.',{exact:true}).waitFor();
+ await next.click();await number.filter({hasText:/^№ 3$/}).waitFor();await input(1,8).waitFor();assert.equal(await number.textContent(),'№ 3');const region=root.getByRole('region',{name:'Таблица ответа',exact:true});
  const metrics=await page.evaluate(()=>({w:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));
  assert.ok(metrics.scroll<=width+1&&metrics.body<=width+1,JSON.stringify(metrics));
  const local=await region.evaluate(el=>({width:el.clientWidth,scroll:el.scrollWidth}));if(width<=390)assert.ok(local.scroll>local.width);

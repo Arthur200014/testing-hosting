@@ -33,6 +33,8 @@ export function isPracticeRead(path:string){if(path.length>8000||path.includes('
  if(new Set(other).size!==other.length||banks.length&&(!bankRoute||banks.length+(params.get('bankId')?1:0)>bankIdLimit||banks.some(v=>!validPracticeBankId(v)))||bankRoute&&!!params.get('bankId')&&!validPracticeBankId(params.get('bankId'))||path.length>2500&&!banks.length)return false;
  const validKeys=(keys:string[])=>[...params].every(([k,v])=>keys.includes(k)&&v.length<=500);
  const revision=()=>validKeys(['revision','placementId'])&&(!params.size||/^[1-9]\d{0,14}$/.test(params.get('revision')??'')&&(!params.has('placementId')||validStudioMediaId(params.get('placementId')??'')));
+ if(p==='practice/attempts')return validKeys(['offset','limit'])&&[...params.values()].every(v=>/^\d{1,8}$/.test(v));
+ if(/^practice\/attempts\/[a-f0-9-]{36}$/i.test(p))return !q&&validStudioMediaId(p.split('/')[2]);
  if(p==='practice/catalog')return validKeys(['bankId','bankIds']);
  const related=()=>!params.has('includeRelatedProfile')||['true','false'].includes(params.get('includeRelatedProfile')??'');
  if(p==='practice/tasks')return related()&&validKeys(['exam','subject','number','topic','subtopic','bankId','bankIds','difficulty','search','offset','limit','includeRelatedProfile']);
@@ -42,7 +44,7 @@ export function isPracticeRead(path:string){if(path.length>8000||path.includes('
  const m=p.match(/^practice\/(tasks|variants|skills)\/([a-f0-9-]{36})(\/solution)?$/i);
  return !!m&&validStudioMediaId(m[2])&&(m[1]==='tasks'?revision():!m[3]&&!q);
 }
-export function isPracticeWrite(path:string){if(path==='practice/variants')return true;const m=path.match(/^practice\/tasks\/([a-f0-9-]{36})\/check$/i);return !!m&&validStudioMediaId(m[1]);}
+export function isPracticeWrite(path:string){if(path==='practice/variants'||path==='practice/attempts')return true;const attempt=path.match(/^practice\/attempts\/([a-f0-9-]{36})\/(save|finish)$/i);if(attempt)return validStudioMediaId(attempt[1]);const m=path.match(/^practice\/tasks\/([a-f0-9-]{36})\/check$/i);return !!m&&validStudioMediaId(m[1]);}
 /** The requested block fixes its media class; text is always a download. */
 export function readPracticeMediaResponse(response:Response,signal:AbortSignal,hash:string,attachment:boolean|'ods'=false):Promise<Blob>{
  if(attachment==='ods')return readPracticeOdsResponse(response,signal,assetId(hash));

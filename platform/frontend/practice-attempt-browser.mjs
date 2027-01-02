@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createRequire} from 'node:module';
+import {makeIntegrationFixture,clickCabinetNav} from './react-integration-fixture.mjs';
+import {chooseSelect} from './select-browser-helpers.mjs';
+import {makePracticeAttemptFixture} from './practice-attempt-browser-fixture.mjs';
+const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
+const track={exam:'ЕГЭ (профильный уровень)',subject:'Математика'},uuid=n=>`dabbccdd-1111-2222-3333-${String(n).padStart(12,'0')}`;
+const task=(n,answerKind,placementId)=>({...track,id:uuid(n),revision:2,sourceId:'synthetic-'+n,number:n,topic:'Тренировка',subtopic:null,banks:[],statement:[{type:'text',text:'Исходное условие №'+n}],choices:[],answerKind,...(placementId?{placementId}:{})});
+const tasks=[task(1,'exact'),task(2,'manual',uuid(12)),task(3,'exact')],pins=tasks.map(({id,revision,placementId})=>({id,revision,...(placementId?{placementId}:{})}));
+const variant={...track,id:uuid(20),title:'Тестовая самостоятельная практика',taskCount:tasks.length,personal:false,minutes:20,tasks:pins};
+const catalog={tracks:[track],banks:[],topics:tasks.map(t=>({...track,number:t.number,topic:t.topic,subtopic:null,count:1})),difficulties:[],variantCollections:[],skillCategories:[]};
+const json=(r,value)=>r.fulfill({contentType:'application/json',body:JSON.stringify(value)});
+test('student attempt survives refresh, stores exact pins/drafts/checks and immutable result history; teacher-grade writes absent',{timeout:120_000},async()=>{
+ const fixture=await makeIntegrationFixture(),browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ try{
+ const context=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:390,height:900},reducedMotion:'reduce'});await context.addCookies([{name:'qa_student',value:'1',url:fixture.origin,httpOnly:true}]);
+ const writes=[],errors=[],checked=[],officialWrites=[];let rejectStart=false;const savedAttempt=makePracticeAttemptFixture(pin=>tasks.find(t=>t.id===pin.id),(t,body)=>{checked.push({t,body});return t.answerKind==='manual'?null:body.answer==='42';});
+ await context.route('**/*',async r=>{const u=new URL(r.request().url()),path=u.pathname;if(u.origin!==fixture.origin)return r.abort();
+  if(r.request().method()==='POST'&&/\/(homework|grades|studio|gradebook)(?:\/|$)/.test(path))officialWrites.push(path);
+  if(r.request().method()==='POST'&&path.includes('/practice/')){assert.ok(r.request().headers().authorization);writes.push({path,body:r.request().postDataJSON()});if(rejectStart&&path.endsWith('/attempts'))return r.fulfill({status:404,contentType:'application/json',body:'{}'});}
+  if(await savedAttempt(r))return;if(path.endsWith('/practice/catalog'))return json(r,catalog);
+  if(path.endsWith('/practice/variants'))return json(r,{items:[variant],total:1,offset:0,limit:20});if(path.endsWith('/practice/variants/'+variant.id))return json(r,variant);
+  if(path.endsWith('/practice/tasks'))return json(r,{items:tasks,total:tasks.length,offset:0,limit:10});const t=tasks.find(t=>path.endsWith('/practice/tasks/'+t.id));if(t){assert.equal(u.searchParams.get('revision'),'2');assert.equal(u.searchParams.get('placementId')??undefined,t.placementId);return json(r,t);}return r.continue();});
+ const page=await context.newPage();page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
+ async function practice(){await clickCabinetNav(page,'practice');const root=page.locator('[data-practice-role=student]');await root.waitFor();return root;}
+ await page.goto(fixture.url+'student.html');let root=await practice();await root.getByRole('tab',{name:'Варианты',exact:true}).click();await root.getByRole('button',{name:'Открыть',exact:true}).click();await root.getByRole('button',{name:'Начать вариант',exact:true}).click();
+ let solve=root.locator('[data-practice-view=solve]');await solve.getByLabel('Ваш ответ').fill('42');await solve.getByText('Сохранено',{exact:true}).waitFor();await solve.getByRole('button',{name:'Проверить',exact:true}).click();await solve.getByText('Верно!',{exact:true}).waitFor();
+ const creation=writes.find(w=>w.path.endsWith('/attempts'));assert.deepEqual(creation.body.tasks,pins);assert.equal(creation.body.variantId,variant.id);await solve.getByRole('button',{name:'Следующая →'}).click();await solve.getByLabel('Ваше решение').fill('Вторая строка\nПроверка');await solve.getByText('Сохранено',{exact:true}).waitFor();
+ await page.reload();root=await practice();solve=root.locator('[data-practice-view=solve]');await solve.getByLabel('Ваше решение').waitFor();assert.equal(await solve.getByLabel('Ваше решение').inputValue(),'Вторая строка\nПроверка');assert.equal(await solve.locator('[data-practice-solve-number]').textContent(),'№ 2');
+ await solve.getByRole('button',{name:'Проверить',exact:true}).click();await solve.getByText(/Нужна ручная проверка/).waitFor();assert.equal(checked.at(-1).body.placementId,tasks[1].placementId);
+ await solve.getByRole('button',{name:'Следующая →'}).click();await solve.getByLabel('Ваш ответ').fill('5');await solve.getByText('Сохранено',{exact:true}).waitFor();await solve.getByRole('button',{name:'Проверить',exact:true}).click();await solve.getByText(/Пока неверно/).waitFor();
+ await solve.getByRole('button',{name:'Завершить',exact:true}).click();await solve.getByText('Результат тренировки').waitFor();assert.equal(await solve.getByLabel('Ваш ответ').isDisabled(),true);assert.equal(await solve.getByRole('button',{name:'Проверить',exact:true}).count(),0);assert.equal(await solve.getByText('1 верно',{exact:true}).count(),1);assert.equal(await solve.getByText('1 неверно',{exact:true}).count(),1);assert.equal(await solve.getByText('1 вручную',{exact:true}).count(),1);
+ for(const width of [320,390,768,1440]){await page.setViewportSize({width,height:900});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);}
+ await solve.getByRole('button',{name:'← Назад',exact:true}).click();await root.getByRole('button',{name:'Результат',exact:true}).waitFor();await root.getByRole('button',{name:'Результат',exact:true}).click();await solve.getByText('Результат тренировки').waitFor();await solve.getByRole('button',{name:'← Предыдущая'}).click();await solve.getByLabel('Ваше решение').waitFor();assert.equal(await solve.getByLabel('Ваше решение').inputValue(),'Вторая строка\nПроверка');assert.equal(await solve.getByLabel('Ваше решение').isDisabled(),true);
+ assert.equal(writes.filter(w=>w.path.endsWith('/attempts')).length,1);assert.equal(writes.filter(w=>w.path.endsWith('/finish')).length,1);assert.ok(writes.every(w=>/\/student\/practice\/attempts(?:\/[a-f0-9-]{36}\/(save|finish))?$/.test(w.path)));assert.deepEqual(errors,[]);
+ await solve.getByRole('button',{name:'← Назад',exact:true}).click();await root.getByRole('button',{name:'← К практике',exact:true}).click();await root.getByRole('tab',{name:'Банк задач',exact:true}).click();const card=root.locator('[data-practice-task='+tasks[0].id+']');await card.getByRole('button',{name:'Решать'}).click();await solve.getByLabel('Ваш ответ').fill('42');await solve.getByText('Сохранено',{exact:true}).waitFor();await solve.getByRole('button',{name:'Проверить',exact:true}).click();await solve.getByText('Верно!',{exact:true}).waitFor();await solve.getByRole('button',{name:'Завершить',exact:true}).click();await solve.getByText('Результат тренировки').waitFor();assert.equal(await solve.getByText('1 верно',{exact:true}).count(),1);assert.equal(writes.filter(w=>w.path.endsWith('/attempts')).length,2);assert.equal(writes.filter(w=>w.path.endsWith('/finish')).length,2);
+ await solve.getByRole('button',{name:'← Назад',exact:true}).click();rejectStart=true;await card.getByRole('button',{name:'Решать'}).click();await root.getByText('Задания недоступны для самостоятельной практики.',{exact:true}).waitFor();await root.getByRole('button',{name:'Закрыть',exact:true}).click();assert.equal(await card.isVisible(),true);assert.deepEqual(officialWrites,[]);
+ await context.close();
+ }finally{await browser.close();await fixture.close();}
+});
