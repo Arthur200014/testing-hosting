@@ -19,7 +19,7 @@ var student = Manifest()["roles"]!["student"]!["studio"]!.GetValue<string>();
 var practiceTeacher = Manifest()["roles"]!["teacher"]!["practice"]!.GetValue<string>();
 var practiceStudent = Manifest()["roles"]!["student"]!["practice"]!.GetValue<string>();
 var schema = Manifest()["schema"]!.GetValue<int>();
-Require(schema is 4 or 5 or 6 or 7 or 8 or 9 or 10, "Unsupported packed schema for this test.");
+Require(schema is 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11, "Unsupported packed schema for this test.");
 var homework = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homework"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homework"]!.GetValue<string>()} : Array.Empty<string>();
 var homeworkCss = schema >= 5 ? new[] {Manifest()["roles"]!["teacher"]!["homeworkStylesheet"]!.GetValue<string>(), Manifest()["roles"]!["student"]!["homeworkStylesheet"]!.GetValue<string>()} : Array.Empty<string>();
 
@@ -48,6 +48,20 @@ try
         change(manifest);
         File.WriteAllText(Path.Combine(child, manifestName), manifest.ToJsonString());
     }
+    // Historical descriptor checks are shape/byte admission checks; the new
+    // browser-session import must be removed only in deliberate valid legacy
+    // descriptors, not in negative downgrade tests.
+    void RemoveSessionDescriptor(JsonObject m)
+    {
+        var dependencies=m["dependencies"]!.AsArray();
+        foreach(var row in dependencies.Where(r=>r!["fileName"]!.GetValue<string>()=="browser-session.mjs").ToArray())dependencies.Remove(row);
+        foreach(var role in new[]{"teacher","student"})
+        {
+            var imports=m["roles"]![role]!["imports"]!.AsArray();
+            foreach(var value in imports.Where(v=>v!.GetValue<string>()=="../browser-session.mjs").ToArray())imports.Remove(value);
+        }
+    }
+    void ChangeLegacyManifest(Action<JsonObject> change)=>ChangeManifest(m=>{change(m);RemoveSessionDescriptor(m);});
     void Reject(Action change, string message)
     {
         change();
@@ -60,6 +74,41 @@ try
         File.Copy(Path.Combine(platform, name), Path.Combine(root, name));
     }
     Restore();
+    var expectedSiblings=new[]{"lesson-board-ui.mjs","lesson-video-call.css","lesson-video-call.mjs","lesson-video-livekit-2-18-6.mjs","lesson-video-livekit-license.mjs"}
+        .Concat(schema>=11?new[]{"browser-session.mjs"}:Array.Empty<string>()).Order(StringComparer.Ordinal).ToArray();
+    Require(Manifest()["dependencies"]!.AsArray().Select(r=>r!["fileName"]!.GetValue<string>()).Order(StringComparer.Ordinal).SequenceEqual(expectedSiblings),
+        "Native sibling manifest set changed unexpectedly");
+    if(schema>=11)
+    {
+        const string session="browser-session.mjs";
+        var sessionPath=Path.Combine(root,session);
+        void RejectSessionFile(Action change,string message)
+        {
+            try{change();Require(ReactCabinetAssets.TryLoad(root) is null,message);}
+            finally{File.Delete(sessionPath);File.Copy(Path.Combine(platform,session),sessionPath);}
+        }
+        RejectSessionFile(()=>File.Delete(sessionPath),"Missing browser-session sibling admitted");
+        RejectSessionFile(()=>File.AppendAllText(sessionPath,"/* corrupt */"),"Changed browser-session sibling admitted");
+        if(!OperatingSystem.IsWindows())RejectSessionFile(()=>{File.Delete(sessionPath);File.CreateSymbolicLink(sessionPath,Path.Combine(platform,session));},"Symbolic browser-session sibling admitted");
+        Reject(()=>ChangeManifest(m=>m["schema"]=10),"Schema10 admitted new browser-session descriptor");
+        Reject(()=>ChangeManifest(m=>RemoveSessionDescriptor(m)),"Schema11 admitted absent browser-session sibling and imports");
+        Reject(()=>ChangeManifest(m=>{
+            var row=m["dependencies"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==session)!;
+            row["fileName"]="unapproved-session.mjs";
+        }),"Unexpected native sibling admitted");
+        Reject(()=>ChangeManifest(m=>{
+            var rows=m["dependencies"]!.AsArray();
+            rows.Add(rows.Single(r=>r!["fileName"]!.GetValue<string>()==session)!.DeepClone());
+        }),"Duplicate native sibling admitted");
+        foreach(var role in new[]{"teacher","student"})
+            Reject(()=>ChangeManifest(m=>{
+                var imports=m["roles"]![role]!["imports"]!.AsArray();
+                imports.Remove(imports.Single(v=>v!.GetValue<string>()=="../browser-session.mjs"));
+            }),"Missing browser-session import admitted for "+role);
+        ChangeLegacyManifest(m=>m["schema"]=10);
+        Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema10 shape admission lost");
+        Restore();
+    }
     var real = ReactCabinetAssets.TryLoad(root) ?? throw new InvalidOperationException("Schema" + schema + " package rejected.");
     foreach (var name in new[] {teacher, student, practiceTeacher, practiceStudent}.Concat(homework).Concat(studioAuthor is null ? Array.Empty<string>() : new[] {studioAuthor}).Concat(studioPlayers).Concat(practiceTrainers).Concat(practiceOwner is null?Array.Empty<string>():new[]{practiceOwner}))
     {
@@ -114,7 +163,7 @@ try
             }, "Extra manifest Homework asset admitted");
         }
         // Old schemas cannot smuggle new deferred role fields.
-        Reject(() => ChangeManifest(m=>m["schema"]=4), "Schema 4 admitted Homework role fields");
+        Reject(()=>ChangeLegacyManifest(m=>m["schema"]=4), "Schema 4 admitted Homework role fields");
     }
     void RemoveOwnerFile(){if(practiceOwner is not null)File.Delete(Path.Combine(child,practiceOwner));}
     void RemoveOwner(JsonObject m){m["roles"]!["teacher"]!.AsObject().Remove("practiceOwner");var files=m["files"]!.AsArray();foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="practice-owner-script").ToArray())files.Remove(row);}
@@ -130,8 +179,8 @@ try
         Reject(()=>{var bytes=new byte[30001];File.WriteAllBytes(Path.Combine(child,practiceOwner),bytes);ChangeManifest(m=>{var row=m["files"]!.AsArray().Single(r=>r!["fileName"]!.GetValue<string>()==practiceOwner)!;row["bytes"]=bytes.Length;row["sha256"]=Convert.ToHexStringLower(SHA256.HashData(bytes));});},"Oversized practice owner admitted");
         if(!OperatingSystem.IsWindows())Reject(()=>{var path=Path.Combine(child,practiceOwner);File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,practiceOwner));},"Symbolic practice owner admitted");
         Reject(()=>File.WriteAllText(Path.Combine(child,"teacher-practice-owner-zzzzzzzz.mjs"),"export{}"),"Extra practice owner admitted");
-        Reject(()=>ChangeManifest(m=>m["schema"]=9),"Schema9 admitted schema10 practice owner entry");
-        RemoveOwnerFile();ChangeManifest(m=>{m["schema"]=9;RemoveOwner(m);});Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema9 admission lost");Restore();
+        Reject(()=>ChangeLegacyManifest(m=>m["schema"]=9),"Schema9 admitted schema10 practice owner entry");
+        RemoveOwnerFile();ChangeLegacyManifest(m=>{m["schema"]=9;RemoveOwner(m);});Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema9 admission lost");Restore();
     }
     void RemoveTrainerFiles(){RemoveOwnerFile();foreach(var name in practiceTrainers)File.Delete(Path.Combine(child,name));}
     void RemoveTrainers(JsonObject m){RemoveOwner(m);foreach(var role in new[]{"teacher","student"})m["roles"]![role]!.AsObject().Remove("practiceTrainer");var files=m["files"]!.AsArray();foreach(var row in files.Where(r=>r!["kind"]!.GetValue<string>()=="practice-trainer-script").ToArray())files.Remove(row);}
@@ -151,8 +200,8 @@ try
             if(!OperatingSystem.IsWindows())Reject(()=>{var path=Path.Combine(child,name);File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,name));},"Symbolic practice trainer admitted");
         }
         Reject(()=>File.WriteAllText(Path.Combine(child,"teacher-practice-trainer-zzzzzzzz.mjs"),"export{}"),"Extra practice trainer admitted");
-        Reject(()=>ChangeManifest(m=>m["schema"]=8),"Schema8 admitted schema9 practice trainer entries");
-        RemoveTrainerFiles();ChangeManifest(m=>{m["schema"]=8;RemoveTrainers(m);});Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema8 admission lost");Restore();
+        Reject(()=>ChangeLegacyManifest(m=>m["schema"]=8),"Schema8 admitted schema9 practice trainer entries");
+        RemoveTrainerFiles();ChangeLegacyManifest(m=>{m["schema"]=8;RemoveTrainers(m);});Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema8 admission lost");Restore();
     }
     void RemovePlayerFiles(){RemoveTrainerFiles();foreach(var name in studioPlayers)File.Delete(Path.Combine(child,name));}
     void RemovePlayers(JsonObject manifest)
@@ -178,8 +227,8 @@ try
             if(!OperatingSystem.IsWindows())Reject(()=>{var path=Path.Combine(child,name);File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,name));},"Symbolic player admitted");
         }
         Reject(()=>File.WriteAllText(Path.Combine(child,"teacher-studio-player-zzzzzzzz.mjs"),"export{}"),"Extra player admitted");
-        Reject(()=>ChangeManifest(m=>m["schema"]=7),"Schema7 admitted schema8 player entries");
-        RemovePlayerFiles();ChangeManifest(m=>{m["schema"]=7;RemovePlayers(m);});
+        Reject(()=>ChangeLegacyManifest(m=>m["schema"]=7),"Schema7 admitted schema8 player entries");
+        RemovePlayerFiles();ChangeLegacyManifest(m=>{m["schema"]=7;RemovePlayers(m);});
         Require(ReactCabinetAssets.TryLoad(root) is not null,"Legacy schema7 admission lost");Restore();
     }
     if (studioAuthor is not null)
@@ -201,10 +250,10 @@ try
         if (!OperatingSystem.IsWindows()) Reject(() => {
             var path=Path.Combine(child,studioAuthor);File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,studioAuthor));
         }, "Symbolic Studio author admitted");
-        Reject(() => ChangeManifest(m=>m["schema"]=6), "Legacy schema6 admitted Studio author field");
+        Reject(()=>ChangeLegacyManifest(m=>m["schema"]=6), "Legacy schema6 admitted Studio author field");
         File.Delete(Path.Combine(child,studioAuthor));
         RemovePlayerFiles();
-        ChangeManifest(m=>{
+        ChangeLegacyManifest(m=>{
             m["schema"]=6;RemovePlayers(m);m["roles"]!["teacher"]!.AsObject().Remove("studioAuthor");
             var files=m["files"]!.AsArray();files.Remove(files.Single(r=>r!["fileName"]!.GetValue<string>()==studioAuthor));
         });
@@ -233,11 +282,11 @@ try
                 var path=Path.Combine(child,studioCss);
                 File.Delete(path);File.CreateSymbolicLink(path,Path.Combine(dist,studioCss));
             }, "Symbolic Studio CSS admitted");
-        Reject(() => ChangeManifest(m=>m["schema"]=5), "Legacy schema5 admitted Studio CSS field");
+        Reject(()=>ChangeLegacyManifest(m=>m["schema"]=5), "Legacy schema5 admitted Studio CSS field");
         File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
         RemovePlayerFiles();
-        ChangeManifest(m=>{
+        ChangeLegacyManifest(m=>{
             m["schema"]=5;RemovePlayers(m);
             m["roles"]!["teacher"]!.AsObject().Remove("studioStylesheet");
             m["roles"]!["teacher"]!.AsObject().Remove("studioAuthor");
@@ -318,7 +367,7 @@ try
         if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
         RemovePlayerFiles();
-        ChangeManifest(m=>{m["schema"]=4;RemoveHomeworkFromManifest(m);});
+        ChangeLegacyManifest(m=>{m["schema"]=4;RemoveHomeworkFromManifest(m);});
         Require(ReactCabinetAssets.TryLoad(root) is not null, "Legacy schema4 admission lost");
         Restore();
     }
@@ -326,7 +375,7 @@ try
     if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
     RemovePlayerFiles();
-    ChangeManifest(m => {
+    ChangeLegacyManifest(m => {
         m["schema"]=3;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("practice");
         m["roles"]!["student"]!.AsObject().Remove("practice");
@@ -339,7 +388,7 @@ try
     if(studioCss is not null)File.Delete(Path.Combine(child,studioCss));
         if(studioAuthor is not null)File.Delete(Path.Combine(child,studioAuthor));
     RemovePlayerFiles();
-    ChangeManifest(m => {
+    ChangeLegacyManifest(m => {
         m["schema"]=2;RemoveHomeworkFromManifest(m);
         m["roles"]!["teacher"]!.AsObject().Remove("studio");
         m["roles"]!["student"]!.AsObject().Remove("studio");

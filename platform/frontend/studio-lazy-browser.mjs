@@ -6,8 +6,12 @@ const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'pla
 const fixture=await makeIntegrationFixture(),manifest=fixture.manifest;
 // Schema 4 was the exact pre-homework package; schema 5 adds one role-local
 // JS/CSS pair per role. No unknown schema or extra assets are admitted here.
-assert.ok([4,5,6,7,8,9,10].includes(manifest.schema),'known exact role package');
+assert.ok([4,5,6,7,8,9,10,11].includes(manifest.schema),'known exact role package');
 assert.equal(manifest.files.length,manifest.schema>=10?38:manifest.schema===9?37:manifest.schema===8?35:manifest.schema===7?33:manifest.schema===6?32:manifest.schema===5?31:27);
+const expectedSiblings=['lesson-board-ui.mjs','lesson-video-call.css','lesson-video-call.mjs','lesson-video-livekit-2-18-6.mjs','lesson-video-livekit-license.mjs',...(manifest.schema>=11?['browser-session.mjs']:[])].sort();
+assert.deepEqual(manifest.dependencies.map(row=>row.fileName).sort(),expectedSiblings);
+for(const dependency of manifest.dependencies){assert.ok(dependency.bytes>0&&dependency.bytes<=2000000);assert.match(dependency.sha256,/^[a-f0-9]{64}$/);}
+for(const role of ['teacher','student'])assert.equal(manifest.roles[role].imports.includes('../browser-session.mjs'),manifest.schema>=11);
 const hasHomework=manifest.schema>=5;
 const owner=manifest.roles.teacher.practiceOwner;assert.equal(manifest.roles.student.practiceOwner,undefined);if(manifest.schema>=10){assert.match(owner,/^teacher-practice-owner-[A-Za-z0-9_-]{8}\.mjs$/);const rows=manifest.files.filter(x=>x.kind==='practice-owner-script');assert.equal(rows.length,1);assert.equal(rows[0].fileName,owner);assert.ok(rows[0].bytes>0&&rows[0].bytes<=30000);}else assert.equal(owner,undefined);
 const trainers=['teacher','student'].map(role=>manifest.roles[role].practiceTrainer);if(manifest.schema>=9){for(const [i,role] of ['teacher','student'].entries()){assert.match(trainers[i],new RegExp('^'+role+'-practice-trainer-[A-Za-z0-9_-]{8}\\.mjs$'));const row=manifest.files.find(x=>x.fileName===trainers[i]);assert.equal(row.kind,'practice-trainer-script');assert.ok(row.bytes>0&&row.bytes<=120000);}assert.equal(manifest.files.filter(x=>x.kind==='practice-trainer-script').length,2);}else assert.ok(trainers.every(x=>x===undefined));
