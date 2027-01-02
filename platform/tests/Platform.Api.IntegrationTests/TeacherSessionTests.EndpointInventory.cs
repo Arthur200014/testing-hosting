@@ -71,7 +71,7 @@ public sealed partial class TeacherSessionTests
         }
         using var baseHost=SignalRHost();
         using var host=baseHost.WithWebHostBuilder(b=>b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(
-            new Dictionary<string,string?>{["InteractiveLessons:Enabled"]="true"})));
+            new Dictionary<string,string?>{["InteractiveLessons:Enabled"]="true",["Telegram:Enabled"]="false",["Telegram:RegisterWebhook"]="false"})));
         using var anonymous=host.CreateClient();
         using var teacher=host.CreateClient();
         using var ownerClient=host.CreateClient();
@@ -94,7 +94,10 @@ public sealed partial class TeacherSessionTests
             "/api/v1/student-sessions/logout","/api/v1/teacher-signups","/api/v1/teacher-registrations",
             "/api/v1/teacher-invitation-acceptance","/api/v1/representative/accept",
             "/api/v1/representative/session","/api/v1/representative/logout",
-            "/api/v1/board-prototype/access","/health/live","/health/ready","/health/migrations","/health/version",
+            "/api/v1/board-prototype/access",
+            // Explicitly reviewed Telegram ingress and OAuth initiation/return surfaces.
+            "/api/telegram/webhook","/api/v1/telegram/auth/status","/api/v1/telegram/auth/login/{role}","/api/v1/telegram/auth/callback",
+            "/health/live","/health/ready","/health/migrations","/health/version",
             "/hubs/board-rt01","/hubs/board-rt01/negotiate","/hubs/interactives","/hubs/interactives/negotiate"
         };
         var endpoints=host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToArray();
@@ -102,6 +105,20 @@ public sealed partial class TeacherSessionTests
         var denied=new List<string>();
         var publicSeen=new HashSet<string>(StringComparer.Ordinal);
         var scopedRoutes=0;
+        var telegramPublicMethods=new Dictionary<string,string>(StringComparer.Ordinal)
+        {
+            ["/api/telegram/webhook"]="POST",["/api/v1/telegram/auth/status"]="GET",
+            ["/api/v1/telegram/auth/login/{role}"]="POST",["/api/v1/telegram/auth/callback"]="GET"
+        };
+        var telegramPublicSeen=new HashSet<string>(StringComparer.Ordinal);
+        var telegramProtectedExpected=new Dictionary<string,string>(StringComparer.Ordinal);
+        foreach(var role in new[]{"teacher","student"})
+        {
+            var basePath=$"/api/v1/{role}/telegram";
+            foreach(var route in new[]{"GET "+basePath+"/account","POST "+basePath+"/account/link","POST "+basePath+"/account/unlink",
+                "GET "+basePath+"/notifications","POST "+basePath+"/notifications"})telegramProtectedExpected.Add(route,role);
+        }
+        var telegramProtectedSeen=new HashSet<string>(StringComparer.Ordinal);
         var ownerWorkspaceSeen=new HashSet<string>(StringComparer.Ordinal);
         // Workspace management and practice maintenance are independent owner
         // surfaces. Exact route sets, not an aggregate count, prevent an
@@ -160,8 +177,33 @@ public sealed partial class TeacherSessionTests
         {
             var path="/"+(endpoint.RoutePattern.RawText??throw new InvalidOperationException("Missing route pattern")).Trim('/');
             var policies=endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a=>a.Policy).ToArray();
-            Assert.False(endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null,
-                $"Unexpected AllowAnonymous on {path}; review explicitly");
+            // Only the Bot API ingress explicitly opts out of browser bearer authorization.
+            // Its independent secret-header authorization, duplicate delivery and private-chat checks
+            // are exercised in TelegramTransportTests using a synthetic configured host.
+            var explicitAnonymous=endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null;
+            Assert.Equal(path=="/api/telegram/webhook",explicitAnonymous);
+            if(telegramPublicMethods.TryGetValue(path,out var telegramMethod))
+            {
+                Assert.Empty(policies);
+                Assert.Equal(new[]{telegramMethod},endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods);
+                Assert.True(telegramPublicSeen.Add(path),path);
+            }
+            if(path.StartsWith("/api/v1/teacher/telegram/",StringComparison.Ordinal)||path.StartsWith("/api/v1/student/telegram/",StringComparison.Ordinal))
+            {
+                Assert.False(explicitAnonymous);
+                Assert.True(endpoint.Metadata.Any(m=>m.GetType().FullName==
+                    "TestingHosting.Platform.IdentityAccess.RestrictedAccessPilot+CoverageMarker"),path);
+                foreach(var method in endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods??throw new InvalidOperationException(path))
+                {
+                    var telegramKey=method+" "+path;
+                    Assert.True(telegramProtectedExpected.TryGetValue(telegramKey,out var expectedRole),telegramKey);
+                    Assert.Equal(new[]{expectedRole},policies);
+                    Assert.True(telegramProtectedSeen.Add(telegramKey),telegramKey);
+                    using var telegramRequest=new HttpRequestMessage(new HttpMethod(method),path);
+                    using var telegramDenied=await anonymous.SendAsync(telegramRequest);
+                    Assert.True(telegramDenied.StatusCode==HttpStatusCode.Unauthorized,$"{telegramKey}: anonymous got {telegramDenied.StatusCode}");
+                }
+            }
             if(policies.Length==0)
             {
                 Assert.Contains(path,publicPaths);
@@ -215,6 +257,24 @@ public sealed partial class TeacherSessionTests
             }
         }
         Assert.Equal(publicPaths.OrderBy(x=>x).ToArray(),publicSeen.OrderBy(x=>x).ToArray());
+        Assert.Equal(telegramPublicMethods.Keys.Order().ToArray(),telegramPublicSeen.Order().ToArray());
+        Assert.Equal(telegramProtectedExpected.Keys.Order().ToArray(),telegramProtectedSeen.Order().ToArray());
+        // All disabled Telegram public entry points are fail-closed; status is intentionally
+        // only an enabled flag. No OAuth or Bot API network call is possible from this host.
+        using(var response=await anonymous.GetAsync("/api/v1/telegram/auth/status"))
+        {
+            Assert.Equal(HttpStatusCode.OK,response.StatusCode);
+            var status=await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+            Assert.Equal(new[]{"enabled"},status.EnumerateObject().Select(x=>x.Name).ToArray());
+            Assert.False(status.GetProperty("enabled").GetBoolean());
+        }
+        using(var response=await anonymous.PostAsJsonAsync("/api/telegram/webhook",new{update_id=1}))
+            Assert.Equal(HttpStatusCode.NotFound,response.StatusCode);
+        foreach(var role in new[]{"teacher","student"})
+            using(var response=await anonymous.PostAsJsonAsync("/api/v1/telegram/auth/login/"+role,new{returnPath="/"}))
+                Assert.Equal(HttpStatusCode.NotFound,response.StatusCode);
+        using(var response=await anonymous.GetAsync("/api/v1/telegram/auth/callback"))
+            Assert.Equal(HttpStatusCode.NotFound,response.StatusCode);
         Assert.Equal(RestrictedDeniedRoutes.OrderBy(x=>x).ToArray(),denied.OrderBy(x=>x).ToArray());
         Assert.Equal(ownerWorkspaceRoutes.OrderBy(x=>x).ToArray(),ownerWorkspaceSeen.OrderBy(x=>x).ToArray());
         Assert.Equal(ownerPracticeRoutes.OrderBy(x=>x).ToArray(),ownerPracticeSeen.OrderBy(x=>x).ToArray());

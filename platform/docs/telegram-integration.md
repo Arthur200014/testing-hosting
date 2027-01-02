@@ -13,6 +13,20 @@ Configuration is disabled by default. To activate an owner-created bot, store se
 - New Telegram tables are additive in the existing `platform` schema; there is no separate hosted database or deployment. Test fixtures never invoke Telegram network APIs. Existing browser sign-in remains untouched.
 
 
+## Reviewed HTTP entry points (SA-02)
+
+| Method and route | Authority / disabled behavior |
+|---|---|
+| `POST /api/telegram/webhook` | Explicit anonymous-to-browser ingress; Telegram secret header and private-chat checks are the independent authorization boundary. Disabled: 404. |
+| `GET /api/v1/telegram/auth/status` | Public enabled flag only; no linked identities or credentials. |
+| `POST /api/v1/telegram/auth/login/{role}` | Public login initiation, fixed teacher/student roles, same-origin check, per-client rate bound and PKCE/state; disabled: 404. |
+| `GET /api/v1/telegram/auth/callback` | Public OAuth return, one-time state and matching secure challenge cookie, verified provider token, active-account binding; disabled: 404. |
+| `GET /api/v1/{teacher,student}/telegram/account`; `POST .../account/link`; `POST .../account/unlink` | Exact active teacher/student bearer policy and same-account/revocable session rules. Scoped restricted teacher coverage, no anonymous access. |
+| `GET /api/v1/{teacher,student}/telegram/notifications`; `POST` same | Exact active role and same linked account; scoped restricted teacher coverage, no anonymous access. |
+
+Runtime endpoint inventory lists these exact methods and paths, retains all prior owner/restricted/public classifications, and checks disabled ingress and unauthorized protected calls. Independent synthetic configured tests exercise the secret header and OAuth boundaries without contacting Telegram.
+
+
 # Shared state and cabinet live-refresh follow-up
 
 ## Current release boundary
