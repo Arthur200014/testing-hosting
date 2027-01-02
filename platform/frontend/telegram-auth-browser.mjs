@@ -9,7 +9,7 @@ test('Telegram auth buttons are gated, exact cabinet targets retained, account c
  try{browser=await chromium.launch({executablePath:process.env.TAS_CHROMIUM||undefined,headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  for(const role of ['teacher','student']){
   const context=await browser.newContext({locale:'ru-RU',viewport:{width:320,height:900},reducedMotion:'reduce'});
-  let enabled=false,linked=false,loginRequests=[],accountRequests=[],oauthHeaders=[],rejectRedirect=true;
+  let enabled=false,linked=false,signedIn=false,loginRequests=[],accountRequests=[],oauthHeaders=[],rejectRedirect=true;
   const json=(r,v,s=200)=>r.fulfill({status:s,contentType:'application/json',body:JSON.stringify(v)});
   await context.route('**/*',async r=>{
    const u=new URL(r.request().url()),path=u.pathname;
@@ -17,6 +17,7 @@ test('Telegram auth buttons are gated, exact cabinet targets retained, account c
     oauthHeaders.push(r.request().headers());return r.fulfill({status:200,contentType:'text/html',body:'<p>Mock OIDC</p>'});
    }
    if(u.origin!==fixture.origin)return r.abort();
+   if(path==='/api/v1/'+role+'-sessions/current'&&!signedIn)return r.fulfill({status:204});
    if(path==='/api/v1/telegram/auth/status')return json(r,{enabled});
    if(path==='/api/v1/telegram/auth/login/'+role){loginRequests.push(r.request().postDataJSON());return json(r,{url:rejectRedirect?'https://evil.invalid/auth':'https://oauth.telegram.org/auth?code_challenge=synthetic'});}
    if(path==='/api/v1/'+role+'/telegram/account'){assert.ok(r.request().headers().authorization);return json(r,{enabled,linked,boundHere:true,botContacted:linked,botUrl:'https://t.me/tas_test_bot'});}
@@ -34,9 +35,9 @@ test('Telegram auth buttons are gated, exact cabinet targets retained, account c
   rejectRedirect=false;await Promise.all([page.waitForURL('https://oauth.telegram.org/auth?code_challenge=synthetic'),signIn.click()]);
   assert.equal(loginRequests.length,2);assert.equal(loginRequests[1].returnPath,'/board-pilot/cabinet/'+role+'.html'+target);
   assert.equal(oauthHeaders.at(-1).authorization,undefined);
-  await context.addCookies([{name:role==='teacher'?'qa_teacher':'qa_student',value:role==='teacher'?'north':'1',url:fixture.origin,httpOnly:true}]);
+  signedIn=true;await context.addCookies([{name:role==='teacher'?'qa_teacher':'qa_student',value:role==='teacher'?'north':'1',url:fixture.origin,httpOnly:true}]);
   const profile=role==='teacher'?'?tas-view=profile':'#studentAccount';
-  await page.goto(fixture.url+role+'.html'+profile);const settings=page.getByRole('region',{name:'Telegram'});await settings.waitFor();
+  await page.goto(fixture.url+role+'.html'+profile);if(role==='teacher'){await page.getByRole('button',{name:'Повторить',exact:true}).click();}const settings=page.getByRole('region',{name:'Telegram'});await settings.waitFor();
   const connect=settings.getByRole('button',{name:'Подключить Telegram'});await connect.waitFor();
   await Promise.all([page.waitForURL('https://oauth.telegram.org/auth?code_challenge=synthetic'),connect.click()]);assert.deepEqual(accountRequests,['link']);
   linked=true;await page.goto(fixture.url+role+'.html'+profile);await settings.getByRole('button',{name:'Отключить Telegram'}).waitFor();
