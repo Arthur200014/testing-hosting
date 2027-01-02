@@ -1,3 +1,4 @@
+import {TelegramAccountSettings} from '../../shared/TelegramAccount';
 import {ChapterTitle} from '../../shared/ChapterTitle';
 import {FormHeading} from '../../shared/FormPresentation';
 import {TeacherReminders} from '../reminders/TeacherReminders';
@@ -217,6 +218,7 @@ function ScopedProfile({controller,initialTab,shellNavigation}:{controller:Teach
     {editing(<label>Имя в кабинете<input name="displayName" required autoComplete="name" maxLength={120} defaultValue={account.value.displayName??''}/></label>,'Сохранить',account.phase==='ready')}
     {account.phase==='error'&&<div role="alert">Не удалось обновить профиль. <button onClick={readAccount}>Повторить загрузку</button></div>}
     <p><strong>Почта для входа</strong><br/>{account.value.email}</p>
+    <TelegramAccountSettings role="teacher" request={(path,body,signal)=>host.current.request(path,{method:body===undefined?'GET':'POST',body,signal})}/>
   </Panel>;
   else if(tab==='password')content=<Panel title="Смена пароля" icon="settings">
     <p className="tap-muted">Минимум 16 символов. После смены пароля войдите заново во всех рабочих пространствах.</p>

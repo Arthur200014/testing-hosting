@@ -36,8 +36,9 @@ internal sealed class StudentProgressReader(PlatformDbContext db, TimeProvider c
     }
 
     internal async Task<StudentProgressView?> ReadAsync(
-        StudentCabinetReadIdentity identity, DateOnly from, DateOnly to, CancellationToken ct)
+        StudentCabinetReadIdentity identity, DateOnly from, DateOnly to, CancellationToken ct, bool joinTransaction = false)
     {
+        if (joinTransaction && db.Database.CurrentTransaction is null) throw new InvalidOperationException("Missing Telegram transaction.");
         var active = identity.ActiveMemberships(db);
         // Current active program—not a user-supplied program or stale token claim.
         var currentProgram = await active.Select(m => (Guid?)m.ProgramId).SingleOrDefaultAsync(ct);
@@ -109,7 +110,7 @@ internal sealed class StudentProgressReader(PlatformDbContext db, TimeProvider c
                 null, x.EarnedPoints, x.MaxPoints, null, null, x.Answered, x.IsCorrect)), ct);
         // Keep the learner gate short: unrelated test/mock reads have already
         // finished, then lock only the native homework result projection.
-        await using var study=await db.Database.BeginTransactionAsync(ct);
+        await using var study=joinTransaction?null:await db.Database.BeginTransactionAsync(ct);
         var schema=await PracticeRevealGuard.LockStudy(db,workspace,member,ct);
         var hiddenHomework=StructuredHomeworkVisibility.HiddenStudentAssignments(db,workspace,member,now,schema);
         var homework = StructuredHomeworkVisibility.StudentAssignments(db,db.NativeHomeworkAssignments.AsNoTracking(),identity).Where(x => !hiddenHomework.Any(id=>id==x.Id) &&

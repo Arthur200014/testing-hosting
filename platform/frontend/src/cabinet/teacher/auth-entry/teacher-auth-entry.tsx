@@ -1,3 +1,4 @@
+import {TelegramLoginButton} from '../../shared/TelegramAccount';
 import {EntryLoading,EntryBusyMark} from '../../shared/EntryLoading';
 import {TasSelect} from '../../shared/TasSelect';
 import {useEntryMotion} from '../../shared/entry-motion';
@@ -124,6 +125,7 @@ function ScopedEntry({host}:{host:TeacherAuthEntryProps}){
       <form ref={formRef} key={mode} onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy}>{fields}<button type="submit" className="tae-primary">{busy?<><EntryBusyMark/>{busyText[mode]}</>:buttonText[mode]}</button></fieldset>
       </form>
+      {login&&!choices.length&&<TelegramLoginButton role="teacher" disabled={busy}/>}
       <nav className="tae-nav" aria-label="Другие способы входа">
         {mode!=='login'&&<button disabled={busy} onClick={()=>transition('login')}>Вернуться ко входу</button>}
         {host.allowSignup!==false&&mode!=='signup'&&<button disabled={busy} onClick={()=>transition('signup')}>Зарегистрироваться</button>}

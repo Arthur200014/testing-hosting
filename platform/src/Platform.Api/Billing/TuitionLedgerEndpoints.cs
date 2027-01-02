@@ -144,7 +144,7 @@ internal static class TuitionLedgerEndpoints
     }
 
     // Mutators lock the same invoice row before reading the paid total or changing its status.
-    private static async Task<Invoice?> LockAsync(PlatformDbContext db, Guid workspace, Guid id, CancellationToken ct)
+    internal static async Task<Invoice?> LockAsync(PlatformDbContext db, Guid workspace, Guid id, CancellationToken ct)
     {
         var ids = await db.Database.SqlQuery<Guid>($"""
             SELECT "Id" AS "Value" FROM platform."TuitionInvoices"
@@ -153,7 +153,7 @@ internal static class TuitionLedgerEndpoints
         return ids.Count == 0 ? null : await Invoices(db, workspace).SingleAsync(x => x.Id == id, ct);
     }
 
-    private static async Task<IResult> RecordAsync(Guid id, RecordPayment input, ClaimsPrincipal principal,
+    internal static async Task<IResult> RecordAsync(Guid id, RecordPayment input, ClaimsPrincipal principal,
         PlatformDbContext db, TimeProvider clock, CancellationToken ct)
     {
         var note = string.IsNullOrWhiteSpace(input.Note) ? null : input.Note.Trim();
