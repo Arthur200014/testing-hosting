@@ -165,7 +165,7 @@ function cachedDetails(s:TeacherSnapshot,target:{classId:string;classKind:'group
 function useCanonicalGuard(c:TeacherCabinetController){
  const busy=useRef(false);
  useEffect(()=>{
-  return c.registerLeaveGuard(()=>!busy.current);
+  return c.registerLeaveGuard(()=>!busy.current,true);
  },[c]);
  return {onBusyChange:(value:boolean)=>{busy.current=value;}};
 }

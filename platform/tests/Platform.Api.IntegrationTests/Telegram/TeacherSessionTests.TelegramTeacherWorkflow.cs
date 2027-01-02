@@ -81,7 +81,24 @@ public sealed partial class TeacherSessionTests
             nonce=await db.Database.SqlQuery<Guid>($"""SELECT nonce AS "Value" FROM platform."TelegramTeacherDialogs" WHERE telegram_user_id={uid} AND flow='create-confirm'""").SingleAsync();
             Assert.False(await db.TeacherClasses.AnyAsync(c=>c.WorkspaceId==owner.WorkspaceId&&c.Title==classTitle));
         }
+        using var login=await LoginAsync(browser,name,name+"@example.invalid",Password);
+        login.EnsureSuccessStatusCode();
+        var session=Assert.IsType<TeacherLoginResponse>(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>());
+        browser.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",session.AccessToken);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var broker=enabled.Services.GetRequiredService<TelegramCabinetSignals>();
+        var wrongKey=new CabinetSyncRecipient("teacher",second.WorkspaceId,second.MembershipId);
+        var wrongChannel=broker.Subscribe(wrongKey)!;
+        using var before=await browser.GetAsync("/api/v1/teacher/telegram/sync/revision");
+        Assert.Equal("0",JsonDocument.Parse(await before.Content.ReadAsStringAsync()).RootElement.GetProperty("revision").GetString());
+        using var stream=await browser.GetAsync("/api/v1/teacher/telegram/sync/events",HttpCompletionOption.ResponseHeadersRead,deadline.Token);
+        stream.EnsureSuccessStatusCode();Assert.Equal("text/event-stream",stream.Content.Headers.ContentType?.MediaType);
+        using var streamReader=new StreamReader(await stream.Content.ReadAsStreamAsync(deadline.Token));
+        Assert.Equal(": ready",await streamReader.ReadLineAsync(deadline.Token));
+        Assert.Equal("",await streamReader.ReadLineAsync(deadline.Token));
         await Dispatch(firstUpdate+2,null,"t:ok:"+nonce.ToString("N"));
+        Assert.Equal("data: changed",await streamReader.ReadLineAsync(deadline.Token));
+        Assert.False(wrongChannel.Reader.TryRead(out _));broker.Unsubscribe(wrongKey,wrongChannel);
         // Both Telegram redelivery and a second fresh press of a stale confirmation must be harmless.
         await Dispatch(firstUpdate+2,null,"t:ok:"+nonce.ToString("N"));
         await Dispatch(firstUpdate+3,null,"t:ok:"+nonce.ToString("N"));
@@ -94,13 +111,35 @@ public sealed partial class TeacherSessionTests
                 SELECT count(*)::int AS "Value" FROM platform."TelegramOutbox" WHERE chat_id={uid} AND dedupe_key LIKE {"teacher:%:"+(firstUpdate+2)}
                 """).SingleAsync());
         }
-        using var login=await LoginAsync(browser,name,name+"@example.invalid",Password);
-        login.EnsureSuccessStatusCode();
-        var session=Assert.IsType<TeacherLoginResponse>(await login.Content.ReadFromJsonAsync<TeacherLoginResponse>());
-        browser.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",session.AccessToken);
+        using var revised=await browser.GetAsync("/api/v1/teacher/telegram/sync/revision");
+        revised.EnsureSuccessStatusCode();Assert.Equal("1",JsonDocument.Parse(await revised.Content.ReadAsStringAsync()).RootElement.GetProperty("revision").GetString());
+        using var foreignBrowser=enabled.CreateClient();
+        using var noAuth=await foreignBrowser.GetAsync("/api/v1/teacher/telegram/sync/revision");Assert.Equal(System.Net.HttpStatusCode.Unauthorized,noAuth.StatusCode);
+        using var noAuthStream=await foreignBrowser.GetAsync("/api/v1/teacher/telegram/sync/events");Assert.Equal(System.Net.HttpStatusCode.Unauthorized,noAuthStream.StatusCode);
+        using var wrongRole=await browser.GetAsync("/api/v1/student/telegram/sync/revision");Assert.Equal(System.Net.HttpStatusCode.Forbidden,wrongRole.StatusCode);
+        using var wrongRoleStream=await browser.GetAsync("/api/v1/student/telegram/sync/events");Assert.Equal(System.Net.HttpStatusCode.Forbidden,wrongRoleStream.StatusCode);
+        using var foreignLogin=await LoginAsync(foreignBrowser,name+"-other",name+"-other@example.invalid",Password);
+        foreignLogin.EnsureSuccessStatusCode();var foreignSession=Assert.IsType<TeacherLoginResponse>(await foreignLogin.Content.ReadFromJsonAsync<TeacherLoginResponse>());
+        foreignBrowser.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",foreignSession.AccessToken);
+        using var otherRevision=await foreignBrowser.GetAsync("/api/v1/teacher/telegram/sync/revision");
+        otherRevision.EnsureSuccessStatusCode();Assert.Equal("0",JsonDocument.Parse(await otherRevision.Content.ReadAsStringAsync()).RootElement.GetProperty("revision").GetString());
         using var visible=await browser.GetAsync("/api/v1/teacher/classes");
         visible.EnsureSuccessStatusCode();
         Assert.Contains(classTitle,await visible.Content.ReadAsStringAsync());
+        // Revoke the already-open stream's exact teacher session. A later hint
+        // must never be delivered even before JWT expiration.
+        await using(var scope=enabled.Services.CreateAsyncScope())
+        {
+            var db=scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            await db.TeacherSessions.Where(s=>s.MembershipId==owner.MembershipId&&s.RevokedAt==null)
+                .ExecuteUpdateAsync(setters=>setters.SetProperty(s=>s.RevokedAt,DateTimeOffset.UtcNow));
+        }
+        broker.Publish([new("teacher",owner.WorkspaceId,owner.MembershipId)]);
+        Assert.Equal("",await streamReader.ReadLineAsync(deadline.Token)); // trailing blank from prior hint
+        Assert.Null(await streamReader.ReadLineAsync(deadline.Token));
+        using var revoked=await browser.GetAsync("/api/v1/teacher/telegram/sync/revision");
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden,revoked.StatusCode);
+        deadline.Cancel();
         // Clear only generated Telegram queue/link rows: leave all educational records as the test's evidence.
         await using(var scope=enabled.Services.CreateAsyncScope())
         {

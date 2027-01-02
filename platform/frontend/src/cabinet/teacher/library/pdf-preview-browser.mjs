@@ -14,14 +14,21 @@ let body='%PDF-1.7\n',offsets=[0];for(const [i,obj] of objs.entries()){offsets.p
 const xref=Buffer.byteLength(body);body+='xref\n0 '+offsets.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';
 const bytes=Buffer.from(body);
 const fixture=await makeIntegrationFixture({pdfSamples:[{title:'Synthetic good PDF',bytes},{title:'Synthetic denied PDF',bytes,status:403},{title:'Synthetic empty PDF',bytes:Buffer.alloc(0)},{title:'Synthetic invalid PDF',bytes:Buffer.from('not pdf')},{title:'Synthetic slow PDF',bytes,delay:600}]});
-assert.equal(fixture.manifest.schema,4);assert.equal(fixture.manifest.files.length,27);
+assert.equal(fixture.manifest.schema,11);assert.equal(fixture.manifest.files.length,38);
 for(const [name,size,hash] of [['pdf-preview-6-2-108.mjs',454669,'e0be3863c23c8af2305b16548febd58e7f8874a460253317d7771cddbc1c0f6d'],['pdf-preview-worker-6-2-108.mjs',1262398,'0613f41490dd6aaceed7a93fbbd38c85e6d6aa60474b6588c6e7709cfbe18cb3'],['pdf-preview-license-6-2-108.txt',10174,'0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594']]){
  const row=fixture.manifest.files.find(f=>f.fileName===name);assert.equal(row.bytes,size);assert.equal(row.sha256,hash);
  const value=await readFile(new URL('../../../../react-cabinets-dist/'+name,import.meta.url));assert.equal(createHash('sha256').update(value).digest('hex'),hash);
 }
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 const ctx=await browser.newContext({locale:'ru-RU',timezoneId:'Europe/Moscow',viewport:{width:1440,height:900},reducedMotion:'reduce',serviceWorkers:'block'});
-const requests=[],dialogs=[],errors=[];await ctx.route('**/*',r=>{requests.push(r.request().url());return new URL(r.request().url()).origin===fixture.origin?r.continue():r.abort('blockedbyclient');});
+const requests=[],dialogs=[],errors=[];await ctx.route('**/*',r=>{
+ requests.push(r.request().url());const url=new URL(r.request().url());
+ if(url.origin!==fixture.origin)return r.abort('blockedbyclient');
+ // This PDF-only fixture intentionally keeps Telegram disabled; explicitly
+ // answer the exact same-origin public status read without hiding failures.
+ if(url.pathname==='/api/v1/telegram/auth/status'&&r.request().method()==='GET')return r.fulfill({json:{enabled:false}});
+ return r.continue();
+});
 const p=await ctx.newPage();p.setDefaultTimeout(7500);p.on('pageerror',e=>errors.push(String(e)));p.on('dialog',d=>{dialogs.push(d.message());void d.dismiss()});
 const out=process.env.SCREENSHOT_DIR||'/tmp/tas-pdf-slice/screenshots';await mkdir(out,{recursive:true});
 try{

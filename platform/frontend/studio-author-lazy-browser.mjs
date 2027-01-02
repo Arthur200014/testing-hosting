@@ -6,7 +6,7 @@ import {makeIntegrationFixture} from './react-integration-fixture.mjs';
 // This does not claim the static JS URL is a server-side entitlement boundary.
 const {chromium}=createRequire(import.meta.url)(process.env.TAS_PLAYWRIGHT||'playwright');
 const f=await makeIntegrationFixture(),manifest=f.manifest;
-assert.equal(manifest.schema,10);assert.equal(manifest.files.length,38);
+assert.equal(manifest.schema,11);assert.equal(manifest.files.length,38);
 const author=manifest.roles.teacher.studioAuthor;
 const teacherPlayer=manifest.roles.teacher.studioPlayer,studentPlayer=manifest.roles.student.studioPlayer;
 assert.match(teacherPlayer,/^teacher-studio-player-[A-Za-z0-9_-]{8}\.mjs$/);assert.match(studentPlayer,/^student-studio-player-[A-Za-z0-9_-]{8}\.mjs$/);

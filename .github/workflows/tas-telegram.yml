@@ -31,6 +31,16 @@ on:
       - 'platform/frontend/src/cabinet/teacher/profile/profile-route.tsx'
       - 'platform/frontend/src/cabinet/teacher/integration-atlas.tsx'
       - 'platform/frontend/src/cabinet/teacher/auth-entry/teacher-auth-entry.tsx'
+      - 'platform/browser-session.mjs'
+      - 'platform/frontend/react-cabinets-build.mjs'
+      - 'platform/frontend/src/cabinet/teacher/engine-bridge.tsx'
+      - 'platform/frontend/src/cabinet/teacher/mount-controller.ts'
+      - 'platform/frontend/src/cabinet/teacher/integration-dimension.tsx'
+      - 'platform/frontend/src/cabinet/student/works.tsx'
+      - 'platform/frontend/src/cabinet/shared/practice/PracticeRoute.tsx'
+      - 'platform/src/Platform.Api/Boards/ReactCabinetAssets.cs'
+      - 'platform/src/Platform.Api/Boards/HostedSignalRBoard.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.EndpointInventory.cs'
       - 'platform/frontend/*telegram*'
       - '.github/workflows/tas-telegram.yml'
   push:
@@ -64,6 +74,16 @@ on:
       - 'platform/frontend/src/cabinet/teacher/profile/profile-route.tsx'
       - 'platform/frontend/src/cabinet/teacher/integration-atlas.tsx'
       - 'platform/frontend/src/cabinet/teacher/auth-entry/teacher-auth-entry.tsx'
+      - 'platform/browser-session.mjs'
+      - 'platform/frontend/react-cabinets-build.mjs'
+      - 'platform/frontend/src/cabinet/teacher/engine-bridge.tsx'
+      - 'platform/frontend/src/cabinet/teacher/mount-controller.ts'
+      - 'platform/frontend/src/cabinet/teacher/integration-dimension.tsx'
+      - 'platform/frontend/src/cabinet/student/works.tsx'
+      - 'platform/frontend/src/cabinet/shared/practice/PracticeRoute.tsx'
+      - 'platform/src/Platform.Api/Boards/ReactCabinetAssets.cs'
+      - 'platform/src/Platform.Api/Boards/HostedSignalRBoard.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/TeacherSessionTests.EndpointInventory.cs'
       - 'platform/frontend/*telegram*'
       - '.github/workflows/tas-telegram.yml'
   workflow_dispatch:
@@ -98,7 +118,7 @@ jobs:
       - name: Telegram contracts and isolated PostgreSQL integration
         run: >-
           dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
-          --filter 'FullyQualifiedName~Telegram'
+          --filter 'FullyQualifiedName~Telegram|FullyQualifiedName~ReactCabinetReleaseIdentityTests|FullyQualifiedName~RestrictedEndpointInventoryRejectsUnreviewedPublicAndUncoveredTeacherRoutes'
           --logger 'trx;LogFileName=telegram.trx' --results-directory "$RUNNER_TEMP/telegram-api"
       - name: Require actual test execution
         run: |
@@ -149,3 +169,10 @@ jobs:
         env:
           TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
         run: node --test platform/frontend/telegram-auth-browser.mjs
+      - name: Cabinet sync session and visibility contract
+        run: node --test platform/frontend/telegram-sync.test.mjs
+      - name: Cabinet sync draft deferral in teacher and student React
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: node --test platform/frontend/telegram-sync-browser.mjs
+

@@ -358,6 +358,7 @@ builder.Services.AddSingleton<IStudentCodeHasher>(serviceProvider =>
     new StudentCodeHasher(StartupConfiguration.GetPepper(serviceProvider.GetRequiredService<IConfiguration>())));
 SessionEndpoints.Register(builder.Services);
 TestingHosting.Platform.Telegram.TelegramTransport.Register(builder);
+TestingHosting.Platform.Telegram.TelegramCabinetSyncEndpoints.Register(builder.Services);
 TestingHosting.Platform.Telegram.TelegramAuthEndpoints.Register(builder.Services);
 TestingHosting.Platform.Telegram.TelegramNotificationRegistration.AddTelegramNotifications(builder.Services);
 builder.Services.AddScoped<TestingHosting.Platform.Telegram.TelegramTeacherFlow>();
@@ -613,6 +614,7 @@ RestrictedAccessPilot.Use(app);
 
 SessionEndpoints.MapSignIn(app);
 TestingHosting.Platform.Telegram.TelegramTransport.Map(app);
+TestingHosting.Platform.Telegram.TelegramCabinetSyncEndpoints.Map(app);
 TestingHosting.Platform.Telegram.TelegramAuthEndpoints.Map(app);
 TestingHosting.Platform.Telegram.TelegramNotificationRegistration.MapTelegramNotifications(app);
 

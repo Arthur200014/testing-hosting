@@ -6,7 +6,7 @@ namespace TestingHosting.Platform.Telegram;
 
 internal sealed record InboxRow(long UpdateId,long ChatId,string Payload,int Attempts,DateTimeOffset ReceivedAt);
 internal sealed record OutboxRow(Guid Id,long ChatId,string DedupeKey,string Body,int Attempts,Guid LeaseId);
-internal sealed class TelegramStore(PlatformDbContext db)
+internal sealed class TelegramStore(PlatformDbContext db,TelegramCabinetRevisionWriter sync)
 {
     internal async Task AcceptAsync(TelegramUpdate update,CancellationToken ct)
     {
@@ -59,6 +59,7 @@ internal sealed class TelegramStore(PlatformDbContext db)
             // No private text or handler exception reaches logs. Every participating change
             // rolls back; the durable update is retried with bounded exponential delay.
             await tx.RollbackToSavepointAsync("telegram_handler",ct);
+            sync.Discard();
             db.ChangeTracker.Clear();
             if(row.Attempts>=5)
                 await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -72,6 +73,7 @@ internal sealed class TelegramStore(PlatformDbContext db)
                     """,ct);
         }
         await tx.CommitAsync(ct);
+        sync.Committed();
         return true;
     }
 

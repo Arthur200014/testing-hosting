@@ -42,6 +42,8 @@ internal sealed class ReactCabinetAssets
     ];
     private static readonly HashSet<string> ExternalImports = new(StringComparer.Ordinal)
     { "../lesson-board-ui.mjs", "../lesson-video-call.mjs" };
+    private const string SessionSibling="browser-session.mjs";
+    private const string SessionImport="../browser-session.mjs";
     private static readonly HashSet<string> Siblings = new(StringComparer.Ordinal)
     {
         "lesson-board-ui.mjs", "lesson-video-call.css", "lesson-video-call.mjs",
@@ -73,16 +75,16 @@ internal sealed class ReactCabinetAssets
             var raw = ReadFile(directory.FullName, Manifest, 20_000);
             if (raw is null) return null;
             var manifest = JsonSerializer.Deserialize<AssetManifest>(raw, ManifestOptions);
-            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10) || manifest.Roles is null ||
+            if (manifest is null || manifest.Schema is not (1 or 2 or 3 or 4 or 5 or 6 or 7 or 8 or 9 or 10 or 11) || manifest.Roles is null ||
                 !ValidRole(manifest.Roles.Teacher, "teacher", false, manifest.Schema) || !ValidRole(manifest.Roles.Student, "student", true, manifest.Schema) ||
                 manifest.Files is null || manifest.Files.Length != 5 + FontStems.Length + (manifest.Schema >= 2 ? PdfAssets.Length : 0) + (manifest.Schema >= 3 ? 2 : 0) + (manifest.Schema >= 4 ? 2 : 0) + (manifest.Schema >= 5 ? 4 : 0) + (manifest.Schema >= 6 ? 1 : 0) + (manifest.Schema >= 7 ? 1 : 0) + (manifest.Schema >= 8 ? 2 : 0) + (manifest.Schema >= 9 ? 2 : 0) + (manifest.Schema >= 10 ? 1 : 0) ||
-                manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count)
+                manifest.Dependencies is null || manifest.Dependencies.Length != Siblings.Count+(manifest.Schema>=11?1:0))
                 return null;
 
             var dependencies = new HashSet<string>(StringComparer.Ordinal);
             foreach (var row in manifest.Dependencies)
             {
-                if (row is null || string.IsNullOrEmpty(row.FileName) || !Siblings.Contains(row.FileName) ||
+                if (row is null || string.IsNullOrEmpty(row.FileName) || (!Siblings.Contains(row.FileName) && !(manifest.Schema>=11&&row.FileName==SessionSibling)) ||
                     !dependencies.Add(row.FileName) ||
                     ReadVerified(cabinet, row.FileName, row.Bytes, row.Sha256, 2_000_000) is null)
                     return null;
@@ -200,7 +202,7 @@ internal sealed class ReactCabinetAssets
     private static bool ValidRole(RoleRow? role, string name, bool student, int schema)
     {
         if (role is null || role.Script != name + "-react.mjs" || role.Stylesheet != name + "-react.css" ||
-            role.Imports is null || role.Imports.Length > ExternalImports.Count) return false;
+            role.Imports is null || role.Imports.Length > ExternalImports.Count+(schema>=11?1:0)) return false;
         var prefix = name + "-studio-";
         if (schema >= 3)
         {
@@ -259,8 +261,9 @@ internal sealed class ReactCabinetAssets
         }
         else if (role.Homework is not null || role.HomeworkStylesheet is not null) return false;
         var imports = role.Imports.ToHashSet(StringComparer.Ordinal);
-        return imports.Count == role.Imports.Length && imports.IsSubsetOf(ExternalImports) &&
-            (!student || imports.SetEquals(ExternalImports));
+        var allowedImports=schema>=11?new HashSet<string>(ExternalImports.Append(SessionImport),StringComparer.Ordinal):ExternalImports;
+        return imports.Count == role.Imports.Length && imports.IsSubsetOf(allowedImports) &&
+            (schema<11||imports.Contains(SessionImport))&&(!student || imports.SetEquals(allowedImports));
     }
 
     private static byte[]? ReadVerified(string directory, string name, int size, string? digest, int cap)

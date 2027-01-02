@@ -167,11 +167,13 @@ internal sealed class TelegramStudentMediaWorker(IServiceScopeFactory scopes,Tel
                 WHERE update_id={j.UpdateId} AND state='working' AND lease_id={j.Lease}
                 """,ct)==1)
         {
+            if(outcome=="ok")await sp.GetRequiredService<TelegramCabinetRevisionWriter>().ChangedAsync(j.Workspace,[j.Member],ct,assignment:j.Assignment);
             // Outbound policy rejects this key if the linked account/session was revoked.
             var text=outcome=="ok"?"Домашнее задание с файлом успешно сдано в TAS.":"Не удалось прикрепить или сдать файл. Проверьте домашнее задание в кабинете TAS; уже прикреплённый файл можно использовать там.";
             await sp.GetRequiredService<ITelegramOutbox>().EnqueueAsync(j.UserId,text,$"student:{j.Session:N}:{j.UpdateId}:media",
                 new([new TelegramInlineButton("Домашние задания",Url:options.PublicBaseUrl+"/board-pilot/cabinet/student.html#assignments")]),ct);
         }
         await tx.CommitAsync(ct);
+        sp.GetRequiredService<TelegramCabinetRevisionWriter>().Committed();
     }
 }
