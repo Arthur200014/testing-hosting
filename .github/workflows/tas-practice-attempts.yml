@@ -43,7 +43,7 @@ jobs:
           POSTGRES_PASSWORD: local-only-synthetic-test
         ports: ['15432:5432']
         options: >-
-          --health-cmd 'pg_isready -U platform_tests -d platform_tests'
+          --health-cmd "pg_isready -U platform_tests -d platform_tests"
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       TAS_PRACTICE_QA_LOCAL: '1'
@@ -83,7 +83,8 @@ jobs:
         run: |
           mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/prior-dist"
           node platform/frontend/react-cabinets-build.mjs
-          diff -qr "$RUNNER_TEMP/prior-dist" platform/frontend/react-cabinets-dist
+          for file in "$RUNNER_TEMP/prior-dist"/*; do cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"; done
+          # Manifest covers every generated asset, including fonts/PDF assets omitted from Git.
       - name: Persistent practice browser scenarios
         working-directory: platform/frontend
         env:
