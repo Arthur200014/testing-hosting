@@ -2,7 +2,16 @@
 
 ## Deployment (existing API only)
 
-Configuration is disabled by default. To activate an owner-created bot, store secrets in the existing Timeweb application environment, never the source tree, screenshots, chat or shell command arguments. `Telegram__Enabled=true`, `Telegram__BotToken=<BotFather token>`, `Telegram__WebhookSecret=<random 32–256 URL-safe chars>`, `Telegram__PublicBaseUrl=<exact existing HTTPS TAS origin in Cors:AllowedOrigins>`, `Telegram__BotUsername=tas_platform_bot`, `Telegram__Oidc__ClientId=<numeric bot ID>`, `Telegram__Oidc__ClientSecret=<OIDC secret>`. Enable `Telegram__RegisterWebhook=true` only when intentionally registering the webhook for this bot. It verifies the configured OIDC ID equals the bot token prefix and Telegram `getMe.id` (and `getMe.username` when set), calls `setWebhook` for `/api/telegram/webhook` with the secret header and private-message/callback update types, preserves pending updates, verifies the registered URL and configures the public menu. Registration logs are sanitized and failure does not bring down TAS. Disable `RegisterWebhook` after registration if repeated startup reconciliation is unwanted. Stop dispatch via `Telegram__Enabled=false`; remove the remote webhook separately if retiring the bot.
+The integration starts automatically when **all six configuration values** are present, locally valid and consistent. Store secrets in the existing Timeweb application environment, never the source tree, screenshots, chat or shell command arguments:
+
+- `Telegram__BotToken=<BotFather token>` (secret)
+- `Telegram__WebhookSecret=<random 32–256 URL-safe chars>` (secret)
+- `Telegram__PublicBaseUrl=<exact existing HTTPS TAS origin in Cors:AllowedOrigins>`
+- `Telegram__BotUsername=tas_platform_bot`
+- `Telegram__Oidc__ClientId=<numeric bot ID>` (must equal the bot token prefix)
+- `Telegram__Oidc__ClientSecret=<OIDC secret>` (secret)
+
+No additional flags need to be set. Missing, malformed or inconsistent credentials keep Telegram disabled: login/webhook and workers remain inactive, and the public status flag remains false. At startup the application verifies the bot ID and username against Telegram `getMe`, then registers the exact allowed `/api/telegram/webhook` URL with the secret header and private-message/callback update types, preserves pending updates, verifies the registered URL and configures the public menu. Registration is idempotent and uses sanitized logs; provider failure does not bring down TAS. The login flow independently validates provider tokens and credentials. Existing installations with `Telegram__Enabled=false` or `Telegram__RegisterWebhook=false` must remove those optional overrides to use automatic activation/registration; they remain emergency/manual stop switches (respectively disable integration or disable startup registration). No need to set either to `true`. Remove the remote webhook separately if retiring the bot.
 
 ## Guarantees and limits
 

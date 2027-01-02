@@ -17,20 +17,38 @@ public sealed class TelegramTransportTests(ApiFactory factory):IClassFixture<Api
 {
     private const string Secret="test-only-not-telegram-webhook-secret-1234";
     private const string Token="123456789:TEST_ONLY_NOT_A_REAL_TELEGRAM_BOT_TOKEN";
-    private static TelegramOptions Options()=>TelegramOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
-    {{"Telegram:Enabled","true"},{"Telegram:BotToken",Token},{"Telegram:WebhookSecret",Secret},{"Telegram:PublicBaseUrl","https://tests.invalid"},{"Cors:AllowedOrigins:0","https://tests.invalid"}}).Build());
+    private static Dictionary<string,string?> Config()=>new()
+    {
+        ["Telegram:BotToken"]=Token,["Telegram:WebhookSecret"]=Secret,["Telegram:PublicBaseUrl"]="https://tests.invalid",
+        ["Telegram:BotUsername"]="tas_platform_bot",["Telegram:Oidc:ClientId"]="123456789",["Telegram:Oidc:ClientSecret"]="synthetic-test-secret-123456",
+        ["Cors:AllowedOrigins:0"]="https://tests.invalid"
+    };
+    private static TelegramOptions Options(Dictionary<string,string?>? cfg=null)=>TelegramOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(cfg??Config()).Build());
 
     [Fact]
     public void OptionsAndProtocolRejectUnsafeInputsAndClassifyTransportResults()
     {
         Assert.False(TelegramOptions.Read(new ConfigurationBuilder().Build()).IsOperational);
         Assert.True(Options().VerifySecret(Secret));Assert.False(Options().VerifySecret(Secret+"x"));
-        TelegramOptions Registration(string id,string username)=>TelegramOptions.Read(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
-            {{"Telegram:Enabled","true"},{"Telegram:BotToken",Token},{"Telegram:WebhookSecret",Secret},{"Telegram:PublicBaseUrl","https://tests.invalid"},
-             {"Cors:AllowedOrigins:0","https://tests.invalid"},{"Telegram:RegisterWebhook","true"},{"Telegram:Oidc:ClientId",id},{"Telegram:BotUsername",username}}).Build());
-        Assert.True(Registration("123456789","@tas_platform_bot").CanRegisterWebhook);
-        Assert.False(Registration("123456780","@tas_platform_bot").CanRegisterWebhook);
-        Assert.False(Registration("123456789","https://wrong.invalid").CanRegisterWebhook);
+        Assert.True(Options().IsOperational);Assert.True(Options().CanRegisterWebhook);
+        Assert.Equal("tas_platform_bot",Options().ExpectedBotUsername);
+        var cfg=Config();cfg["Telegram:BotUsername"]="@tas_platform_bot";Assert.True(Options(cfg).CanRegisterWebhook);
+        cfg["Telegram:Oidc:ClientId"]="123456780";Assert.False(Options(cfg).IsOperational);Assert.False(Options(cfg).CanRegisterWebhook);
+        cfg=Config();cfg["Telegram:BotUsername"]="https://wrong.invalid";Assert.False(Options(cfg).IsOperational);
+        cfg=Config();cfg["Telegram:PublicBaseUrl"]="https://other.invalid";Assert.False(Options(cfg).IsOperational);
+        cfg=Config();cfg["Telegram:PublicBaseUrl"]="https://tests.invalid/a";Assert.False(Options(cfg).IsOperational);
+        cfg=Config();cfg["Telegram:Oidc:ClientSecret"]="too-short";Assert.False(Options(cfg).IsOperational);
+        cfg=Config();cfg["Telegram:WebhookSecret"]="too-short";Assert.False(Options(cfg).IsOperational);
+        cfg=Config();cfg["Telegram:BotToken"]="malformed";Assert.False(Options(cfg).IsOperational);
+        cfg=Config();cfg["Telegram:Enabled"]="false";Assert.False(Options(cfg).IsOperational);Assert.False(Options(cfg).CanRegisterWebhook);
+        cfg=Config();cfg["Telegram:Enabled"]="invalid";Assert.False(Options(cfg).IsOperational);
+        cfg=Config();cfg["Telegram:RegisterWebhook"]="false";Assert.True(Options(cfg).IsOperational);Assert.False(Options(cfg).CanRegisterWebhook);
+        cfg=Config();cfg["Telegram:RegisterWebhook"]="invalid";Assert.True(Options(cfg).IsOperational);Assert.False(Options(cfg).CanRegisterWebhook);
+        foreach(var field in Config().Keys.Where(x=>x.StartsWith("Telegram:",StringComparison.Ordinal)))
+        {
+            cfg=Config();cfg.Remove(field);Assert.False(Options(cfg).IsOperational,field);Assert.False(Options(cfg).CanRegisterWebhook,field);
+            cfg["Telegram:Enabled"]="true";cfg["Telegram:RegisterWebhook"]="true";Assert.False(Options(cfg).IsOperational,field);
+        }
         Assert.Throws<ArgumentException>(()=>TelegramOutbox.ValidateKeyboard(new TelegramInlineKeyboard([new TelegramInlineButton("Open",Url:"https://other.invalid")]),Options()));
         Assert.Throws<ArgumentException>(()=>TelegramOutbox.ValidateKeyboard(new TelegramInlineKeyboard([new TelegramInlineButton("Open",CallbackData:new string('я',33))]),Options()));
         TelegramOutbox.ValidateKeyboard(new TelegramInlineKeyboard([new TelegramInlineButton("Open",Url:"https://tests.invalid/cabinet")],[new TelegramInlineButton("Next",CallbackData:"next")]),Options());
@@ -48,15 +66,15 @@ public sealed class TelegramTransportTests(ApiFactory factory):IClassFixture<Api
         using var disabled=factory.CreateClient();
         using(var absent=await disabled.PostAsync("/api/telegram/webhook",new StringContent("{}",Encoding.UTF8,"application/json")))
             Assert.Equal(HttpStatusCode.NotFound,absent.StatusCode);
-        // Both actual background dispatchers are removed from the synthetic app. No Telegram network call.
+        // Full credentials with absent flags enable this synthetic host, but remove every
+        // Telegram hosted worker including auto-registration. No Telegram network call.
         using var enabled=factory.WithWebHostBuilder(b=>
         {
-            b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>
-            {{"Telegram:Enabled","true"},{"Telegram:BotToken",Token},{"Telegram:WebhookSecret",Secret},{"Telegram:PublicBaseUrl","https://tests.invalid"}}));
+            b.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(Config()));
             b.ConfigureTestServices(services=>
             {
                 foreach(var d in services.Where(d=>d.ServiceType==typeof(IHostedService)&&
-                    (d.ImplementationType==typeof(TelegramInboxWorker)||d.ImplementationType==typeof(TelegramOutboxWorker))).ToArray())services.Remove(d);
+                    d.ImplementationType?.Namespace=="TestingHosting.Platform.Telegram").ToArray())services.Remove(d);
             });
         });
         await using var scope=enabled.Services.CreateAsyncScope();

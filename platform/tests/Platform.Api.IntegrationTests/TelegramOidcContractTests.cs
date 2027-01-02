@@ -13,13 +13,14 @@ public sealed class TelegramOidcContractTests
     private const string Client="123456789";
     private const string Nonce="test-nonce";
     private static readonly DateTimeOffset Now=new(2027,1,2,12,30,0,TimeSpan.Zero);
-    internal static Dictionary<string,string?> Config()=>new(){["Telegram:Enabled"]="true",["Telegram:BotToken"]=Client+":test-only-synthetic-token-1234567890",["Telegram:WebhookSecret"]=new string('a',32),
+    internal static Dictionary<string,string?> Config()=>new(){["Telegram:BotUsername"]="tas_platform_bot",["Telegram:RegisterWebhook"]="false",["Telegram:BotToken"]=Client+":test-only-synthetic-token-1234567890",["Telegram:WebhookSecret"]=new string('a',32),
         ["Telegram:PublicOrigin"]="https://tests.invalid",["Telegram:Oidc:ClientId"]=Client,["Telegram:Oidc:ClientSecret"]="synthetic-test-secret-123456",["Cors:AllowedOrigins:0"]="https://tests.invalid"};
     [Fact]
     public void RequiresSecureMatchingBotAndAllowlistedOrigin()
     {
         var cfg=Config();TelegramOidcOptions Options()=>new(new ConfigurationBuilder().AddInMemoryCollection(cfg).Build());
-        Assert.True(Options().Enabled);
+        Assert.True(Options().Enabled); // credentials suffice without an Enabled switch
+        cfg.Remove("Telegram:RegisterWebhook");Assert.True(Options().Enabled);
         cfg["Telegram:Oidc:ClientId"]="111111111";Assert.False(Options().Enabled);
         cfg["Telegram:Oidc:ClientId"]=Client;cfg["Telegram:PublicOrigin"]="https://evil.invalid";Assert.False(Options().Enabled);
         cfg["Telegram:PublicOrigin"]="https://tests.invalid";cfg["Telegram:Enabled"]="false";Assert.False(Options().Enabled);
