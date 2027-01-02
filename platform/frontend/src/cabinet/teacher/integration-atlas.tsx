@@ -41,6 +41,9 @@ function profileHost(controller:TeacherCabinetController):TeacherProfileHost|nul
    if(role!=='owner')throw Error('Доступно только владельцу.');
    const value=await controller.authorizedRequest<T>(path,{method,signal,body});validate(signal);return value;
   }
+  if(path==='teacher/telegram/account'&&method==='GET'||(path==='teacher/telegram/account/link'||path==='teacher/telegram/account/unlink')&&method==='POST'){
+   const value=await controller.authorizedRequest<T>(path,{method,signal,body});validate(signal);return value;
+  }
   if(method==='GET'){
    const key=profileReads.get(path);
    if(!key||(key==='workspaceAccess'&&role!=='owner'))throw Error('Доступ недоступен.');

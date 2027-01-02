@@ -19,7 +19,7 @@ internal static class SubscriptionDashboard
         Guid? ClassId, string? ClassKind);
 
     internal static async Task<Summary> ReadAsync(PlatformDbContext db, ClaimsPrincipal principal,
-        Guid workspace, DateTimeOffset now, CancellationToken ct)
+        Guid workspace, DateTimeOffset now, CancellationToken ct, Guid? onlyMembership = null)
     {
         // The composite membership/lesson joins prohibit cross-workspace and
         // cross-program counts. Limit counted rows to the package size: after
@@ -48,6 +48,7 @@ internal static class SubscriptionDashboard
                 JOIN platform."Students" st ON st."Id" = m."StudentId" AND st."IsActive"
                 JOIN platform."Programs" pr ON pr."Id" = m."ProgramId" AND pr."WorkspaceId" = m."WorkspaceId" AND pr."IsActive"
                 WHERE s."WorkspaceId" = {workspace} AND m."IsActive"
+                    AND ({onlyMembership.HasValue} = false OR s."MembershipId" = {onlyMembership})
             ), totals AS (
                 SELECT COUNT(*) FILTER (WHERE "Remaining" <= 1) AS "Total",
                     COUNT(*) FILTER (WHERE "Remaining" IS NULL) AS "Unknown" FROM balances

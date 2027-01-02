@@ -156,6 +156,8 @@ export async function makeIntegrationFixture({react=true,legacyPupil=false,class
       const audit=Object.fromEntries(Object.entries(input).filter(([key])=>!['password','currentPassword','newPassword','code','claimCode'].includes(key)));
       record.body=audit;return input;
     });
+    if(name==='telegram/auth/status'&&method==='GET')return reply(res,200,{enabled:false});
+    if(method==='GET'&&(name==='teacher/telegram/account'&&teacher||name==='student/telegram/account'&&student))return reply(res,200,{enabled:false,linked:false});
     if(name==='teacher-sessions/current'&&method==='GET'){
      if(simulateRestoreFailure&&react){simulateRestoreFailure=false;return reply(res,503,{title:'Fixture restore error'});}
      const row=teacherRows[cookieValue(req,'qa_teacher')];return reply(res,row?200:401,row?authTeacher(row,profiles.get(row.side)):undefined);

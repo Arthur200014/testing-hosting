@@ -1,0 +1,151 @@
+name: TAS Telegram integration
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'platform/src/Platform.Api/Telegram/**'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*Telegram*.cs'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/src/Platform.Api/appsettings.json'
+      - 'platform/src/Platform.Api/IdentityAccess/BrowserSessions.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/RealtimeWriteIdentity.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/HttpWriteAuthorization.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/SessionEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/StudentAccounts.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/StudentInvitations.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherReminderEndpoints.cs'
+      - 'platform/src/Platform.Api/Lessons/TeacherLessonCorrectionService.cs'
+      - 'platform/src/Platform.Api/Subscriptions/SubscriptionDashboard.cs'
+      - 'platform/src/Platform.Api/Billing/TuitionLedgerEndpoints.cs'
+      - 'platform/src/Platform.Api/Students/StudentProgressReader.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkAttachmentEndpoints.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
+      - 'platform/src/Platform.Api/Practice/PracticeAttemptEndpoints.cs'
+      - 'platform/src/Platform.Api/Practice/PracticeEndpoints.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/**/*Telegram*.cs'
+      - 'platform/frontend/src/cabinet/shared/TelegramAccount.tsx'
+      - 'platform/frontend/src/cabinet/shared/telegram-account.css'
+      - 'platform/frontend/src/cabinet/student/session-controller.ts'
+      - 'platform/frontend/src/cabinet/student/mount.tsx'
+      - 'platform/frontend/src/cabinet/student/entry.tsx'
+      - 'platform/frontend/src/cabinet/teacher/profile/profile-route.tsx'
+      - 'platform/frontend/src/cabinet/teacher/integration-atlas.tsx'
+      - 'platform/frontend/src/cabinet/teacher/auth-entry/teacher-auth-entry.tsx'
+      - 'platform/frontend/*telegram*'
+      - '.github/workflows/tas-telegram.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'platform/src/Platform.Api/Telegram/**'
+      - 'platform/src/Platform.Api/Persistence/Migrations/*Telegram*.cs'
+      - 'platform/src/Platform.Api/Program.cs'
+      - 'platform/src/Platform.Api/appsettings.json'
+      - 'platform/src/Platform.Api/IdentityAccess/BrowserSessions.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/RealtimeWriteIdentity.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/HttpWriteAuthorization.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/SessionEndpoints.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/StudentAccounts.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/StudentInvitations.cs'
+      - 'platform/src/Platform.Api/IdentityAccess/TeacherReminderEndpoints.cs'
+      - 'platform/src/Platform.Api/Lessons/TeacherLessonCorrectionService.cs'
+      - 'platform/src/Platform.Api/Subscriptions/SubscriptionDashboard.cs'
+      - 'platform/src/Platform.Api/Billing/TuitionLedgerEndpoints.cs'
+      - 'platform/src/Platform.Api/Students/StudentProgressReader.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkAttachmentEndpoints.cs'
+      - 'platform/src/Platform.Api/Homework/NativeHomeworkService.cs'
+      - 'platform/src/Platform.Api/Practice/PracticeAttemptEndpoints.cs'
+      - 'platform/src/Platform.Api/Practice/PracticeEndpoints.cs'
+      - 'platform/tests/Platform.Api.IntegrationTests/**/*Telegram*.cs'
+      - 'platform/frontend/src/cabinet/shared/TelegramAccount.tsx'
+      - 'platform/frontend/src/cabinet/shared/telegram-account.css'
+      - 'platform/frontend/src/cabinet/student/session-controller.ts'
+      - 'platform/frontend/src/cabinet/student/mount.tsx'
+      - 'platform/frontend/src/cabinet/student/entry.tsx'
+      - 'platform/frontend/src/cabinet/teacher/profile/profile-route.tsx'
+      - 'platform/frontend/src/cabinet/teacher/integration-atlas.tsx'
+      - 'platform/frontend/src/cabinet/teacher/auth-entry/teacher-auth-entry.tsx'
+      - 'platform/frontend/*telegram*'
+      - '.github/workflows/tas-telegram.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tas-telegram-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: platform_tests
+          POSTGRES_USER: platform_tests
+          POSTGRES_PASSWORD: local-only-synthetic-test
+        ports: ['15432:5432']
+        options: >-
+          --health-cmd "pg_isready -U platform_tests -d platform_tests"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TAS_PRACTICE_QA_LOCAL: '1'
+      TEST_DATABASE_CONNECTION_STRING: 'Host=127.0.0.1;Port=15432;Database=platform_tests;Username=platform_tests;Password=local-only-synthetic-test;Multiplexing=false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Telegram contracts and isolated PostgreSQL integration
+        run: >-
+          dotnet test platform/tests/Platform.Api.IntegrationTests/Platform.Api.IntegrationTests.csproj
+          --filter 'FullyQualifiedName~Telegram'
+          --logger 'trx;LogFileName=telegram.trx' --results-directory "$RUNNER_TEMP/telegram-api"
+      - name: Require actual test execution
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'telegram-api' / 'telegram.trx'
+          root = ET.parse(path).getroot()
+          counters = root.find('.//{*}Counters')
+          assert counters is not None, 'TRX counters missing'
+          total, executed, passed = (int(counters.attrib[x]) for x in ('total','executed','passed'))
+          print(f'Telegram API tests: total={total}; executed={executed}; passed={passed}')
+          assert total > 0 and executed == total and passed == total, 'Telegram tests missing, skipped or failed'
+          results = [n.attrib.get('testName','') for n in root.findall('.//{*}UnitTestResult')]
+          required = ['TelegramTransportTests.DisabledRouteRejectsAndEnabledWebhookPersistsOnePrivateUpdateWithoutNetwork',
+                      'TelegramStudentHandlerTests.', 'TelegramStudentMediaTests.', 'TelegramTeacherTests.', 'TelegramNotificationPolicyTests.',
+                      'TelegramNotificationOptInAndCurrentOccurrenceRecheckedBeforeDelivery',
+                      'TelegramTeacherPrivateClassCreationVisibleOnSiteAndReplaySafe',
+                      'TelegramTeacherDialogAndQuickInviteReuseRealWorkspaceAndTransaction',
+                      'TelegramOidcContractTests.', 'TelegramOidcBindingLoginAndUnlink']
+          assert all(any(name in result for result in results) for name in required), 'Required Telegram suite missing from TRX'
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: telegram-api-results
+          path: ${{ runner.temp }}/telegram-api
+          if-no-files-found: warn
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --prefix platform/frontend --ignore-scripts --no-audit --no-fund
+      - name: Typecheck
+        run: npm --prefix platform/frontend run typecheck
+      - name: Reproduce tracked cabinet assets
+        run: |
+          mv platform/frontend/react-cabinets-dist "$RUNNER_TEMP/prior-dist"
+          node platform/frontend/react-cabinets-build.mjs
+          for file in "$RUNNER_TEMP/prior-dist"/*; do cmp "$file" "platform/frontend/react-cabinets-dist/${file##*/}"; done
+          # Manifest covers all regenerated assets, including fonts/PDF assets omitted from Git.
+      - run: npm install --no-save --no-package-lock playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Teacher and student Telegram entry on mobile and desktop
+        env:
+          TAS_PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: node --test platform/frontend/telegram-auth-browser.mjs

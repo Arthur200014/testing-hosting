@@ -158,7 +158,7 @@ internal static class PracticeEndpoints
     private static IResult Invalid() => Results.BadRequest(new {code="invalid_request"});
     private static IResult Page<T>(IEnumerable<T> rows,int total,int offset,int limit) => Results.Ok(new {items=rows,total,offset,limit});
 
-    private static async Task<IResult> Catalog(string? bankId,[FromQuery] string[]? bankIds,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
+    internal static async Task<IResult> Catalog(string? bankId,[FromQuery] string[]? bankIds,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();
         if(!TryBanks(bankId,bankIds,out var selectedBanks))return Invalid();
@@ -298,7 +298,7 @@ internal static class PracticeEndpoints
             relatedSource=related?new{exam=PracticeMathBlueprint.ProfileCollectionExam,title="Ященко 2027",count=rows.Single(x=>x.Kind=="related").Count}:null});
     }
 
-    private static async Task<IResult> Tasks(string? exam,string? subject,int? number,string? topic,string? subtopic,string? bankId,[FromQuery] string[]? bankIds,
+    internal static async Task<IResult> Tasks(string? exam,string? subject,int? number,string? topic,string? subtopic,string? bankId,[FromQuery] string[]? bankIds,
         string? difficulty,string? search,int? offset,int? limit,string? provider,string? stimulusId,bool? includeRelatedProfile,ClaimsPrincipal p,PlatformDbContext db,CancellationToken ct)
     {
         if(PracticeActor.From(p) is not {} a)return Results.Forbid();

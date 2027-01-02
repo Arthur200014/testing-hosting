@@ -290,12 +290,17 @@ public sealed partial class NativeHomeworkService
                 db.NativeHomeworkTasks.Where(t => t.Id == x.TaskId && t.WorkspaceId == workspace).Select(t => t.Prompt).First(),
                 x.AssignedAt, x.DeadlineAt, x.Answer, x.SubmittedAt, x.ScorePercent, x.TeacherFeedback, x.GradedAt, x.GroupClassId, x.IndividualClassId, x.LessonId, x.GroupClassId != null ? x.RequestId : null, db.NativeHomeworkTasks.Any(t=>t.WorkspaceId==x.WorkspaceId&&t.Id==x.TaskId&&t.StructuredSpec!=null))).ToListAsync(ct);
 
-    public async Task<List<NativeAssignmentView>?> StudentAssignmentsAsync(ClaimsPrincipal principal, CancellationToken ct)
+    public Task<List<NativeAssignmentView>?> StudentAssignmentsAsync(ClaimsPrincipal principal, CancellationToken ct) =>
+        StudentAssignmentsCore(principal, ct, false);
+
+    // Telegram runs under a verified binding and the existing durable inbox transaction.
+    internal async Task<List<NativeAssignmentView>?> StudentAssignmentsCore(ClaimsPrincipal principal, CancellationToken ct, bool joinTransaction)
     {
+        if (joinTransaction && db.Database.CurrentTransaction is null) throw new InvalidOperationException("Missing Telegram transaction.");
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return null;
         var (workspace, membership, student) = identity.Value;
-        await using var study=await db.Database.BeginTransactionAsync(ct);
+        await using var study=joinTransaction?null:await db.Database.BeginTransactionAsync(ct);
         var schema=await PracticeRevealGuard.LockStudy(db,workspace,membership,ct);
         StudentCabinetReadIdentity? bound=StudentCabinetReadIdentity.TryCreate(principal,out var pupil)?pupil:null;
         var items=await StructuredHomeworkVisibility.StudentAssignments(db,StudentOwnedAssignments(workspace, membership, student),bound)
@@ -334,8 +339,12 @@ public sealed partial class NativeHomeworkService
                 x.DeadlineAt, x.SubmittedAt != null, (x.ScorePercent != null || x.GradedAt != null)&&!hidden.Any(id=>id==x.Id))).ToListAsync(ct);
     }
 
-    public async Task<(int Status, object? Value)> SubmitAsync(ClaimsPrincipal principal, SubmitNativeAnswerRequest request, CancellationToken ct)
+    public Task<(int Status, object? Value)> SubmitAsync(ClaimsPrincipal principal, SubmitNativeAnswerRequest request, CancellationToken ct) =>
+        SubmitCore(principal, request, ct, false);
+
+    internal async Task<(int Status, object? Value)> SubmitCore(ClaimsPrincipal principal, SubmitNativeAnswerRequest request, CancellationToken ct, bool joinTransaction)
     {
+        if (joinTransaction && db.Database.CurrentTransaction is null) throw new InvalidOperationException("Missing Telegram transaction.");
         var answer = request.Answer?.Trim() ?? "";
         var attachments=request.AttachmentIds??[];
         if (request.AssignmentId == Guid.Empty || request.SubmissionId == Guid.Empty || answer.Length>10000 ||
@@ -346,7 +355,7 @@ public sealed partial class NativeHomeworkService
         var identity = await StudentAsync(principal, ct);
         if (identity is null) return (401, null);
         var (workspace, membership, student) = identity.Value;
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = joinTransaction?null:await db.Database.BeginTransactionAsync(ct);
         await LockAsync(workspace, request.AssignmentId, ct);
         if(!await HttpWriteAuthorization.StudentAsync(principal,db,workspace,clock,ct))return (401,null);
         var assignment = await Query(workspace).SingleOrDefaultAsync(x =>
@@ -390,7 +399,7 @@ public sealed partial class NativeHomeworkService
         assignment.SubmissionId = request.SubmissionId;
         assignment.SubmittedAt = now;
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
+        if(tx is not null) await tx.CommitAsync(ct);
         return (201, new { assignment.Id, assignment.SubmittedAt });
     }
 
@@ -419,7 +428,7 @@ public sealed partial class NativeHomeworkService
         if (request.RequestId == Guid.Empty || request.AssignmentId == Guid.Empty ||
             request.ScorePercent is < 0 or > 100 || feedback?.Length > 2000)
             return (400, "Score must be 0–100; feedback must be at most 2000 characters.");
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await using var tx = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         if(principal is not null)
         {
             await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
@@ -470,7 +479,7 @@ public sealed partial class NativeHomeworkService
         if(reviewed && await NativeHomeworkReviewStore.SaveDecision(db,workspace,assignment,request,
                 Guid.Parse(principal!.FindFirstValue("membership_id")!),assignment.GradedAt!.Value,ct)!=1)
             throw new InvalidOperationException("Homework grade review receipt missing.");
-        await tx.CommitAsync(ct);
+        if(tx is not null) await tx.CommitAsync(ct);
         return (201, new { assignment.Id, assignment.ScorePercent, assignment.TeacherFeedback, assignment.GradedAt });
     }
 

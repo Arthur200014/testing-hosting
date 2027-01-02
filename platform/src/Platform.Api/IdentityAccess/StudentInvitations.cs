@@ -22,54 +22,83 @@ internal sealed class StudentInvitations(PlatformDbContext db, TimeProvider cloc
 
     internal Task<IResult> IssueAsync(ClaimsPrincipal principal, Guid id, bool group,
         TeacherInvitationRequest request, CancellationToken ct) =>
-        TeacherOperationalMutations.Run(principal, db, authorization, async () =>
-        {
-            var workspace = Guid.Parse(principal.FindFirstValue("workspace_id")!);
-            var issuer = Guid.Parse(principal.FindFirstValue("membership_id")!);
-            if (request.ExpectedRevision < 1) return Results.BadRequest();
-            ClassInviteIssueResponse issued;
-            Guid? programId = null;
-            if (group)
-            {
-                var result = await groups.InviteAsync(workspace, id, new(request.ExpectedRevision), false, ct);
-                if (result.Status == TeacherGroupStatus.NotFound) return Results.NotFound();
-                if (result.Response is not ClassInviteIssueResponse ok) return Conflict("changed");
-                programId = await GroupProgramAsync(workspace, id, request.ProgramId, ct);
-                // Failed selection rolls back the rotation and class revision.
-                if (programId is null) return Conflict("program_required");
-                issued = ok;
-            }
-            else
-            {
-                var target = await db.TeacherClasses.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == id)
-                    .Select(x => new { x.StudentMembershipId }).SingleOrDefaultAsync(ct);
-                if (target is null) return Results.NotFound();
-                if (target.StudentMembershipId is null)
-                {
-                    programId = await ActiveProgramAsync(workspace, request.ProgramId, ct);
-                    if (programId is null) return Conflict("program_required");
-                }
-                else if (request.ProgramId.HasValue) return Results.BadRequest();
-                var result = await individual.IssueAsync(workspace, id, request.ExpectedRevision, ct, allowUnclaimed: programId.HasValue);
-                if (result.Status == ClassInviteStatus.NotFound) return Results.NotFound();
-                if (result.Response is not ClassInviteIssueResponse ok) return Conflict("changed");
-                issued = ok;
-            }
+        TeacherOperationalMutations.Run(principal, db, authorization,
+            () => IssueCoreAsync(principal,id,group,request,ct), ct);
 
-            // The class update above locks and rotates the single current grant.
-            // Retain at most one digest per class and no copies of the secret.
-            var hash = SHA256.HashData(Convert.FromHexString(issued.Code));
-            Guid? individualId = group ? null : id;
-            Guid? groupId = group ? id : null;
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                DELETE FROM platform."StudentInvitationLinks"
-                WHERE "WorkspaceId"={workspace} AND ("IndividualId"={individualId} OR "GroupId"={groupId});
-                INSERT INTO platform."StudentInvitationLinks"
-                  ("CodeHash","WorkspaceId","IssuerId","IndividualId","GroupId","ProgramId")
-                  VALUES ({hash},{workspace},{issuer},{individualId},{groupId},{programId});
-                """, ct);
-            return Results.Ok(issued);
-        }, ct);
+    // Reuse the exact quick-link writer from an already durable bot inbox
+    // transaction. HTTP policy for this route remains unchanged. This route
+    // is not covered for restricted teachers; never bypass that restriction.
+    // A savepoint preserves HTTP rollback semantics if the class rotation was
+    // followed by failed program selection or a concurrency conflict.
+    internal async Task<IResult> IssueFromTelegramAsync(ClaimsPrincipal principal, Guid id, bool group,
+        TeacherInvitationRequest request, CancellationToken ct)
+    {
+        if (!request.QuickLink || request.MembershipId.HasValue ||
+            await db.IsRestrictedTeacherAsync(principal,ct)) return Results.Forbid();
+        var tx=db.Database.CurrentTransaction ?? throw new InvalidOperationException("Telegram invite requires inbox transaction.");
+        await WorkspaceAccessEndpoints.LockEditsAsync(db,ct);
+        if (!await HttpWriteAuthorization.TeacherAsync(principal,db,authorization,ct,clock)) return Results.Forbid();
+        const string savepoint="telegram_invite";
+        await tx.CreateSavepointAsync(savepoint,ct);
+        var result=await IssueCoreAsync(principal,id,group,request,ct);
+        if (result is not IStatusCodeHttpResult {StatusCode:>=200 and <300})
+        {
+            await tx.RollbackToSavepointAsync(savepoint,ct);
+            db.ChangeTracker.Clear();
+        }
+        await tx.ReleaseSavepointAsync(savepoint,ct);
+        return result;
+    }
+
+    private async Task<IResult> IssueCoreAsync(ClaimsPrincipal principal,Guid id,bool group,
+        TeacherInvitationRequest request,CancellationToken ct)
+    {
+        var workspace = Guid.Parse(principal.FindFirstValue("workspace_id")!);
+        var issuer = Guid.Parse(principal.FindFirstValue("membership_id")!);
+        if (request.ExpectedRevision < 1) return Results.BadRequest();
+        ClassInviteIssueResponse issued;
+        Guid? programId = null;
+        if (group)
+        {
+            var result = await groups.InviteAsync(workspace, id, new(request.ExpectedRevision), false, ct);
+            if (result.Status == TeacherGroupStatus.NotFound) return Results.NotFound();
+            if (result.Response is not ClassInviteIssueResponse ok) return Conflict("changed");
+            programId = await GroupProgramAsync(workspace, id, request.ProgramId, ct);
+            // Failed selection rolls back the rotation and class revision.
+            if (programId is null) return Conflict("program_required");
+            issued = ok;
+        }
+        else
+        {
+            var target = await db.TeacherClasses.AsNoTracking().Where(x => x.WorkspaceId == workspace && x.Id == id)
+                .Select(x => new { x.StudentMembershipId }).SingleOrDefaultAsync(ct);
+            if (target is null) return Results.NotFound();
+            if (target.StudentMembershipId is null)
+            {
+                programId = await ActiveProgramAsync(workspace, request.ProgramId, ct);
+                if (programId is null) return Conflict("program_required");
+            }
+            else if (request.ProgramId.HasValue) return Results.BadRequest();
+            var result = await individual.IssueAsync(workspace, id, request.ExpectedRevision, ct, allowUnclaimed: programId.HasValue);
+            if (result.Status == ClassInviteStatus.NotFound) return Results.NotFound();
+            if (result.Response is not ClassInviteIssueResponse ok) return Conflict("changed");
+            issued = ok;
+        }
+
+        // The class update above locks and rotates the single current grant.
+        // Retain at most one digest per class and no copies of the secret.
+        var hash = SHA256.HashData(Convert.FromHexString(issued.Code));
+        Guid? individualId = group ? null : id;
+        Guid? groupId = group ? id : null;
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DELETE FROM platform."StudentInvitationLinks"
+            WHERE "WorkspaceId"={workspace} AND ("IndividualId"={individualId} OR "GroupId"={groupId});
+            INSERT INTO platform."StudentInvitationLinks"
+              ("CodeHash","WorkspaceId","IssuerId","IndividualId","GroupId","ProgramId")
+              VALUES ({hash},{workspace},{issuer},{individualId},{groupId},{programId});
+            """, ct);
+        return Results.Ok(issued);
+    }
 
     // Existing group pupils use a distinct, one-time grant. It cannot
     // change enrollment, take a place, or invalidate another pupil's link.

@@ -15,10 +15,10 @@ internal static class PracticeAttemptEndpoints
 {
     private const int MaxTasks=500,MaxAttempts=2000,MaxItems=20_000,MaxPage=100;
     private static readonly JsonSerializerOptions Wire=new(JsonSerializerDefaults.Web){DefaultIgnoreCondition=JsonIgnoreCondition.WhenWritingNull};
-    private sealed record PinInput(Guid Id,int Revision,Guid? PlacementId);
-    private sealed record StartInput(Guid Id,string? Title,PinInput?[]? Tasks,int? Minutes=null,Guid? VariantId=null);
-    private sealed record SaveInput(int Version,int Index,int? Position=null,JsonElement Answer=default,JsonElement Rows=default,bool Check=false);
-    private sealed record FinishInput(int Version);
+    internal sealed record PinInput(Guid Id,int Revision,Guid? PlacementId);
+    internal sealed record StartInput(Guid Id,string? Title,PinInput?[]? Tasks,int? Minutes=null,Guid? VariantId=null);
+    internal sealed record SaveInput(int Version,int Index,int? Position=null,JsonElement Answer=default,JsonElement Rows=default,bool Check=false);
+    internal sealed record FinishInput(int Version);
     private sealed record StudentActor(PracticeActor Actor,Guid Student)
     {
         internal Guid Workspace=>Actor.Workspace;
@@ -81,12 +81,16 @@ internal static class PracticeAttemptEndpoints
             answers=items.Where(x=>x.ResponseJson is not null).Select(x=>x.Draft()).ToArray(),result});
     }
 
-    private static async Task<IResult> List(int? offset,int? limit,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
+    private static Task<IResult> List(int? offset,int? limit,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct) =>
+        ListCore(offset,limit,p,db,clock,ct,false);
+
+    internal static async Task<IResult> ListCore(int? offset,int? limit,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct,bool joinTransaction)
     {
+        if(joinTransaction&&db.Database.CurrentTransaction is null)throw new InvalidOperationException("Missing Telegram transaction.");
         if(Actor(p) is not {} a)return Results.Forbid();
         var o=offset??0;var l=limit??30;
         if(o<0||o>MaxAttempts||l<1||l>MaxPage)return Invalid();
-        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        await using var tx=joinTransaction?null:await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
         if(!await HttpWriteAuthorization.LockStudentAsync(p,db,a.Workspace,clock,ct))return Results.Forbid();
         var rows=await db.Database.SqlQuery<SummaryRow>($"""
             SELECT h.id AS "Id",h.title AS "Title",h.minutes AS "Minutes",h.variant_id AS "VariantId",h.current_index AS "Index",h.version AS "Version",h.task_count AS "Total",h.created_at AS "CreatedAt",h.updated_at AS "UpdatedAt",h.completed_at AS "CompletedAt",
@@ -127,8 +131,12 @@ internal static class PracticeAttemptEndpoints
         return db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({key},0))",ct);
     }
 
-    private static async Task<IResult> Start(StartInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
+    private static Task<IResult> Start(StartInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct) =>
+        StartCore(input,p,db,clock,ct,false);
+
+    internal static async Task<IResult> StartCore(StartInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct,bool joinTransaction)
     {
+        if(joinTransaction&&db.Database.CurrentTransaction is null)throw new InvalidOperationException("Missing Telegram transaction.");
         if(Actor(p) is not {} a)return Results.Forbid();
         if(input.Id==Guid.Empty||input.Title is not {Length:<=256}||string.IsNullOrWhiteSpace(input.Title)||input.Title.Any(char.IsControl)||
             input.Minutes is <1 or >1440||input.VariantId==Guid.Empty||input.Tasks is not {Length:>=1 and <=MaxTasks} raw||
@@ -137,7 +145,7 @@ internal static class PracticeAttemptEndpoints
         if(pins.Distinct().Count()!=pins.Length)return Invalid();
         var title=input.Title.Trim();var minutes=input.Minutes;
         var digest=PracticeEndpoints.Digest(JsonSerializer.Serialize(new{title,minutes,input.VariantId,tasks=pins},Wire));
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await using var tx=joinTransaction?null:await db.Database.BeginTransactionAsync(ct);
         if(!await HttpWriteAuthorization.LockStudentAsync(p,db,a.Workspace,clock,ct))return Results.Forbid();
         await LearnerLock(db,a,ct);
         var previous=await ReadHeader(db,a,input.Id,ct);
@@ -178,7 +186,7 @@ internal static class PracticeAttemptEndpoints
         if(inserted!=pins.Length)throw new InvalidOperationException("Practice attempt pin count mismatch.");
         var h=(await ReadHeader(db,a,input.Id,ct))!;
         var result=await Detail(db,a,h,ct);
-        await tx.CommitAsync(ct);return result;
+        if(tx is not null)await tx.CommitAsync(ct);return result;
     }
 
     // Drafts may be incomplete but must have the same kind, shape and length
@@ -216,14 +224,18 @@ internal static class PracticeAttemptEndpoints
             answer=input.Answer.ValueKind==JsonValueKind.Undefined?(JsonElement?)null:input.Answer,
             rows=input.Rows.ValueKind==JsonValueKind.Undefined?(JsonElement?)null:input.Rows},Wire));
     }
-    private static async Task<IResult> Save(Guid id,SaveInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
+    private static Task<IResult> Save(Guid id,SaveInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct) =>
+        SaveCore(id,input,p,db,clock,ct,false);
+
+    internal static async Task<IResult> SaveCore(Guid id,SaveInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct,bool joinTransaction)
     {
+        if(joinTransaction&&db.Database.CurrentTransaction is null)throw new InvalidOperationException("Missing Telegram transaction.");
         if(Actor(p) is not {} a)return Results.Forbid();
         var hasAnswer=input.Answer.ValueKind!=JsonValueKind.Undefined;var hasRows=input.Rows.ValueKind!=JsonValueKind.Undefined;
         if(id==Guid.Empty||input.Version<1||input.Index<0||input.Position<0||
             (input.Position.HasValue?hasAnswer==hasRows:hasAnswer||hasRows||input.Check))return Invalid();
         var digest=SaveDigest(input);
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await using var tx=joinTransaction?null:await db.Database.BeginTransactionAsync(ct);
         if(!await HttpWriteAuthorization.LockStudentAsync(p,db,a.Workspace,clock,ct))return Results.Forbid();
         await LearnerLock(db,a,ct);
         var h=await ReadHeader(db,a,id,ct);
@@ -265,14 +277,18 @@ internal static class PracticeAttemptEndpoints
             WHERE workspace_id={a.Workspace} AND membership_id={a.Member} AND student_id={a.Student} AND id={id} AND version={input.Version} AND completed_at IS NULL
             """,ct);
         var view=await Detail(db,a,(await ReadHeader(db,a,id,ct))!,ct);
-        await tx.CommitAsync(ct);return view;
+        if(tx is not null)await tx.CommitAsync(ct);return view;
     }
 
-    private static async Task<IResult> Finish(Guid id,FinishInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
+    private static Task<IResult> Finish(Guid id,FinishInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct) =>
+        FinishCore(id,input,p,db,clock,ct,false);
+
+    internal static async Task<IResult> FinishCore(Guid id,FinishInput input,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct,bool joinTransaction)
     {
+        if(joinTransaction&&db.Database.CurrentTransaction is null)throw new InvalidOperationException("Missing Telegram transaction.");
         if(Actor(p) is not {} a)return Results.Forbid();
         if(id==Guid.Empty||input.Version<1)return Invalid();
-        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        await using var tx=joinTransaction?null:await db.Database.BeginTransactionAsync(ct);
         if(!await HttpWriteAuthorization.LockStudentAsync(p,db,a.Workspace,clock,ct))return Results.Forbid();
         await LearnerLock(db,a,ct);
         var h=await ReadHeader(db,a,id,ct);
@@ -301,6 +317,6 @@ internal static class PracticeAttemptEndpoints
              WHERE workspace_id={a.Workspace} AND membership_id={a.Member} AND student_id={a.Student} AND id={id} AND version={input.Version} AND completed_at IS NULL
              """,ct);
         var view=await Detail(db,a,(await ReadHeader(db,a,id,ct))!,ct);
-        await tx.CommitAsync(ct);return view;
+        if(tx is not null)await tx.CommitAsync(ct);return view;
     }
 }

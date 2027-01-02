@@ -12,7 +12,15 @@ public sealed record TeacherLessonCorrectionResult(
     TeacherLessonCorrectionStatus Status, TeacherLessonView? Response = null,
     Dictionary<string, string[]>? Errors = null);
 
-public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimeProvider clock)
+// Domain change sink is optional so disabled external messaging never changes
+// the existing lesson command contract. The production implementation shares
+// this command's transaction, including Telegram-originated mutations.
+public interface ITasLessonChangeSink
+{
+    Task RecordAsync(Lesson lesson, Guid[] canceledMemberships, Guid[] rescheduledMemberships, CancellationToken ct);
+}
+
+public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimeProvider clock, ITasLessonChangeSink? changes=null)
 {
     public async Task<TeacherLessonCorrectionResult> FeedbackAsync(Guid workspaceId, Guid lessonId,
         Guid membershipId, TeacherLessonFeedbackRequest request, CancellationToken ct)
@@ -116,6 +124,16 @@ public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimePro
         if (!string.Equals(request.ExpectedRevision, current.Revision, StringComparison.OrdinalIgnoreCase))
             return new(TeacherLessonCorrectionStatus.Conflict);
 
+        var changedSchedule=lesson.LessonAt!=date;
+        var shouldNotify=changes is not null&&lesson.CompletedAt is null&&!request.Complete&&
+            (lesson.LessonAt>clock.GetUtcNow()||date>clock.GetUtcNow());
+        var canceled=shouldNotify?lesson.Participants.Where(row=>
+            !string.Equals(row.AttendanceStatus,"Canceled",StringComparison.OrdinalIgnoreCase)&&
+            string.Equals(byId[row.MembershipId].AttendanceStatus,"Canceled",StringComparison.OrdinalIgnoreCase))
+            .Select(row=>row.MembershipId).ToArray():[];
+        var rescheduled=shouldNotify&&changedSchedule?lesson.Participants.Where(row=>
+            byId[row.MembershipId].AttendanceStatus=="Unknown"&&date>clock.GetUtcNow())
+            .Select(row=>row.MembershipId).ToArray():[];
         lesson.LessonAt = date;
         if (request.Complete && lesson.CompletedAt is null)
         {
@@ -131,6 +149,8 @@ public sealed class TeacherLessonCorrectionService(PlatformDbContext db, TimePro
             row.AttendanceStatus = p.AttendanceStatus!;
         }
         await db.SaveChangesAsync(ct);
+        if(changes is not null&&(canceled.Length>0||rescheduled.Length>0))
+            await changes.RecordAsync(lesson,canceled,rescheduled,ct);
         if(transaction is not null)await transaction.CommitAsync(ct);
         return new(TeacherLessonCorrectionStatus.Updated, TeacherLessonRevision.FromEntity(lesson));
     }

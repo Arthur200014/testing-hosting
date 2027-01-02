@@ -151,8 +151,35 @@ internal static class NativeHomeworkAttachmentEndpoints
         if(first.SubmissionId.HasValue)return Error(409,"attachment_submission_sealed");
         var parsed=await ReadFile(http.Request,ct);
         if(parsed.Intake is not {} intake)return Error(parsed.Status,parsed.Status==413?"attachment_too_large":"attachment_invalid_file");
+        return await Stage(assignmentId,attachmentId,p,db,clock,Storage(http),first,intake,ct);
+    }
+
+    // Non-HTTP transport uses exactly the same binary admission, scope,
+    // quota reservation, verified S3 stage and authorization recheck as HTTP.
+    // Caller has already obtained bytes through a bounded private download.
+    internal static async Task<bool> CanStage(Guid assignmentId,ClaimsPrincipal p,PlatformDbContext db,TimeProvider clock,CancellationToken ct)
+    {
+        var scope=await StudentScope(p,assignmentId,null,db,clock,ct);
+        return scope.Assignment is {SubmissionId:null};
+    }
+
+    internal static async Task<IResult> StageBytes(Guid assignmentId,Guid attachmentId,ClaimsPrincipal p,
+        PlatformDbContext db,TimeProvider clock,IHomeworkAttachmentStore? storage,string fileName,string? declaredMime,
+        byte[] bytes,CancellationToken ct)
+    {
+        if(assignmentId==Guid.Empty||attachmentId==Guid.Empty)return Error(400,"invalid_attachment");
+        var initial=await StudentScope(p,assignmentId,null,db,clock,ct);
+        if(initial.Assignment is not {} first)return Error(initial.Status,"not_found");
+        if(first.SubmissionId.HasValue)return Error(409,"attachment_submission_sealed");
+        var type=HomeworkAttachmentBinary.ContentType(fileName,declaredMime,bytes);
+        if(type is null)return Error(bytes.Length>HomeworkAttachmentBinary.MaxBytes?413:400,"attachment_invalid_file");
+        return await Stage(assignmentId,attachmentId,p,db,clock,storage,first,new(fileName,type,bytes),ct);
+    }
+
+    private static async Task<IResult> Stage(Guid assignmentId,Guid attachmentId,ClaimsPrincipal p,PlatformDbContext db,
+        TimeProvider clock,IHomeworkAttachmentStore? storage,NativeHomeworkAssignment first,Intake intake,CancellationToken ct)
+    {
         var w=first.WorkspaceId;
-        var storage=Storage(http);
         var reference=new HomeworkAttachmentObject(w,assignmentId,attachmentId,intake.FileName,intake.ContentType,
             intake.Bytes.Length,HomeworkAttachmentBinary.Digest(intake.Bytes));
         // Durable reservation precedes S3. All accounted reservations remain

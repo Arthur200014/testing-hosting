@@ -14,7 +14,7 @@ namespace TestingHosting.Platform.IdentityAccess;
 internal static class TeacherReminderEndpoints
 {
     private sealed record Flags(bool LessonReminders,bool OverdueInvoiceReminders);
-    private sealed record LessonRow(Guid SourceId,string Title,DateTimeOffset ScheduledAt,string ClassKind,Guid ClassId);
+    internal sealed record LessonRow(Guid SourceId,string Title,DateTimeOffset ScheduledAt,string ClassKind,Guid ClassId);
     private sealed record Receipt(string Id,DateTimeOffset ReadAt);
     private sealed record Item(string Id,string Kind,Guid SourceId,string Title,DateTimeOffset? ScheduledAt,DateOnly? DueOn,
         DateTimeOffset? ReadAt,string? ClassKind,Guid? ClassId);
@@ -40,10 +40,10 @@ internal static class TeacherReminderEndpoints
             WHERE "MembershipId"={membership}
             """).SingleOrDefaultAsync(ct)??new(false,false);
 
-    private static Task<List<LessonRow>> Upcoming(PlatformDbContext db,ClaimsPrincipal p,DateTimeOffset now,
-        int take,CancellationToken ct,Guid? sourceId=null)
+    internal static Task<List<LessonRow>> Upcoming(PlatformDbContext db,ClaimsPrincipal p,DateTimeOffset now,
+        int take,CancellationToken ct,Guid? sourceId=null, DateTimeOffset? through=null, bool onlyUnmarked=false)
     {
-        var horizon=now.AddMinutes(TeacherReminderPolicy.LeadMinutes);
+        var horizon=through??now.AddMinutes(TeacherReminderPolicy.LeadMinutes);
         var workspace=Workspace(p);
         var pupils=db.WorkspaceStudentMemberships.AsNoTracking().Where(m=>m.WorkspaceId==workspace&&
             m.IsActive&&m.Student.IsActive&&m.Program.IsActive);
@@ -58,6 +58,9 @@ internal static class TeacherReminderEndpoints
             !l.Participants.Any(part=>!pupils.Any(m=>m.Id==part.MembershipId&&m.WorkspaceId==part.WorkspaceId&&
                 m.StudentId==part.StudentId&&m.ProgramId==part.ProgramId)));
         if(sourceId.HasValue)lessons=lessons.Where(l=>l.Id==sourceId.Value);
+        // External reminders use the same authoritative upcoming projection,
+        // with the student cabinet's stricter unmarked-attendance requirement.
+        if(onlyUnmarked)lessons=lessons.Where(l=>!l.Participants.Any(p=>p.AttendanceStatus!="Unknown"));
         var classes=ClassResourceAccess.AssignedVisible(p,"teacher",db);
         var individuals=from l in lessons join c in classes.Individual
             on new{l.WorkspaceId,ClassId=l.IndividualClassId} equals new{c.WorkspaceId,ClassId=(Guid?)c.Id}
